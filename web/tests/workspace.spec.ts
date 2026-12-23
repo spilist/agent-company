@@ -541,7 +541,7 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     reads.length = 0;
     await f.apply('commander', { operation: 'comment', thread, body: 'One more change after the first read' });
     await expect(page.locator('[data-recent]').first()).toContainText('One more change after the first read', { timeout: 20000 });
-    expect(Math.max(...reads.map(read => read.bytes))).toBeLessThan(20_000);
+    expect(reads.map(read => read.status)).toContain(200); expect(Math.max(...reads.map(read => read.bytes))).toBeLessThan(20_000);
   } finally {
     await page.unrouteAll({ behavior: 'wait' }).catch(() => undefined);
     await f.close();

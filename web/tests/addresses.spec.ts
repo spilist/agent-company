@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { stood } from './comment-fixture.ts';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 
 test('a board and a conversation each have an address that survives reload, another device, back and a stale board', async ({ browser }) => {
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
@@ -373,4 +373,19 @@ test('a read is lost by its silence alone, and a page in the background counts n
     await step(2); expect(silence.signal.aborted).toBe(true);
     silence.done();
   } finally { mock.timers.reset(); Reflect.deleteProperty(globalThis, 'document'); }
+});
+
+test('Find reads once more for a conversation the page has not received', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    await f.say(page, 'Known here.');
+    await pauseClock(page);
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Written on another device.', session: 'fixture-codex' })).result.thread as string;
+    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('another device');
+    await page.clock.runFor(400);
+    await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link')).toHaveAttribute('href', new RegExp(`${thread}$`));
+  } finally { await f.closeRouted(page); }
 });

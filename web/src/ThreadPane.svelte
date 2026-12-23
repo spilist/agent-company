@@ -63,12 +63,12 @@
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
     const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
-    if (marked === key) return;
+    if (marked === key || (retry && failed === key)) return;
     if (!force && failed !== key) {
       const latest = data.comments.filter(c => c.thread === thread.id && !c.report && !isLandingRecord(c)).at(-1);
       if (!latest || latest.actor === data.actor) return;
     }
-    clearTimeout(retry); marked = key;
+    clearTimeout(retry); retry = undefined; marked = key;
     const speculative = observedSpeculatively;
     try {
       const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
@@ -78,7 +78,7 @@
       });
       if (response.ok) await refresh(speculative);
       else if (response.status === 409) marked = '';
-    } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => void markSeen(force), 3000 * 2 ** tries++); }
+    } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => { retry = undefined; void markSeen(force); }, 3000 * 2 ** tries++); }
   }
   function acknowledge() {
     if (!opened || !available || filling || mode !== 'conversation' || document.hidden) return;
