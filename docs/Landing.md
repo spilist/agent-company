@@ -245,6 +245,7 @@ Identical stills cannot establish how a tap behaves or how a transition looks.
 | `capture unavailable` | Explain the reason in `GROUNDS` and record a choice without pictures. Never treat it as identical pixels. |
 
 For a completed photographic comparison, inspect the photographs and both rule reports.
+Dynamic content or an unsettled render can still produce a difference: inspect the cause before asking and never discard differing pixels.
 
 - A failed rule or a confirmed server exit on the candidate side stops the landing, even with approval. So does a missing or damaged record, or one for another integration.
 - A baseline that cannot be built or photographed makes the capture unavailable. A failed rule on the baseline alone is only recorded.
@@ -340,6 +341,19 @@ As a [standing condition](../web/Workspace.md#show-standing-conditions), `--chec
 ```json
 {"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}
 ```
+
+After setting that condition, verify on the board that the current main received it, and confirm recovery on the next complete reading.
+`--check` looks only for PRs left or unknown and an incomplete listing, so its success does not replace the inspection below.
+
+Main owns this check of open publications:
+
+- Run it independently of the queue on handoff, after a base change and whenever runs multiply. A partial listing or missing parent means unknown.
+- A stale base, several PRs with one source commit or overlapping pending CI warrants inspection. An open count alone cannot distinguish a parked decision from a duplicate.
+- If work is multiplying, [pause publication](#pause-or-stop-the-queue) before waiting for a queue repair, and preserve any merge or installation hold.
+- Match the report, repository, exact head and both parents before retiring an obsolete, unmerged PR, and only while no merge or installation is in flight. To free a lane whose Verify run never appeared, first confirm that it cannot appear.
+- The queue never reopens a closed integration. Main can reopen the PR on the same base to resume. A later base creates another integration while the report is eligible, so reject the report to retire the work itself.
+- After resuming, compare distinct reports integrated and installed with PRs and CI runs per report, and check the oldest waiting report. A quiet queue that installs nothing still needs attention.
+- Keep the review trail and source branch.
 
 ### Pause or stop the queue
 
@@ -525,6 +539,7 @@ Never infer installation from a moved release link or a passed PR alone.
 
 Install only from the clean primary checkout and only after the push Verify run for that exact merge succeeded. An older success never authorizes installation.
 Use `./install.sh`, not Cargo directly, so that a failed compile also leaves the upgrade visible.
+After the build it checks for a clean checkout at the same revision, but it cannot distinguish a checkout that moved away and back.
 Start in a fresh Bash session with [Start or resume](#start-or-resume). The same block serves a retry.
 
 ```sh
@@ -572,7 +587,7 @@ When land, `worker merged` or the queue sees that the latest Verify push to main
 
 A successful rerun cannot replace a failed or unknown first attempt, even after clearance.
 If the original push proof is failed or unavailable, main keeps the reservation and opens a broken-main task for the commander to decide recovery.
-The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
+The separate [Lean cache build](../.github/workflows/lean-seed.yml) has no release authority.
 
 ### The queue holds a failed installation
 

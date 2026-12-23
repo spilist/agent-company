@@ -121,12 +121,14 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
   Use its authenticated state read for setup and assertions; keep the CLI or login flow only where that interface is the behavior under test.
 - Tests use temporary directories that are removed when they end.
   Use free ports and the checkout's binary.
+  Tests may contact only panes they start.
 - A link that a test runs keeps the utility's basename, because the uutils of hosted Ubuntu 26.04 rejects a mismatched invoked name.
   Use `/usr/bin/true` and `/usr/bin/false`, because macOS lacks them in `/bin`.
   A fake under another name that only has to succeed is a small executable stub, not such a link.
   A freshly written stub can fail with ETXTBSY, so where that matters run an existing shell on a data file.
 - In macOS WebKit a catch-all Playwright route made diagrams fall back to source, so intercept only the fixture's origin.
 - A fixture server with a nonblocking listener should not assume that accepted streams are blocking on macOS.
+- `a_listener_lost_after_idle_before_the_post_leaves_input_pending_for_reconnect` can fail with no delivery regression, when its thread stalls past the product's two-second read limit before answering or another test takes the released port before it binds again.
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 
 The [launcher](../tools/isolated.rs) gives each suite on Linux private processes, network, home and temporary files, and a read-only checkout.
@@ -225,7 +227,7 @@ The [document contract](<../crates/ac-cli/src/docs/Document Contract.md#implemen
 - Whoever delegates reads the result, has it reviewed at a consequential boundary and owns its merge.
 - Finish by removing what the work left: release the slot, delete the merged branch locally and remotely, and purge temporary files. Name anything you keep in the report.
 
-The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
+Keep polling in tools, and invoke a model for a changed condition or decision.
 
 ## Disk
 
@@ -251,15 +253,23 @@ Avoid `bootstrap` and `web-bootstrap` in the primary checkout while workers link
 |---|---|
 | Nose, under [its configuration](../nose.toml) | Lists repeated code for the reviewer. Findings never fail the check; a missing or mismatched Nose does. |
 | Cargo-shear | Fails on unused or misplaced dependencies. |
-| Cargo-deny | Fails on advisories and undeclared sources. A failed fetch is not a pass. |
+| Cargo-deny | Fails on advisories and undeclared sources. A failed fetch is not a pass. It neither audits all source code nor sets a license policy. Keep `--all-features`, because with default features it passed an optional dependency that had an advisory. |
 
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
-The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.
+
+Deferred tools, and when to reconsider each:
+
+- tsrs: on a stable release, after qualifying Svelte integration and diagnostic compatibility on owned files.
+- cargo-gc: optional for disk pressure in long-lived targets. Its eviction saved 27% but made returning to the oldest configuration expensive.
+- Anneal: when a contained run can reuse the Lean specification directly and retire an existing check with equivalent coverage.
 
 Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use the selected executable with `query crates 'all' id=ID full` to open one finding's source comparison.
 
 A further web check covers correctness lint, import cycles, unresolved imports and forbidden imports between source, tests and build files.
 Run it through `cargo xtask web-verify`, which first produces the generated company input and Svelte build.
+Its lint reads only script blocks, so the Svelte, TypeScript and accessibility checks stay necessary.
+Its import graph leaves out references made only in markup, and styles.
+It excuses SvelteKit modules by [exact name and file](../web/.rev-dep.config.json). Never excuse all of `$app/*`.
 
 ## Context hook
 
