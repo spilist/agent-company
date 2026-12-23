@@ -3,7 +3,6 @@ use super::*;
 #[test]
 fn a_paired_recovery_leaves_a_taken_task_to_main() {
     let (mut w, _, origin, series) = prepare("narrow");
-    // With no previous release there is nothing to compare, so a slow install opens nothing.
     let history = std::fs::read_to_string(&series).unwrap();
     std::fs::remove_file(w.store.join("runtime/current")).unwrap();
     install(&w, 5, &origin);
@@ -24,7 +23,6 @@ fn a_paired_recovery_leaves_a_taken_task_to_main() {
     let take = json!({"operation":"take","task":task,"expected":w.basis_for(&task)});
     w.apply("hold-incident", "worker-a", take);
     w.stop();
-    // An incident stored before medians opened work still reads the first read.
     let mut stored = latest(&series);
     let active = stored["state"]["active"].as_object_mut().unwrap();
     active.remove("opened_by_median");

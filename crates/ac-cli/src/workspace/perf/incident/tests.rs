@@ -327,7 +327,6 @@ fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_wa
         for event in &mut state.pending {
             event.baseline.origin = origin.map(str::to_owned);
         }
-        // A valid incident queued behind the bad one stays for delivery.
         let mut queued = state.clone();
         let mut later = queued.pending[0].clone();
         (later.id, later.baseline.id) = ("later".into(), "later".into());
