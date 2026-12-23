@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { closeWithin, launchCaptureBrowser, loadState, persistCapture, trackTransport, whole } from '../playwright.config.ts';
+import { closeWithin, finishFailure, launchCaptureBrowser, loadState, missingRegion, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
 
 function transportFixture() {
   const events = new EventEmitter();
@@ -86,6 +86,68 @@ test('a late failure from the previous navigation cannot explain the next screen
   transport.reset();
   events.emit('requestfailed', previous);
   expect(transport.failure()).toBeUndefined();
+});
+
+test('only a read or script this page needs is a lost connection, and a later success clears it', () => {
+  const { mainFrame } = transportFixture();
+  const state = () => stateRequest(mainFrame);
+  const foreign = () => stateRequest(mainFrame, 'http://foreign.test');
+  const at = (path: string) => Object.assign(stateRequest(mainFrame, undefined, undefined, 'script'), { url: () => `http://look.test${path}` });
+  const lost = 'connection reset', refused = 'HTTP 503';
+  const cases: [name: string, requests: [Request, status?: number][], failure?: string][] = [
+    ['another origin', [[foreign()]]],
+    ['the statistics', [[stateRequest(mainFrame, undefined, 'stats')]]],
+    ['a script at the state address', [[at('/agent-company/api/state')]]],
+    ['an optional script', [[at('/optional')]]],
+    ['a required script', [[at('/agent-company/_app/application.js')]], lost],
+    ['a success elsewhere', [[state()], [foreign(), 200]], lost],
+    ['a retry that succeeds', [[state()], [state(), 200]]],
+    ['a refusal after a disconnect', [[state()], [state(), 503]], refused],
+    ['a refusal before a disconnect', [[state(), 503], [state()]], refused],
+  ];
+  for (const [name, requests, failure] of cases) {
+    const { events, page } = transportFixture();
+    const transport = trackTransport(Object.assign(page, { mainFrame: () => mainFrame }), 'http://look.test');
+    for (const [request, status] of requests) {
+      events.emit('request', request);
+      if (status) events.emit('response', responseTo(request, status));
+      events.emit(status ? 'requestfinished' : 'requestfailed', request);
+    }
+    if (failure) expect(transport.failure()?.message, name).toContain(failure);
+    else expect(transport.failure(), name).toBeUndefined();
+    expect(!!transport.product(), name).toBe(failure === refused);
+  }
+});
+
+test('a control that cannot be used and a missing region are observations, a closed page is not', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-control-'));
+  const marker = join(dir, 'observation');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(1000);
+  const key = () => observed(marker, () => page.getByLabel('Access key', { exact: true }).fill('secret'));
+  try {
+    for (const [html, action, message] of [
+      ['<button>Open goals and conversations</button>'.repeat(2), () => whole(page, marker), 'strict mode violation'],
+      ['<span aria-label="Access key">not editable</span>', key, 'not an <input'],
+      ['<input aria-label="Access key" type="checkbox">', key, 'cannot be filled'],
+      ['<input aria-label="Access key" type="number">', key, 'Cannot type text'],
+    ] as const) {
+      await rm(marker, { force: true });
+      await page.setContent(html);
+      await expect(action()).rejects.toThrow(message);
+      expect(await readFile(marker, 'utf8')).toContain(message);
+    }
+    await rm(marker);
+    await context.close();
+    await expect(whole(page, marker)).rejects.toThrow(/closed/);
+    await expect(readFile(marker, 'utf8')).rejects.toThrow();
+    await expect(missingRegion(page, { name: 'level0', goto: '/agent-company/', wait: 'Everything else whiteboard' }, marker)).rejects.toThrow('expected region missing');
+    expect(await readFile(marker, 'utf8')).toContain('expected region missing');
+  } finally {
+    await context.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('capture records the actual browser process group for timeout cleanup', async () => {
@@ -267,6 +329,8 @@ test('capture persists completed measurements before bounded teardown', async ()
 });
 
 test('hanging capture teardown has a bounded deadline', async () => {
+  const original = new Error('browser launch failed');
+  await expect(finishFailure(original, [{ close: async () => { throw new Error('cleanup failed'); } }])).rejects.toBe(original);
   const started = Date.now();
   expect(await closeWithin({ close: () => new Promise(() => {}) }, 20)).toBe(false);
   expect(Date.now() - started).toBeLessThan(1000);
