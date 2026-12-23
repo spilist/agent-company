@@ -99,10 +99,6 @@ fn check(domain: &str, action: &str) -> Result {
     run(command(&format!("{}/.lake/build/bin/{name}spec", spec(domain))).arg(action))
 }
 
-pub fn rules() -> Result {
-    check("docs", "rules")
-}
-
 pub fn each(action: &str) -> Result {
     for domain in DOMAINS {
         check(domain, action)?;

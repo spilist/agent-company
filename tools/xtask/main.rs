@@ -415,10 +415,6 @@ fn dispatch(args: &[&str]) -> Result {
             formal::build()?;
             formal::each("generate")
         }
-        ["rules"] => {
-            formal::build()?;
-            formal::rules()
-        }
         ["freshness"] => phase("Generated freshness", || formal::each("check-generated")),
         ["model-check"] => phase("TLC models and broken variants", || formal::models(false)),
         [model] if model.starts_with("model-") => {

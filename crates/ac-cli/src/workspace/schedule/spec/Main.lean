@@ -27,10 +27,9 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
-  | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("schedule", rules)])).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: schedulespec generate | check-generated | rules | cases"
+    (← IO.getStderr).putStrLn "usage: schedulespec generate | check-generated | cases"
     return 2
