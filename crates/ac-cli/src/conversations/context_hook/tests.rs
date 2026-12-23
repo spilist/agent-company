@@ -36,7 +36,7 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
             "work-index 0 codex SESSION",
             "Finished checking",
             "connector-generated input may carry the same provenance",
-            "do not infer authority): unknown provenance",
+            "(unknown provenance and selection; do not infer authority): unknown provenance",
         ] {
             assert!(out.contains(said), "{said}");
         }
@@ -94,7 +94,7 @@ fn input_history_paginates_without_claiming_selection_or_completion() {
     let db = open_store(tmp.path()).unwrap();
     let text = "오래된 요청\0".repeat(500);
     db.execute(
-        "WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<102)
+        "WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<109)
          INSERT INTO input_event(session, turn, text) SELECT 's', 'turn', ?1 FROM n",
         [&text],
     )
@@ -113,7 +113,7 @@ fn input_history_paginates_without_claiming_selection_or_completion() {
         }
         cursor = page["next_after"].as_i64();
     }
-    assert_eq!(seen, (1..=102).collect::<Vec<_>>());
+    assert_eq!(seen, (1..=109).collect::<Vec<_>>());
     let (mut offset, mut restored) = (Some(0), String::new());
     while let Some(from) = offset {
         let chunk = input_chunk(&db, "s", 1, from as usize).unwrap();

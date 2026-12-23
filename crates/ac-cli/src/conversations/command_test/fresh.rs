@@ -24,7 +24,8 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let log = directory.path().join("main.jsonl");
         fs::create_dir(directory.path().join("agent-company")).unwrap();
-        let journal = rusqlite::Connection::open(directory.path().join("journal.sqlite3"));
+        fs::create_dir(directory.path().join("store")).unwrap();
+        let journal = rusqlite::Connection::open(directory.path().join("store/journal.sqlite3"));
         let table =
             "CREATE TABLE workspace_deliveries (id TEXT PRIMARY KEY, document TEXT NOT NULL);";
         journal.unwrap().execute_batch(table).unwrap();
@@ -65,7 +66,7 @@ impl Fixture {
         command
             .args(["conversations", args[0]])
             .args((args[0] == "import").then_some("claude"))
-            .arg(self.directory.path())
+            .arg(self.directory.path().join("store"))
             .args(&args[1..])
             .env("HOME", self.directory.path())
             .env("XDG_STATE_HOME", self.directory.path())
@@ -101,7 +102,8 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
     fixture.receive("claude", Some(&fixture.log), 5, "First.");
     let (first, stderr) = fixture.status();
     assert_eq!((events(&first), &stderr[..]), (vec!["a-1"], ""));
-    fixture.write(&[typed("a-2", 5, &long), queue("enqueue"), queue("popAll")]);
+    let mut rows = vec![typed("a-2", 5, &long), queue("enqueue"), queue("popAll")];
+    fixture.write(&rows);
     fixture.receive("claude", Some(&fixture.log), 5, &long);
     fixture.receive("claude", Some(&fixture.log), 6, "draft");
     let other = fixture.directory.path().join("codex.jsonl");
@@ -123,13 +125,14 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
     fixture.hook().execute(elsewhere, []).unwrap();
     let (shown, stderr) = fixture.status();
     assert_eq!(events(&shown), ["a-1", "a-2", "c-1"], "{shown}");
-    let source = |agent: &str, log: &Path| json!({"agent": agent, "log": log, "import": "imported", "error": null});
+    assert_eq!(shown["statements"][1]["text"], long);
+    let source = |agent: &str, log: &Path, import: &str| json!({"agent": agent, "log": log, "import": import, "error": null});
     assert_eq!(
         shown["freshness"],
         json!({"read_through": "2026-12-08T00:00:07.000Z", "captured_later": 0,
             "captures": {"person": 3, "sent_by_ac": 0, "automated": 0, "unmatched_ids": [],
                 "unarchived": [{"id": 3, "evidence": "withdrawn"}]},
-            "sources": [source("claude", &fixture.log), source("codex", &other)],
+            "sources": [source("claude", &fixture.log, "imported"), source("codex", &other, "imported")],
             "deliveries_read": true, "unread": []})
     );
     assert_eq!(
@@ -137,6 +140,40 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         format!(
             "Session {SESSION}: captured prompt(s) [3] were withdrawn before delivery; the agent never received them.\n"
         )
+    );
+    rows.extend((0..407).map(|i| {
+        let mut row = typed(&format!("m-{i}"), 0, &format!("More {i}."));
+        row["timestamp"] = json!(format!(
+            "2026-12-08T00:{:02}:{:02}.000Z",
+            1 + i / 60,
+            i % 60
+        ));
+        row
+    }));
+    fixture.write(&rows);
+    let more = "INSERT INTO input_event(session,turn,text,provider,source,at)
+        WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i<406)
+        SELECT session,turn,'More ' || i || '.',provider,source,at+55+i-20*(i BETWEEN 340 AND 385)
+        FROM input_event, n WHERE id=1 ORDER BY i";
+    fixture.hook().execute(more, []).unwrap();
+    let (grown, _) = fixture.status();
+    let listed = events(&grown);
+    assert_eq!(listed[..3], ["a-1", "a-2", "c-1"]);
+    assert!(
+        listed[3..]
+            .iter()
+            .copied()
+            .eq(rows[3..].iter().map(|row| row["uuid"].as_str().unwrap()))
+    );
+    let freshness = &grown["freshness"];
+    assert_eq!(freshness["captured_later"], 0, "{freshness}");
+    assert_eq!(freshness["captures"]["person"], 410);
+    assert_eq!(
+        freshness["sources"],
+        json!([
+            source("claude", &fixture.log, "imported"),
+            source("codex", &other, "current")
+        ])
     );
 }
 
@@ -186,7 +223,7 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         }),
         ("delivery table was not read", &|f| {
             one(f);
-            fs::remove_file(f.directory.path().join("journal.sqlite3")).unwrap();
+            fs::remove_file(f.directory.path().join("store/journal.sqlite3")).unwrap();
         }),
     ];
     for (reason, change) in cases {

@@ -165,6 +165,7 @@ fn set_cancelled_while_waiting_for_the_vault_lock_changes_nothing() {
             Cancel::Nothing => {
                 drop(lock);
                 assert_eq!(ended(&mut child, Duration::from_secs(10)), Some(0));
+                assert!(terminal.printed("\"A\":true"));
                 matches(home.path(), b"A=fictional-new-a\nB=fictional-new-b\n");
                 continue;
             }

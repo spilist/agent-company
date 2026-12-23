@@ -152,6 +152,13 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
         String::from_utf8(unverified.stdout).unwrap(),
         "## 2026-12-08T00:00:01.000Z typed\n\n```text\nTyped\nexactly.\n```\n\n## 2026-12-08T00:00:03.000Z queued\n\n```text\nSent meanwhile.\n```\n\n"
     );
+    for action in ["show", "history"] {
+        let all = ac(&[action, "statement-session"]).stdout;
+        let all: Value = serde_json::from_slice(&all).unwrap();
+        let entries = all["entries"].as_array().unwrap().iter();
+        let ids: Vec<_> = entries.map(|entry| &entry["event"]["id"]).collect();
+        assert_eq!(ids, ["typed", "reply", "queued", "delivery"]);
+    }
     let db = rusqlite::Connection::open(directory.path().join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE workspace_deliveries (id TEXT PRIMARY KEY, document TEXT NOT NULL); INSERT INTO workspace_deliveries VALUES ('delivery-1', '{\"provider_session\":\"statement-session\"}');").unwrap();
     let delivery = json!([{"time": "2026-12-08T00:00:05.000Z", "event": "delivery", "text": sent}]);
