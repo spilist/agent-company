@@ -149,15 +149,43 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
     page.settle();
     let sequence = || condition(&w.show())["report_sequence"].as_u64().unwrap();
     let mut last = sequence();
-    for round in 0..3 {
+    let screen = |thread: &str, tag: &str, base: &str| {
+        w.http
+            .get(format!("{}/api/state", w.endpoint))
+            .header("Authorization", w.authorization("commander"))
+            .header("AC-View", "board")
+            .header("AC-Refresh", "1")
+            .header("AC-Thread", thread)
+            .header("If-None-Match", tag)
+            .header("AC-Base", base)
+            .call()
+            .unwrap()
+    };
+    let from = |tag: &str, base: &str| screen("", tag, base);
+    let whole = from("none", "none");
+    let named = |name: &str| whole.headers()[name].to_str().unwrap();
+    let (tag, base) = (named("etag"), named("ac-base"));
+    for round in 0..17 {
         report(&format!("same-{round}"), "Broken");
         assert!(sequence() > last);
         last = sequence();
         assert_eq!(page.statuses(), [304, 304, 304], "round {round}");
+        let again = from(tag, base);
+        assert_eq!(again.status().as_u16(), 304);
+        assert_ne!(again.headers()["ac-base"], base);
+    }
+    for round in 0..9 {
+        report(&format!("other-{round}"), &format!("Broken at {round}"));
+        assert_eq!(page.statuses(), [200, 200, 200], "round {round}");
+        let whole = from("none", "none");
+        let now = whole.headers()["ac-base"].to_str().unwrap();
+        assert_eq!(from("none", now).headers()["ac-base"], now);
     }
     let looked = w.show_in_view("commander", "look");
     assert!(condition(&looked)["observed_at"].is_string());
     report("worse", "Broken in two places");
+    let changed: Value = from(tag, base).body_mut().read_json().unwrap();
+    assert!(changed["change"].is_object(), "the whole board came again");
     let answers = page.poll();
     for (status, body) in &answers {
         assert_eq!(*status, 200);
@@ -179,6 +207,33 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
     assert_eq!(seen[1..], [200, 304]);
     say("here", &task);
     assert_eq!(page.statuses()[1..], [200, 200]);
+    let threads: Vec<String> = (0..16)
+        .map(|n| {
+            let text = format!("Screen {n} {}", "long ".repeat(200));
+            let body =
+                json!({"operation":"discuss","target":{"kind":"main"},"body":text,"session":null});
+            let made = w.apply(&format!("screen-{n}"), "commander", body);
+            made["result"]["thread"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    page.settle();
+    let whole = from("none", "none");
+    let named = |name: &str| whole.headers()[name].to_str().unwrap();
+    let (tag, base) = (named("etag"), named("ac-base"));
+    let others: std::collections::HashSet<_> = threads
+        .iter()
+        .map(|thread| screen(thread, "none", "none").headers()["ac-base"].clone())
+        .collect();
+    assert_eq!(others.len(), 16);
+    let again = from(tag, base);
+    assert_eq!(again.status().as_u16(), 304);
+    assert_eq!(again.headers()["ac-base"], base);
+    report("last", "Broken in three places");
+    let changed: Value = from(tag, base).body_mut().read_json().unwrap();
+    assert!(
+        changed["change"].is_object(),
+        "the pushed-out base was not kept again"
+    );
 }
 
 #[test]
