@@ -233,10 +233,10 @@ async function asked(page: Page) {
   return { f, ask, thread, question, said };
 }
 
-test.describe('what an input keeps on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) test.describe(`what an input keeps at ${width}px`, () => {
+  test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
 
-  for (const how of ['Comment', 'Note only']) for (const reopened of ['after', 'before']) test(`a ${how} confirmed ${reopened} its conversation opens again is not called unsent`, async ({ page }) => {
+  if (touch) for (const how of ['Comment', 'Note only']) for (const reopened of ['after', 'before']) test(`a ${how} confirmed ${reopened} its conversation opens again is not called unsent`, async ({ page }) => {
     const { f, said } = await asked(page);
     let arrive = () => {};
     try {
@@ -263,7 +263,7 @@ test.describe('what an input keeps on a phone', () => {
     } finally { arrive(); await f.closeRouted(page); }
   });
 
-  for (const later of ['', 'Check the price first, then the date']) test(`a comment retried from the board leaves its input${later ? ' unless its words changed' : ''}`, async ({ page }) => {
+  if (touch) for (const later of ['', 'Check the price first, then the date']) test(`a comment retried from the board leaves its input${later ? ' unless its words changed' : ''}`, async ({ page }) => {
     const { f, said } = await asked(page);
     try {
       await open(page, 'Alpha plan');
@@ -283,7 +283,7 @@ test.describe('what an input keeps on a phone', () => {
     } finally { await f.closeRouted(page); }
   });
 
-  test('words wait for their image before they go to the question that replaced theirs', async ({ page }) => {
+  if (touch) test('words wait for their image before they go to the question that replaced theirs', async ({ page }) => {
     const { f, ask, question } = await asked(page);
     let arrive = () => {};
     try {
@@ -307,7 +307,7 @@ test.describe('what an input keeps on a phone', () => {
     } finally { arrive(); await f.closeRouted(page); }
   });
 
-  test('words this browser cannot save for the new question stay where they are', async ({ page }) => {
+  if (touch) test('words this browser cannot save for the new question stay where they are', async ({ page }) => {
     const { f, ask, question } = await asked(page);
     try {
       await open(page, 'Alpha plan');
@@ -335,7 +335,7 @@ test.describe('what an input keeps on a phone', () => {
     } finally { await f.close(); }
   });
 
-  test('a saved answer this browser cannot read leaves the conversation open to write in', async ({ page }) => {
+  if (touch) test('a saved answer this browser cannot read leaves the conversation open to write in', async ({ page }) => {
     const { f, question, said } = await asked(page);
     try {
       await page.evaluate(id => localStorage.setItem(`ac.answer.images.commander.${id}`, '{'), question);
@@ -386,19 +386,20 @@ test.describe('what an input keeps on a phone', () => {
     } finally { await f.close(); }
   });
 
-  for (const act of ['a touch', 'Write']) test(`an older draft that returns after an answer waits for ${act} before it can be sent`, async ({ page }) => {
+  for (const act of touch ? ['a touch', 'Write'] : ['a touch']) test(`an older draft that returns after an answer waits for ${act} before it can be sent`, async ({ page }) => {
     const { f, said } = await asked(page);
+    const at = (x: number, y: number) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
     try {
       await open(page, 'Alpha plan');
       await message(page).fill('Old and unfinished');
       await toAnswer(page);
       await answer(page).fill('Yes');
       const place = (await control(page, 'Send answer ↗').boundingBox())!, x = place.x + place.width / 2, y = place.y + place.height / 2;
-      await page.touchscreen.tap(x, y);
+      await at(x, y);
       await expect(message(page)).toHaveValue('Old and unfinished');
       await expect(pane(page).getByText('Messages still waiting were not sent.')).toBeVisible();
       await page.waitForTimeout(1500);
-      await page.touchscreen.tap(x, y);
+      await at(x, y);
       await expect(pane(page).locator('button.send')).toBeDisabled();
       await page.waitForTimeout(1000);
       expect(await said()).toEqual(['Alpha plan', 'Yes']);
@@ -409,7 +410,7 @@ test.describe('what an input keeps on a phone', () => {
     } finally { await f.close(); }
   });
 
-  test('an answer that leaves nothing waiting holds nothing back later', async ({ page }) => {
+  if (touch) test('an answer that leaves nothing waiting holds nothing back later', async ({ page }) => {
     const { f, said } = await asked(page);
     try {
       const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Beta plan', session: 'fixture-codex' })).result.thread as string;

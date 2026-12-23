@@ -96,7 +96,11 @@ for (const viewport of sizes) {
   test(`search reads the rest of a conversation held in part at ${viewport.width}`, async ({ page }, info) => {
     const f = new Fixture();
     try {
-      const { search, matches } = await heldInPart(f, page, viewport);
+      const { talk, search, matches } = await heldInPart(f, page, viewport);
+      if (viewport.width >= 900) {
+        await f.zoom(page);
+        await expect(page.locator(`article[data-thread="${talk}"]`)).toContainText('7 ↗');
+      }
       let release = () => {};
       const gate = new Promise<void>(done => { release = done; });
       let whole = 0;
