@@ -1,17 +1,26 @@
 #[derive(Debug)]
 pub(crate) struct StartFailure {
     pub message: String,
+    pub every_task: bool,
 }
 
 impl StartFailure {
     pub(super) fn pre(message: String) -> Self {
-        Self { message }
+        Self {
+            message,
+            every_task: false,
+        }
+    }
+
+    pub(super) fn every_task<E: std::fmt::Display>(error: E) -> Self {
+        Self {
+            message: error.to_string(),
+            every_task: true,
+        }
     }
 
     pub(super) fn held<E: std::fmt::Display>(error: E) -> Self {
-        Self {
-            message: error.to_string(),
-        }
+        Self::pre(error.to_string())
     }
 }
 

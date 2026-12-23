@@ -371,7 +371,7 @@ pub fn check(
                 continue;
             };
             let message = format!(
-                "{} {} comment lines that no changed file held before, the first being `{first}`; state it in a name, the contract beside the code or a test, as docs/adr/Issue Admission and Structure.md says. A comment moves with its code only when its text is unchanged, and only the tool directives listed there are left unread.",
+                "{} {} comment lines that no changed file held before, the first being `{first}`; state it in a name, the contract beside the code or a test, as docs/adr/Issue Admission and Structure.md says. A comment moves with its code only when its text is unchanged, and only the tool directives listed in the document contract, crates/ac-cli/src/docs/Document Contract.md, are left unread.",
                 new.len(),
                 KINDS[kind]
             );

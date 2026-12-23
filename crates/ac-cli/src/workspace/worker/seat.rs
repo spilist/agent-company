@@ -1,9 +1,5 @@
 use super::{
-    Result, client, generated, resume,
-    seat_backoff::{delay, seat_backoff_set},
-    seat_idle, seat_settings,
-    seat_skip::apply_skip,
-    start,
+    Result, client, generated, resume, seat_idle, seat_settings, seat_skip::apply_skip, start,
 };
 use crate::{slots, storage, workspace::lifecycle};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -240,7 +236,8 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
             out.push(id.to_owned());
         }
     }
-    super::seat_policy::sort_tasks(&mut out, tasks);
+    let order = view["order"].as_array().map_or(&[][..], Vec::as_slice);
+    out.sort_by_key(|id| order.iter().position(|o| o == id).unwrap_or(usize::MAX));
     out
 }
 pub(super) fn landing_full(db: &Connection) -> Result<bool> {
@@ -348,7 +345,6 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     super::usage::periodic(store);
-    let policy = super::machines::pull::policy(store)?;
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     // Even the most favorable board cannot start a worker without a slot.
     if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
@@ -370,12 +366,18 @@ fn tick(
         set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
+    let ledger = resume::attempts_db(store)?;
+    if let Some((_, reason)) = resume::waiting(&ledger, resume::EVERY_TASK)? {
+        seat_idle::authenticate_main(store, &key, &main)?;
+        *checked = Some(seat_settings.version);
+        set_failure(store, &reason);
+        return Ok(Some(Duration::from_secs(2)));
+    }
     let view = client::json_call(endpoint, &key, STATE, None)
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;
     super::seat_policy::retain_local(&view, &mut list);
-    list.retain(|id| !policy.tasks.contains_key(id));
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
         let why = seat_idle::board_reason(&view, landing);
@@ -397,13 +399,9 @@ fn tick(
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
         let basis = super::seat_policy::attempt_basis(task).to_owned();
-        let wait = resume::attempts_db(store)
-            .and_then(|db| {
-                let pending = resume::pending_in(&db, task_id, &basis, TRIGGER)?;
-                delay(&db, task_id, &basis, pending)
-            })
+        let wait = resume::waiting(&ledger, [task_id, &basis, TRIGGER])
             .map_err(|error| fail(store, "check backoff", error))?;
-        if let Some(reason) = wait {
+        if let Some((_, reason)) = wait {
             reasons.push(reason);
             continue;
         }
@@ -442,17 +440,19 @@ fn tick(
             }
             Err(error) => {
                 if resume::held()?.iter().all(|(owner, _)| owner != &name) {
-                    resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
-                    seat_backoff_set(store, task_id, &basis, &error.to_string());
+                    resume::failed_before_window(store, [task_id, &basis, TRIGGER], &name, &error)?;
                 }
                 problems.push(format!("{task_id}: {error}"));
-                set_failure(store, &format!("start_failed: {task_id}: {error}"));
-                break;
+                if error.every_task {
+                    break;
+                }
             }
         }
     }
     if !problems.is_empty() {
-        return Err(format!("Seat loop needs attention: {}", problems.join("; ")).into());
+        let problems = problems.join("; ");
+        set_failure(store, &format!("start_failed: {problems}"));
+        return Err(format!("Seat loop needs attention: {problems}").into());
     }
     if reasons.is_empty() {
         set_reason(store, "already_held");

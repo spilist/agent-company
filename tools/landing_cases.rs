@@ -58,7 +58,7 @@ pub fn run(kind: &str, dir: &Path) {
         ("1".repeat(40), "3".repeat(40))
     };
     let opened = json!({
-        "exists":true, "conflict":false, "head":head, "base":base,
+        "mode":"sha", "review":"pass", "main_ci":"success", "exists":true, "conflict":false, "head":head, "base":base,
         "tested_head":head, "tested_base":base, "tested_merge":merged, "ci":"success"
     });
     let path = dir.join(match kind {
@@ -66,13 +66,12 @@ pub fn run(kind: &str, dir: &Path) {
             assert!(matches!(task, "ws-request-task" | "ws-next-task"));
             task
         }
-        "case-queue" | "case-lost" => "queue-state",
         _ => "landing-state",
     });
     let mut state = if path.exists() {
         serde_json::from_slice(&fs::read(&path).unwrap()).unwrap()
     } else {
-        json!({"exists":false,"conflict":false})
+        json!({"mode":"sha","exists":false,"conflict":false})
     };
     match kind {
         "case-stale" => {
@@ -92,10 +91,6 @@ pub fn run(kind: &str, dir: &Path) {
             state = opened.clone();
             state["ci"] = json!("pending");
         }
-        "case-queue" | "case-lost" => {
-            state["mode"] = json!("queue");
-            state["queue_policy_verified"] = json!(true);
-        }
         "case-install" | "case-managed" | "case-parallel" | "case-unit" => {}
         _ => panic!("unknown landing case {kind}"),
     }
@@ -104,23 +99,8 @@ pub fn run(kind: &str, dir: &Path) {
             println!("{state}");
             return;
         }
-        "open" if state["mode"] == "queue" => {
-            state["exists"] = json!(true);
-            state["head"] = json!(head);
-            state["queue_state"] = json!("unqueued");
-        }
         "open" => state = opened,
         "rerun" if kind == "case-unit" => write!(super::append(&dir.join("reruns")), "1").unwrap(),
-        "enqueue" => {
-            assert_eq!(r["expected_head"], head);
-            write!(super::append(&dir.join("queue-count")), "1").unwrap();
-            if kind == "case-lost" {
-                std::process::exit(1);
-            }
-            state["queue_state"] = json!("merged");
-            state["merged_commit"] = json!(merged);
-            state["merged_commit_checks_verified"] = json!(true);
-        }
         "merge" => {
             if kind == "case-unit" && dir.join("move-base").exists() {
                 state["base"] = json!("4".repeat(40));

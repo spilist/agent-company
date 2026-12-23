@@ -166,8 +166,8 @@ test.describe(name, () => {
       await nextPoll(page);
       await open(page, 'Alpha plan');
       const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
-      await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
-      await expect(pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Seen by Codex worker');
+      await expect(pane(page).getByRole('article', { name: 'Message from Codex worker', exact: true }).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       const amends: unknown[] = [];
       page.on('request', request => { if (request.url().endsWith('/api/commands')) amends.push(request.postDataJSON()); });
       await own.getByRole('button', { name: 'Edit', exact: true }).click();

@@ -156,17 +156,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "retros",
         5,
         state.clone(),
-        "write daily retros and watch linked issue comments",
-        move |store| {
-            let retro = super::retro::tick(store)?;
-            let watch = super::issue_watch::tick(store)?;
-            Ok(match (retro, watch) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            })
-        },
+        "write daily retros",
+        super::retro::tick,
     );
     let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
     let login_page = (!terminals.is_empty()).then_some(terminals);
@@ -250,7 +241,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/hook-claims", post(hook_claim))
         .route("/hook-replies", post(hook_replies))
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
-        .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
         .route("/evidence/{id}/table", get(super::evidence::table))
         .route(
@@ -326,6 +316,17 @@ async fn authenticate(
             StatusCode::FORBIDDEN,
             "The browser origin must match the configured workspace origin.",
         );
+    }
+    match super::authority::shut(&app.root, &actor) {
+        Ok(false) => {}
+        Ok(true) => return refused(StatusCode::FORBIDDEN, super::authority::SHUT),
+        Err(error) => {
+            eprintln!("workspace session authority unread: {error}");
+            return refused(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "What this session may read could not be checked; try again.",
+            );
+        }
     }
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
@@ -419,26 +420,6 @@ async fn question_context(
         Ok(json!({"basis":basis, "id":id, "state":state}))
     })
     .await
-}
-
-async fn source_observation(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || {
-        if actor.0 != "commander" { return Err("Only the authenticated commander can read source attestations".into()); }
-        crate::journal::store::validate_key(&id)?;
-        let db = storage::read_database(&app.root.join("journal.sqlite3"))?;
-        db.query_row("SELECT session,event,snapshot,content_digest,kind,actor,CASE WHEN octet_length(evidence)<=262144 THEN evidence END,recorded_at FROM workspace_source_observations WHERE id=?1", [&id], |r| {
-            let evidence: Option<String> = r.get(6)?;
-            Ok((r.get::<_, String>(0)?,r.get::<_, String>(1)?,r.get::<_, String>(2)?,r.get::<_, String>(3)?,r.get::<_, String>(4)?,r.get::<_, String>(5)?,evidence,r.get::<_, String>(7)?))
-        }).map_err(Into::into).and_then(|(session,event,snapshot,content_digest,kind,actor,evidence,recorded_at)| Ok(json!({
-            "id":id,"source":{"session":session,"event":event,"snapshot":snapshot},"content_digest":content_digest,
-            "kind":kind,"actor":actor,"evidence":serde_json::from_str::<Value>(&evidence.ok_or("Attestation evidence exceeds read limit")?)?,"recorded_at":recorded_at,
-            "selection":"unknown","authority_effect":"none; source enforcement is not enabled"
-        })))
-    }).await
 }
 
 pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {

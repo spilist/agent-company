@@ -374,17 +374,6 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(survey.overloaded(1_010_000));
     assert!(survey.machine.is_some());
-    assert_eq!(survey.linux(), None);
-    let mac: Survey =
-        serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
-        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","os":"macos"}}))
-        .unwrap();
-    assert_eq!(mac.linux(), Some(false));
-    let linux: Survey =
-        serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
-        "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","os":"linux"}}))
-        .unwrap();
-    assert_eq!(linux.linux(), Some(true));
 }
 
 #[test]
@@ -470,7 +459,7 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
     host::note(root, "peer", "request", None, None);
     assert_eq!(read(now()), Some("peer refused · HTTP 403"));
     assert_eq!(read(now() + 121_000), None);
-    let reason = rules::peer_idle(true, false, true, false, false, true, false);
+    let reason = rules::peer_idle(true, false, true, false, true);
     host::note(
         root,
         "peer",

@@ -21,7 +21,6 @@ mod evidence;
 mod generated;
 mod idle_offer;
 mod images;
-mod issue_watch;
 mod landing;
 mod lifecycle;
 mod links;
@@ -31,7 +30,6 @@ mod next_work;
 mod officer;
 mod operations;
 mod owed;
-mod partition;
 mod perf;
 mod promise_generated;
 mod promise_outcomes;
@@ -119,7 +117,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
-       ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID | --about issue:https://github.com/OWNER/REPO/issues/NUMBER] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
+       ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace rule-evidence BASE REPORT_COMMIT
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE [--omit SECTIONS]
@@ -136,9 +134,6 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace look --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
-       ac workspace source-inventory STORE [grants|commissions:ROWID]
-       ac workspace source-digest STORE SESSION EVENT SNAPSHOT
-       ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
        ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
@@ -151,7 +146,7 @@ reply --to answers one peer request by its comment and latest digest from owed_r
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
---about links the decision to a published wiki revision, a conversation or a linked ordinary GitHub issue; an issue question records that issue and the controller watches its new or edited comments while the question is current.
+--about links the decision to a published wiki revision or a conversation.
 --grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox and can record a clear choice with recognize_answer (thread, question, current thread basis, comment, digest, choice, list later commander comment IDs in reviewed, include rationale for interpretation or follow-ups). To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 upload-image stores one PNG, JPEG, GIF or WebP (up to 8 MiB) and prints JSON with its SHA-256 id. Pass it in images on a separate comment. Upload alone leaves the conversation and open question unchanged.
@@ -176,10 +171,7 @@ admin-apply is trusted local administration with key, actor and command.
 It refuses while the controller or another administrative writer owns the store.
 Administration is not authenticated delegated workflow evidence.
 admin-show is a read-only local snapshot.
-source-inventory pages local grant and commission source references for migration preflight.
-Its observations do not establish human origin, current authority or a complete concurrent scan.
-source-digest validates a preserved event and computes the attestation content digest.
-source-observation retrieves a retained attestation for the authenticated commander.
+
 
 waits reads the current waiting and uncertain reports in one show snapshot, independently of notice delivery.
 inbox filters the shared snapshot to a registered session's assignments.
@@ -387,21 +379,6 @@ pub fn run(args: &[String]) -> Result<()> {
             &serde_json::from_slice(&fs::read(file)?)?,
         )?)?,
         ["admin-show", root] => print(&serde_json::to_value(show(Path::new(root), None, None)?)?)?,
-        ["source-inventory", root, tail @ ..] if tail.len() <= 1 => print(
-            &source_inventory::read(Path::new(root), tail.first().copied())?,
-        )?,
-        ["source-digest", root, session, event, snapshot] => print(
-            &source_inventory::source_digest(Path::new(root), session, event, snapshot)?,
-        )?,
-        ["source-observation", endpoint, credential, id] => {
-            crate::journal::store::validate_key(id)?;
-            print(&client::call(
-                endpoint,
-                Path::new(credential),
-                &format!("source-observations/{id}"),
-                None,
-            )?)?
-        }
         ["reach", endpoint, credential, host @ ..] if host.len() <= 1 => {
             let route = match host.first() {
                 Some(host) => {

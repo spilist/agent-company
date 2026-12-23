@@ -7,7 +7,7 @@ import type { GoalOutcome } from './outcome.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
-export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
+export interface Session { id: string; engine: string; provider_session: string; label: string; name?: string; registered_at: string }
 export interface ImageRef { id: string; mime: string; size: number; client_release?: string }
 export type OutcomeLabel = 'Answered' | 'Work' | 'Declined' | 'Resolved' | 'No outcome yet';
 export function outcomeLabel(kind: string): OutcomeLabel {
@@ -34,7 +34,7 @@ export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { ki
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
 export interface Thread { done?: boolean; fold_revision?: number; opened_by_commander?: boolean; latest_sequence?: number; finished?: boolean; commander_share?: boolean; id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
-export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish';
+export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish' | 'stand_in';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
 export interface Frame { id: string; thread: string; actor: string; basis: KnowledgeBasis; title: string; summary: string; next: string; attention: 'owner' | 'main' | 'commander' | 'none'; links: Target[]; evidence: { reference: string; observation: string }[]; recorded_at: string }
@@ -74,8 +74,6 @@ export interface TerminalStatement { session: string; event: string; recorded_at
 export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
 export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
 export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
-export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
-export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
 export interface Stats {
@@ -150,7 +148,6 @@ export interface Workspace {
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
   terminal?: TerminalSpeech;
-  message_partitions?: Partition[];
   drafts?: Draft[];
   delivery: { prior_main?: Record<string, { session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[]; due_at?: string }[] };
   conditions?: Condition[];
@@ -170,7 +167,7 @@ export interface Listing {
   owed_replies?: OwedReply[];
   actor: string; overlord?: string | null;
   home?: Home;
-  sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
+  sessions: Pick<Session, 'id' | 'label' | 'name'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
   goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome' | 'work_key'> & { pulse?: Pulse })[];
@@ -310,11 +307,6 @@ export function cachedRead(url: (id: string) => string, token: () => string, fai
   };
 }
 export const narrow = () => !matchMedia('(min-width: 900px)').matches;
-/** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
-export function composing(actor: string) {
-  try { return Object.keys(localStorage).some(key => actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`)); }
-  catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
-}
 
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at?: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; action?: string; blocked?: boolean; observed_at: string }
@@ -323,7 +315,7 @@ export interface Submission { key: string; command: Record<string, unknown> }
 /** Written text its author has not sent, kept by the workspace for that author alone; posting `command` under `id` sends it. */
 export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[]; report?: string }; written_at: string; revised_at: string }
 /** The conversation or board a draft was written in. */
-export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}${command.report ? `.report.${command.report}` : ''}` : `board.${targetKey(command.target!)}`;
+export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}` : `board.${targetKey(command.target!)}`;
 export interface Departing extends Submission { saving?: boolean }
 export interface Outgoing { id: string; command: Draft['command']; label: string }
 /** Project only outstanding conversation comments. The request key becomes the recorded comment ID. */
@@ -347,8 +339,8 @@ export function outgoingComments(data: Workspace, saved: Submission[], departing
 /** What a key press in a text input asks for. */
 export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.metaKey || e.ctrlKey, e.shiftKey, e.isComposing || e.keyCode === 229);
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
-export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
-export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null }
+export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; held(key: string): boolean; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
+export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; draft?: Sent }
 /** Draft requests and receipt storage are scoped to the identity that started them. */
 export function draftStore(endpoint: string, token: () => string, connection: () => number, changed: () => void,
   warn: (message: string) => void, fail: (message: string, reread: boolean) => void) {
@@ -409,10 +401,11 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (label) return label;
   const target = thread.target;
   if (target.kind === 'task' || target.kind === 'mission') return parentTitle(data, target);
-  if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
+  if (target.kind === 'session') return actorName(data, target.id);
   return target.kind === 'main' ? 'Main role' : target.id;
 }
-export type Submit = (command: Record<string, unknown>, key?: string) => Promise<boolean>;
+export type Sent = { key: string; body: string; images: ImageRef[] };
+export type Submit = (command: Record<string, unknown>, key?: string, draft?: Sent) => Promise<boolean>;
 export interface Critique { required: number; reason: string; exception: string | null }
 export interface Disposition { finding: string; decision: string; reason: string; resolution: { reference: string; observation: string }[] }
 export interface DispositionRecord { id: string; actor: string; recorded_at: string; dispositions: Disposition[] }
@@ -453,7 +446,11 @@ export function reviewLine(data: Workspace, report: { id: string; commit: string
   return `Review: pass · ${found.receipt}`;
 }
 export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames'][number] | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
-export function actorName(data: Listing, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
+export function actorName(data: Pick<Listing, 'sessions'>, actor: string | null): string { const session = data.sessions.find(s => s.id === actor); return actor === 'commander' ? 'You' : session?.name ?? session?.label ?? actor ?? 'No owner'; }
+export function holderName(data: Pick<Listing, 'sessions'>, turn: { who: string | null; main: boolean; former: boolean }): string {
+  const name = actorName(data, turn.who);
+  return turn.main ? 'main' : turn.former && name !== 'former main' ? `${name} (former main)` : name;
+}
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';
   if (target.kind === 'mission') return data.goals.find(g => g.mission === target.id)?.title ?? target.id;

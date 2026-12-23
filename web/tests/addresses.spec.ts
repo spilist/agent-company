@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page, type Response } from '@playwright/test';
+import { stood } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a board and a conversation each have an address that survives reload, another device, back and a stale board', async ({ browser }) => {
@@ -193,7 +194,7 @@ for (const [way, line] of [['Home', 'offline'], ['Back', 'held'], ['Home', 'olde
     await expect(asked).toBeVisible();
     if (line === 'unread') await hold();
     const saved = page.waitForResponse('**/api/commands');
-    await asked.getByRole('button', { name: 'Friday', exact: true }).tap();
+    await (await stood(asked.getByRole('button', { name: 'Friday', exact: true }))).tap();
     expect((await saved).ok()).toBe(true);
     if (line !== 'unread') {
       await expect(asked).toContainText('this question is closed');

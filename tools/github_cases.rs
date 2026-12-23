@@ -30,104 +30,9 @@ fn issue(dir: &Path, method: &str) {
     println!("{}", fs::read_to_string(path).unwrap());
 }
 
-fn issue_watch(dir: &Path, args: &[&str]) {
-    let state: Value =
-        serde_json::from_slice(&fs::read(dir.join("issue-watch.json")).unwrap()).unwrap();
-    let method = flag(args, "--method");
-    let path = args
-        .iter()
-        .find(|arg| arg.starts_with("repos/"))
-        .map(|arg| (*arg).to_owned())
-        .unwrap_or_default();
-    writeln!(
-        super::append(&dir.join("issue-watch-calls")),
-        "{method} {path}"
-    )
-    .unwrap();
-    if let Some(fail) = state["fail"].as_str().filter(|value| !value.is_empty()) {
-        eprintln!("GitHub {fail}");
-        exit(1);
-    }
-    if method != "GET" {
-        exit(1);
-    }
-    let Some((prefix, rest)) = path.split_once("/issues/") else {
-        exit(1);
-    };
-    let repository = prefix.strip_prefix("repos/").unwrap();
-    let (number, page) = match rest.split_once('/') {
-        Some((number, query)) => {
-            let Some(page) = query.strip_prefix("comments?per_page=100&page=") else {
-                exit(1);
-            };
-            let Ok(page) = page.parse::<usize>() else {
-                exit(1);
-            };
-            if page == 0 {
-                exit(1);
-            }
-            (number, Some(page))
-        }
-        None => (rest, None),
-    };
-    let issue = &state["issues"][&format!("{repository}#{number}")];
-    if issue.is_null() {
-        eprintln!("GitHub HTTP 404: Not Found");
-        exit(1);
-    }
-    if let Some(page) = page {
-        if let Some(fail) = state["fail_comments"]
-            .as_str()
-            .filter(|value| !value.is_empty())
-        {
-            eprintln!("GitHub {fail}");
-            exit(1);
-        }
-        let items = issue["comments"].as_array().unwrap_or_else(|| exit(1));
-        let start = (page - 1) * 100;
-        let page_items = items
-            .iter()
-            .skip(start)
-            .take(100)
-            .map(|item| match projection(args) {
-                None => item.clone(),
-                Some("map({id, body, updated_at, html_url, user: {login: .user.login}})") => {
-                    json!({
-                        "id": item["id"],
-                        "body": item["body"],
-                        "updated_at": item["updated_at"],
-                        "html_url": item["html_url"],
-                        "user": {"login": item["user"]["login"]},
-                    })
-                }
-                Some(other) => panic!("unexpected comment projection {other}"),
-            });
-        println!("{}", Value::Array(page_items.collect()));
-    } else {
-        let mut out = serde_json::Map::new();
-        out.insert("number".into(), json!(number.parse::<u64>().unwrap()));
-        out.insert("state".into(), issue["state"].clone());
-        out.insert("closed_at".into(), issue["closed_at"].clone());
-        if issue["pull_request"].as_bool() == Some(true) {
-            out.insert("pull_request".into(), json!({}));
-        }
-        match projection(args) {
-            None => {
-                out.insert("body".into(), issue["body"].clone());
-            }
-            Some(
-                "{number, state, closed_at} + (if .pull_request then {pull_request} else {} end)",
-            ) => (),
-            Some(other) => panic!("unexpected issue projection {other}"),
-        }
-        println!("{}", Value::Object(out));
-    }
-}
-
 pub fn run(kind: &str, dir: &Path, args: &[&str]) {
     match kind {
         "github-issues" => return issue(dir, flag(args, "--method")),
-        "github-issue-watch" => return issue_watch(dir, args),
         "github-git" if args.starts_with(&["remote", "get-url"]) => {
             return println!("https://github.com/owner/repo.git");
         }
@@ -385,11 +290,6 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         _ => panic!("unexpected gh arguments {args:?}"),
     };
     println!("{result}");
-}
-
-fn projection<'a>(args: &[&'a str]) -> Option<&'a str> {
-    let at = args.iter().position(|arg| *arg == "--jq")?;
-    Some(args[at + 1])
 }
 
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {

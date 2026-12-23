@@ -71,15 +71,11 @@ pub fn run(args: &[String]) -> Result<()> {
         ["land", endpoint, key, task, pr, mode, options @ ..] => {
             landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode, options)?
         }
-        ["offer", provider, capabilities @ ..] => machines::pull::offer(provider, capabilities)?,
         ["pull", store, endpoint, key, "--host", host] => {
             machines::host::serve(Path::new(store), endpoint, Path::new(key), host)?
         }
         ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
             machines::peer::tick(Path::new(store), endpoint, target, command)?
-        }
-        ["pull", store, endpoint, key, session] => {
-            machines::pull::pull(Path::new(store), endpoint, Path::new(key), session)?
         }
         ["survey"] => serde_json::to_value(machines::reported(&base()?)?)?,
         ["merged"] => landing::manual::merged()?,

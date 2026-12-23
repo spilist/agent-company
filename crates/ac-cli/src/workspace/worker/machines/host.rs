@@ -1,7 +1,7 @@
 //! A peer with no session asks the controller, through one command bound to its host, to reserve
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
-use super::{Result, Survey, history, pull::input, rules, seat};
+use super::{Result, Survey, history, rules, seat};
 use crate::{
     storage,
     workspace::{
@@ -452,4 +452,30 @@ fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> 
         } => controller.trust(&name, &agent, &request),
         Request::Finish { name, gone } => controller.finish(&name, gone),
     }
+}
+
+/// A peer the controller's current Overlord roster lists as another machine.
+pub(super) fn on_roster(view: &Value, host: &str) -> Result<()> {
+    let machines = &view["seat"]["machines"];
+    if host.trim().is_empty()
+        || machines[0]["fresh"] != true
+        || !named(machines, "host", &json!(host)).is_some_and(|m| m["local"] == false)
+    {
+        return Err("Peer absent from the current controller roster".into());
+    }
+    Ok(())
+}
+
+/// Reads one JSON request of at most one MiB from standard input.
+fn input<T: serde::de::DeserializeOwned>() -> Result<T> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Err("Peer request exceeds one MiB".into());
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }

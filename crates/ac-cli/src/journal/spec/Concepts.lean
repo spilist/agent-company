@@ -174,7 +174,7 @@ def concepts : List Concept := [
       ⟨"install", "Install waits for the decisions the change needs."⟩]
     principle := "A report names its head; CI tests the merge of that head and the base; the merge counts only when it is the tested merge; installation waits for any required decision."
     evidence := [.lean ``AcLanding.headMatches, .lean ``AcLanding.currentTest,
-      .lean ``AcLanding.mergeProven, .lean ``AcLanding.installClear,
+      .lean ``AcLanding.installClear,
       .design "docs/Landing.md"] },
   { id := "wake", name := "Cron wake", alias := "wake, cron, seat", vocabulary := none,
     purpose := "Advance the team without a controller assigning work: a timer checks for work."

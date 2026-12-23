@@ -1,5 +1,7 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, client, generated, holdings, pass, resume_unreachable, start, sweep};
+use super::{
+    Result, StartFailure, client, generated, holdings, pass, resume_unreachable, start, sweep,
+};
 use crate::{journal::prerequisites, slots, storage, workspace::delivery::overlord};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -95,7 +97,7 @@ pub(crate) fn repair_key(task: &str, report: &str) -> String {
 pub(super) fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS retry_after(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,failures INTEGER NOT NULL) STRICT;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT; DROP TABLE IF EXISTS retry_after;")?;
     Ok(db)
 }
 
@@ -127,25 +129,26 @@ pub(super) fn next_attempt(
     Ok(Some((last, if same { count + 1 } else { 1 })))
 }
 
-pub(crate) fn pending_deadline(
-    store: &Path,
-    task: &str,
-    report: &str,
-    trigger: &str,
-) -> Result<Option<i64>> {
-    pending_in(&attempts_db(store)?, task, report, trigger)
-}
+pub(super) const EVERY_TASK: [&str; 3] = ["every task", "", "machine"];
+const RETRY_SECONDS: i64 = 30;
 
-pub(super) fn pending_in(
+pub(super) fn waiting(
     db: &rusqlite::Connection,
-    task: &str,
-    report: &str,
-    trigger: &str,
-) -> Result<Option<i64>> {
-    let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+    start: [&str; 3],
+) -> Result<Option<(i64, String)>> {
+    if !db.table_exists(None, "start_waits")? {
+        return Ok(None);
+    }
+    let row: Option<(i64, i64, String)> = db.query_row("SELECT deadline,unixepoch('now'),cause FROM start_waits WHERE task=?1 AND report=?2 AND trigger=?3", start, |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
     match row {
-        Some((deadline, now)) if !generated::retry_due(now.try_into()?, deadline.try_into()?) => {
-            Ok(Some(deadline))
+        Some((deadline, now, cause))
+            if !generated::retry_due(now.try_into()?, deadline.try_into()?) =>
+        {
+            let until = until_text(deadline);
+            Ok(Some((
+                deadline,
+                format!("backoff until {until} UTC · {} after: {cause}", start[0]),
+            )))
         }
         _ => Ok(None),
     }
@@ -164,29 +167,22 @@ pub(crate) fn until_text(deadline: i64) -> String {
 /// backoff atomically with that refund; the monotonically increasing name is never reused.
 pub(crate) fn failed_before_window(
     store: &Path,
-    task: &str,
-    report: &str,
-    trigger: &str,
+    start: [&str; 3],
     name: &str,
+    error: &StartFailure,
 ) -> Result<()> {
     let mut db = attempts_db(store)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let suffix = name
-        .strip_prefix(&prefix(task))
+        .strip_prefix(&prefix(start[0]))
         .ok_or("Invalid attempt name")?;
-    if tx.execute("UPDATE attempts SET count=count-1 WHERE task=?1 AND report=?2 AND trigger=?3 AND last=?4 AND count>0", params![task,report,trigger,suffix])? != 1 {
+    if tx.execute("UPDATE attempts SET count=count-1 WHERE task=?1 AND report=?2 AND trigger=?3 AND last=?4 AND count>0", params![start[0],start[1],start[2],suffix])? != 1 {
         return Err("Restart reservation changed before failure was recorded".into());
     }
-    let old: Option<i64> = tx
-        .query_row(
-            "SELECT failures FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3",
-            params![task, report, trigger],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let failures = u64::try_from(old.unwrap_or(0))?.saturating_add(1).min(2);
-    let delay = i64::try_from(generated::retry_delay(failures))?;
-    tx.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,?2,?3,unixepoch('now')+?4,?5) ON CONFLICT(task) DO UPDATE SET report=excluded.report,trigger=excluded.trigger,deadline=excluded.deadline,failures=excluded.failures", params![task,report,trigger,delay,i64::try_from(failures)?])?;
+    let [task, report, trigger] = if error.every_task { EVERY_TASK } else { start };
+    let line = error.message.lines().next().unwrap_or_default();
+    let cause: String = line.chars().take(200).collect();
+    tx.execute("INSERT OR REPLACE INTO start_waits(task,report,trigger,deadline,cause) VALUES(?1,?2,?3,unixepoch('now')+?4,?5)", params![task,report,trigger,RETRY_SECONDS,cause])?;
     tx.commit()?;
     Ok(())
 }
@@ -301,16 +297,12 @@ pub(super) fn tick_under(
     let allow_starts = !overloaded();
     if allow_starts {
         let active = held_all(store)?;
-        let policy = super::machines::pull::policy(store)?;
         let decoded = prerequisites::decoded(tasks);
+        let ledger = attempts_db(store)?;
         for task in tasks {
             let Some(id) = task["id"].as_str() else {
                 continue;
             };
-            if policy.tasks.contains_key(id) {
-                rest = TICK;
-                continue;
-            }
             let Some(work) = asked(&db, task, &decoded, &main)? else {
                 continue;
             };
@@ -352,7 +344,10 @@ pub(super) fn tick_under(
                     ..
                 } = work;
                 let trigger = work.trigger.as_str();
-                if let Some(deadline) = pending_deadline(store, id, report, trigger)? {
+                let wait = waiting(&ledger, EVERY_TASK)?;
+                let wait =
+                    wait.map_or_else(|| waiting(&ledger, [id, report, trigger]), |w| Ok(Some(w)))?;
+                if let Some((deadline, _)) = wait {
                     rest = rest.min(until(deadline));
                     continue;
                 }
@@ -382,7 +377,7 @@ pub(super) fn tick_under(
                     Ok(_) => break,
                     Err(error) => {
                         if held()?.iter().all(|(owner, _)| owner != &name) {
-                            failed_before_window(store, id, report, trigger, &name)?;
+                            failed_before_window(store, [id, report, trigger], &name, &error)?;
                         }
                         problems.push(format!("{id}: {error}"));
                     }
@@ -393,9 +388,6 @@ pub(super) fn tick_under(
         rest = TICK;
         if let Err(error) = held_all(store) {
             problems.push(format!("held workers: {error}"));
-        }
-        if let Err(error) = super::machines::pull::policy(store) {
-            problems.push(format!("worker-pull policy: {error}"));
         }
     }
     if !problems.is_empty() {
@@ -449,25 +441,34 @@ mod tests {
             .unwrap();
         assert_eq!(name, format!("{prefix}12"));
         let db = attempts_db(dir.path()).unwrap();
-        // Extend only a future deadline, using the insert's own SQLite clock.
-        db.execute_batch(
-            "CREATE TRIGGER extend_wait AFTER INSERT ON retry_after
-             WHEN NEW.deadline > unixepoch('now') BEGIN
-               UPDATE retry_after SET deadline=deadline+3600 WHERE task=NEW.task;
-             END;",
-        )
-        .unwrap();
-        failed_before_window(dir.path(), task, "report", "new-message", &name).unwrap();
-        let pending = |trigger| pending_deadline(dir.path(), task, "report", trigger).unwrap();
-        assert_eq!(pending("message"), None);
-        let deadline: i64 = db
-            .query_row(
-                "SELECT deadline FROM retry_after WHERE task=?1",
-                [task],
-                |row| row.get(0),
-            )
+        let wait = |start| waiting(&db, start).unwrap().map(|(_, reason)| reason);
+        let start = [task, "report", "new-message"];
+        let own = StartFailure::pre("Slot 1 could not be prepared\nSlot 2".into());
+        failed_before_window(dir.path(), start, &name, &own).unwrap();
+        let reason = wait(start).unwrap();
+        assert!(
+            reason.ends_with(" · sample-task after: Slot 1 could not be prepared"),
+            "{reason}"
+        );
+        let others = [
+            [task, "report", "message"],
+            [task, "new-report", "new-message"],
+            ["other", "", "seat"],
+            EVERY_TASK,
+        ];
+        assert_eq!(
+            others.map(wait),
+            [None, None, None, None],
+            "only that start waits"
+        );
+
+        let start = ["other", "", "seat"];
+        let name = reserve(dir.path(), "other", "", "seat", 1, &sessions)
+            .unwrap()
             .unwrap();
-        assert_eq!(pending("new-message"), Some(deadline));
+        let shared = StartFailure::every_task("No CLI");
+        failed_before_window(dir.path(), start, &name, &shared).unwrap();
+        assert_eq!((wait(start), wait(EVERY_TASK).is_some()), (None, true));
         assert_eq!(until_text(0), "1970-01-01 00:00:00");
     }
 }

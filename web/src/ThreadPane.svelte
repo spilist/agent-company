@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onDestroy, onMount, setContext, tick, untrack, type Snippet } from 'svelte';
   import { followConversation } from './reading.ts';
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
@@ -10,6 +10,7 @@
   import TargetLinks from './TargetLinks.svelte';
   import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
+  import { AnswerTarget } from './answer-target.svelte.ts';
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
@@ -22,6 +23,25 @@
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
+  let mode = $state('conversation');
+  const held = untrack(() => thread.id);
+  const target = setContext(AnswerTarget, new AnswerTarget(() => ({ data, thread: held, send, outbox, pending }), untrack(() => reading?.id)));
+  onDestroy(() => void tick().then(() => target.leave()));
+  const coarse = () => matchMedia('(pointer: coarse)').matches;
+  let shownFor = untrack(() => reading);
+  $effect(() => {
+    const at = reading;
+    if (at === shownFor) return;
+    shownFor = at;
+    untrack(() => { if (at && at.id === target.open?.id) void target.aim(at.id); });
+  });
+  let unconfirmed = '';
+  $effect(() => {
+    const { committed = false, input } = pending ?? {};
+    if (committed && input && unconfirmed === input.key) untrack(() => void target.finish(input.command));
+    if (committed || !input) untrack(() => target.settled());
+    unconfirmed = input && !committed && !outbox.items.some(item => item.id === input.key) ? input.key : '';
+  });
   const references = $derived(readerLinks(data, root));
   const repo = $derived(productOfThread(data, thread.id));
   let reader: ReturnType<typeof followConversation>;
@@ -39,7 +59,6 @@
       destroy: reader.destroy,
     };
   }
-  let mode = $state('conversation');
   let opened = $state(false), firstOpen = true, marked = '', failed = '', tries = 0, retry: ReturnType<typeof setTimeout> | undefined;
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
@@ -77,7 +96,7 @@
   const filling = $derived(!covers(data, thread.id));
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
-  let pane: HTMLElement;
+  let pane = $state<HTMLElement>();
   const hasDelivery = $derived(data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id));
   const latest = $derived(data.comments.findLast(c => c.thread === thread.id && c.actor === 'commander'));
   const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
@@ -92,7 +111,8 @@
   const preview = (commit: string | null) => !commit ? { kind: 'none' as const } : !data.files ? { kind: 'failed' as const } : { kind: 'ready' as const, url: `${data.files}?commit=${encodeURIComponent(commit)}` };
   onMount(() => { mode = new URLSearchParams(location.search).has('conversation') ? 'conversation' : localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
-    (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
+    if (coarse()) heading.focus({ preventScroll: true });
+    else void tick().then(() => { if (!pane?.contains(document.activeElement)) (pane?.querySelector<HTMLElement>(':scope > .composer textarea.text') ?? heading)?.focus({ preventScroll: true }); });
     opened = true;
     const wake = () => acknowledge();
     document.addEventListener('visibilitychange', wake);
@@ -128,7 +148,7 @@
       {#each tasks as one (one.id)}
         {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
-          {#if !one.reports.length && !filling}<p class="muted">No report yet.</p>{/if}
+          {#if !one.reports.length}<p class="muted" class:unsaid={filling}>No report yet.</p>{/if}
           {#each [...one.reports].reverse() as card (card.id)}
             {@const state = preview(card.commit)}
             {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
@@ -149,7 +169,7 @@
                 <p class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
                 {@render receipt(reply)}{/if}
               {/each}
-              <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
+              <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>
             </article>
           {/each}
           {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{#if assessment.cut}{@render wholeTask(one.id, 'assessment')}{/if}
@@ -173,7 +193,7 @@
     <div class="jump"><Notice id="thread-jump" tag="span"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></Notice></div>
   {/if}
   </div>
-  <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
+  <Composer bind:this={target.input} decision={target} grouped {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
   {#if dock.host === 'pane' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
 </aside>
 <style>
@@ -188,29 +208,32 @@
   .report-card .commit { font-size: var(--fs-ui); color: var(--fg-muted); margin: var(--g1) 0; }
   .report-card .preview { font-size: var(--fs-ui); margin: var(--g2) 0; }.report-card .preview a { text-decoration: underline; }.report-card :global(.thread-preview-failed) { font-size: var(--fs-ui); font-weight: 600; margin: var(--g2) 0; color: var(--need); }
   .report-card .reply { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
-  .report-card :global(.composer) { margin-top: var(--g3); }
+  .reply-here { min-height: var(--tap); margin-top: var(--g3); padding: 0 var(--g4); font-size: var(--fs-ui); }
   .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; min-width: 0; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
   .parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.head-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: var(--g0); }.close { background: none; font-size: var(--fs-title); padding: 0 var(--g2); }
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .reader { position: relative; flex: 1; min-height: 30px; }
+  .unsaid { visibility: hidden; }
+  .pane-body::after { content: ''; display: block; height: var(--g12); }
   .jump.filling { pointer-events: none; background: var(--bg); padding-left: var(--g2); color: var(--dim); font-size: var(--fs-meta); }
-  .pane-body::after { content: ''; display: block; height: calc(var(--g12) - var(--g3)); }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
-  .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5); overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
+  .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5) 0; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: calc(var(--tap) * 2 + var(--g8)); }
+  .pane > :global(.composer:has(.above .keyboard-open)) { min-height: calc(var(--tap) * 3 + var(--g10)); }
+  @media (max-height: 500px) and (min-width: 651px) and (max-width: 899px) { .pane > :global(.composer.keyboard-open) { min-height: calc(var(--tap) + var(--g5)); } }
+  .pane > :global(.composer) { background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
   details { font-size: var(--fs-ui); margin: var(--g4) 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: var(--g3); background: var(--row); font-size: var(--fs-ui); margin-top: var(--g4); }.evidence { line-height: 1.5; overflow-wrap: anywhere; }.review-status { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: var(--g2) 0; color: var(--fg-muted); }
-  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g4); } .pane-body::after { height: calc(var(--g12) - var(--g4)); } .pane-body :global(.report-card), .pane-body :global(.interpretation) { margin-left: 0; margin-right: 0; padding-inline: var(--g3); } header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
+  @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g4) 0; } .pane-body :global(.report-card), .pane-body :global(.interpretation) { margin-left: 0; margin-right: 0; padding-inline: var(--g3); } header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
   @media (max-width: 899px) {
     .pane { width: 100%; }
     header { padding-top: var(--space-top); }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
-    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
+    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.above)), .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer .stack > :not(.recovery)) { display: none; }
     .pane:has(> :global(.composer.keyboard-open)) .reader { min-height: min(120px, calc(var(--app-height, 100dvh) * .125)); }
     .pane:has(:global(.keyboard-open)) h2 { flex: none; }
-    .pane > :global(.composer.keyboard-open) { overflow-y: auto; }
   }
   @media (max-width: 650px) { :global(.withPanel) header { padding-top: var(--g1); } }
   @media (max-width: 650px) and (max-height: 740px) {

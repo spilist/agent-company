@@ -11,13 +11,6 @@ fn only_a_user_event_of_a_known_adapter_is_a_source() {
     assert!(!citable(Some("claude"), &event("assistant")));
     assert!(!citable(Some("absent"), &event("user")));
     assert_eq!(marks(Some("absent"), &event("user")), Marks::default());
-    assert!(
-        record(
-            Some("absent"),
-            &json!({"type":"session_meta", "payload":{"id":"s"}})
-        )
-        .is_err()
-    );
 }
 
 #[test]

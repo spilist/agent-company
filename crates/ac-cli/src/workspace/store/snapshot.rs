@@ -313,9 +313,8 @@ fn project(
         task_view::delivery(own, ids);
     }
     let delivery = own.as_ref().unwrap_or(whole);
-    board::stops(
-        tx, &mut goals, &every, &journal, all_asked, delivery, delays,
-    )?;
+    let works = goals.iter_mut().flat_map(|g| &mut g.work);
+    board::stops(tx, works, &every, &journal, all_asked, delivery, delays)?;
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
@@ -417,7 +416,7 @@ fn project(
         home.goals = plan.goals;
     }
     if session.is_none() && task.is_none() {
-        home.company(&goals, &journal, &seat.machines, plan.requests);
+        home.company(&goals, &seat.machines, plan.requests);
     }
     let waiting = board::waiting(
         &goals,
@@ -461,7 +460,7 @@ fn project(
         stats,
         schedules: schedule::project(tx, session.is_none() && viewer == Some("commander"))?,
         journal,
-        sessions,
+        sessions: mains.named(sessions),
         threads,
         comments,
         wiki,

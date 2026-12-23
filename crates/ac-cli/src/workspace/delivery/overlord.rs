@@ -178,6 +178,13 @@ fn post(base: &str, route: &str, body: Value) -> Result<Answer<Value>> {
     Err(format!("overlord answered {status}: {error}").into())
 }
 
+pub fn problem(error: &(dyn std::error::Error + 'static)) -> String {
+    match error.downcast_ref() {
+        Some(ureq::Error::Timeout(_)) => "timeout".into(),
+        _ => error.to_string(),
+    }
+}
+
 fn unheard(error: &(dyn std::error::Error + 'static)) -> bool {
     matches!(error.downcast_ref(), Some(ureq::Error::Io(io)) if io.kind() == std::io::ErrorKind::ConnectionRefused)
 }
@@ -403,6 +410,13 @@ mod tests {
         let address = listener.local_addr().unwrap();
         drop(listener);
         format!("http://{address}")
+    }
+
+    #[test]
+    fn every_timeout_reads_the_same() {
+        for at in [ureq::Timeout::Connect, ureq::Timeout::Global] {
+            assert_eq!(problem(&ureq::Error::Timeout(at)), "timeout");
+        }
     }
 
     #[test]

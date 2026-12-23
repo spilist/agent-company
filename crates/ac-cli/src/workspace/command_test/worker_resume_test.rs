@@ -136,24 +136,23 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         "z-main",
         json!({"operation":"comment","thread":TASK,"body":"Please continue"}),
     );
-    until("two unavailable quota observations", || {
+    let last_refused = || {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
-        let failures: i64 = db
-            .query_row(
-                "SELECT failures FROM retry_after WHERE task=?1",
-                [TASK],
-                |r| r.get(0),
-            )
-            .ok()?;
-        (failures >= 2).then_some(())
-    });
+        db.query_row(
+            "SELECT last FROM attempts WHERE task=?1 AND count=0",
+            [TASK],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    };
+    assert_eq!(until("the refused start", last_refused), "3");
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert_eq!(last_refused().unwrap(), "3", "the refusal rests");
     assert!(
         stand.posts(201).is_empty(),
         "unavailable quota cannot create a window"
     );
-    w.stop();
     stand.quota_exhausted(false);
-    w.start();
     let (created, record) = super::super::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], "ws-old-wait");
     assert_eq!(record["resume_trigger"], "resume-answer");
@@ -172,7 +171,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .unwrap();
     assert_eq!(String::from_utf8(head.stdout).unwrap().trim(), checkpoint);
     let entered = super::super::worker_helpers::worker_entry(&stand);
-    assert!(entered["text"].as_str().unwrap().ends_with("-5"));
+    assert!(entered["text"].as_str().unwrap().ends_with("-4"));
     let name = entered["text"]
         .as_str()
         .unwrap()
@@ -272,7 +271,7 @@ fn reported_failure_restarts(conflict: bool) {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":conflict,
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":conflict,
         "tested_head":(!conflict).then_some(&commit),"tested_base":(!conflict).then_some(&base),
         "tested_merge":(!conflict).then(|| "c".repeat(40)),"ci":(!conflict).then_some("failure")});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
@@ -351,7 +350,7 @@ fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":true,
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":true,
         "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let new_cwd = root.join("slots/2");
@@ -442,7 +441,7 @@ fn unknown_delivery_reading_does_not_replace_the_old_slot_holder() {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":true,
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":true,
         "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let new_cwd = root.join("slots/2");

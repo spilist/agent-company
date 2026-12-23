@@ -24,12 +24,6 @@ pub fn classify(human: bool, internal: bool) -> Origin {
     }
 }
 
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn permits_human_source(human: bool, internal: bool) -> bool {
-    classify(human, internal) == Origin::Human
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sender {
@@ -328,7 +322,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "classify" => classify(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "permits_human_source" => permits_human_source(Case::read(&args[0]), Case::read(&args[1])).show(),
         "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "mention_claim" => mention_claim(Case::read(&args[0]), Case::read(&args[1])).show(),
         "merge" => merge(Case::read(&args[0]), Case::read(&args[1])).show(),
