@@ -939,18 +939,27 @@ test.describe('answering where the grounds are open', () => {
     await expect(card(page, question)).toContainText('밀린 일 세 건이 바로 시작됩니다.');
     await expect(choice(page, question, '내일 켠다')).toBeEnabled();
     for (const box of await Promise.all(['오늘 밤 켠다', '내일 켠다'].map(name => choice(page, question, name).boundingBox()))) expect(box!.height).toBeGreaterThanOrEqual(44);
-    // A poll that starts while the answer is on its way finds nothing to recover.
+    // Polls while the answer is on its way and after it is lost find nothing to recover, and the card stays.
     await page.route('**/api/commands', async route => {
-      const response = await route.fetch();
       await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(1000);
-      await route.fulfill({ response });
+      await route.abort();
     }, { times: 1 });
     await (await stood(choice(page, question, '내일 켠다'))).tap();
-    const receipt = page.getByRole('status').filter({ hasText: 'Answer recorded: “내일 켠다”' });
+    const receipt = page.getByRole('status').filter({ hasText: 'Answer recorded: “내일 켠다”' }), retry = page.getByRole('button', { name: 'Retry saved submission', exact: true });
+    await expect(retry).toBeEnabled();
+    await page.waitForTimeout(3500);
+    await expect(choice(page, question, '내일 켠다')).toBeDisabled();
+    // A poll that began before the retry arrives after it, and does not bring the answered card back.
+    const began = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch({ headers: { ...await route.request().allHeaders(), 'if-none-match': '' } });
+      began.resolve(); await expect(receipt).toBeVisible(); await route.fulfill({ response }); late.resolve();
+    }, { times: 1 });
+    await began.promise; await retry.tap(); await late.promise; await page.waitForTimeout(300);
+    expect(await card(page, question).count()).toBe(0);
     await expect(receipt).toBeInViewport({ ratio: 1 });
-    await expect(card(page, question)).toHaveCount(0);
     await expect(page.getByText('No decision is waiting for you.')).toBeVisible();
-    expect(sent).toEqual(['answer']);
+    expect(sent).toEqual(['answer', 'answer']);
     const state = await f.state();
     expect(state.comments.find(c => c.id === state.questions.find(q => q.id === question)!.answer)?.body).toBe('내일 켠다');
     expect(new Set(reads.map(r => r.view))).toEqual(new Set(['first']));
