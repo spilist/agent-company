@@ -117,7 +117,7 @@ tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Pe
 
    Use the actual service label throughout if the installation overrides the default.
 
-5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>), and repeat this when a CLI or its runtime moves.
+5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup, and repeat this when a CLI or its runtime moves.
 
 If a shell lacks `XDG_RUNTIME_DIR`, export `/run/user/$(id -u)` before using `systemctl --user`.
 The first HTTPS request can wait a minute for its certificate.
@@ -141,7 +141,7 @@ Anyone may read the answers with `ac slot trust status`.
 - Setup can be retried after an interruption; recorded decisions are not asked again.
 - After an interrupted setup, inspect the CLI's configuration and remove an entry by hand only when you know ac wrote it.
 
-For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once and does the following by hand.
+For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once in the repository and does the following by hand.
 Choose a theme, continue past the security notes, trust the folder and accept Bypass Permissions, then type `/exit`.
 
 ### Check what a worker will find
@@ -348,13 +348,15 @@ Set these in the server's environment:
 The commander turns it on in **Settings → Seat loop**.
 Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
 
-To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, reload systemd and enable one instance per slot:
+To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/` and reload systemd.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+Then enable one instance per work slot, for example with `AC_SLOT_COUNT=16`:
 
 ```sh
 systemctl --user enable --now agent-company-member@{1..16}.timer
 ```
 
-Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+Each instance is one wake that starts at most one member, and only while a slot is free and the ready tasks outnumber the members still starting.
 A value in `~/.config/agent-company/member.env` overrides the unit's.
 The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
@@ -387,7 +389,7 @@ First list what this installation created, and remove nothing else.
 2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable. On Linux, reload systemd.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
-5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`.
+5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`. It leaves trust given by hand: remove only the corresponding checkout's entry from the CLI's configuration after confirming it is the one this installation added.
 6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
 
 To restore a changed Mac service:

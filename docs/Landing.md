@@ -606,7 +606,7 @@ Keep wiki manuscripts, collections of the commander's words, private observation
 1. Deliver Markdown in a task comment or a [wiki proposal](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>). For larger material an authorized operator can retain a file in the store and give its evidence name and digest on the thread.
 2. Check that the consumer can retrieve the content from the workspace. A worker's local request files disappear when the slot is released.
 3. Skip the branch, commit, push, PR, repository checks and landing. Keep the independent content review.
-4. Report the workspace reference and observation, omit the commit, and record the gate as `not_run` with the reason. A delivered draft counts as work.
+4. Report the workspace reference and observation, omit the commit on reports and waits, and record the gate as `not_run` with the reason. A delivered draft counts as work.
 
 For mixed work, deliver private material here and publish only the public changes.
 After acceptance, [publish the settled conclusion](../web/Workspace.md#publish-a-conclusion).

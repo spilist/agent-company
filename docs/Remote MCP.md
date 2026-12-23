@@ -63,7 +63,7 @@ The names below are those of [Install](Install.md#names-used-below); `KEY` is ma
 4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them.
    Over ssh, run its `ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET` command with `ssh -t`, so the prompt can hide what you type.
 5. The commander reads the policy lines on the decision and applies or postpones them. Existing rules stay, and a policy that changed meanwhile is never overwritten: ac asks again with a new difference.
-6. Give the client the address and the header `Authorization: Bearer TOKEN`. From the client, confirm that a missing or wrong token gets `401` and the right one gets a result.
+6. Keep the token private, in a file readable only by its owner. Give the client the address and the header `Authorization: Bearer TOKEN`. From the client, confirm that a missing or wrong token gets `401` and the right one gets a result.
 
 ## Take over the fixed address on another host
 
