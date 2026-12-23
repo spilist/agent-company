@@ -18,6 +18,7 @@ Keep knowledge readable with ordinary filesystem tools and `rg`.
 Store original messages and their reception records in one SQLite transaction, preserving source identity and conversational context.
 Keep imported provider logs as immutable source snapshots; render conversation Markdown on demand as a disposable view.
 Original language and whitespace belong to the source; the repository's English-only rule does not alter external conversation data.
+
 Preserve claims, generations, delivery receipts, pending publication, and uncertain external effects in the execution ledger.
 Search indexes are rebuildable; the ledger is not a cache.
 [Formal issues and PRs](<Issue Admission and Structure.md>) remain in GitHub.
