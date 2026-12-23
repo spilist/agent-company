@@ -104,7 +104,7 @@ for (const width of [390, 1280]) {
         reads.push(view);
         if (view !== 'board') return route.continue();
         await delay.promise;
-        const response = await route.fetch();
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'ac-base': '' } });
         if (response.status() !== 200) return route.fulfill({ response });
         const board = await response.json();
         // Keep the actual server marker on the first answer and model an older record without one.

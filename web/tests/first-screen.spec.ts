@@ -1597,7 +1597,7 @@ for (const known of [true, false]) test(`an edit names the text it replaces ${kn
     await f.apply('commander', { operation: 'comment', thread: alpha.task, body: 'My words' });
     if (!known) {
       await page.route('**/api/state', async route => {
-        const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response });
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'ac-base': '' } }); if (response.status() !== 200) return route.fulfill({ response });
         const board = await response.json(); delete board.comment_cursors; delete board.amendment_cursors;
         await route.fulfill({ response, json: board });
       });
@@ -1719,7 +1719,7 @@ test('a decision hidden by an older Home answer returns with the same answer rea
     await page.route('**/api/state', async route => {
       const headers = route.request().headers();
       if (headers['ac-view'] !== 'first') return route.continue();
-      if (!whole) { const response = await route.fetch({ headers: { ...headers, 'if-none-match': '' } }); whole = await response.text(); }
+      if (!whole) { const response = await route.fetch({ headers: { ...headers, 'if-none-match': '', 'ac-base': '' } }); whole = await response.text(); }
       const etag = turn === 'settled' ? '"settled"' : '"shown"', known = headers['if-none-match'] ?? '';
       asked.push(`${turn} ${known}`);
       served++;

@@ -43,3 +43,12 @@ export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string
   }
   return out;
 };
+type Change = { i?: number } & ({ v: unknown } | { o: Record<string, Change>; d?: string[] } | { a: ([number, number] | Change)[] });
+export function applyChange(old: unknown, change: Change): unknown {
+  if ('v' in change) return change.v;
+  if ('a' in change) return change.a.flatMap(row => Array.isArray(row) ? (old as unknown[]).slice(row[0], row[0] + row[1]) : [applyChange((old as unknown[])[row.i ?? -1], row)]);
+  const out = { ...old as Record<string, unknown> };
+  for (const key of change.d ?? []) delete out[key];
+  for (const [key, value] of Object.entries(change.o)) out[key] = applyChange(out[key], value);
+  return out;
+}

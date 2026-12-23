@@ -140,6 +140,44 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
   } finally { await f.close(); }
 });
 
+test('on a phone the link to the terminal is a 44px touch target that moves nothing around it', async ({ page }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page);
+    const owner = pane(page).locator('.owner');
+    const full = (await owner.boundingBox())!;
+    const link = pane(page).getByRole('link', { name: 'Open the terminal', exact: true });
+    // Enabling the quota rail changes the pane width. Observe that change separately from the terminal arriving.
+    let linked = false;
+    await page.route('**/api/state*', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
+      const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
+      await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
+    });
+    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
+    await expect(tokens).toBeVisible();
+    await expect(link).toHaveCount(0);
+    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
+    const before = (await owner.boundingBox())!;
+    const rail = (await tokens.boundingBox())!;
+    expect(before.x).toBeGreaterThanOrEqual(rail.x + rail.width);
+    expect(before.x + before.width).toBe(full.x + full.width);
+    expect([before.y, before.height]).toEqual([full.y, full.height]);
+    const views = (await pane(page).getByRole('navigation', { name: 'Conversation views', exact: true }).boundingBox())!;
+    linked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(link).toHaveAttribute('href', /\/t\/fixture\/1/);
+    const target = (await link.boundingBox())!;
+    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+    expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);
+    expect((await owner.boundingBox())!, 'its line stays where it was').toEqual(before);
+    expect(await link.evaluate(el => document.elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + 4) === el), 'the top of the target reaches the link').toBe(true);
+    await shot(page, info, 'p664-terminal-link');
+  } finally { await f.closeRouted(page); }
+});
+
 const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
 test('image upload progress is readable on a phone while the file is being preserved', async ({ page }) => {
@@ -159,6 +197,182 @@ test('image upload progress is readable on a phone while the file is being prese
     release();
     await expect(pane.locator('.thumb img')).toBeVisible();
     await expect(pane.getByRole('status').filter({ hasText: 'Uploading image' })).toHaveCount(0);
+  } finally { await f.closeRouted(page); }
+});
+
+test('a phone conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page, browser }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const body = 'Commander asks for a clear answer about how the recent view should show threads and the work in progress. '.repeat(4);
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detailed agent reply explains the current board status and the next steps. '.repeat(6) });
+    await f.enroll();
+    const longPath = `/example/${'folder/'.repeat(10)}log.txt`;
+    const longHash = 'a'.repeat(64);
+    const grounds = `1. First evidence line with a long address https://example.test/a/very/long/path/that/keeps/wrapping
+
+> 9. Quoted evidence
+> 10. Second item
+>     - ${longPath}
+>
+> > 1. Hash ${longHash}`;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds });
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
+      const state = await response.json();
+      await route.fulfill({ response, json: { ...state, overlord: f.origin, panes: {} }, headers: { ...response.headers(), etag: '' } });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.goto(`${f.origin}/agent-company/other/${thread}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await expect(pane).toBeVisible();
+    await pane.getByRole('button', { name: 'Read grounds large' }).click();
+    const measured = await page.evaluate(() => {
+      const width = innerWidth;
+      const box = (selector: string) => {
+        const el = document.querySelector(selector) as HTMLElement | null;
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { width: r.width, pct: r.width / width * 100, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, borderRight: cs.borderRightWidth, borderLeft: cs.borderLeftWidth, background: cs.backgroundColor };
+      };
+      return {
+        width,
+        pane: box('.pane'),
+        side: box('.side'),
+        prose: box('.pane-body .prose'),
+        question: box('.pane-body .question'),
+        grounds: box('.pane-body .grounds'),
+        item: box('.pane-body .grounds-html li'),
+      };
+    });
+    expect(measured.pane!.width).toBeGreaterThanOrEqual(390 - 46);
+    expect(measured.prose!.pct, 'conversation prose keeps most of the phone width').toBeGreaterThanOrEqual(80);
+    expect(measured.question!.borderRight, 'nested question card has only one side strip').toBe('0px');
+    expect(measured.question!.paddingRight).toBe('0px');
+    expect(measured.grounds!.borderLeft).toBe('0px');
+    expect(measured.grounds!.paddingLeft).toBe('0px');
+    expect(measured.grounds!.background).toBe('rgba(0, 0, 0, 0)');
+    expect(measured.item!.pct, 'numbered evidence lines are not indented by stacked boxes').toBeGreaterThanOrEqual(75);
+    const measure = async (target: Page, width: number) => {
+      await target.setViewportSize({ width, height: 844 });
+      const html = target.locator('.grounds-html');
+      await expect(html).toBeVisible();
+      const ordinary = html.locator(':scope > ol > li');
+      await expect(ordinary).toBeVisible();
+      const ordinaryWidth = await ordinary.evaluate(el => el.clientWidth);
+      expect(ordinaryWidth, 'ordinary list keeps a real line width').toBeGreaterThan(width * 0.5);
+      const info = await html.evaluate((root, expected) => {
+        const quotes = [...root.querySelectorAll('blockquote')];
+        const items = [...root.querySelectorAll<HTMLElement>('blockquote li')];
+        const visibleColor = (color: string) => color !== 'transparent' && !/^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color) && !/\/\s*0(?:\.0+)?%?\s*\)$/.test(color);
+        const styles = quotes.map(quote => {
+          const style = getComputedStyle(quote);
+          return { border: parseFloat(style.borderInlineStartWidth), borderStyle: style.borderInlineStartStyle, visible: visibleColor(style.borderInlineStartColor), opacity: style.opacity, visibility: style.visibility, padding: parseFloat(style.paddingInlineStart), margin: parseFloat(style.marginInlineStart) };
+        });
+        const probe = document.createElement('span');
+        const font = getComputedStyle(items[0]);
+        probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-size:${font.fontSize};font-family:${font.fontFamily};font-weight:${font.fontWeight}`;
+        probe.textContent = '10. ';
+        document.body.append(probe);
+        const markerWidth = probe.getBoundingClientRect().width;
+        probe.remove();
+        const leaf = (needle: string) => items.find(item => item.children.length === 0 && (item.textContent ?? '').includes(needle))!;
+        const leafInfo = (el: HTMLElement) => {
+          const range = document.createRange(); range.selectNodeContents(el);
+          const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+          const box = el.getBoundingClientRect(); const rootBox = root.getBoundingClientRect();
+          const clipped = rects.some(rect => rect.left < rootBox.left - 1 || rect.right > rootBox.right + 1 || rect.top < box.top - 1 || rect.bottom > box.bottom + 1) || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+          return { lines: new Set(rects.map(rect => Math.round(rect.top))).size, text: (el.textContent ?? '').trim(), clipped };
+        };
+        const pathLeaf = leafInfo(leaf(expected.path));
+        const hashLeaf = leafInfo(leaf(expected.hash));
+        const numbered = items.find(item => item.textContent?.includes('Second item'))!;
+        return {
+          styles,
+          widths: items.map(item => item.clientWidth),
+          overflows: items.map(item => item.scrollWidth - item.clientWidth),
+          lefts: items.map(item => Math.round(item.getBoundingClientRect().left)),
+          pathLeaf,
+          hashLeaf,
+          markersVisible: items.map(item => { const marker = getComputedStyle(item, '::marker'); return marker.content !== 'none' && marker.content !== '""' && marker.content !== "''" && visibleColor(marker.color) && marker.visibility !== 'hidden'; }),
+          listStyles: items.map(item => getComputedStyle(item).listStyleType),
+          nested: quotes.length === 2 && quotes[1].parentElement?.closest('blockquote') === quotes[0],
+          orderedStart: root.querySelector('blockquote ol')?.getAttribute('start'),
+          markerClearance: numbered.getBoundingClientRect().left - quotes[0].getBoundingClientRect().left - styles[0].border - markerWidth,
+          pageOverflow: document.documentElement.scrollWidth - innerWidth,
+          rootOverflow: root.scrollWidth - root.clientWidth,
+        };
+      }, { path: longPath, hash: longHash });
+      expect(info.styles).toHaveLength(2);
+      for (const style of info.styles) {
+        expect(style.border, 'quotes keep a visible line').toBeGreaterThan(0);
+        expect(style.borderStyle).toBe('solid');
+        expect(style.visible, 'the quote line is not transparent').toBe(true);
+        expect(style.opacity, 'the quote line is opaque').toBe('1'); expect(style.visibility).toBe('visible');
+        expect(style.padding, 'quotes keep readable inner padding').toBeGreaterThan(0);
+      }
+      expect(info.nested, 'the inner quote is nested inside the outer quote').toBe(true);
+      expect(info.orderedStart, 'quoted numbered list keeps its 9 start').toBe('9');
+      expect(info.widths).toHaveLength(4);
+      expect(info.pathLeaf.text).toContain(longPath); expect(info.hashLeaf.text).toContain(longHash);
+      expect(info.pathLeaf.lines, 'the long path wraps across visible lines').toBeGreaterThanOrEqual(2);
+      expect(info.hashLeaf.lines, 'the long hash wraps across visible lines').toBeGreaterThanOrEqual(2);
+      expect(info.pathLeaf.clipped, 'the path stays inside its item and the grounds').toBe(false);
+      expect(info.hashLeaf.clipped, 'the hash stays inside its item and the grounds').toBe(false);
+      for (const itemWidth of info.widths) expect(itemWidth, 'quotes and nested lists keep most of the ordinary line').toBeGreaterThanOrEqual(ordinaryWidth * 0.8);
+      for (const overflow of info.overflows) expect(overflow).toBe(0);
+      expect(info.markerClearance, 'the 10. marker stays clear of the quote line').toBeGreaterThan(0);
+      expect(info.listStyles.every(style => style !== 'none'), 'quoted lists keep their markers').toBe(true);
+      expect(info.markersVisible.every(Boolean), 'quoted list markers render visibly').toBe(true);
+      expect(info.pageOverflow, 'the phone page never scrolls sideways').toBeLessThanOrEqual(0); expect(info.rootOverflow, 'grounds never scroll sideways').toBeLessThanOrEqual(0);
+      return { html, widths: info.widths, lefts: info.lefts };
+    };
+    const geometry = () => page.evaluate(() => {
+      const body = document.querySelector('.pane-body') as HTMLElement;
+      const paneEl = document.querySelector('.pane') as HTMLElement;
+      return { scrollX, bodyLeft: body.scrollLeft, bodyOverflow: body.scrollWidth - body.clientWidth, paneOverflow: paneEl.scrollWidth - paneEl.clientWidth, docOverflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    const cdp = await page.context().newCDPSession(page);
+    for (const width of [390, 320]) {
+      const before = await measure(page, width);
+      const box = await before.html.boundingBox();
+      expect(box).not.toBeNull();
+      const viewport = page.viewportSize()!;
+      const x = Math.round(box!.x + box!.width / 2);
+      const y = Math.round(Math.min(Math.max(box!.y + 40, 1), viewport.height - 40));
+      expect(x).toBeGreaterThan(0); expect(x).toBeLessThan(viewport.width);
+      expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(viewport.height);
+      for (const xDistance of [120, -120]) {
+        await cdp.send('Input.synthesizeScrollGesture', { x, y, xDistance, yDistance: 0, gestureSourceType: 'touch', speed: 800 });
+        const g = await geometry(); expect(g, 'a sideways swipe leaves page, pane and body unscrolled').toMatchObject({ scrollX: 0, bodyLeft: 0, docOverflow: 0 });
+        expect(g.bodyOverflow, 'body does not scroll sideways').toBeLessThanOrEqual(1); expect(g.paneOverflow, 'pane does not scroll sideways').toBeLessThanOrEqual(1);
+        const after = await measure(page, width);
+        expect({ widths: after.widths, lefts: after.lefts }, 'a sideways swipe leaves quoted widths and positions unchanged').toEqual({ widths: before.widths, lefts: before.lefts });
+      }
+      await pane.getByRole('button', { name: 'Hide grounds' }).click();
+      await expect(before.html).toHaveCount(0);
+      await pane.getByRole('button', { name: 'Read grounds large' }).click();
+      const reopened = await measure(page, width);
+      expect({ widths: reopened.widths, lefts: reopened.lefts }, 'reopening grounds restores the same widths and positions').toEqual({ widths: before.widths, lefts: before.lefts });
+    }
+    for (const hasTouch of [false, true]) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch });
+      try {
+        const wide = await context.newPage();
+        await f.openAuthenticated(wide, `/agent-company/other/${thread}`);
+        const widePane = wide.getByRole('complementary', { name: 'Selected conversation' });
+        await widePane.getByRole('button', { name: 'Read grounds large' }).click();
+        const quote = await wide.locator('.grounds-html blockquote').first().evaluate(el => {
+          const style = getComputedStyle(el);
+          return { border: parseFloat(style.borderInlineStartWidth), padding: parseFloat(style.paddingInlineStart), margin: parseFloat(style.marginInlineStart) };
+        });
+        if (hasTouch) { expect(quote.border, 'wide coarse-pointer grounds use the compact quote cue').toBeGreaterThan(0); expect(quote.padding).toBeGreaterThan(0); }
+        else { expect(quote.border, 'fine-pointer desktop keeps its existing quote spacing').toBe(0); expect(quote.margin, 'fine-pointer desktop keeps the original 40px quote margin').toBeGreaterThanOrEqual(39); }
+      } finally { await context.close(); }
+    }
   } finally { await f.closeRouted(page); }
 });
 
@@ -215,7 +429,7 @@ for (const width of [390, 1280]) {
       const controls = () => owner.locator('button, a').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
       let linked = false;
       await page.route('**/api/state*', async route => {
-        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
         const state = await response.json();
         const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
         const seat = { enabled: false, skip: [], version: 0, reason: null, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };

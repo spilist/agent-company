@@ -360,14 +360,16 @@ test('a stale phone board never offers the previous login’s drafts and recover
     let initial: Record<string, string> | undefined;
     await page.route('**/api/state', route => route.fulfill({ status: 401 }), { times: 1 });
     await wake(page); await expect(page.getByLabel('Access key', { exact: true })).toBeVisible();
-    let stale = true;
+    let stale = true, pending = false, changes = 0;
     await page.route('**/api/state', async route => {
       const headers = route.request().headers();
       initial ??= headers;
       expect(headers['ac-scope']).toBe('other');
       if (headers['if-none-match'] === '"held"') return route.fulfill({ status: 304, headers: { etag: '"held"' } });
-      const response = await route.fetch();
-      await route.fulfill({ response, headers: { ...response.headers(), etag: (await response.json()).screen_pending ? response.headers().etag : '"held"', 'ac-stale': stale ? '1' : '0' } });
+      const response = await route.fetch(), body = response.status() === 200 ? await response.json() : {};
+      if (body.change) changes++;
+      pending = body.change ? body.change.o.screen_pending?.v ?? pending : body.screen_pending;
+      await route.fulfill({ response, headers: { ...response.headers(), etag: pending ? response.headers().etag : '"held"', 'ac-stale': stale ? '1' : '0' } });
     });
     const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
     await page.getByLabel('Access key', { exact: true }).fill(key.trim());
@@ -376,11 +378,13 @@ test('a stale phone board never offers the previous login’s drafts and recover
     await expect(written).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Send .* written/ })).toHaveCount(0);
     await expect(middle).toHaveCount(1);
+    expect(initial?.['ac-base']).toBe('none');
     expect(initial?.['ac-after']).toBeUndefined();
     expect(initial?.['ac-after-amendment']).toBe('0');
     stale = false;
     await wake(page);
     await expect(written).toContainText('Second private draft');
+    expect(changes).toBeGreaterThan(0);
     expect((await f.state()).drafts?.map(d => d.id)).toEqual(['mine']);
   } finally { await f.closeRouted(page); }
 });

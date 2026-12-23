@@ -76,7 +76,7 @@ impl ScreenHeaders {
 /// How long the stats view keeps one answer: the waits are shown to the minute.
 const STATS_REFRESH_SECONDS: u64 = 60;
 pub(super) const VARY: &str =
-    "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope";
+    "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope, AC-Base";
 
 fn stats_refresh_seconds() -> u64 {
     std::env::var("AC_STATS_REFRESH_SECONDS")
@@ -459,7 +459,7 @@ pub(super) async fn snapshot(
             }
             Err(failure) => return Err(views::refuse(failure)),
         };
-        let answer = views::respond(ready, known, &headers).await;
+        let answer = app.views.answer(&actor.0, ready, known, &headers).await;
         let mut response = answer.map_err(views::refuse)?;
         if stale {
             let one = axum::http::HeaderValue::from_static("1");

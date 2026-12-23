@@ -362,7 +362,7 @@ test.describe('phone workspace', () => {
       const lines = Array.from({ length: 50 }, (_, i) => 'Message line ' + (i + 1) + ' · Read the earlier discussion.');
       await f.apply('fixture-codex', { operation: 'comment', thread, body: '사령관이 터미널에서 할 일: printf "Check the project status"\n' + lines.join('\n') });
       await page.route('**/api/state', async route => {
-        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
         const state = await response.json();
         await route.fulfill({ response, json: { ...state, overlord: f.origin }, headers: { ...response.headers(), etag: '' } });
       });
@@ -469,7 +469,7 @@ test.describe('terminal inside the page', () => {
     await page.setViewportSize({ width, height: 844 });
     await page.route('**/api/state*', async route => {
       if (route.request().headers()['ac-thread']) await text;
-      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
       await route.fulfill({ response, json: { ...await response.json(), overlord: OVERLORD }, headers: { ...response.headers(), etag: '' } });
     });
     await page.route('**/api/sidebar', route => route.fulfill({ json: { hosts: [{ name: 'north', sessions: [listed('%1', 'work:0.0', 'claude')] }, { name: 'south', sessions: [listed('%1', 'south-work:1.0', 'codex')] }] } }));

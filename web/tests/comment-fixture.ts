@@ -90,7 +90,7 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
   }));
   await page.route('**/api/state', async route => {
     if (route.request().headers()['ac-view'] === 'stats') return route.continue(); // Only the board's rows are rewritten here.
-    const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+    const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
     const data = await response.json();
     Object.assign(data.threads[0].status, { also_needs_me: true, label: 'Awaiting judgement' });
     await route.fulfill({ response, json: { ...data, overlord: f.origin, boards: { ...data.boards, list: [...areas, ...data.boards.list] } }, headers: { ...response.headers(), etag: '' } });

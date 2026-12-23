@@ -743,7 +743,7 @@ test.describe('at a desk', () => {
       await pane(late).getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toBeVisible();
       let parts = 0, whole = false;
-      await page.route('**/api/state', async route => { const response = await route.fetch(); return response.status() === 200 && !whole && ++parts ? route.fulfill({ json: { ...await response.json(), comments: [], message_state: undefined, screen_pending: true } }) : route.fulfill({ response }); });
+      await page.route('**/api/state', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'ac-base': '' } }); return response.status() === 200 && !whole && ++parts ? route.fulfill({ json: { ...await response.json(), comments: [], message_state: undefined, screen_pending: true } }) : route.fulfill({ response }); });
       await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toHaveCount(0);
       const before = parts; await expect.poll(() => parts).toBeGreaterThan(before + 2); await expect(retry).toBeVisible(); await expect(answerInput(page)).toHaveValue('Once more');
