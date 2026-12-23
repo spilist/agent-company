@@ -85,6 +85,8 @@ fn a_default_sign_in_must_be_the_cli_own_route() {
             .account
             .starts_with("claude:")
     );
+    // A named Claude start needs no login that ac can read.
+    assert!(!start_binds_its_login("claude").unwrap());
 }
 
 #[test]

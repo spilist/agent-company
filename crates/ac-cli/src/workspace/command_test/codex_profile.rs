@@ -46,7 +46,8 @@ fn told(root: &Path, setting: Option<&str>) -> (Value, Value) {
         let output = ac(root, setting, &["worker", view]).output().unwrap();
         assert!(output.status.success(), "{output:?}");
         let text = String::from_utf8(output.stdout).unwrap();
-        for private in ["secret", "gate.test", "node/v24"] {
+        let home = root.display().to_string();
+        for private in ["secret", "gate.test", "node/v24", &home] {
             assert!(!text.contains(private), "{private} in {text}");
         }
         serde_json::from_str::<Value>(&text).unwrap()

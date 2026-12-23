@@ -113,6 +113,7 @@ fn a_held_relay_gets_one_correction_in_a_named_order_and_the_old_reply_cannot_cl
     let kept = corrected["amended"]["original"].as_str().unwrap();
     assert!(kept.ends_with("Before"), "{kept}");
     assert_eq!(evidence()[0]["outcomes"], json!([]));
+    assert_eq!(evidence()[0]["amended"], corrected["amended"]);
     let stale = answer(&prior["digest"], "Stale answer");
     w.reject("outdated", "worker-a", stale);
     let unlabelled =
