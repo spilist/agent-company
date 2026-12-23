@@ -470,3 +470,29 @@ fn a_lost_state_file_still_retracts_the_published_condition() {
     assert_eq!(saved["condition"], false);
     assert_eq!(saved["clean"], true);
 }
+
+#[test]
+fn a_failed_intent_save_does_not_publish_a_board_reading() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = setup();
+    f.register();
+    f.take();
+    let clean = f.pass();
+    assert_eq!(clean["act"], "wait", "{clean}");
+    let path = f.files.join("free-limit.json");
+    let prior: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(prior["clean"], true);
+    let mut permission = fs::metadata(&path).unwrap().permissions();
+    permission.set_mode(0o444);
+    fs::set_permissions(&path, permission).unwrap();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    let blocked = f.limit("free_limit", now_ms());
+    assert!(blocked["says"].as_str().unwrap_or_default().contains("Go balance is exhausted"));
+    assert!(f.condition().is_none(), "no board reading without saved intent");
+    let mut permission = fs::metadata(&path).unwrap().permissions();
+    permission.set_mode(0o644);
+    fs::set_permissions(&path, permission).unwrap();
+    let retried = f.pass();
+    assert!(retried["says"].as_str().unwrap_or_default().contains("Go balance is exhausted"));
+    assert!(f.condition().is_some());
+}
