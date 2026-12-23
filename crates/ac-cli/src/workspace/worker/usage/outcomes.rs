@@ -280,7 +280,11 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
                  "recorded_at":format!("1970-01-01T00:00:{second}Z"),"evidence":[{"reference":reference,"observation":"confirmed"}]}
             ]
         });
-        let landed = if task == "missing" { "replaced" } else { &report };
+        let landed = if task == "missing" {
+            "replaced"
+        } else {
+            &report
+        };
         let receipt = if task == "unreviewed" {
             "{}"
         } else {
