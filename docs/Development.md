@@ -2,7 +2,7 @@ Set up a checkout to change ac, check your change, look at the result and leave 
 
 | You want to | Go to |
 |---|---|
-| Prepare a checkout | [Setup](#setup) |
+| Prepare a checkout | [Checkout setup](#setup) |
 | Know which check to run | [Verify a change](#verify-a-change) |
 | Understand a failure | [When a check fails](#when-a-check-fails) |
 | See the product | [Looking at the installed build](#looking-at-the-installed-build) |
