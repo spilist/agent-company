@@ -172,6 +172,13 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
         assert_eq!(again.status().as_u16(), 304);
         assert_ne!(again.headers()["ac-base"], base);
     }
+    for round in 0..9 {
+        report(&format!("other-{round}"), &format!("Broken at {round}"));
+        assert_eq!(page.statuses(), [200, 200, 200], "round {round}");
+        let whole = from("none", "none");
+        let now = whole.headers()["ac-base"].to_str().unwrap();
+        assert_eq!(from("none", now).headers()["ac-base"], now);
+    }
     let looked = w.show_in_view("commander", "look");
     assert!(condition(&looked)["observed_at"].is_string());
     report("worse", "Broken in two places");

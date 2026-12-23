@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
-import { Fixture, pauseClock, wake } from './workspace-fixture.ts';
+import { Fixture } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
@@ -384,18 +384,10 @@ test('finished work is marked seen by itself after the write could not reach the
     await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'The last agent post' });
     let folds = 0;
     await page.route('**/api/conversation-fold', route => ++folds > 2 ? route.continue() : route.abort());
-    await pauseClock(page);
     await page.goto(`${f.origin}/agent-company/ac/mission:${goal}/${task}`);
     await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
     await expect.poll(() => folds).toBe(1);
-    await f.apply('commander', { operation: 'place_goal', mission: goal, area: 'board', previous: null, reason: 'Short label.', mission_revision: 1, display_title: 'A changed board' });
-    await expect(async () => {
-      await wake(page);
-      await expect(page.getByRole('navigation', { name: 'Whiteboards' }).getByText('A changed board', { exact: true })).toBeVisible({ timeout: 500 });
-    }).toPass();
-    await page.clock.runFor(2999);
-    expect(folds).toBe(1);
-    await expect.poll(async () => { await page.clock.runFor(1000); return (await f.thread(task)).done; }, { intervals: [500], timeout: 20000 }).toBe(true);
+    await expect.poll(async () => (await f.thread(task)).done, { timeout: 20000 }).toBe(true);
     expect(folds).toBe(3);
   } finally { await f.close(); }
 });

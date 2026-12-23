@@ -19,9 +19,10 @@ impl Views {
         headers: &axum::http::HeaderMap,
     ) -> Result<Response, Failure> {
         let base = headers.get("ac-base").and_then(|value| value.to_str().ok());
-        let same = known.is_some_and(|known| known.contains(&ready.tag));
-        let Some(base) = self.since(reader, base.unwrap_or_default(), (!same).then_some(&ready))
-        else {
+        let next = known
+            .is_none_or(|known| !known.contains(&ready.tag))
+            .then_some(&ready);
+        let Some(base) = base.and_then(|base| self.since(reader, base, next)) else {
             return respond(ready, known, headers).await;
         };
         let whole = ready.clone();
@@ -34,23 +35,18 @@ impl Views {
 
     fn since(&self, reader: &str, base: &str, next: Option<&Arc<Ready>>) -> Option<Arc<Ready>> {
         let mut sent = self.0.sent.0.lock().unwrap_or_else(|e| e.into_inner());
-        let mut take = |body: &str| {
-            let at = sent
-                .iter()
-                .position(|(who, kept)| who == reader && kept.body == body)?;
-            sent.remove(at)
-        };
-        let held = take(base);
-        let next = next.map(|next| {
-            take(&next.body);
-            (reader.to_owned(), next.clone())
-        });
-        let changing = next.is_some();
-        sent.extend(held.clone().into_iter().chain(next));
+        let held = sent
+            .iter()
+            .find(|(who, kept)| who == reader && kept.body == base)
+            .map(|(_, kept)| kept.clone());
+        for ready in held.iter().chain(next) {
+            sent.retain(|(who, kept)| who != reader || kept.body != ready.body);
+            sent.push_back((reader.to_owned(), ready.clone()));
+        }
         while sent.len() > KEPT {
             sent.pop_front();
         }
-        held.filter(|_| changing).map(|(_, kept)| kept)
+        held.filter(|_| next.is_some())
     }
 }
 
