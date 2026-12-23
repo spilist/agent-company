@@ -77,9 +77,6 @@ fn start(
     } else {
         resume::launch_lock_except(store, task, automatic, ignore_holders)?
     };
-    if machines::pull::policy(store)?.tasks.contains_key(task) {
-        return Err(format!("Task {task} is reserved for peer pickup in worker-pull.json").into());
-    }
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }

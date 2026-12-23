@@ -119,7 +119,7 @@ fn lost_provider_reply_stays_unknown_until_exact_issue_reconciliation() {
     let remote = f.root.path().join("remote.json");
     let mut issue: Value = serde_json::from_slice(&fs::read(&remote).unwrap()).unwrap();
     issue["body"] = "another write".into();
-    fs::write(remote, serde_json::to_vec(&issue).unwrap()).unwrap();
+    fs::write(&remote, serde_json::to_vec(&issue).unwrap()).unwrap();
     assert!(
         !f.run(
             &[
@@ -134,6 +134,11 @@ fn lost_provider_reply_stays_unknown_until_exact_issue_reconciliation() {
         .status
         .success()
     );
+    issue["pull_request"] = json!({});
+    fs::write(remote, serde_json::to_vec(&issue).unwrap()).unwrap();
+    let refused = f.run(&["inspect", "example/project", "42"], false);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("not a pull request"));
 }
 
 #[test]

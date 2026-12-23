@@ -248,12 +248,6 @@ pub fn citable(recorded: Option<&str>, event: &Event) -> bool {
     owner.is_some_and(|(id, _)| event.origin == "user" || *id == "codex")
 }
 
-pub fn record(recorded: Option<&str>, record: &Value) -> Result<Decoded> {
-    let name = recorded.unwrap_or("codex");
-    let agent = agent(name).ok_or_else(|| format!("unknown agent {name}"))?;
-    agent.decode(record)
-}
-
 pub fn hook(event: &Value) -> Result<Option<Hook>> {
     let moment = match (event["hook_event_name"].as_str(), event["source"].as_str()) {
         (Some("UserPromptSubmit"), _) => Moment::Prompt,

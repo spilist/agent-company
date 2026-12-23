@@ -471,7 +471,9 @@ fn main() {
                 eprintln!("{error}");
                 exit(1);
             }
-            print!("{}", fs::read_to_string(dir.join("out")).unwrap());
+            let page = args.iter().find_map(|arg| arg.rsplit_once("&page="));
+            let out = page.map_or("out".to_owned(), |(_, page)| format!("out-{page}"));
+            print!("{}", fs::read_to_string(dir.join(out)).unwrap());
         }
         "gh" if env::var_os("SERIAL_FIXTURE").is_some() => {
             github(Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()), &args)

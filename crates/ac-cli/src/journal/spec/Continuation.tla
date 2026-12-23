@@ -3,11 +3,8 @@ EXTENDS Naturals, FiniteSets
 
 \* Two supervisors can observe the same waiting generation. Each report
 \* reserves its own merge and the installs share one lane. The durable
-\* per-task fence records one revision, rechecks it before merge or
-\* enqueue, and holds through installation. It assumes the remote starts
-\* unqueued. A queue entry without a local attempt and fence is
-\* an unprotected observation and must be refused; it is outside this
-\* reachable state model.
+\* per-task fence records one revision, rechecks it before merge
+\* and holds through installation.
 CONSTANTS ReserveWorkers, FenceTask, ObserveBeforeRetry
 Tasks == {"a", "b"}
 Starters == {"one", "two"}

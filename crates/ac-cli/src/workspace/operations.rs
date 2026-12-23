@@ -9,10 +9,7 @@ use super::{
     types::*,
     wiki,
 };
-use crate::{
-    journal::{self, Command as JournalCommand, Request as JournalRequest, types::Task},
-    storage,
-};
+use crate::journal::{self, Command as JournalCommand, Request as JournalRequest, types::Task};
 pub(super) use notice::insert as insert_report_or_wait_notice;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -22,13 +19,7 @@ pub(super) use support::{
     event, nonblank, validate_consumer,
 };
 
-pub fn execute(
-    db: &Connection,
-    root: &Path,
-    request: &Request,
-    at: &str,
-    issue_baseline: Option<Result<super::issue_watch::Baseline>>,
-) -> Result<Value> {
+pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     if request.key.len() > 96 {
         return Err("Workspace request keys must be at most 96 bytes".into());
     }
@@ -96,27 +87,6 @@ pub fn execute(
         )?)?)
     };
     let dispatched = match &request.command {
-        Command::AttestSource {
-            source,
-            content_digest,
-            evidence,
-        } => {
-            if !journal::evidence(evidence) {
-                return Err("Source attestation requires retained supporting evidence".into());
-            }
-            let event = journal::intent::bounded_event(db, root, source)?;
-            let digest = storage::digest(&serde_json::to_vec(&event.content)?);
-            if *content_digest != digest {
-                return Err("Source content digest does not match the preserved event".into());
-            }
-            db.execute(
-                "INSERT INTO workspace_source_observations(id,session,event,snapshot,content_digest,kind,actor,evidence,recorded_at) VALUES (?1,?2,?3,?4,?5,'human_attestation',?6,?7,?8)",
-                params![request.key,source.session,source.event,source.snapshot,digest,request.actor,serde_json::to_string(evidence)?,at],
-            )?;
-            Ok(
-                json!({"source":source,"content_digest":digest,"kind":"human_attestation","actor":request.actor,"recorded_at":at,"authority_effect":"none; source enforcement is not enabled"}),
-            )
-        }
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             super::lifecycle::execute(db, root, request, at)
         }
@@ -128,9 +98,7 @@ pub fn execute(
         | Command::Interpret { .. }
         | Command::Work { .. }
         | Command::Reconcile { .. }
-        | Command::ConcludeGoal { .. } => {
-            super::conversation::execute(db, root, request, at, issue_baseline)
-        }
+        | Command::ConcludeGoal { .. } => super::conversation::execute(db, root, request, at),
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
         Command::Propose { .. }
         | Command::Review { .. }
