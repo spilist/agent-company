@@ -214,20 +214,6 @@ test.describe('phone workspace', () => {
   });
 });
 
-test('a mouse can still discover the shortcuts', async ({ page }) => {
-  const f = await started(page);
-  try {
-    await open(page, 'Alpha plan');
-    await message(page).fill('A draft');
-    await message(page).blur();
-    for (const button of [pane(page).locator('.write'), send(page)]) {
-      await button.hover();
-      await expect(button.getByRole('tooltip')).toBeVisible();
-      await expect(button.getByRole('tooltip')).toContainText('Enter');
-    }
-  } finally { await f.close(); }
-});
-
 // Check both edges without Playwright scrolling the target into view for us.
 async function reachable(target: Locator) {
   await expect(target).toBeInViewport({ ratio: 1 });

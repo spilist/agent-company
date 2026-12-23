@@ -42,6 +42,12 @@ test.describe(name, () => {
       await expect(send(page), 'the button says how much it sends and where from').toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
       await message(page).fill('typed');
       await expect(send(page)).toHaveAccessibleDescription(/Send 3.*1 on other post-its/);
+      await message(page).blur();
+      for (const button of [pane(page).locator('.write'), send(page)]) {
+        await button.hover();
+        await expect(button.getByRole('tooltip')).toBeVisible();
+        await expect(button.getByRole('tooltip')).toContainText('Enter');
+      }
       await message(page).fill('');
       await shot(page, info, `${name}-written-and-buttons`);
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();

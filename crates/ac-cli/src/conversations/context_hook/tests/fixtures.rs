@@ -27,6 +27,27 @@ pub(super) fn start(name: &str, session: &str, source: &str, env: &Env) -> Strin
     handle(&pushed, name, env).unwrap()
 }
 
+pub(super) fn submit(name: &str, session: &str, log: Option<&Path>, prompt: &str, env: &Env) {
+    let pushed = json!({"hook_event_name":"UserPromptSubmit", "session_id":session, "turn_id":"t", "transcript_path":log, "prompt":prompt});
+    assert_eq!(handle(&pushed, name, env).unwrap(), "{}\n");
+}
+
+pub(super) fn threads(codex: &Path, rows: &[(&str, &Path, &str, &str)]) -> Connection {
+    fs::create_dir_all(codex).unwrap();
+    let db = Connection::open(codex.join("state_5.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT, source TEXT)")
+        .unwrap();
+    for (id, log, checkout, source) in rows {
+        let row = params![id, log.to_str(), checkout, source];
+        db.execute(
+            "INSERT INTO threads VALUES (?1, ?2, ?3, nullif(?4, ''))",
+            row,
+        )
+        .unwrap();
+    }
+    db
+}
+
 pub(super) fn handle(pushed: &Value, name: &str, env: &Env) -> Result<String> {
     let hook = (agent(name)?, ac_agents::hook(pushed)?).1;
     hook.map_or(Ok("{}\n".into()), |hook| {
@@ -43,14 +64,5 @@ pub(super) fn claude(kind: &str, id: &str, parent: &str, content: Value, extra: 
 }
 
 pub(super) fn bind(codex: &Path, log: &Path) -> Connection {
-    fs::create_dir_all(codex).unwrap();
-    let db = Connection::open(codex.join("state_5.sqlite")).unwrap();
-    db.execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT)")
-        .unwrap();
-    db.execute(
-        "INSERT INTO threads VALUES (?1, ?2)",
-        params!["s", log.to_str().unwrap()],
-    )
-    .unwrap();
-    db
+    threads(codex, &[("s", log, "", "")])
 }

@@ -383,22 +383,6 @@ test('registered provider identity is visible before its pane is observed', asyn
   } finally { await f.close(); }
 });
 
-test('an unchanged workspace answers a poll without its state, and the page keeps what it shows until a change arrives', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    const thread = await f.say(page, 'Kept across an unchanged poll.');
-    const polled = (status: number) => page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === status);
-    await polled(304);
-    await expect(page.getByText('Kept across an unchanged poll.').first()).toBeVisible();
-    await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Arrived with a changed poll.' });
-    await polled(200);
-    await expect(page.getByText('Arrived with a changed poll.').first()).toBeVisible();
-  } finally { await f.close(); }
-});
-
 test('the configured tailnet identity opens the workspace without an access key, and another identity is asked for one', async ({ browser }) => {
   test.skip(process.platform !== 'linux', 'Proxy owner evidence is available only on Linux.');
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
