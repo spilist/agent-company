@@ -1,4 +1,4 @@
-Two independent contexts reviewed the proposed [workspace delivery contract](<../Workspace Delivery.md>) before the Rust adapter was implemented.
+Two independent contexts reviewed the proposed workspace delivery contract before the Rust adapter was implemented.
 Both blocked the initial revision on the same retry assumption; their original verdicts remain recorded below.
 
 ## Reviewed subject

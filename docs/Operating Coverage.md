@@ -38,7 +38,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Terminals, files and session detection | [Overlord](Install.md#overlord) already does this on every machine. |
 | Building, deploying and smoke-testing a product | The product's own repository. ac covers the company's machinery, not product implementation. |
 | Blocking a change for duplicated code | [Review](<Development.md#structural-review>) judges it; the finding is advisory. |
-| Ceilings on total code size | A [limit on each file](<design/Growth Gate.md>); totals are only reported. |
+| Ceilings on total code size | A [limit on each file](<../crates/ac-cli/src/docs/Document Contract.md>); totals are only reported. |
 | Asking for alternatives in every commit | A [design issue](<adr/Issue Admission and Structure.md>) carries them once. |
 | The separate goal picker and watchers | An experiment that was stopped; ordinary work selection covers its purpose. |
 | Chat messages for waiting decisions | Web push from the workspace. |

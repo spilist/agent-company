@@ -101,7 +101,9 @@ Both use the same transactional claim and recheck the bound main on each pass.
 The interval starts after each pass finishes, so host reads, a busy receiver, an earlier unobserved attempt or a queue can still increase latency.
 Peers are read one after another with no limit on their number, so each silent peer adds up to two seconds to a pass; add a bound before the peer list grows large.
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.
-A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
+A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its hold; a conversation without a hold and a stored time that cannot be read are due.
+Held input can wait behind steady unheld input.
+For reporters' comments, no subject key lets a newer unread message supersede an older one; recheck at the source.
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
 Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting.
 An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
@@ -150,6 +152,7 @@ A latest amendment that cannot be read fails the claim; the original is not type
 
 The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit. A `delivery: true` marker appears only when the pane advertises the prompt channel; OpenCode then sends an idempotent `msg_...` prompt with `delivery: "queue"`, and only 400/401/403/404/405/409/413 or a pre-send discovery/connection failure is a definite refusal (409 to ac); 408/429, other statuses and post-send transport failures stay uncertain and are never retried. A free-limit continuation may also carry `model:{providerID,id}` and `restore_model:{providerID,id}`; Overlord accepts those fields only with the same guarded prompt delivery, changes the session model first and sends the prompt only after a 2xx model response. A definite model refusal sends no prompt. A definite prompt refusal after a successful switch triggers `restore_model` within the same budget; success is returned as a definite refusal naming both the refused prompt and restored model, while refused or unknown restoration is returned as a non-retrying 409 partial state naming that the paid model may remain active. A prompt-side connection failure after the switch stays uncertain for retry. A Linux daemon advertises `delivery_model:true` and `delivery_restore_model:true` in `/api/capabilities`; an older daemon is not sent either model field.
 Overlord answers 409 when it would not type.
+ac does not deliver through `muse session-message`: a restarted Muse keeps its UUID, so that send cannot be fenced to one process.
 A refused TCP connection also establishes that the request could not reach the listener.
 In these two cases the controller run that asked takes back the attempt and its acknowledgements, so the messages are pending again for the next reading.
 A refusal takes back only the text its attempt gave: the receiver then holds what that attempt corrected, or nothing for a first text, so the next reading sends it again, a correction as a correction.
@@ -174,7 +177,7 @@ Codex takes Enter inside a rapid paste burst as a newline, so paste through a na
 
 ## The hook channel
 
-Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's own hook, as additional context at its next tool boundary or at its stop, which then continues the turn; nothing is typed for it, typing into an idle receiver stays as above, and the [design](<../../../../../docs/design/Reaching A Busy Receiver.md>) records the choice, the limits and what was observed.
+Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's own hook, as additional context at its next tool boundary or at its stop, which then continues the turn; nothing is typed for it, and typing into an idle receiver stays as above.
 At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding its loopback endpoint and the path of that session's credential, for exactly the sessions with such unread input.
 It removes unneeded markers only when both the endpoint and the store's session credential path match.
 A marker left by another store on a reused port or by a controller on another port stays until removed by hand.
@@ -183,6 +186,13 @@ For reply checks the controller remembers only the last empty answer, keyed by a
 The controller grants a claim, typed or by hook, inside the transaction that records the attempt and its acknowledgements, only to the registered provider session with unread input and no attempt in flight, so two racing hooks get the text once and a hook claim and a typed send to one session never both go.
 The text is the typed text of the commander's messages alone under a first line that states who posted it, where and when, within the adapter's limit; the adapter renders it as additional context and never as a decision.
 A hook attempt is never watched or marked seen: the page reads "Handed to the agent's hook at" and its time, which means claimed, and if the CLI discards the output the words are lost and still shown as handed.
+A controller crash after the record, or an answer slower than the hook's two seconds, also leaves words shown as handed that never arrived.
+The words arrive as a system reminder, which a model may weigh below a prompt.
+Hook details also reach the CLI's debug log, so the text is no more secret than a typed one.
+A session generating without tool calls, or waiting on a subagent or a permission prompt, is reached only afterwards.
+`$XDG_RUNTIME_DIR` is readable by the same OS user only, any process of that user can claim, and any holder of the commander key can use this channel.
+Only the commander's messages are handed, so other unread rows of that conversation are skipped and typed later, out of order.
+Codex waits for idle for ordinary delivery.
 Whether a session has the hook is known only from a granted claim: until one is recorded for the session, whose provider session never changes, waiting commander input reads "Mid-turn channel is off: this session's hook has not claimed yet", and without a writable runtime directory it reads "Mid-turn channel is off: the controller has no writable runtime directory".
 
 ## Persistence and verification

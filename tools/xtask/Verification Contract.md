@@ -45,6 +45,8 @@ A lane has at least ten CPUs where they fit, and up to four stay free for intera
 
 The run holds a file lock that its child processes inherit and binds them all to the lane.
 The lane therefore stays taken until the last child exits.
+A child that explicitly closes inherited descriptors is outside this guarantee.
+The non-Linux path serializes full verification with its single machine lock and its children do not inherit the lease descriptor.
 A run whose tree changes while it waits stops instead of certifying another tree.
 
 With ten or more CPUs, checks and suites overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.

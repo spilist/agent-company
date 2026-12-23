@@ -1,4 +1,4 @@
-Review of the [workspace authority design](<../Workspace Authority.md>) at its design boundary.
+Review of the [workspace authority](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) design at its design boundary.
 
 ## First revision
 

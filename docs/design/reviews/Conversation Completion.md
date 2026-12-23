@@ -1,4 +1,4 @@
-Two fresh independent contexts reviewed the [completion run](<../Conversation Completion.md>) and then followed the actual newly discovered repair through source, state and installed evidence.
+Two fresh independent contexts reviewed one run of [replacing main](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#delegation-and-consumer-authority>) and then followed the actual newly discovered repair through source, state and installed evidence.
 Fresh-Eye Satisfaction: parent-delegated.
 The parent received and read both verdicts; review does not confer operating authority or establish human acceptance.
 

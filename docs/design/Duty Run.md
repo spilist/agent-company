@@ -2,7 +2,7 @@
 profile: design
 ---
 
-A [standing condition](<Board Conditions.md>) on the board can turn to needs attention and nobody is told; the legacy watch loop still tells main about each one.
+A [standing condition](<../../crates/ac-cli/src/workspace/Workspace Contract.md#standing-conditions>) on the board can turn to needs attention and nobody is told; the legacy watch loop still tells main about each one.
 The commander decided on 2026-12-08 that main's first duty is conversation with the commander, that standing conditions do not wake a session, and that an event with no owner gets one noninteractive run that fixes it, hands it to an owner or raises it to main.
 This design is that run: what starts it, what it may do, how it is kept to one, and where its result is read.
 A one-time event with no owner is in scope only as a check that reports it; nothing else creates an occurrence, and the design adds no second intake.
