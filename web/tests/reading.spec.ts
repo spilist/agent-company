@@ -173,9 +173,9 @@ test.describe('on a phone', () => {
       await expect.poll(() => gap(box)).toBeLessThanOrEqual(1);
       await expect(jump).toHaveCount(0);
       await reading.evaluate(el => el.scrollIntoView({ block: 'start' }));
-      await page.route('**/api/commands', route => route.fulfill({ status: 422, json: { error: 'Declined' } }), { times: 1 });
+      await page.route('**/api/commands', route => route.fulfill({ status: 413, body: 'Too large' }), { times: 1 });
       await message(page).press('Control+Shift+Enter');
-      await expect(pane(page).getByRole('alert')).toHaveText('Declined');
+      await expect(pane(page).getByRole('alert')).toHaveText('The operation was rejected. Read the current conversation before trying again.');
       await expect(jump).toHaveCount(0);
       await stable();
     } finally { image.release(); post.release(); await f.closeRouted(page); }

@@ -634,7 +634,7 @@ async function homeFixture(f: Fixture, page: Page) {
   return { thread, notes, missions, tasks, waiting };
 }
 
-test('phone home shows decisions, promises, blocked work, recent change and goals by default and folds internal details', async ({ browser }, info) => {
+test('phone home shows decisions, promises, blocked work and goals by default and folds internal details', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -649,8 +649,6 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(promises.locator('[data-overdue="true"]')).toContainText('Overdue');
     await expect(promises.locator('[data-promise]')).toHaveCount(2);
     await expect(promises.locator('[data-promise]').filter({ hasText: 'Refresh the meeting notes' })).toHaveAttribute('data-overdue', 'false');
-    await expect(main.locator('[data-recent-change]')).toContainText('Recently changed:');
-    await expect(main.locator('[data-recent-change]')).toContainText('Phone reads at a glance work 1');
     const blocked = main.getByRole('region', { name: 'Blocked and waiting', exact: true });
     await expect(blocked.locator('[data-blocked]')).toHaveCount(2);
     await expect(blocked.locator(`[data-blocked="${waiting}"]`)).toContainText('Waiting');
@@ -681,8 +679,6 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
       expect(row.thread).toBeTruthy();
       expect(await blocked.locator(`[data-blocked="${row.task}"] a`).getAttribute('href')).toContain(row.thread!);
     }
-    await expect(main.locator('[data-recent-change] a')).toBeVisible();
-    expect(await main.locator('[data-recent-change] a').getAttribute('href')).toContain(home.recent!.thread!);
     await expect(main.locator('[data-goal]')).toHaveCount(5);
     await expect(main.locator('[data-goal] [data-last]').first()).toContainText(/accepted/);
     const snapshot = await main.evaluate(el => {
@@ -710,12 +706,10 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     expect((await f.state()).promises!.filter(p => p.status === 'withdrawn')).toHaveLength(1);
     expect(home.blocked).toHaveLength(2);
     expect(home.goals).toHaveLength(5);
-    expect(home.recent?.title).toBe('Phone reads at a glance work 1');
     const look = f.look();
     expect(look).toContain('promises open 2 overdue 1');
     expect(look).toContain('blocked 2');
     expect(look).toContain('blocked on_hold');
-    expect(look).toContain(home.recent!.title);
     expect(look).toContain('The other service needs a new reading.');
     expect(look).not.toContain('Need a reading.');
     expect(look).not.toContain('Accepted does not mean installed');
@@ -747,7 +741,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 5, full: true }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['red main · merges frozen', `mutation report · ${'one check says much more than a phone line can hold '.repeat(4)}`] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
+    home: { promises: [], goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['red main · merges frozen', `mutation report · ${'one check says much more than a phone line can hold '.repeat(4)}`] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
   };
   await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state } }) : route.fulfill({ json: state }));
   await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
@@ -1082,7 +1076,7 @@ test('phone and desktop home show why main cannot receive and the action while m
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: false, main_receiver: { session: 'main', receiver: 'approximate', label: 'Waiting: overlord is not certain which session the pane runs', detail: 'shared codex window', action: 'Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read pending messages with ac workspace show and acknowledge each with ac workspace apply', pending: 50, observed_at: at }, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, installed: null },
+    home: { promises: [], goals: [], blocked: [], stalled: { main_missing: false, main_receiver: { session: 'main', receiver: 'approximate', label: 'Waiting: overlord is not certain which session the pane runs', detail: 'shared codex window', action: 'Reopen this session exactly with the relieve skill (same thread, no shared writer, configured title), or read pending messages with ac workspace show and acknowledge each with ac workspace apply', pending: 50, observed_at: at }, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, installed: null },
   };
   for (const width of [390, 1280]) {
     const context = await browser.newContext({ viewport: { width, height: 900 } });
