@@ -97,28 +97,33 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         json!({"type": "queue-operation", "operation": operation, "content": "draft",
             "timestamp": "2026-12-08T00:00:06.000Z", "sessionId": SESSION})
     };
+    // Longer than any preview, so a prompt read only in part does not match.
+    let long = "Second in the same turn. ".repeat(30) + "End.";
     let mut rows = vec![typed("a-1", 5, "First.")];
     let fixture = Fixture::new(&rows);
     fixture.receive("claude", Some(&fixture.log), 5, "First.");
     let (first, stderr) = fixture.status();
     assert_eq!((events(&first), &stderr[..]), (vec!["a-1"], ""));
-    rows.extend([
-        typed("a-2", 5, "Second in the same turn."),
-        queue("enqueue"),
-        queue("popAll"),
-    ]);
+    rows.extend([typed("a-2", 5, &long), queue("enqueue"), queue("popAll")]);
     fixture.write(&rows);
-    fixture.receive("claude", Some(&fixture.log), 5, "Second in the same turn.");
+    fixture.receive("claude", Some(&fixture.log), 5, &long);
     fixture.receive("claude", Some(&fixture.log), 6, "draft");
     let other = fixture.directory.path().join("codex.jsonl");
-    let codex = json!({"type": "response_item", "timestamp": "2026-12-08T00:00:07.000Z",
-        "payload": {"type": "message", "role": "user", "id": "c-1",
-            "content": [{"type": "input_text", "text": "To Codex."}],
-            "internal_chat_message_metadata_passthrough": {
-                "content_item_metadata": [{"provenance": {"type": "user"}}]}}});
+    let codex = |id: &str, origin: &str, text: &str| {
+        json!({"type": "response_item", "timestamp": "2026-12-08T00:00:07.000Z",
+            "payload": {"type": "message", "role": "user", "id": id,
+                "content": [{"type": "input_text", "text": text}],
+                "internal_chat_message_metadata_passthrough": {
+                    "content_item_metadata": [{"provenance": {"type": origin}}]}}})
+    };
+    let context = codex("c-0", "harness", "Context the program added.");
+    let said = codex("c-1", "user", "To Codex.");
     let meta = json!({"type": "session_meta", "payload": {"id": SESSION}});
-    fs::write(&other, format!("{meta}\n{codex}\n")).unwrap();
+    fs::write(&other, format!("{meta}\n{context}\n{said}\n")).unwrap();
     fixture.receive("codex", Some(&other), 7, "To Codex.");
+    let elsewhere = "INSERT INTO input_event(session,turn,text,provider,source,at)
+        SELECT 'other',turn,'Elsewhere.',provider,source,at FROM input_event WHERE id=1";
+    fixture.hook().execute(elsewhere, []).unwrap();
     let (shown, stderr) = fixture.status();
     assert_eq!(events(&shown), ["a-1", "a-2", "c-1"], "{shown}");
     let source = |agent: &str, log: &Path| json!({"agent": agent, "log": log, "import": "imported", "error": null});
@@ -195,6 +200,8 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         assert!(freshness["captured_later"].is_null(), "{reason}");
         assert!(freshness["unread"].to_string().contains(reason), "{shown}");
         assert!(stderr.contains("Coverage unknown") && stderr.contains(reason));
+        let plain = fixture.command(&["statements", SESSION]).output().unwrap();
+        assert!(String::from_utf8_lossy(&plain.stderr).contains("Coverage unknown"));
         for said in [freshness.to_string(), stderr] {
             assert!(!said.contains("Archived words.") && !said.contains("Private words."));
         }

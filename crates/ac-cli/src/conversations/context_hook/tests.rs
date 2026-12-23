@@ -316,13 +316,16 @@ fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
         .collect();
     fs::write(&rollout, "not json\n".to_owned() + &inputs + &reply(&long)).unwrap();
     let (here, elsewhere) = ("/checkout", "/elsewhere");
-    let _db = threads(
+    let codex_db = threads(
         &codex,
         &[
             ("s", &rollout, here, ""),
             ("other", Path::new(""), elsewhere, ""),
         ],
     );
+    // An earlier database of the provider: it knows the checkout and not the source.
+    let drop_source = "ALTER TABLE threads DROP COLUMN source";
+    codex_db.execute_batch(drop_source).unwrap();
     let db = open_store(&state).unwrap();
     db.execute_batch(
         "INSERT INTO input_event(session, turn, text, checkout) VALUES
