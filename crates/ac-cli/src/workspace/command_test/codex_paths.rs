@@ -94,6 +94,15 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
             "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
         fs::write(codex_home.join("config.toml"), gate).unwrap();
         vault(&root, &format!("GATE_KEY={KEY}\n"));
+        if start == Start::Rotation {
+            // The controller then names og itself and finds Codex through the login shell.
+            fs::write(root.join("codex-profile"), "").unwrap();
+            fs::write(
+                root.join(".profile"),
+                "PATH=\"$HOME/bin:$HOME/server-tools\"\n",
+            )
+            .unwrap();
+        }
         let listed = json!([{"agent":"codex","account":PROFILE_ACCOUNT,"enabled":true}]);
         fs::write(root.join("agents.json"), listed.to_string()).unwrap();
     }
@@ -229,6 +238,11 @@ fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
     for (start, setting, change) in [
         (Start::Rotation, None, ("auth.json", another, mismatch)),
         (Start::Peer, None, ("config.toml", forced, overridden)),
+        (
+            Start::Rotation,
+            Some("og"),
+            ("vault", "GATE_KEY=another-key\n", mismatch),
+        ),
         (
             Start::Named,
             Some("og"),

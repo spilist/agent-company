@@ -48,6 +48,7 @@ fn told(root: &Path, setting: Option<&str>) -> (Value, Value) {
         for private in ["secret", "gate.test", "node/v24", &home] {
             assert!(!text.contains(private), "{private} in {text}");
         }
+        assert!(view == "list" || !text.contains("GATE_KEY"), "{text}");
         serde_json::from_str::<Value>(&text).unwrap()
     });
     let mut rows = listed.as_array().unwrap().iter();
@@ -110,11 +111,22 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     let root = w.directory.path().to_path_buf();
     fixture(&root);
     vault(&root, &format!("GATE_KEY={KEY}\n"));
-    fs::write(root.join("codex-home/og.config.toml"), GATE).unwrap();
-    let kept = "model = \"m\"\ncli_auth_credentials_store = \"file\"\n";
-    fs::write(root.join("codex-home/config.toml"), kept).unwrap();
     fs::write(root.join("codex-profile"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
+    let own = "codex:1a40d318853e04e906f7";
+    let kept = "model = \"m\"\ncli_auth_credentials_store = \"file\"\n";
+    for (setting, config) in [(None, ""), (Some("-"), ""), (None, kept)] {
+        fs::write(root.join("codex-home/config.toml"), config).unwrap();
+        let (row, seen) = told(&root, setting);
+        let said = json!([
+            row["account"],
+            row["route"],
+            seen["profile"],
+            seen["configured"]
+        ]);
+        assert_eq!(said, json!([own, null, "recognized", true]), "{row} {seen}");
+    }
+    fs::write(root.join("codex-home/og.config.toml"), GATE).unwrap();
     let profile = Some("og");
     let (found, unlisted) = told(&root, profile);
     assert_eq!(found["recognized"], true, "{found}");
@@ -123,7 +135,6 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
         json!({"profile":"og","provider":"gate","readable":false,"key":"GATE_KEY"})
     );
     let account = found["account"].as_str().unwrap();
-    let own = "codex:1a40d318853e04e906f7";
     assert_ne!(account, own);
     for line in [
         format!("GATE_KEY={KEY} # note\n"),
@@ -211,7 +222,16 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
     let codex_home = root.join("codex-home");
     fs::write(root.join(".zshenv"), format!("export GATE_KEY={KEY}\n")).unwrap();
     fs::write(codex_home.join("og.config.toml"), GATE).unwrap();
-    let keyless = || assert_eq!(told(&root, Some("og")).1["profile"], "keyless");
+    let claude = || {
+        let listed = ac(&root, Some("og"), &["worker", "list"]).output().unwrap();
+        let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
+        rows.into_iter().find(|r| r["agent"] == "claude").unwrap()
+    };
+    let other = claude();
+    let keyless = || {
+        assert_eq!(told(&root, Some("og")).1["profile"], "keyless");
+        assert_eq!(claude(), other, "another CLI is unchanged");
+    };
     keyless();
     vault(&root, &format!("GATE_KEY={KEY}\n"));
     let keys = root.join(".config/agent-company/vault");
@@ -219,8 +239,9 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
     mode(0o755);
     keyless();
     mode(0o700);
-    fs::remove_file(codex_home.join("og.config.toml")).unwrap();
     vault(&root, "OTHER=value\n");
+    keyless();
+    fs::remove_file(codex_home.join("og.config.toml")).unwrap();
     let secret = "experimental_bearer_token = \"secret-token\"\n[model_providers.gate.auth]\ncommand = \"secret-command\"\nargs = [\"secret-argument\"]\n";
     let direct = format!("{GATE}{secret}");
     let overridden = "own login route is overridden";

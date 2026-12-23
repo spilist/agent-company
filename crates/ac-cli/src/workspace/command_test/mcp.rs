@@ -151,6 +151,13 @@ fn session_tools_preserve_provenance_retry_keys_and_the_deciding_actor() {
         .collect();
     let quote = "Unverified user quote relayed by a session";
     assert_eq!(owed, [quote, quote, "Session goal proposal"]);
+    let debts = http::relay::peer_debts(&w);
+    assert_eq!(debts.len(), 3, "{debts:?}");
+    for (key, d) in ["done", "fixed"].into_iter().zip(&debts) {
+        w.apply(key,"worker-a",json!({"operation":"comment","thread":main,"body":"Done","in_reply_to":d["comment"],"reply_digest":d["digest"]}));
+    }
+    let left = http::relay::peer_debts(&w);
+    assert!(matches!(&left[..], [d] if d["body"].as_str().unwrap().starts_with("Session goal")));
     assert_eq!(state["journal"]["missions"], json!([]));
     assert_eq!(state["questions"][0]["current"], true);
     w.apply("confirmed","commander",json!({"operation":"answer","thread":main,"question":"choice","basis":q["response_basis"],"body":"Whole first use"}));

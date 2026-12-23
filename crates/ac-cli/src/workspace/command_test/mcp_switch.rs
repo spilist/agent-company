@@ -46,7 +46,9 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     let (a, b, c) = (local(&old.url), local(&next.url), local(&reader.url));
     for (target, token, rest, says) in [
         (a, &first, &[&*main, "write", "worker-b"][..], &*direct),
-        (&*old.url, &first, &[&*main], &fixed),
+        (&*old.url, &first, &[&*main, "write", "worker-b"], &fixed),
+        (&*old.url, &first, &[&*main, "read"], "expected read mode"),
+        (&*old.url, &first, &[&*other], "expected thread and board"),
         (b, &first, &[&*main, "write"], &direct),
         (c, &own, &[&*main, "read", "worker-a"], &direct),
         (c, &own, &[&*main, "read", "worker-b"], "viewer differs"),
@@ -106,6 +108,11 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
     assert_eq!(stored["actor"], "worker-b");
+    assert_eq!(stored["key"], format!("mcp-{digest}"));
+    let posted = w.show()["comments"].clone();
+    let named = posted.as_array().unwrap().iter();
+    let named = named.filter(|c| c["id"] == stored["result"]["comment"]);
+    assert_eq!(named.count(), 1, "{stored}");
     for _ in 0..2 {
         let (failed, receipt) = call(&next.url, &token, "record_statement", quote.clone());
         assert!(!failed, "{receipt}");

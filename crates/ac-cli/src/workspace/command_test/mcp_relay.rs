@@ -21,7 +21,7 @@ fn say(revision: &str, previous: Option<&str>, text: &str) -> Value {
     statement
 }
 
-fn peer_debts(w: &Workspace) -> Vec<Value> {
+pub(crate) fn peer_debts(w: &Workspace) -> Vec<Value> {
     let key = fs::read_to_string(w.credential("worker-a")).unwrap();
     let mut response = w
         .http
@@ -127,6 +127,12 @@ fn a_held_relay_gets_one_correction_in_a_named_order_and_the_old_reply_cannot_cl
     assert_eq!(outcomes.as_array().unwrap().len(), 1);
     assert_eq!(outcomes[0]["reply"]["body"], "Current response");
     assert!(!post(say("b", Some("a"), "Third")).0);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let sql = "SELECT group_concat(substr(body,-5),' ') FROM (SELECT body FROM workspace_amendments WHERE comment=?1 ORDER BY sequence)";
+    let edits: String = db
+        .query_row(sql, [id.as_str().unwrap()], |r| r.get(0))
+        .unwrap();
+    assert_eq!(edits, "After Third");
     assert_eq!(post(edit), receipt);
     assert_eq!(peer_debts(&w).len(), 1);
     let binding = crate::conversation::binding(1, "worker-b");

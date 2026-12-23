@@ -1,6 +1,6 @@
 use super::*;
 #[path = "mcp_relay.rs"]
-mod relay;
+pub(super) mod relay;
 #[path = "mcp_summary.rs"]
 mod summary;
 #[path = "mcp_http_wire.rs"]
@@ -189,6 +189,12 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
             );
         }
     }
+    // The refusal does not wait for a body that was announced and never sent.
+    let mut held = std::net::TcpStream::connect(&url[7..url.len() - 4]).unwrap();
+    held.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let head = b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: 9\r\n\r\n";
+    std::io::Write::write_all(&mut held, head).unwrap();
+    assert!(wire::head(&mut held).starts_with("HTTP/1.1 401"));
     assert_eq!(comments(&w), before);
 
     // The token works across reconnects without a kept session.
@@ -208,7 +214,8 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
             "{list}"
         );
     }
-    assert!(post("not json").1.contains("-32700"));
+    let malformed: Value = serde_json::from_str(&post("not json").1).unwrap();
+    assert_eq!(malformed["error"]["code"], -32700);
     assert_eq!(send("GET", url, Some(&token), "").0, 405);
     let elsewhere = url.replace("/mcp", "/other");
     assert_eq!(send("POST", &elsewhere, Some(&token), &read).0, 404);
@@ -342,7 +349,7 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     // The entry names what it admitted and how many it refused, never the token or what was said.
     let said = served.said();
     for expected in [
-        "mcp initialize 2025-06-18 fixture; refused since the last admitted request: 35\n",
+        "mcp initialize 2025-06-18 fixture; refused since the last admitted request: 36\n",
         "mcp tools/call record_statement; refused since the last admitted request: 0\n",
         "mcp refused origin \"https://page.example\"\n",
         "mcp refused origin \"null\"\n",
