@@ -25,7 +25,6 @@ fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
     collect(now - 3000, 1, reset + 1)?;
     let rows = weekly(&database(root)?, now - 5000, now)?;
     assert_eq!(rows.len(), 3);
-    // The whole row, so an identifier in any field fails; its digits can also occur in a time.
     let google = rows.iter().find(|r| r["provider"] == "google").unwrap();
     assert_eq!(
         *google,

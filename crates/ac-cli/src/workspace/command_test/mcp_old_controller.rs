@@ -2,7 +2,6 @@ use super::*;
 use axum::extract::Request;
 use std::sync::{Arc, Mutex};
 
-/// A controller that gives each reply once, in order, and keeps the requests it was sent.
 fn scripted(replies: Vec<String>) -> (tokio::runtime::Runtime, String, Arc<Mutex<Vec<String>>>) {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let listener = runtime
@@ -74,7 +73,6 @@ fn an_entry_started_with_an_old_controller_asks_for_the_upgrade_and_recovers_aft
         summary.contains("Upgrade the workspace controller, restart the bridge"),
         "{summary}"
     );
-    // A check no one owns tells main at once.
     let notes = crate::duty::posts_by(&w, "worker-a");
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert_eq!(notes[0]["thread"], "main-operations-thread");

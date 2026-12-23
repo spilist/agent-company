@@ -5,7 +5,6 @@ use std::fs;
 const KEY: &str = "gate-secret-value";
 const GATE: &str = "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
 
-/// A machine whose CLI only a login shell finds.
 fn fixture(root: &Path) {
     seat_loop::project(root);
     let bin = root.join("node/v24/bin");
@@ -40,7 +39,6 @@ fn ac(root: &Path, setting: Option<&str>, args: &[&str]) -> Command {
     command
 }
 
-/// What `ac worker list` and `ac worker survey` say of Codex, neither showing a private value.
 fn told(root: &Path, setting: Option<&str>) -> (Value, Value) {
     let [listed, surveyed] = ["list", "survey"].map(|view| {
         let output = ac(root, setting, &["worker", view]).output().unwrap();
@@ -70,7 +68,6 @@ fn named(w: &Workspace, setting: Option<&str>, change: impl Fn(&mut Command)) ->
     String::from_utf8(output.stderr).unwrap()
 }
 
-/// A start named by the operator is refused for `reason` before it takes a slot or a window.
 fn start_refused(
     w: &Workspace,
     stand: &Overlord,
@@ -114,7 +111,6 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     fixture(&root);
     vault(&root, &format!("GATE_KEY={KEY}\n"));
     fs::write(root.join("codex-home/og.config.toml"), GATE).unwrap();
-    // Keeping the login in its own file is the default and changes no route.
     let kept = "model = \"m\"\ncli_auth_credentials_store = \"file\"\n";
     fs::write(root.join("codex-home/config.toml"), kept).unwrap();
     fs::write(root.join("codex-profile"), "").unwrap();
@@ -172,7 +168,6 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     );
     fs::write(root.join("agents.json"), "[").unwrap();
     start_refused(&w, &stand, profile, "EOF", |_| {});
-    // The CLI's own sign-in needs no list, so only the checkout is missing.
     let said = named(&w, Some("-"), |_| {});
     assert!(said.contains("no checkout"), "{said}");
 
@@ -214,7 +209,6 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
     w.start();
     seat_loop::ready_task(&w);
     let codex_home = root.join("codex-home");
-    // Neither a shell file nor the environment may supply the key that only the vault holds.
     fs::write(root.join(".zshenv"), format!("export GATE_KEY={KEY}\n")).unwrap();
     fs::write(codex_home.join("og.config.toml"), GATE).unwrap();
     let keyless = || assert_eq!(told(&root, Some("og")).1["profile"], "keyless");

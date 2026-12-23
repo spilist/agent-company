@@ -12,7 +12,6 @@ fn token_totals_keep_unknown_and_zero_apart() {
     };
     let full = || group(json!(4), false);
     let read = |missing: u8, partial: u8| json!({"claude":[1,missing,partial]});
-    // The groups, what was read, whether it is a saved reading, the total and an unused role's total.
     for (groups, coverage, blocked, main, unused) in [
         (full(), read(0, 0), false, (Some(7), true), (Some(0), true)),
         (full(), read(0, 0), true, (Some(7), false), (None, false)),

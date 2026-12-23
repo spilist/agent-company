@@ -7,7 +7,6 @@ use std::{
 
 const KEY: &str = "gate-secret-value";
 const OWN_ACCOUNT: &str = "codex:1a40d318853e04e906f7";
-/// The digest of the profile's provider, its address and `KEY`.
 const PROFILE_ACCOUNT: &str = "codex:bda037c92238e9e77cd8";
 const SHEBANG: &str = concat!("#!", "/bin/sh\n");
 const PEER: &str = r#"
@@ -68,7 +67,6 @@ fn starter(root: &Path, setting: Option<&str>, args: &[&str]) -> Command {
     command
 }
 
-/// Enters from a pane whose home, CLI, configuration and provider key all differ from the starter's.
 fn enter(root: &Path, name: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "enter", name])
@@ -84,7 +82,6 @@ fn enter(root: &Path, name: &str) -> Output {
         .unwrap()
 }
 
-/// Starts the task, tries the entry after `change` breaks what was bound and enters once restored.
 fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str, &str)) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();

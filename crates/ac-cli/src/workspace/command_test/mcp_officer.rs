@@ -138,7 +138,6 @@ fn a_request_left_while_no_main_is_bound_waits_for_the_next_one() {
         w.apply(key, "worker-a", json!({"operation":"comment","thread":thread,"body":"Taken up","in_reply_to":debt["comment"],"reply_digest":debt["digest"]}));
     }
     assert_eq!(left(), ["commander"]);
-    // Only a main route takes requests.
     let elsewhere = json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"For one worker","session":"worker-a"});
     let route = w.apply("elsewhere", "commander", elsewhere)["result"]["thread"].clone();
     w.reject(

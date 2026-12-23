@@ -202,10 +202,8 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
     let change = "ac:product:first";
     let (duplicate, first) = (Some("duplicate_change"), Some("change"));
     let rows = [
-        // task, second, commit, reviewed head, evidence, reason not to count, first delivery
         ("missing", "01", 1, 101, change, Some("not_installed"), None),
         ("change", "02", 2, 102, change, None, None),
-        // Later than the change, though its text sorts before it.
         ("name", "02.500", 3, 103, change, duplicate, first),
         ("commit", "03", 2, 104, "review", duplicate, first),
         ("retried", "04", 104, 105, "review", duplicate, first),
@@ -303,7 +301,6 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
     }
     let mut mains = crate::workspace::lifecycle::Mains::default();
     let mut all = outcomes(&db, &mains, 0, 13_000)?;
-    // A period still knows the first delivery that came before it.
     assert_eq!(outcomes(&db, &mains, 2_500, 13_000)?, all[..all.len() - 2]);
     all.reverse();
     assert_eq!(all.len(), rows.len() - 2);
@@ -321,7 +318,6 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         assert_eq!(outcome["passed"], task != "ungated", "{task}");
         assert_eq!(outcome["rejections"], 1, "{task}");
     }
-    // A successor's acceptance counts only from the seat of a consumer that held main.
     let held = ["buyer".to_owned(), "successor".to_owned()];
     mains.held.extend(held);
     assert_eq!(outcomes(&db, &mains, 12_000, 13_000)?[0]["counted"], true);

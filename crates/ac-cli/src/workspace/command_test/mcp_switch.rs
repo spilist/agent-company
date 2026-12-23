@@ -72,7 +72,6 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
         check(target, token, rest, says);
     }
 
-    // The first host is stopped after it recorded a statement and before its reply was read.
     let token = fs::read_to_string(&first).unwrap();
     let mut quote =
         json!({"conversation":"provider/example","event":"u1","revision":"1","text":"Lost reply"});
@@ -110,7 +109,6 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     assert!(failed && refused.contains("different input"), "{refused}");
     assert_eq!(comments(&w), before + 1);
 
-    // Only the connected conversation's question is read, with the answer it links and who gave it.
     let (failed, decisions) = call(&next.url, &token, "decisions", json!({}));
     assert!(!failed && !decisions.contains("theirs"), "{decisions}");
     let decisions: Value = serde_json::from_str(&decisions).unwrap();

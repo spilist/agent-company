@@ -398,7 +398,6 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert_eq!(comments(&w), before + 3);
     drop(served);
 
-    // A workspace credential cannot serve as the token file, and a refused start leaves no token.
     let session = w.credential("worker-b");
     let unused = w.directory.path().join("unused.token");
     let open = "127.0.0.1:0";
