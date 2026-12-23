@@ -1,31 +1,47 @@
 use super::*;
 
+pub(super) fn fixture() -> Result<(tempfile::TempDir, Connection)> {
+    let dir = tempfile::tempdir()?;
+    let mut db = crate::storage::database(&dir.path().join("journal.sqlite3"))?;
+    crate::journal::store::begin(&mut db)?.commit()?;
+    db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation) VALUES ('discussion','main','{}',1,1)", [])?;
+    Ok((dir, db))
+}
+
+pub(super) fn decide(db: &Connection, id: &str, body: &str, at: &str) -> Result<()> {
+    let question = format!("q-{id}");
+    db.execute(
+        "INSERT INTO workspace_questions(id,thread,document) VALUES (?1,'discussion','{}')",
+        [&question],
+    )?;
+    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,'discussion','commander',?2,?3,'{}','test')", [id, body, at])?;
+    db.execute(
+        "INSERT INTO workspace_answers(id,question) VALUES (?1,?2)",
+        [id, &question],
+    )?;
+    Ok(())
+}
+
+pub(super) fn retro(root: &Path, db: &Connection, at: &str) -> Result<String> {
+    assert!(tick_at(root, at)?.is_none(), "not due at {at}");
+    Ok(db.query_row(
+        "SELECT body FROM workspace_comments WHERE thread=?1",
+        [view(db)?.latest.unwrap().thread],
+        |row| row.get(0),
+    )?)
+}
+
 #[test]
 fn late_daily_posts_do_not_move_tomorrows_clock() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let (dir, db) = fixture()?;
     let root = dir.path();
-    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
-    crate::journal::store::begin(&mut db)?.commit()?;
     let posted = |at: &str| tick_at(root, at).unwrap().is_none();
     assert!(!posted("2026-01-01T01:00:00Z"));
     assert!(!posted("2026-01-01T05:00:00Z"));
-    db.execute_batch(
-        "INSERT INTO workspace_threads(id,target_key,target,revision,generation)
-         VALUES ('discussion','main','{}',1,1);
-         INSERT INTO workspace_questions(id,thread,document) VALUES ('q','discussion','{}');
-         INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest)
-         VALUES ('answer','discussion','commander','early decision','2026-01-01T02:00:00Z','{}','test');
-         INSERT INTO workspace_answers(id,question) VALUES ('answer','q');",
-    )?;
-    assert!(posted("2026-01-03T05:00:00Z"));
+    decide(&db, "answer", "early decision", "2026-01-01T02:00:00Z")?;
+    assert!(retro(root, &db, "2026-01-03T05:00:00Z")?.contains("early decision"));
     let first = view(&db)?.latest.unwrap();
     assert_eq!(first.window_start, "2026-01-01T01:00:00Z");
-    let body: String = db.query_row(
-        "SELECT body FROM workspace_comments WHERE thread=?1",
-        [first.thread],
-        |row| row.get(0),
-    )?;
-    assert!(body.contains("early decision"));
 
     assert!(!posted("2026-01-03T23:59:59Z"));
     assert!(posted("2026-01-04T00:00:00Z"));
@@ -77,10 +93,8 @@ fn late_daily_posts_do_not_move_tomorrows_clock() -> Result<()> {
 
 #[test]
 fn idle_controller_checks_the_last_minute_before_midnight() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let (dir, db) = fixture()?;
     let root = dir.path();
-    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
-    crate::journal::store::begin(&mut db)?.commit()?;
     store(&db, HOUR_KEY, 23)?;
     store(&db, MINUTE_KEY, 59)?;
     let before = "2026-01-01T14:58:59.990Z";
@@ -109,52 +123,22 @@ fn idle_controller_checks_the_last_minute_before_midnight() -> Result<()> {
 
 #[test]
 fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let (dir, db) = fixture()?;
     let root = dir.path();
-    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
-    crate::journal::store::begin(&mut db)?.commit()?;
     tick_at(root, "2026-01-01T00:00:00Z")?;
-    db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation) VALUES ('discussion','main','{}',1,1)", [])?;
-    for (id, at) in [
-        ("old", "2026-01-01T00:00:30Z"),
-        ("a", "2026-01-01T00:00:30Z"),
-        ("b", "2026-01-02T12:00:00Z"),
-    ] {
-        if id == "a" {
-            assert!(tick_at(root, "2026-01-02T00:01:37.485Z")?.is_none());
-        }
-        let q = format!("q-{id}");
-        db.execute(
-            "INSERT INTO workspace_questions(id,thread,document) VALUES (?1,'discussion','{}')",
-            [&q],
-        )?;
-        db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,'discussion','commander',?2,?3,'{}','test')", params![id, "x".repeat(33000), at])?;
-        db.execute(
-            "INSERT INTO workspace_answers(id,question) VALUES (?1,?2)",
-            params![id, q],
-        )?;
-    }
-    db.execute(
-        "INSERT INTO workspace_questions(id,thread,document) VALUES ('q-c','discussion','{}')",
-        [],
-    )?;
-    db.execute("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES ('c','discussion','commander','backdated decision','2026-01-01T00:00:30Z','{}','test')", [])?;
-    db.execute(
-        "INSERT INTO workspace_answers(id,question) VALUES ('c','q-c')",
-        [],
-    )?;
-    assert!(tick_at(root, "2026-01-03T00:00:00Z")?.is_none());
+    let large = "x".repeat(33000);
+    decide(&db, "old", &large, "2026-01-01T00:00:30Z")?;
+    assert!(tick_at(root, "2026-01-02T00:01:37.485Z")?.is_none());
+    decide(&db, "a", &large, "2026-01-01T00:00:30Z")?;
+    decide(&db, "b", &large[..12_000], "2026-01-02T12:00:00Z")?;
+    decide(&db, "c", "backdated decision", "2026-01-01T00:00:30Z")?;
+    let body = retro(root, &db, "2026-01-03T00:00:00Z")?;
     let first = view(&db)?.latest.unwrap();
-    let body: String = db.query_row(
-        "SELECT body FROM workspace_comments WHERE thread=?1",
-        [&first.thread],
-        |r| r.get(0),
-    )?;
     assert!(body.len() <= 10 * 1024);
     assert!(body.contains("사령관 결정 · 총 3건"));
     assert!(body.contains("backdated decision"));
     assert!(body.contains("2건 생략"));
-    assert!(body.contains("questions[].answer"));
+    assert!(body.contains("ac workspace show") && body.contains("questions[].answer"));
     let reopened = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let post = json!(super::super::store::comments_for(
         &reopened,
@@ -178,109 +162,5 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     assert!(tick_at(root, "2026-01-04T00:00:00Z")?.is_none());
     let count: i64 = db.query_row("SELECT count(*) FROM workspace_retros", [], |r| r.get(0))?;
     assert_eq!(count, 3);
-    Ok(())
-}
-
-#[test]
-fn legacy_store_reconciles_backdated_recognition_once() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
-    crate::journal::store::begin(&mut db)?.commit()?;
-    tick_at(root, "2026-01-01T00:00:00Z")?;
-    db.execute_batch("INSERT INTO workspace_threads(id,target_key,target,revision,generation) VALUES ('discussion','main','{}',1,1);
-        INSERT INTO workspace_questions(id,thread,document) VALUES ('q-old','discussion','{}');
-        INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES ('old','discussion','commander','recognized later','2026-01-01T12:00:00Z','{}','test');
-        INSERT INTO workspace_answers(id,question) VALUES ('old','q-old');")?;
-    assert!(tick_at(root, "2026-01-02T00:01:37Z")?.is_none());
-    db.execute(
-        "DELETE FROM workspace_settings WHERE key IN (?1,?2,?3)",
-        params![JOURNAL_CURSOR, REQUEST_CURSOR, COMMENT_CURSOR],
-    )?;
-    db.execute(
-        "UPDATE workspace_questions SET document=?1 WHERE id='q-old'",
-        [r#"{"recognition":{"key":"recognize","recorded_at":"2026-01-01T23:00:30Z"}}"#],
-    )?;
-    db.execute(
-        "INSERT INTO workspace_requests(key,request,receipt) VALUES ('recognize','{}','{}')",
-        [],
-    )?;
-    assert!(tick_at(root, "2026-01-03T00:00:00Z")?.is_none());
-    let first = view(&db)?.latest.unwrap();
-    let body: String = db.query_row(
-        "SELECT body FROM workspace_comments WHERE thread=?1",
-        [first.thread],
-        |r| r.get(0),
-    )?;
-    assert!(body.contains("전체 기록을 한 번 대조"));
-    assert!(body.contains("recognized later"));
-    assert!(tick_at(root, "2026-01-04T00:00:00Z")?.is_none());
-    let next = view(&db)?.latest.unwrap();
-    let body: String = db.query_row(
-        "SELECT body FROM workspace_comments WHERE thread=?1",
-        [next.thread],
-        |r| r.get(0),
-    )?;
-    assert!(!body.contains("전체 기록을 한 번 대조"));
-    assert!(!body.contains("recognized later"));
-    Ok(())
-}
-
-#[test]
-fn legacy_install_without_post_reconciles_backdated_answer() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
-    crate::journal::store::begin(&mut db)?.commit()?;
-    store(&db, INSTALL_KEY, 1_767_225_600)?;
-    db.execute_batch("INSERT INTO workspace_threads(id,target_key,target,revision,generation) VALUES ('discussion','main','{}',1,1);
-        INSERT INTO workspace_questions(id,thread,document) VALUES ('q','discussion','{}');
-        INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES ('a','discussion','commander','backdated before first post','2025-12-31T23:00:00Z','{}','test');
-        INSERT INTO workspace_answers(id,question) VALUES ('a','q');")?;
-    assert!(tick_at(root, "2026-01-02T00:00:00Z")?.is_none());
-    let first = view(&db)?.latest.unwrap();
-    let body: String = db.query_row(
-        "SELECT body FROM workspace_comments WHERE thread=?1",
-        [first.thread],
-        |r| r.get(0),
-    )?;
-    assert!(body.contains("전체 기록을 한 번 대조"));
-    assert!(body.contains("backdated before first post"));
-    Ok(())
-}
-
-#[test]
-fn journal_sequence_keeps_assessment_after_clock_rollback() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
-    crate::journal::store::begin(&mut db)?.commit()?;
-    tick_at(root, "2026-12-06T00:00:00Z")?;
-    assert!(tick_at(root, "2026-12-07T00:01:37Z")?.is_none());
-    let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("../fixtures/schema3.json"))?;
-    let mission = &fixture["tables"]["missions"]["rows"][0];
-    let task = &fixture["tables"]["tasks"]["rows"][0];
-    db.execute(
-        "INSERT INTO missions(id,document) VALUES (?1,?2)",
-        params![mission[0].as_str().unwrap(), mission[1].as_str().unwrap()],
-    )?;
-    db.execute(
-        "INSERT INTO tasks(id,mission,document) VALUES (?1,?2,?3)",
-        params![
-            task[0].as_str().unwrap(),
-            task[1].as_str().unwrap(),
-            task[2].as_str().unwrap()
-        ],
-    )?;
-    db.execute("INSERT INTO journal(key,object,request,receipt) VALUES ('ws-accept','ws-original-task','{}','{}')", [])?;
-    assert!(tick_at(root, "2026-12-08T00:00:00Z")?.is_none());
-    let latest = view(&db)?.latest.unwrap();
-    let body: String = db.query_row(
-        "SELECT body FROM workspace_comments WHERE thread=?1",
-        [latest.thread],
-        |r| r.get(0),
-    )?;
-    assert!(body.contains("Legacy source preservation (ws-original-task"));
     Ok(())
 }
