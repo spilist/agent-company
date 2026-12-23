@@ -1,6 +1,6 @@
 The next delivery slice connects persisted workspace input to an already-running local Codex session and records its authenticated receipt.
 The implemented [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the runtime boundary and observed scope of this result in the [roadmap](../Roadmap.md#smallest-company).
-It builds on the live CLI qualification and existing [workspace](<../../crates/ac-cli/src/workspace/Workspace Contract.md>).
+It builds on the existing [workspace](<../../crates/ac-cli/src/workspace/Workspace Contract.md>).
 Implementation is tracked in [issue 28](https://github.com/spilist/agent-company/issues/28); the [independent specification review](<reviews/Workspace Delivery Specification.md>) retains the initial block and its dispositions.
 It does not replace the earlier runtime or claim that a wake grants authority, starts a separate turn, completes work, or incorporates an opinion into a conclusion.
 
@@ -111,7 +111,7 @@ The model must distinguish permission to submit, provider acceptance, and receiv
 It does not prove the native CLI implementation, operator evidence, or model compliance.
 The current Lean definition proves the named transition properties; the bounded one-batch model explores 30 states with two invariants.
 Removing the begin-state check produces a duplicate native acceptance, and removing the receive-routing check produces a stale acknowledgement.
-Those negative probes qualify the chosen model checks; separate Rust fact-assembly mutations and HTTP observations qualify the adapter in the qualification record.
+Those negative probes qualify the chosen model checks; separate Rust fact-assembly mutations and HTTP observations qualify the adapter.
 
 At the actual HTTP and process boundaries, qualify concurrent connectors, lost claim responses, crash before and after provider acceptance, identical request replay, wrong credentials, changed routing, new comments during a flight, a paused old claimant during attempted recovery, and recovery without automatic duplicate submission.
 Deliberately remove the uncertain-state or routing guard and require the corresponding negative checks to fail.

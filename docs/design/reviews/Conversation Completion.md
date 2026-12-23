@@ -19,7 +19,7 @@ The repaired guard checks all measured actors, and the original reviewer-only in
 The frozen plan maps the former to the authenticated four-case boundary check and explicitly excludes the latter from this run's claim.
 
 **I3 — Bundle Anyway:** inspect the new reply, frame and task result beyond the earlier browser checker, and distinguish an observation-only result from a repaired defect.
-Fresh result observations and the qualification preserve both distinctions.
+Fresh result observations preserve both distinctions.
 
 Both bounded follow-ups passed readiness for immutable v3 manifest `15c647e7304a455cab9689d57d10eb30db50fef9bcc6ac4bf481cc6124610d65`, corresponding to source plan `7549017edf1a23beb3ed5aba93957e326c6e31ef`.
 Six accounting and ten orchestration controls passed.
@@ -52,5 +52,5 @@ Production activation after the measured window remains a separate operating obs
 
 The final state follow-up passed the explicit post-window production activation and historical preservation.
 It independently confirmed that the old delivery row changes only its phase through existing routing invalidation, with message acknowledgement and original effect uncertainty kept distinct.
-**S3 — Bundle Anyway:** clarify that revision becomes 2 before the fresh claim creates generation 2; the qualification now states that ordering explicitly.
+**S3 — Bundle Anyway:** clarify that revision becomes 2 before the fresh claim creates generation 2.
 The production receiver read, acknowledged, replied and framed after connector activation; this establishes readiness at observation, not sustained operation.

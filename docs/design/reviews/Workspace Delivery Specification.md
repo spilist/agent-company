@@ -14,7 +14,7 @@ The parent received and read both complete results.
 
 | Context | Lens | Original verdict | Unread or unqualified scope |
 |---|---|---|---|
-| `/root/delivery_spec_intent` | Consumer intent, first use, workflow burden and alternatives | block | External Codex source and original provider transcripts were not independently inspected; native evidence was read from the retained artifact. Actual adapter, UI and migration were not yet implemented. |
+| `/root/delivery_spec_intent` | Consumer intent, first use, workflow burden and alternatives | block | External Codex source and original provider transcripts were not independently inspected. Actual adapter, UI and migration were not yet implemented. |
 | `/root/delivery_spec_state` | State ownership, crash/retry ordering, identity and routing fences, verifier strength | block | Full provider implementation, exhaustive generated Rust audit beyond freshness, actual HTTP/process boundary, browser, migration/restoration and live authenticated receipt. |
 
 The state reviewer confirmed generator freshness and inspected the normal and negative model logs.
@@ -25,7 +25,7 @@ The intent reviewer identified the same missing temporal condition and additiona
 | Finding | Parent disposition | Repair and evidence |
 |---|---|---|
 | DI-1 / DS-1: the model assumes no old send permission remains, but the written and generated retry contracts require only non-submission | Act Before Ship | Add a separate `quiescent` guard alongside `not_submitted`, require two explicit recovery assertions, and pass the old permission into the model predicate. A paused claimant and buffered native request are not retired merely because nothing has appeared yet. |
-| DI-2: initial native results lack response and terminal identity evidence | Bundle Anyway | Extend the retained native artifact with sanitized transcript excerpts, provider message identities, transcript/capture references and the unchanged Codex/Claude process identities. Existing observations suffice; the original result is not relabeled as an ac-adapter qualification. |
+| DI-2: initial native results lack response and terminal identity evidence | Bundle Anyway | Extend the native evidence with sanitized transcript excerpts, provider message identities, transcript/capture references and the unchanged Codex/Claude process identities. Existing observations suffice; the original result is not relabeled as an ac-adapter qualification. |
 | Parent P-1: acknowledgement in the same call that fetches content could claim reading before the model receives the result | Act Before Ship | Separate read-only fetch from explicit authenticated acknowledgement after the receiver reads the tool result. Lost reads change nothing; acknowledgement retries are idempotent. This remains a receiver assertion, distinct from comprehension and knowledge incorporation. |
 
 The repaired model retains the original 30-state normal result and adds a third deliberate failure: removing quiescence permits a delayed old claimant and a new claimant to submit the same input.

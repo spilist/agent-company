@@ -12,7 +12,6 @@ Installed source `ab8e9f6` differs only by moving the new availability test afte
 Both bounded outcome follow-ups passed the specific installed criterion at `ab8e9f66b740725f5fc5aafc56b9c50a2ea24716`: fresh input, the same receiver, actual read and acknowledgement, and a useful workspace reply.
 The state reviewer independently compared previous delivery records and projected objects, including the unresolved submitted attempt, and requested indexing the retained preservation baselines; the parent classified that addition Bundle Anyway.
 The intent reviewer verified all 23 final artifact hashes and resolved the input-creation provenance question from the retained tool record and timestamped connector journal: connector startup preceded the new message, and later parent calls only observed.
-The reviewed evidence index has SHA-256 `a0777375feefb173b39c9fa80132f8164040ae4bf354ee157dd678dc679cf45d`.
 The state pass excludes a complete SQL-cell audit, while the intent pass excludes detailed preservation-baseline contents; both exclude provider internals, successor takeover, sustained autonomy, SSH integration and human acceptance.
 
 ## Reviewed subject
@@ -37,7 +36,7 @@ Their verdicts establish source readiness for the named scope, not human accepta
 
 | Finding | Parent disposition | Result |
 |---|---|---|
-| Intent F1: the screenshot claim says “exact batch,” while the browser shows its count and digest rather than selected message IDs | Bundle Anyway | Correct the qualification wording to “batch identity.” The read command already exposes the selected messages; expanding the browser disclosure is unnecessary for the stated outcome. |
+| Intent F1: the screenshot claim says “exact batch,” while the browser shows its count and digest rather than selected message IDs | Bundle Anyway | Say “batch identity” instead. The read command already exposes the selected messages; expanding the browser disclosure is unnecessary for the stated outcome. |
 
 The wording correction does not change runtime behavior or reopen either source verdict.
 Installation and current-revision CI remain separately required observations, not inferred from these passes.
