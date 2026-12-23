@@ -147,6 +147,7 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     let main = start(&w);
     let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Separate conversation","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     create_work(&w, &other);
+    w.apply("other-frame", "worker-a", frame(&w, &other));
     let token_file = w.directory.path().join("remote.token");
     let mut served = serve(&w, &token_file, &main, "write");
     let url = served.url.as_str();

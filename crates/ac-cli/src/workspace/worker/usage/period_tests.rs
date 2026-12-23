@@ -118,6 +118,12 @@ fn a_report_joins_the_tokens_devices_and_outcomes_of_its_period() -> Result<()> 
         root.join("worker-local.json"),
         json!([local, ["peerbox"]]).to_string(),
     )?;
+    let peer = json!({"host":"peerbox","checked_at":now - 1000,"agents":{"claude":{"profile":"recognized","observer":true,"configured":true,
+        "quota":{"positive":false,"updated_at":now - 1000,"reset_at":now + 3_600_000}}}});
+    fs::write(
+        root.join("worker-peers.json"),
+        json!({"peerbox":peer}).to_string(),
+    )?;
     let stamp = |at: u64| {
         time::OffsetDateTime::from_unix_timestamp((at / 1000) as i64)
             .unwrap()
@@ -155,6 +161,7 @@ fn a_report_joins_the_tokens_devices_and_outcomes_of_its_period() -> Result<()> 
         assert!(host("localbox").get("tokens").is_none());
         assert_eq!(host("localbox")["limits"][0]["in_period"], in_period);
         assert_eq!(host("peerbox")["tokens"], Value::Null);
+        assert_eq!(host("peerbox")["limits"][0]["state"], "at_limit");
         assert!(!report.to_string().contains("worker.jsonl"));
     }
     Ok(())

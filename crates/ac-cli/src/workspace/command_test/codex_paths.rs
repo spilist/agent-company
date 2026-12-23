@@ -235,7 +235,7 @@ fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
             Some("og"),
             ("vault", "GATE_KEY=another-key\n", mismatch),
         ),
-        (Start::Named, Some("-"), ("config.toml", forced, overridden)),
+        (Start::Named, Some("-"), ("auth.json", another, mismatch)),
         (
             Start::Named,
             None,
