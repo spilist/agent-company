@@ -40,6 +40,7 @@ Main adds a line whenever it answers the same question for a second worker.
 
 ## Workers and costs
 
-- Worker CLIs start in their no-ask mode, and the slot folders are trusted by recorded consent on the machines that run workers.
+- Worker CLIs start in their no-ask mode.
+- Folder trust for slot folders applies only where that machine has recorded consent, which `ac slot trust status` shows.
 - Choose available workers under the [automatic rotation contract](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
 - A paid model experiment needs the commander's approval with a stated budget.
