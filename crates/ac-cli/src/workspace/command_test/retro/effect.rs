@@ -1,10 +1,9 @@
 use super::super::conversation::binding;
-use super::slice::{accept, link, mission, setup};
-use super::support::{listed, next_retro, standing_of};
+use super::support::{accept, link, listed, mission, next_retro, row, setup, standing_of};
 use super::{Workspace, json};
 use std::time::Duration;
 
-fn claim(w: &Workspace, key: &str, actor: &str, task: &str, words: &str) {
+pub(super) fn claim(w: &Workspace, key: &str, actor: &str, task: &str, words: &str) {
     std::thread::sleep(Duration::from_millis(3));
     let (kind, evidence) = words.split_once(' ').unwrap();
     w.apply(
@@ -90,30 +89,97 @@ fn an_improvement_survives_a_change_of_main() {
 }
 
 #[test]
-fn an_improvement_without_enough_counts_stays_unknown_and_listed() {
+fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_traced() {
     let (mut w, thread) = setup();
     let task = link(&w, &thread, &mission(&w), "weekly", "A weekly problem");
+    claim(&w, "early", "commander", &task, "improved 9/12->1/10 runs");
     accept(&w, &task, "weekly-done");
-    next_retro(&mut w);
-    next_retro(&mut w);
-    for (key, evidence, reason) in [
-        ("words", "it feels better", "횟수를 읽지 못함"),
-        ("same-rate", "9/10->8/10 runs", "기회 또는 감소 부족"),
-        ("two-days", "1/7 -> 0/2 days", "기회 또는 감소 부족"),
-    ] {
-        claim(&w, key, "commander", &task, &format!("improved {evidence}"));
-        assert_eq!(
-            standing_of(&w, &task),
-            format!("Complete · 효과 미확인({reason}) · 근거 {evidence} (commander)")
-        );
-    }
+    assert_eq!(standing_of(&w, &task), "Complete · 효과 미확인");
+    claim(
+        &w,
+        "at-once",
+        "commander",
+        &task,
+        "improved 9/12->1/10 runs",
+    );
+    assert!(standing_of(&w, &task).contains("비교 기회 없음"));
+    let long = "k".repeat(96);
+    let quit = link(&w, &thread, &mission(&w), &long, &"가".repeat(48));
+    accept(&w, &quit, "quit-done");
+    let words = format!("stopped {}", "근거".repeat(100));
+    claim(&w, "quit", "commander", &quit, &words);
     let body = next_retro(&mut w);
-    assert!(listed(&w).contains(&task));
-    assert!(body.contains("효과 미확인(기회 또는 감소 부족)"), "{body}");
-    claim(&w, "enough", "commander", &task, "improved 4/28->0/28 days");
-    assert!(standing_of(&w, &task).contains("효과 확인"));
+    let line = row(&body, &quit);
+    assert!(
+        line.contains("추적 중단 · 근거 ") && line.contains('…'),
+        "{line}"
+    );
+    assert!(line.len() < 384, "{line}");
+    next_retro(&mut w);
+    assert!(!listed(&w).contains(&quit));
+    for (key, words, standing) in [
+        (
+            "words",
+            "improved it feels better",
+            "효과 미확인(횟수를 읽지 못함)",
+        ),
+        (
+            "same-rate",
+            "improved 9/10->8/10 runs",
+            "효과 미확인(기회 또는 감소 부족)",
+        ),
+        ("not-yet", "not-yet no run since", "비교 기회 없음"),
+        ("recurred", "recurred three this week", "재발"),
+    ] {
+        claim(&w, key, "commander", &task, words);
+        claim(
+            &w,
+            &format!("{key}-self"),
+            "worker-a",
+            &task,
+            "stopped done by me",
+        );
+        let shown = format!(
+            "{standing} · 근거 {} (commander)",
+            words.split_once(' ').unwrap().1
+        );
+        assert_eq!(standing_of(&w, &task), format!("Complete · {shown}"));
+        let body = next_retro(&mut w);
+        assert!(row(&body, &task).contains(&shown), "{body}");
+    }
+    let latest = w.show()["retro"]["latest"]["thread"].clone();
+    w.apply(
+        "gone",
+        "commander",
+        json!({"operation":"comment","thread":latest,"body":format!("ac:effect:stopped {task} no longer needed")}),
+    );
+    assert_eq!(
+        standing_of(&w, &task),
+        "Complete · 추적 중단 · 근거 no longer needed (commander)"
+    );
     next_retro(&mut w);
     assert!(!listed(&w).contains(&task));
+
+    let corrected = format!("ac:effect:improved {task} 4/28->0/28 days");
+    w.apply(
+        "correct",
+        "commander",
+        json!({"operation":"amend","thread":task,"comment":"recurred","body":corrected}),
+    );
+    assert!(standing_of(&w, &task).contains("효과 확인 · 근거 4/28->0/28 days"));
+    next_retro(&mut w);
+    assert!(!listed(&w).contains(&task));
+
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let tied = db.execute(
+        "UPDATE workspace_retros SET created_at=(SELECT json_extract(document,'$.assessments[0].recorded_at') FROM tasks WHERE id=?1)",
+        [&task],
+    );
+    assert!(tied.unwrap() > 2);
+    drop(db);
+    w.start();
+    assert!(standing_of(&w, &task).contains("비교 기회 없음"));
 }
 
 #[test]

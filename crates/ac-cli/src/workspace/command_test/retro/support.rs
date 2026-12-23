@@ -1,6 +1,78 @@
 use super::super::duty::until;
 use super::super::{Workspace, json};
 
+pub(super) fn first_retro(w: &mut Workspace, also: &str) -> String {
+    w.apply(
+        "retro-early",
+        "commander",
+        json!({"operation":"retro","hour":0,"minute":0,"period_hours":24,"reason":"Make the first retro due at any wall clock"}),
+    );
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch(&format!(
+        "UPDATE workspace_settings SET value=CAST(strftime('%s','now','-2 days') AS INTEGER) WHERE key='retro_install_unix'; {also}"
+    ))
+    .unwrap();
+    drop(db);
+    w.start();
+    until("the first retro appears", 90, || {
+        !w.show()["retro"]["latest"].is_null()
+    });
+    let thread = &w.show()["retro"]["latest"]["thread"];
+    thread.as_str().unwrap().to_owned()
+}
+
+pub(super) fn setup() -> (Workspace, String) {
+    let mut w = Workspace::new();
+    super::super::conversation::start(&w);
+    w.apply(
+        "seed",
+        "commander",
+        json!({"operation":"open","title":"seed","body":"Review a change","requirements":"Check publication","session":"worker-a","consumer":"commander"}),
+    );
+    let thread = first_retro(&mut w, "");
+    (w, thread)
+}
+
+pub(super) fn mission(w: &Workspace) -> String {
+    w.show()["journal"]["missions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+pub(super) fn link(w: &Workspace, thread: &str, mission: &str, key: &str, title: &str) -> String {
+    w.apply(key,"commander",json!({"operation":"work","thread":thread,"basis":super::super::delegation::basis(w,thread),"mission":mission,"mission_revision":1,"title":title,"requirements":"Compare the next run","consumer":"commander","session":"worker-a"}))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+pub(super) fn accept(w: &Workspace, task: &str, key: &str) {
+    let taken = w.apply(
+        &format!("{key}-take"),
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
+    );
+    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+    w.apply(
+        &format!("{key}-result"),
+        "worker-a",
+        json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Measured","evidence":[{"reference":"run","observation":"Timing recorded"}]}),
+    );
+    w.apply(
+        &format!("{key}-accept"),
+        "commander",
+        json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":format!("ws-{key}-result"),"verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}),
+    );
+}
+
+pub(super) fn row<'a>(body: &'a str, task: &str) -> &'a str {
+    body.lines()
+        .find(|line| line.starts_with(&format!("- {task} · ")))
+        .unwrap_or_else(|| panic!("missing row for {task}: {body}"))
+}
+
 pub(super) fn retro_body(view: &serde_json::Value) -> &str {
     let thread = &view["retro"]["latest"]["thread"];
     view["comments"]
