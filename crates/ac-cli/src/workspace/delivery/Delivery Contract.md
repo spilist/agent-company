@@ -76,6 +76,8 @@ The controller holds `AC_OVERLORD`; without it nothing is delivered and pending 
 Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
 It also reads `GET /api/peers`, and reads each peer overlord's sessions the same way, so a session on another machine is addressed by overlord's own peer list: input is sent only to the one answering host where exactly one pane runs the session, it waits with the down host named while its host does not answer, and the same session on two hosts reads ambiguous with nothing sent.
 A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
+Readiness does not check the CLI's login: text typed into a session whose login expired can be marked seen although no model answered.
+A session a person interrupted reads as idle, so when the other conditions hold and its input box is clear, waiting input is sent to it and starts a turn.
 Input for a session whose name starts with `ar-`, which may be a peer start, is held while the peer ledger exists but cannot be read or is locked. Other sessions never wait for that ledger.
 Before the first attempt, a busy peer’s detail can locate the worker using the last observation from the same poll. Only one answering host and one matching, non-approximate pane can yield a location. A silent host remains unknown. This observation grants no permission to type.
 Remote busy detail shows only the state words `working` and `needs_you`. An unknown state contributes no text. The location is `Overlord NAME %NUMBER` when the operator’s registered peer name contains only ASCII letters, digits, hyphens and underscores and the pane is `%` followed by one or more ASCII digits. The name is trusted as an identifier. Other names, including addresses with dots, spaces and non-ASCII names, remain routable but show only the allowed state, as do malformed pane IDs. The formatter uses no endpoint URL, screen or credential. Local detail is unchanged.
@@ -168,7 +170,7 @@ ac holds nothing about a particular agent CLI: detection, state, session ids, th
 The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.
 Typing is not reading, work completion or knowledge incorporation, and a typed text grants no authority.
 A Codex terminal with a read-only sandbox blocks the connection that `ac workspace` commands make.
-A rapid Codex input sequence left Enter as a newline instead of submitting, because Codex suppresses Enter submission during a paste burst; a named tmux buffer, `paste-buffer -p`, and a separate Enter preserved the intended messages exactly.
+Codex takes Enter inside a rapid paste burst as a newline, so paste through a named tmux buffer with `paste-buffer -p` and send Enter separately.
 
 ## The hook channel
 

@@ -287,8 +287,14 @@ The output identifies the source and bounded coverage, or reports that the sourc
 The hook does not determine whether an input was answered or whether a task is complete.
 The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
 The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
-The observations of actual compact, resume, prompt-edit and cross-provider new-session recovery do not establish model comprehension, arbitrary mid-effect failure recovery, provider-wide compatibility, human acceptance or a productivity improvement.
-They do not establish an interactive terminal handoff, a rewound Claude conversation in an actual session, Claude transcripts beyond the 8 MiB tail, or that a person found the restored context sufficient.
+
+These parts of context recovery are unverified:
+
+- model comprehension, and a person finding the restored context sufficient or accepting it
+- an interactive terminal handoff
+- a rewound Claude conversation in an actual session, and Claude transcripts beyond the 8 MiB tail
+- arbitrary mid-effect failure recovery and provider-wide compatibility
+- a productivity improvement
 
 ### Hook builds
 

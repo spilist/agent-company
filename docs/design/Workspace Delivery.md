@@ -1,5 +1,5 @@
 The next delivery slice connects persisted workspace input to an already-running local Codex session and records its authenticated receipt.
-The implemented [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) and the qualification record in Git history own the runtime boundary and observed scope of this result in the [roadmap](../Roadmap.md#smallest-company).
+The implemented [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the runtime boundary and observed scope of this result in the [roadmap](../Roadmap.md#smallest-company).
 It builds on the live CLI qualification and existing [workspace](<../../crates/ac-cli/src/workspace/Workspace Contract.md>).
 Implementation is tracked in [issue 28](https://github.com/spilist/agent-company/issues/28); the [independent specification review](<reviews/Workspace Delivery Specification.md>) retains the initial block and its dispositions.
 It does not replace the earlier runtime or claim that a wake grants authority, starts a separate turn, completes work, or incorporates an opinion into a conclusion.
@@ -32,7 +32,7 @@ The initial implementation used that queue for idle sessions too, but the recove
 The direct-start correction follows `main_codex.py`'s existing `dispatch_comment` and `start_turn` operations instead of introducing a queue-restart supervisor.
 Already submitted or uncertain attempts retain their original state and are never converted into another direct submission.
 Provider acceptance alone does not prove that a model saw the message.
-The initial native observations in Git history preserve the isolated session identities and results; they do not qualify the ac adapter.
+The initial native observations do not qualify the ac adapter.
 
 Existing tmux/SSH and noninteractive execution remain usable mechanisms with different conversation and input boundaries.
 An actual tmux injection into the retained interactive receiver completed a source diagnosis in the same process; that observation is separate from the installed connector's fresh-message acceptance criterion.

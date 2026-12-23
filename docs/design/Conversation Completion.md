@@ -36,5 +36,3 @@ The parent probes refusal after commission revocation and then creates an explic
 Do not restore an old database over subsequent work.
 Merge only after the actual continuation, technical assessments, required independent review and exact integrated checks pass.
 Provider generalization, SSH/Claude ac adapters, legacy retirement and quantitative productivity claims remain separate scope.
-
-The qualification record in Git history owns the observed result, independently discovered repair and separate preparation, native-window and closure accounting.

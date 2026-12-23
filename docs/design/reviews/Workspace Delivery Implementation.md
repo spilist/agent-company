@@ -1,5 +1,5 @@
 Two independent contexts reviewed the local Codex delivery implementation before installation.
-Both passed source readiness while explicitly leaving CI, cutover and installed receipt observations to the qualification record, now in Git history.
+Both passed source readiness while explicitly leaving out CI, cutover and installed receipt observations.
 
 ## Direct-start correction
 
@@ -9,7 +9,6 @@ The state lens required actual claim-boundary enforcement beyond the four-value 
 The intent lens requested the stronger criterion of connector delivery with no parent wake or steering after fresh input; the parent classified it Bundle Anyway and updated the owning contract.
 Both implementation passes inspected the three correspondence and eight process-test results, and excluded live installed acceptance, provider internals and broader lifecycle claims.
 Installed source `ab8e9f6` differs only by moving the new availability test after existing cases, preserving the reviewed runtime and exact prior independent-comparison bodies.
-The qualification record in Git history and its retained evidence own the subsequent installed result.
 Both bounded outcome follow-ups passed the specific installed criterion at `ab8e9f66b740725f5fc5aafc56b9c50a2ea24716`: fresh input, the same receiver, actual read and acknowledgement, and a useful workspace reply.
 The state reviewer independently compared previous delivery records and projected objects, including the unresolved submitted attempt, and requested indexing the retained preservation baselines; the parent classified that addition Bundle Anyway.
 The intent reviewer verified all 23 final artifact hashes and resolved the input-creation provenance question from the retained tool record and timestamped connector journal: connector startup preceded the new message, and later parent calls only observed.

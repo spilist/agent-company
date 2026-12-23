@@ -53,5 +53,3 @@ The independent implementation reviews must examine existing stored-row compatib
 This candidate has no claimed installed result until separately integrated, deployed and observed.
 
 The [implementation review](<reviews/Provider Identity Implementation.md>) preserves the independent verdicts, repairs and bounded follow-ups.
-
-The qualification record in Git history distinguishes the installed continuity observation from isolated new-provider tests.
