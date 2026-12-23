@@ -8,7 +8,7 @@
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
   import { findMessages, heard as heardIn, type FoundMessage } from './find.ts';
-  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, inside, type First, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
@@ -58,7 +58,6 @@
   const expanded = $derived(wide ? !collapsed : menu), recent = $derived(expanded && mode === 'boards' && !q && view === 'recent');
   const spans = $derived(!!q || recent);
   $effect(() => { if (spans) untrack(() => whole?.()); });
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   let terminalsHeading: HTMLHeadingElement | undefined = $state();
   $effect(() => { if (mode === 'terminals') terminalsHeading?.focus({ preventScroll: true }); });
 </script>

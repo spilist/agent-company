@@ -104,9 +104,6 @@ interface InstallSample {
   rev: string; at: number; ms: number; local_ms?: number;
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
 }
-type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
-  missions: { id: string; revisions: { title: string }[] }[];
-};
 
 export interface HomePromise { id: string; thread: string; actor: string; body: string; deadline: string; overdue: boolean }
 export interface HomeResult { mission: string; task: string; title: string; thread: string | null; at: string | null; by: string | null }
@@ -132,7 +129,7 @@ export interface Workspace {
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
-  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: BoardJournal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
+  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
@@ -169,7 +166,7 @@ export interface Listing {
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];
   comments: Pick<Comment, 'thread' | 'body' | 'landing_review'>[];
-  journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: BoardJournal['missions'] };
+  journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: Journal['missions'] };
   wiki: { publications: Pick<Publication, 'id' | 'title' | 'state'>[] };
   seat?: Workspace['seat'];
   push_decisions?: number | null; push_delivery?: Workspace['push_delivery'];
@@ -282,9 +279,6 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     const oldTasks = new Map(before.tasks.map(task => [task.id, task as unknown as Record<string, unknown>]));
     const tasks = after.tasks.map(task => oldTasks.has(task.id) ? mergeTask(oldTasks.get(task.id)!, task as unknown as Record<string, unknown>) : task);
     merged.journal = { ...before, ...after, tasks, missions: after.missions ?? before.missions };
-  }
-  if (update.main_brief && typeof update.main_brief === 'object') {
-    merged.main_brief = { ...current.main_brief, ...(update.main_brief as Workspace['main_brief']) };
   }
   return merged as unknown as Workspace;
 }
@@ -425,6 +419,8 @@ export function latestReport(data: Workspace, taskId: string) {
   return task?.reports.find(report => report.id === task.latest_report);
 }
 
+export const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+export const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 /** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
 export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 /** The one-line review status for a report's own commit, as the server computed it from the reviews

@@ -4,7 +4,7 @@
   import DecisionSubject from './DecisionSubject.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, elapsed, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, inside, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
   let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
@@ -25,11 +25,6 @@
     return thread ? [{ ...reply.goal_proposal, thread, id: reply.comment, owner: reply.session }] : [];
   }));
   const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || productOfThread(data, t.id) === repository)));
-  function waited(since: string): string {
-    const minutes = Math.max(0, Math.floor(((at ?? clock) - Date.parse(since)) / 60000));
-    const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
-    return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
-  }
   function rootSince(question: Question): string {
     let current = question;
     for (let i = 0; i < 64 && current.supersedes; i++) {
@@ -39,7 +34,6 @@
     }
     return current.recorded_at;
   }
-  function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
   function navigate(event: MouseEvent, href: string, question: Question) {
     inside(event, () => {
       history.pushState(history.state, '', href);
@@ -71,7 +65,7 @@
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
-        <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
+        <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {elapsed(since, at ?? clock)}</time>
         {#if home && !repository}
           {@const middle = Math.ceil(home.length / 2)}
           <span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, middle)}</span><span><bdi dir="ltr">{home.slice(middle)}</bdi></span></a></span>

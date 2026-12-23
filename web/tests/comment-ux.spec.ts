@@ -21,12 +21,16 @@ test.describe(name, () => {
       await expect(kept(page)).toContainText('Alpha note');
       await expect(message(page)).toHaveValue('');
       await message(page).fill('Alpha extra');
+      await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') });
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect.poll(() => pane(page).locator('.thumb img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       await message(page).press('Meta+Enter');
       await expect(kept(page)).toHaveCount(2);
       await kept(page).nth(1).getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(kept(page)).toHaveCount(1);
       await pane(page).getByRole('button', { name: 'Undo delete', exact: true }).click();
       await expect(kept(page).nth(1)).toContainText('Alpha extra');
+      await expect(kept(page).nth(1).locator('img')).toBeVisible();
       await expect(pane(page).getByRole('button', { name: 'Undo delete', exact: true })).toHaveCount(0);
       await kept(page).nth(1).getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(kept(page)).toHaveCount(1);

@@ -9,7 +9,7 @@
   import { covers } from './boardScope.ts';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, clock, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
@@ -26,7 +26,6 @@
   const editingMessage = $derived(data.comments.find(c => c.id === editing));
   const editChanged = $derived(!!editing && (!editingMessage || editingMessage.preview === true || !editingDigest || digestOf(editingMessage) !== editingDigest));
   function closeEdit() { editing = ''; editingDigest = ''; editNotice = ''; }
-  const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.reviewed?.includes(id) || (q.id === id && q.recognition));
   const outcomeTextFor = (kind: string, reference: string) => outcomeText(data, kind, reference);

@@ -91,7 +91,6 @@
       <div class="grounds">
         {#if question.evidence_present}
           {#if evidence}<p class="muted">Static evidence page — scripts never run.</p><iframe class="evidence-frame" title="Decision evidence" sandbox="" loading="lazy" srcdoc={evidence}></iframe>
-          {:else if evidenceLoading}<p class="muted">Loading evidence…</p>
           {:else if evidenceFailed}<Notice id="question-evidence-unavailable" class="muted">Evidence unavailable. <button type="button" onclick={fetchEvidence}>Retry</button></Notice>
           {:else}<p class="muted">Loading evidence…</p>{/if}
         {/if}
