@@ -140,7 +140,7 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     assert!(body.contains("사령관 결정 · 총 3건"));
     assert!(body.contains("backdated decision"));
     assert!(body.contains("2건 생략"));
-    assert!(body.contains("questions[].answer"));
+    assert!(body.contains("ac workspace show") && body.contains("questions[].answer"));
     let reopened = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let post = json!(super::super::store::comments_for(
         &reopened,

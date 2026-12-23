@@ -94,6 +94,7 @@ fn a_shortened_row_keeps_the_problem_the_standing_and_why_a_claim_does_not_count
             line.contains(&format!("… · 과제 수락 · {standing}")),
             "{line}"
         );
+        assert!(record.is_none() || line.contains("… ("), "{line}");
         assert!(line.len() <= ROW_LIMIT, "{}", line.len());
     }
     let open = compact_row(&id, &"가".repeat(500), "진행 중");
