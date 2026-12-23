@@ -455,7 +455,7 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={keying || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={spanning} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} {send} disabled={blocked} visit={visitThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar whole={spanning} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
@@ -471,14 +471,14 @@
           {#if repo}<div class="repo-heading"><a href={root} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); company(); }}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
           <Decisions bind:this={fullDecisions} fresh={spanning} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           {#if !repo}<WorkSummary {data} {root} {open} zoom={zoomTo} />{/if}<Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
-          <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+          <Waiting {data} {root} {open} zoom={zoomTo} {repo} />
           {#if !repo || repository}<Products {repo} {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
           {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}          {#if data.home?.stalled.main_receiver}<Notice id="workspace-main-receiver" tag="p" class="main-receiver" data-stall="main-receiver">Main cannot receive messages: {data.home.stalled.main_receiver.label}{#if data.home.stalled.main_receiver.detail}{` · ${data.home.stalled.main_receiver.detail}`}{/if}. {data.home.stalled.main_receiver.pending} {data.home.stalled.main_receiver.pending === 1 ? 'message waits' : 'messages wait'}. {data.home.stalled.main_receiver.action}.</Notice>{/if}
           {#if data.wip.full}<Notice id="workspace-wip-limit" tag="p" class="main-wait">WIP limit reached · Close a goal or raise the limit in settings.</Notice>{/if}
           {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
           <Promises {data} {open} />
-          <Plots {data} {root} {open} zoom={zoomTo} {enter} {repo} {outbox} {upload} {loadImage} />
+          <Plots {data} {root} {open} zoom={zoomTo} {repo} />
         {:else}
           <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
         {/if}
