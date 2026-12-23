@@ -43,24 +43,6 @@ impl Confirmation {
 }
 
 impl Confirmation {
-    pub(super) fn observation(&self) -> Option<bool> {
-        self.fastest_ratio
-            .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
-            .map(|_| self.reproduced)
-    }
-
-    pub(super) fn improved(&self) -> bool {
-        let swapped: Vec<Pair> = self
-            .pairs
-            .iter()
-            .map(|pair| Pair {
-                previous_us: pair.current_us,
-                current_us: pair.previous_us,
-            })
-            .collect();
-        classification(&swapped).1
-    }
-
     pub(super) fn summary(&self) -> String {
         let ratio = self
             .fastest_ratio
@@ -146,13 +128,12 @@ fn load_one() -> Option<f64> {
 
 fn decided(pairs: &[Pair]) -> bool {
     let left = ROUNDS.saturating_sub(pairs.len());
-    let possible = |ratio: fn(&Pair) -> f64| {
-        let clear = pairs.iter().filter(|p| ratio(p) > super::REGRESSION);
-        pairs.iter().all(|pair| ratio(pair) > 1.0) && clear.count() + left >= ROUNDS - 1
-    };
-    left == 0
-        || !possible(|pair| pair.current_us as f64 / pair.previous_us as f64)
-            && !possible(|pair| pair.previous_us as f64 / pair.current_us as f64)
+    let ratio = |pair: &Pair| pair.current_us as f64 / pair.previous_us as f64;
+    let clear = pairs
+        .iter()
+        .filter(|pair| ratio(pair) > super::REGRESSION)
+        .count();
+    left == 0 || pairs.iter().any(|pair| ratio(pair) <= 1.0) || clear + left < ROUNDS - 1
 }
 
 fn alternate(mut read: impl FnMut(bool) -> Option<u64>) -> Option<Vec<Pair>> {
@@ -193,21 +174,6 @@ fn classification(pairs: &[Pair]) -> (Option<f64>, bool) {
             .count()
             >= ROUNDS - 1;
     (ratio, reproduced)
-}
-
-pub(super) fn compared_with(
-    store: &Path,
-    revision: &str,
-    previous: Option<&Path>,
-) -> Option<std::path::PathBuf> {
-    let rows = super::read_rows(&super::series_file(store)).unwrap_or_default();
-    let unconfirmed = rows
-        .last()
-        .and_then(|row| row.state.as_ref()?.unconfirmed_rev())
-        .filter(|rev| *rev != revision)
-        .map(|rev| store.join("runtime/releases").join(rev).join("ac"))
-        .filter(|ac| ac.is_file());
-    unconfirmed.or_else(|| previous.map(Path::to_path_buf))
 }
 
 pub(super) fn measure(store: &Path, previous: Option<&Path>) -> Option<Confirmation> {
@@ -271,10 +237,7 @@ mod tests {
             .collect();
         let verdict = |rounds: &[(u64, u64)]| {
             let (previous, current): (Vec<_>, Vec<_>) = rounds.iter().copied().unzip();
-            (
-                classification(&pairs(&previous, &current)).1,
-                classification(&pairs(&current, &previous)).1,
-            )
+            classification(&pairs(&previous, &current)).1
         };
         for &first in &choices {
             for &second in &choices {
@@ -296,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unchanged_release_is_compared_with_four_reads_and_a_slower_one_with_six() {
+    fn only_a_release_that_may_be_slower_takes_all_six_reads() {
         let reads = |current_us: u64| {
             let mut order = Vec::new();
             alternate(|current| {
@@ -307,10 +270,8 @@ mod tests {
             order
         };
         assert_eq!(reads(105_000), [false, true, true, false]);
-        assert_eq!(reads(95_000), [false, true, true, false]);
-        let all = [false, true, true, false, false, true];
-        assert_eq!(reads(200_000), all);
-        assert_eq!(reads(50_000), all);
+        assert_eq!(reads(95_000), [false, true]);
+        assert_eq!(reads(200_000), [false, true, true, false, false, true]);
     }
 
     #[test]

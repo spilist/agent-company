@@ -212,7 +212,6 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                     && (q.question.thread == thread.id || q.question.affects.contains(&target))
             })
         });
-        let incident = crate::workspace::perf::automatic(id);
         let mut blocked = Vec::new();
         phase_blocks(work, task, ready, &mut blocked);
         if ready {
@@ -250,12 +249,6 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                 blocked.push(block(
                     "no_work_grant",
                     "take needs work authority on this task",
-                ));
-            }
-            if incident {
-                blocked.push(block(
-                    "automatic_incident",
-                    "installation incident waits for main",
                 ));
             }
         }
@@ -323,33 +316,20 @@ pub(crate) fn offers(rows: &[Value], task: &str) -> bool {
         .any(|row| row["candidate"] == true && row["task"] == task)
 }
 
-pub(crate) fn withheld(rows: &[Value], task: &str) -> (bool, String) {
+pub(crate) fn withheld(rows: &[Value], task: &str) -> String {
     let codes: Vec<&str> = rows
         .iter()
         .filter(|row| row["task"] == task)
         .flat_map(|row| row["blocked"].as_array().into_iter().flatten())
         .filter_map(|block| block["code"].as_str())
         .collect();
-    let reserved = !codes.is_empty()
-        && codes
-            .iter()
-            .all(|code| matches!(*code, "routed_elsewhere" | "automatic_incident"));
-    (reserved, codes.join(","))
+    codes.join(",")
 }
 
 pub(crate) fn rest(rows: &[Value]) -> Value {
     if rows.iter().any(|row| row["candidate"] == true) {
         return Value::Null;
     }
-    let main_only: Vec<&Value> = rows
-        .iter()
-        .filter(|row| {
-            row["blocked"]
-                .as_array()
-                .is_some_and(|b| b.iter().any(|x| x["code"] == "automatic_incident"))
-        })
-        .map(|row| &row["task"])
-        .collect();
     let ungranted = rows.iter().any(|row| {
         let blocked = row["blocked"].as_array();
         blocked.is_some_and(|b| b.iter().any(|x| x["code"] == "no_work_grant"))
@@ -359,7 +339,7 @@ pub(crate) fn rest(rows: &[Value]) -> Value {
     } else {
         "no takeable work"
     };
-    json!({"reason": reason, "main_only": main_only})
+    json!({"reason": reason})
 }
 
 #[cfg(test)]

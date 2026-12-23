@@ -1,40 +1,18 @@
 use super::*;
 
-pub(super) fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
-    append_with_validation(
-        store,
-        revision,
-        ms,
-        origin,
-        false,
-        false,
-        Some(timing::Build::fixture(true)),
-    )
-}
-
-pub(super) fn append_with_validation(
-    store: &Path,
-    revision: &str,
-    ms: f64,
-    origin: Option<&str>,
-    invalid: bool,
-    transient: bool,
-    build: Option<timing::Build>,
-) -> Result<()> {
+fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
     append_sample(
         store,
         revision,
         ms,
         origin,
-        invalid,
-        transient,
-        build.map(|b| (ms, b)),
+        Some(timing::Build::fixture(true)),
     )
 }
 
 fn unreproduced(store: &Path, revision: &str, ms: f64) {
     let build = Some(timing::Build::fixture(false));
-    append_with_validation(store, revision, ms, None, false, false, build).unwrap();
+    append_sample(store, revision, ms, None, build).unwrap();
 }
 
 #[test]
@@ -81,20 +59,11 @@ fn old_revision_is_unknown_not_current() {
 }
 
 #[test]
-fn unconfirmed_slowdown_is_unknown_and_opens_no_work() {
+fn unconfirmed_slowdown_is_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path();
     append(store, "a", 640.0, None).unwrap();
-    append_with_validation(
-        store,
-        "b",
-        7700.0,
-        None,
-        false,
-        false,
-        Some(timing::Build::fixture(false)),
-    )
-    .unwrap();
+    unreproduced(store, "b", 7700.0);
     let result = status(store);
     assert_eq!(result.level, Level::Unknown, "{result:?}");
     assert!(
@@ -121,7 +90,13 @@ fn repeat_same_revision_pending_is_unknown() {
         "{}",
         pending.summary
     );
+    let marker = fs::read(pending_file(store)).unwrap();
     unreproduced(store, "r1", 660.0);
+    fs::write(pending_file(store), marker).unwrap();
+    assert_eq!(status(store).level, Level::Ok);
+    unreproduced(store, "r1", 7700.0);
+    assert_eq!(read_rows(&series_file(store)).unwrap().len(), 3);
+    assert!(!pending_file(store).exists());
     let now = status(store);
     assert_eq!(now.level, Level::Ok, "{now:?}");
 }
@@ -144,7 +119,6 @@ fn bound_and_floor_hold() {
         rows.push(Row {
             id: i.to_string(),
             rev: format!("r{i}"),
-            state: None,
             ..rows[1].clone()
         });
     }
@@ -156,4 +130,13 @@ fn bound_and_floor_hold() {
     let history = status(store).history;
     assert_eq!(history.len(), 12);
     assert_eq!(history[0].rev, "latest");
+    for row in &mut rows {
+        row.at -= MAX_AGE_SECS + 1;
+    }
+    write_rows_atomic(&file, &rows).unwrap();
+    let old = fs::read(&file).unwrap();
+    assert!(status(store).stale);
+    assert_eq!(fs::read(&file).unwrap(), old);
+    append(store, "fresh", 100.0, None).unwrap();
+    assert_eq!(read_rows(&file).unwrap().len(), 1);
 }
