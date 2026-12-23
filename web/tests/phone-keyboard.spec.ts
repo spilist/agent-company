@@ -249,6 +249,21 @@ test.describe('standalone keyboard', () => {
       await capture('request', request);
       await tokens.tap();
       await close(page.getByRole('button', { name: 'Hide keyboard' }));
+      const form = page.getByRole('form', { name: 'New request composer', exact: true });
+      await request.fill('Review the page');
+      await form.getByLabel('Attach images', { exact: true }).setInputFiles(png);
+      await expect(form.locator('.thumb img')).toBeVisible();
+      const toolbar = page.getByRole('toolbar', { name: 'Views' });
+      const boards = 'Boards and decisions';
+      for (const [name, pressed] of [['Links', 'Links'], ['Terminals', 'Terminals'], ['Terminals', boards], ['Links', 'Links'], ['Links', ''], [boards, boards], [boards, '']] as const) {
+        await toolbar.getByRole('button', { name, exact: true }).tap();
+        expect(await toolbar.locator('button[aria-pressed=true]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')))).toEqual(pressed ? [pressed] : []);
+        if (pressed === 'Links') await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeInViewport({ ratio: 1 });
+        if (pressed === boards) await expect(page.locator('.stage')).toHaveAttribute('inert', '');
+      }
+      await expect(form.locator('.thumb img')).toBeVisible();
+      await expect(request).toHaveValue('Review the page');
+      await expect(request).not.toBeFocused();
 
       await page.locator('.decision .grounds').first().tap();
       const opinion = pane(page).getByLabel('Your answer', { exact: true });
@@ -284,6 +299,14 @@ test.describe('standalone keyboard', () => {
       await close(board.getByRole('button', { name: 'Hide keyboard' }));
       await expect.poll(heights).toEqual(before);
       await expect(field).not.toHaveValue('');
+      await field.tap();
+      await board.getByRole('button', { name: 'Send', exact: true }).tap();
+      await expect(field).toHaveValue('');
+      await expect(page.locator('.vkb')).toHaveCount(0);
+      await page.locator('.note-content').first().tap();
+      await message(page).tap();
+      await page.locator('.vkb-letters button').first().tap();
+      await expect(message(page)).not.toHaveValue('');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
