@@ -30,7 +30,7 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(?:\s+(.*)|\s*)$/;
 const QUOTE = /^ {0,3}>\s?/;
 const TYPED_RULE = /^ {0,3}([-*])(?:\s*\1){2,}\s*$/;
-const TYPED_ITEM = /^(\s*)([-*](?!\s+[-+]?[\d.,]+\s*\S{0,2}\s*$)|(?:0|[1-9]\d?)\.(?!\s+\d{1,4}[.)](?:\s|$)))\s+(\S.*)$/;
+const TYPED_ITEM = /^(\s*)([-*](?!\s+[-+]?[\d.,]+\s*\S{0,3}\s*$)|(?:0|[1-9]\d?)\.(?!\s+\d{1,4}[.)](?:\s|$)))\s+(\S.*)$/;
 const TYPED_QUOTE = /^ {0,3}>(?:\s|$)/;
 const TYPED_SURE_QUOTE = /^ {0,3}>\s+(?![-+~=≈<>$₩€£]*\s*[.,]?\d)\S/;
 const TYPED_HEADING = /^ {0,3}(#{1,6})\s+(\S.*)$/;
@@ -221,7 +221,9 @@ function readTableBlock(
     align = cells(lines[start + 1]!).map(parseAlign),
     rows: Inline[][][] = [];
   let i = start + 2;
+  const edged = budget.typed && /^\s*\|/.test(lines[start]!);
   for (; i < lines.length && lines[i]!.trim() && lines[i]!.includes('|'); i++) {
+    if (edged && !/^\s*\|/.test(lines[i]!)) break;
     const row = cells(lines[i]!);
     if (budget.typed) while (row.length < head.length) row.push('');
     rows.push(budget.typed ? row.map(inlines) : head.map((_, column) => inlines(row[column] ?? '')));

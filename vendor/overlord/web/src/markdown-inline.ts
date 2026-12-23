@@ -283,7 +283,7 @@ function isEmphasisCloser(source: string, end: number, char: string, size: numbe
 }
 
 const ASCII = /[A-Za-z0-9_]/;
-const TYPED_BEFORE = /[\s("'“‘[*~:,|>]/;
+const TYPED_BEFORE = /[\s(“‘[*~:,|>]/;
 const TYPED_AFTER = /[\p{L}\p{N}"'“‘`([]/u;
 const TYPED_END = /[\p{L}\p{N})\]"'”’`.]/u;
 

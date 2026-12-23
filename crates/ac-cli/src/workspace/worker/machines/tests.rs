@@ -468,4 +468,9 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
         Some(&json!({"reason":reason})),
     );
     assert_eq!(read(now() + 121_000), Some("restart limit reached"));
+    let overloaded = json!({"reason":"overloaded"});
+    host::note(root, "busy", "request", None, Some(&overloaded));
+    let busy = |time| settings::peer_state(root, "busy", time);
+    assert_eq!(busy(now()), Some("overloaded"));
+    assert_eq!(busy(now() + 122_000), None);
 }

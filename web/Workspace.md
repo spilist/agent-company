@@ -186,7 +186,7 @@ The display never assigns a shared account to a host by name.
 Unrecognized bucket names receive numbered labels to keep private text off the wire.
 The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
 The panel checks the accounts and the terminal list on opening, every 15 seconds after a response while visible and on return from the background.
-After a failed read it dims retained data until recovery and clears it on denied access.
+After a failed read it says so, keeps the last readings with their age until recovery and clears them on denied access.
 A Pi credit that is suspended, empty or at its hard spending limit is the reason shown on that machine, and it clears on the next successful survey.
 A credit that failed to refresh, expired or belongs to another survey reads **credit unknown**, never **can start**.
 A soft limit, or a window whose reset has passed, does not block it.

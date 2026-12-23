@@ -53,7 +53,7 @@ export function drawMessage(blocks: Block[], parts: Parts, resolve: (target: str
     switch (b.t) {
       case 'p': return [element('p', inlines(b.c))];
       case 'heading': return [element(`h${Math.min(6, b.level + 2)}`, inlines(b.c), { class: b.level < 3 ? 'major' : undefined })];
-      case 'code': return [element('pre', [element('code', [b.v])], { 'data-lang': b.lang })];
+      case 'code': return [element('pre', [element('code', said(b.v, false))], { 'data-lang': b.lang })];
       case 'quote': return [element('blockquote', b.c.flatMap(block))];
       case 'hr': return [element('hr')];
       case 'list': return [element(b.ordered ? 'ol' : 'ul', b.items.map(item => element('li', [
