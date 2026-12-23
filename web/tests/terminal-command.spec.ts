@@ -13,7 +13,7 @@ test('a requested terminal command is visible and copyable on a phone', async ({
   await f.connect(page);
   await f.zoom(page, 'Everything else', thread);
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane.locator('code').filter({ hasText: command })).toBeVisible();
+  await expect(pane.locator('.command code').filter({ hasText: command })).toBeVisible();
   await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (value: string) => { (window as unknown as { copied: string }).copied = value; return Promise.resolve(); } } }); });
   await pane.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(pane.getByRole('button', { name: 'Copied' })).toBeVisible();
@@ -21,7 +21,7 @@ test('a requested terminal command is visible and copyable on a phone', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const longCommand = Array.from({ length: 30 }, (_, i) => `echo line-${i}`).join('\n');
   await f.apply('fixture-codex', { operation: 'comment', thread, body: `사령관이 터미널에서 할 일:\n\`\`\`sh\n${longCommand}\n\`\`\`` });
-  const preview = pane.locator('code').filter({ hasText: 'echo line-29' });
+  const preview = pane.locator('.command code').filter({ hasText: 'echo line-29' });
   await expect(preview).toBeVisible();
   expect((await preview.boundingBox())!.height).toBeLessThan(120);
   await expect(pane.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();

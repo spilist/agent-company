@@ -1,4 +1,5 @@
 // Sample records for the specimen page at /agent-company/design/. Nothing here is read from a store or sent to one.
+import { AGENTS } from '../../vendor/overlord/web/src/design-agents';
 import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Thread, Workspace } from './workspace.ts';
 
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -66,6 +67,8 @@ export const ATLAS: Workspace = {
 };
 export const ATLAS_NOW = Date.parse('2026-12-11T12:42:00.000Z');
 const waiting = (id: string, thread: string, recorded_at: string, body: string, options: string[]): Question => ({ ...question(5, 'yours', options), id, thread, recorded_at, body });
+const sampleName = ({ agent }: { agent: string }): [name: string, label: string] => [agent, agent[0]!.toUpperCase() + agent.slice(1)];
+const first = sampleName(AGENTS[0]), second = sampleName(AGENTS[1]);
 type SampleAgent = [name: string, label: string, availability: string, profile?: Machine['agents'][number]['profile']];
 function sampleMachine(host: string, age: number, agents: SampleAgent[], load?: number): Machine {
   const checked_at = ATLAS_NOW - age, fresh = age < 1_200_000;
@@ -76,10 +79,10 @@ function sampleMachine(host: string, age: number, agents: SampleAgent[], load?: 
 export const ATLAS_MACHINES: Workspace = {
   ...ATLAS,
   seat: { enabled: true, reason: null, skip: [], version: 0, machines: [
-    sampleMachine('build-workstation', 240_000, [['pi', 'Pi', 'Skipped'], ['codex', 'Codex', 'Quota exhausted'], ['claude', 'Claude', 'Fit'], ['opencode', 'OpenCode', 'Fit'], ['agy', 'agy', 'Fit'], ['muse', 'Muse', 'Quota unknown']], 430),
-    sampleMachine('design-studio-macbook-pro-16', 420_000, [['codex', 'Codex', 'Quota exhausted'], ['claude', 'Claude', 'Fit', 'login_required'], ['agy', 'agy', 'CLI not found', 'missing']]),
-    sampleMachine('travel-laptop', 4 * 86_400_000, [['codex', 'Codex', 'Fit'], ['claude', 'Claude', 'Fit']]),
-    sampleMachine('spare-mini', 9 * 3_600_000, [['pi', 'Pi', 'Fit'], ['codex', 'Codex', 'Fit']]),
+    sampleMachine('build-workstation', 240_000, [['pi', 'Pi', 'Skipped'], [...second, 'Quota exhausted'], [...first, 'Fit'], ['opencode', 'OpenCode', 'Fit'], ['agy', 'agy', 'Fit'], ['muse', 'Muse', 'Quota unknown']], 430),
+    sampleMachine('design-studio-macbook-pro-16', 420_000, [[...second, 'Quota exhausted'], [...first, 'Fit', 'login_required'], ['agy', 'agy', 'CLI not found', 'missing']]),
+    sampleMachine('travel-laptop', 4 * 86_400_000, [[...second, 'Fit'], [...first, 'Fit']]),
+    sampleMachine('spare-mini', 9 * 3_600_000, [['pi', 'Pi', 'Fit'], [...second, 'Fit']]),
   ] },
 };
 const resets = (hours: number) => Math.floor(ATLAS_NOW / 1000 + hours * 3600);
@@ -87,9 +90,9 @@ export const ATLAS_LIMITS = {
   updated_at: ATLAS_NOW,
   accounts: [
     { id: '0', provider: 'google', cli: 'agy', source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 91.2, resets_at: resets(4.3) }, { label: '7d', remaining: 43.46061944961548, resets_at: resets(53) }] },
-    { id: '1', provider: 'codex', cli: 'codex', number: 1, source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, banked: 2, banked_expiries: [resets(121), resets(300)], windows: [{ label: '5h', remaining: 62, resets_at: resets(2.4) }, { label: '7d', remaining: 0, resets_at: resets(77) }] },
-    { id: '2', provider: 'codex', cli: 'codex', number: 2, source: 'Shared', current: false, updated_at: ATLAS_NOW - 5 * 3_600_000, windows: [{ label: '7d', remaining: 71, resets_at: resets(100) }] },
-    { id: '3', provider: 'claude', cli: 'claude', number: 1, source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 78, resets_at: resets(1.2) }, { label: '7d', remaining: 29, resets_at: resets(110) }] },
+    { id: '1', provider: second[0], cli: second[0], number: 1, source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, banked: 2, banked_expiries: [resets(121), resets(300)], windows: [{ label: '5h', remaining: 62, resets_at: resets(2.4) }, { label: '7d', remaining: 0, resets_at: resets(77) }] },
+    { id: '2', provider: second[0], cli: second[0], number: 2, source: 'Shared', current: false, updated_at: ATLAS_NOW - 5 * 3_600_000, windows: [{ label: '7d', remaining: 71, resets_at: resets(100) }] },
+    { id: '3', provider: first[0], cli: first[0], number: 1, source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 78, resets_at: resets(1.2) }, { label: '7d', remaining: 29, resets_at: resets(110) }] },
     { id: '4', provider: 'go', cli: 'opencode', source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 100, resets_at: resets(5) }, { label: '7d', remaining: 88, resets_at: resets(130) }, { label: 'month', remaining: 64, resets_at: resets(410) }] },
     { id: '5', provider: 'muse', cli: 'muse', source: 'Local', current: false, updated_at: ATLAS_NOW - 420_000, windows: [], error: 'Local collection failed' },
   ],
@@ -98,8 +101,8 @@ export const ATLAS_LIMITS = {
 };
 const pane = (n: number, agent: string, state: string) => ({ pane: `%${n}`, target: `work:${n}.0`, agent, cwd: '/work/project', state, pending_questions: 0 });
 export const ATLAS_HOSTS = [
-  { name: 'build-workstation', sessions: [pane(1, 'claude', 'working'), pane(2, 'claude', 'working'), pane(3, 'claude', 'working'), pane(4, 'codex', 'working'), pane(5, 'opencode', 'working'), pane(6, 'codex', 'needs_you'), pane(7, 'shell', 'working')] },
-  { name: 'design-studio-macbook-pro-16', sessions: [pane(1, 'claude', 'idle'), pane(2, 'shell', 'idle')] },
+  { name: 'build-workstation', sessions: [pane(1, first[0], 'working'), pane(2, first[0], 'working'), pane(3, first[0], 'working'), pane(4, second[0], 'working'), pane(5, 'opencode', 'working'), pane(6, second[0], 'needs_you'), pane(7, 'shell', 'working')] },
+  { name: 'design-studio-macbook-pro-16', sessions: [pane(1, first[0], 'idle'), pane(2, 'shell', 'idle')] },
   { name: 'travel-laptop', sessions: null },
   { name: 'spare-mini', sessions: null },
 ];

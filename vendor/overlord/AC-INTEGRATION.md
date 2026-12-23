@@ -35,6 +35,7 @@ The Markdown reader takes a `typed` flag for conversation messages; without it f
 It keeps line ends, leading spaces, underscores, dollar signs, dates and globs as written, and hands back the source of a link nobody can open.
 The workspace builds elements from that tree in `web/src/messageText.ts`.
 Keep the flag's cases with the message test in `web/tests/decision-rich.spec.ts` when the parser is updated.
+The design page's sample agents live in `web/src/design-agents.ts`, so the workspace specimen can use them without naming an agent.
 
 ## Daily exchange
 
