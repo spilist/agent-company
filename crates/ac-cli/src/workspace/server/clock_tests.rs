@@ -79,7 +79,7 @@ fn a_rest_ends_when_anything_the_resume_tick_reads_beside_the_store_changes() {
         let quiet = runs.recv_timeout(Duration::from_secs(3));
         assert!(quiet.is_err(), "the seat loop's own note is no news");
         let record = std::cell::RefCell::new(std::path::PathBuf::new());
-        let changes: [(&str, &dyn Fn()); 7] = [
+        let changes: [(&str, &dyn Fn()); 6] = [
             ("a slot is held", &|| *record.borrow_mut() = hold("ar-1")),
             ("its worker record names the task", &|| {
                 std::fs::write(&*record.borrow(), json!({"task":"t"}).to_string()).unwrap();
@@ -92,9 +92,6 @@ fn a_rest_ends_when_anything_the_resume_tick_reads_beside_the_store_changes() {
             }),
             ("a peer reserves", &|| {
                 write("INSERT INTO peer_starts VALUES('n','t','h',1,'reserved')")
-            }),
-            ("the pickup policy changes", &|| {
-                std::fs::write(root.join("worker-pull.json"), "{}").unwrap();
             }),
             ("a reading waits to be cleared", &|| {
                 std::fs::write(root.join("credentials/w.retained"), "").unwrap();

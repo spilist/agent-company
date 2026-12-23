@@ -38,5 +38,4 @@ workspace/worker/free_check.rs	check:8b1692ec	model listing matched against pinn
 workspace/worker/machines/facts.rs	hardware:b7e0eef3	pmset parsed to battery enums
 workspace/worker/machines/network.rs	observe:965f2a01	ip and busctl JSON parsed to booleans
 workspace/worker/machines/peer/transport.rs	ask:986936be	controller answer parsed JSON for the local peer CLI
-workspace/worker/machines/pull.rs	offer:335da364	refs and HEAD used only for equality and ancestry
 workspace/worker/pi_setup.rs	require_version:8cf35e4e	version compared with a fixed string

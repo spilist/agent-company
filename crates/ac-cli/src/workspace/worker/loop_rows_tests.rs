@@ -1,5 +1,5 @@
 use super::{
-    client, fresh, limit_recovery, lost_seat, machines,
+    client, fresh, limit_recovery, lost_seat,
     reclaim::{self, named},
     resume, sweep,
 };
@@ -433,8 +433,6 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
             "the nearest retry decides, {rest}"
         );
 
-        let policy = machines::pull::policy(root).unwrap();
-        assert!(policy.tasks.is_empty());
         f.warn();
         let (rest, reads) = tick(false);
         assert_eq!(

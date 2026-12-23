@@ -1,11 +1,8 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
-use super::super::{
-    now,
-    pull::{on_roster, policy},
-};
+use super::super::now;
 use super::{
     Connection, Controller, Reservation, Result, Survey, Value, json, ledger, lifecycle, named,
-    named_row, open, params, resume, rules, seat, seat_settings,
+    named_row, on_roster, open, params, resume, rules, seat, seat_settings,
 };
 use crate::workspace::worker::{generated, outcome, prompt_tail, repository};
 
@@ -126,14 +123,9 @@ impl Controller<'_> {
         let (candidates, landing) = seat::available(&self.view, &self.main, journal)?;
         let held = resume::held_all(self.root)?;
         let mut offers = Vec::new();
-        let pulled = policy(self.root)?;
-        let (mut backoff, mut exhausted, mut manual) = (false, false, false);
+        let (mut backoff, mut exhausted) = (false, false);
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
-                continue;
-            }
-            if pulled.tasks.contains_key(&task) {
-                manual = true;
                 continue;
             }
             if resume::already_held(&held, &task, true) {
@@ -228,7 +220,6 @@ impl Controller<'_> {
                 backoff,
                 !holdings.is_empty(),
                 exhausted,
-                manual,
             );
             return Ok(json!({"act":"idle","reason":why,"held":holdings}));
         }

@@ -301,16 +301,11 @@ pub(super) fn tick_under(
     let allow_starts = !overloaded();
     if allow_starts {
         let active = held_all(store)?;
-        let policy = super::machines::pull::policy(store)?;
         let decoded = prerequisites::decoded(tasks);
         for task in tasks {
             let Some(id) = task["id"].as_str() else {
                 continue;
             };
-            if policy.tasks.contains_key(id) {
-                rest = TICK;
-                continue;
-            }
             let Some(work) = asked(&db, task, &decoded, &main)? else {
                 continue;
             };
@@ -393,9 +388,6 @@ pub(super) fn tick_under(
         rest = TICK;
         if let Err(error) = held_all(store) {
             problems.push(format!("held workers: {error}"));
-        }
-        if let Err(error) = super::machines::pull::policy(store) {
-            problems.push(format!("worker-pull policy: {error}"));
         }
     }
     if !problems.is_empty() {

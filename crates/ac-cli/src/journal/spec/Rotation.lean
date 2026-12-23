@@ -226,34 +226,15 @@ theorem peer_delivery_needs_peer_registration (confirmed : Bool) :
 def offerCurrent (ageMs aheadMs : Nat) : Bool :=
   ageMs < 30000 && aheadMs < 30000
 
-def peerCandidate (current fit mapped equipped authorized unoccupied : Bool) : Bool :=
-  current && fit && mapped && equipped && authorized && unoccupied
-
-theorem an_old_offer_cannot_claim (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
-    (fit mapped equipped authorized unoccupied : Bool) :
-    peerCandidate (offerCurrent ageMs aheadMs) fit mapped equipped authorized unoccupied = false := by
-  simp [peerCandidate, offerCurrent, Nat.not_lt.mpr old]
-
-theorem peer_requires_all_observations (current fit mapped equipped authorized unoccupied : Bool) :
-    peerCandidate current fit mapped equipped authorized unoccupied = true ↔
-    current = true ∧ fit = true ∧ mapped = true ∧ equipped = true ∧
-    authorized = true ∧ unoccupied = true := by
-  simp [peerCandidate, and_assoc]
-
-
 /-- A fresh peer start has no session yet: it needs no prior work grant or capability list,
 and the host must be unoccupied (`peerOccupies`). -/
 def peerStart (current fit mapped unoccupied : Bool) : Bool :=
-  peerCandidate current fit mapped true true unoccupied
-
-theorem peer_start_is_a_peer_candidate (current fit mapped unoccupied : Bool) :
-    peerStart current fit mapped unoccupied =
-      peerCandidate current fit mapped true true unoccupied := rfl
+  current && fit && mapped && unoccupied
 
 theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
     (fit mapped unoccupied : Bool) :
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
-  simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
+  simp [peerStart, offerCurrent, Nat.not_lt.mpr old]
 
 /-- Reassigning a thread cannot turn a cancelled or recalled window into an input target. -/
 def peerSilent (cancelled revoked : Bool) : Bool := cancelled || revoked
@@ -329,20 +310,16 @@ theorem started_requires_confirmation (reported taken reserved confirmed : Bool)
     peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
   cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
 
-/-- Explain a closed gate before task-specific waits. A retry deadline is actionable
-even when other tasks require manual pickup. Each input describes the whole snapshot. -/
-def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+/-- Explain a closed gate before task-specific waits. A retry deadline is actionable whatever
+else holds. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free backoff held exhausted : Bool) : String :=
   if !enabled then "disabled"
   else if landing then "landing"
   else if !free then "full"
   else if backoff then "backoff"
   else if held then "held"
   else if exhausted then "exhausted"
-  else if manual then "manual"
   else "empty"
-
-theorem backoff_precedes_manual (held exhausted : Bool) :
-    peerIdle true false true true held exhausted true = "backoff" := rfl
 
 /-- Scan the shared order until a checkout is present and no local slot holds the task. -/
 inductive PeerPick where
@@ -440,7 +417,6 @@ rust_module rules where
   emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerNetwork
   emit_fn offerCurrent
-  emit_fn peerCandidate
   emit_fn peerStart
   emit_fn peerSilent
   emit_fn peerCanTake

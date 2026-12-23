@@ -37,7 +37,6 @@ mod settings;
 use settings::readings;
 pub(crate) use settings::{seat, settings};
 pub(super) mod peer;
-pub(super) mod pull;
 pub(super) use history::registered;
 pub(in crate::workspace) use peer::serve_facts;
 

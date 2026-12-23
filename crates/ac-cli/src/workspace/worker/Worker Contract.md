@@ -704,80 +704,8 @@ A delayed older reading never replaces a newer one, so a released claim cannot r
 The controller never uses a stored survey to authorize a start; a [peer start](#peer-starts) carries its own survey, checked within thirty seconds.
 A peer's survey shows readiness only, never that its timer runs.
 A delivery from a registered [peer start](#peer-starts) counts as automatic with its report time, like a confirmed local seat start.
-[Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command and never counts as an automatic start.
 See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
 A separate loop on another store would have independent reservations and could exceed a shared seat limit.
-
-### Peer pickup
-
-A trusted peer can offer an existing idle session for ready work.
-Keep one controller and journal.
-The controller assigns work with its current main key.
-The peer needs only its own registered session key with a scoped work grant for each eligible task.
-No new credential is issued by pickup.
-Use an existing private authenticated route between hosts and keep the controller key on the controller.
-
-1. Enable the commander seat switch and ensure the controller's Overlord roster includes the peer.
-   Register a fresh session on each eligible peer, grant work and arrange for it to read its inbox as in [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it).
-   Check that the peer can reach the same workspace and maps the repository.
-2. `STORE/worker-pull.json` is optional: without it, any idle registered peer session with a scoped work grant and a mapped repository can take ready work (capabilities default to none and the current task basis is read from the view). To restrict local pickup to chosen sessions, tasks or capabilities, write the controller's private `STORE/worker-pull.json` by atomic replacement.
-   For an existing task pause pickup and verify no worker is already starting it before adding it.
-   Copy the exact `basis.task.expected` from its task conversation.
-   Choose capabilities for the work, leaving the host choice to matching offers.
-   The controller keeps listed tasks out of local starts and automatic restarts until removed, including after edits invalidate their basis.
-   A malformed policy or one over one MiB blocks starts.
-
-```json
-{
-  "sessions": {"browser-one": "laptop", "browser-two": "desktop"},
-  "tasks": {
-    "ws-browser-task": {
-      "expected": {"mission_revision": 1, "revision": 1, "generation": 0},
-      "capabilities": ["gui", "browser:safari", "tool:aside"]
-    }
-  }
-}
-```
-
-3. Run the following from a trusted peer with the worker's environment.
-   The SSH destination must already be configured for the controller with the indicated variables available there.
-   Bind the controller command to that peer's own session.
-   Supply only capability labels independently verified on this host.
-   The labels describe current GUI, browser and tool availability by operator observation.
-   They grant no permission to use an account.
-   Offers contain private provider session IDs and repository slugs.
-
-```sh
-ac worker offer "$PROVIDER_SESSION" gui browser:safari tool:aside |
-  ssh -o BatchMode=yes "$CONTROLLER" 'ac worker pull "$STORE" "$ENDPOINT" "$MAIN_KEY" browser-one'
-```
-
-4. Read the worker's own inbox even when the reply was lost.
-   Check the task, recheck the working environment and claim a local slot.
-   Use the assigned task's new basis for the ordinary `take` and begin work only on a confirmed take.
-   Send the ordinary `report` or `wait` with that sortie and repeat the identical request key and body on an uncertain receipt.
-   The holder of the [judging seat](<../Workspace Contract.md#the-judging-seat>) assesses a delivery separately.
-   Release the slot and have main return the conversation after confirming the worker stopped.
-   Revoke the grant and remove the finished policy entries.
-
-The first qualified offer wins in controller seat lock order.
-The [selector](../../journal/spec/Rotation.lean) requires an offer checked less than thirty seconds from the controller clock in either direction.
-The offer measures the idle pane, mapped directories and free slots and uses the normal CLI survey.
-Controller checks include the roster, registered identity, CLI skip list, quota expiry, landing backlog, existing work authority and ready task rules.
-There is one assignment per session and at most one routed task per configured host.
-The [reservation model](../../journal/spec/PeerPull.tla) covers two stale readers and a disconnect.
-Assignment revises the journal basis and changes the route.
-A disconnect or stale offer never frees the reservation.
-Inspect the route, sortie and reports before manual recovery.
-Only after confirming the previous worker stopped should main reassign and refresh the policy basis.
-A new session is required for another pickup.
-
-The offer is trusted input from the peer, with no independent attestation.
-Eligibility and free capacity are observations before assignment and can change before take.
-The command creates no remote pane, claims no remote slot and installs no polling service; [peer starts](#peer-starts) do that on the peer.
-It records host attribution after assignment, so a controller crash in between can require a manual annotation.
-The [process tests](../command_test/peer_pull.rs) exercise synthetic hosts, real workspace commands and lost replies.
-Physical peer operation and browser access remain unverified.
 
 ### Peer starts
 
