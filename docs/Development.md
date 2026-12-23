@@ -253,7 +253,7 @@ Avoid `bootstrap` and `web-bootstrap` in the primary checkout while workers link
 |---|---|
 | Nose, under [its configuration](../nose.toml) | Lists repeated code for the reviewer. Findings never fail the check; a missing or mismatched Nose does. |
 | Cargo-shear | Fails on unused or misplaced dependencies. |
-| Cargo-deny | Fails on advisories and undeclared sources. A failed fetch is not a pass. It neither audits all source code nor sets a license policy. |
+| Cargo-deny | Fails on advisories and undeclared sources. A failed fetch is not a pass. It neither audits all source code nor sets a license policy. Keep `--all-features`, because with default features it passed an optional dependency that had an advisory. |
 
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 

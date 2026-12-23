@@ -149,6 +149,7 @@ Anyone may read the answers with `ac slot trust status`.
 
 For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once in the repository and does the following by hand.
 Choose a theme, continue past the security notes, trust the folder and accept Bypass Permissions, then type `/exit`.
+Overlord accepts Claude Code's session file only when it starts within ten seconds of the process, so a session that waited at these dialogs never gets an id, and waiting longer does not help.
 
 ### Check what a worker will find
 
