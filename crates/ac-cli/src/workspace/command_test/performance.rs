@@ -267,7 +267,6 @@ fn a_wrong_origin_is_named_and_the_corrected_one_opens_work() {
     let work = tasks(&view).iter().find(|t| t["id"] == id).unwrap();
     assert_eq!(work["reference"], format!("ac:thread:{origin}"));
     w.stop();
-    // The good row follows the bad one, so its task shows the bad one was already tried.
     point(&id, &own);
     let good = latest(&series);
     let (mut bad, mut after) = (good.clone(), good);
