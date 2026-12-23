@@ -117,8 +117,9 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
     };
     let context = codex("c-0", "harness", "Context the program added.");
     let said = codex("c-1", "user", "To Codex.");
+    let compacted = json!({"type": "compacted", "payload": {"message": "Shortened."}});
     let meta = json!({"type": "session_meta", "payload": {"id": SESSION}});
-    fs::write(&other, format!("{meta}\n{context}\n{said}\n")).unwrap();
+    fs::write(&other, format!("{meta}\n{compacted}\n{context}\n{said}\n")).unwrap();
     fixture.receive("codex", Some(&other), 7, "To Codex.");
     let elsewhere = "INSERT INTO input_event(session,turn,text,provider,source,at)
         SELECT 'other',turn,'Elsewhere.',provider,source,at FROM input_event WHERE id=1";
@@ -174,8 +175,12 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             let absent = f.directory.path().join("absent.jsonl");
             f.receive("claude", Some(&absent), 5, "Private words.");
         }),
-        ("could not be matched", &|f| {
+        ("121 captured prompt(s) could not be matched", &|f| {
             one(f);
+            let many = "INSERT INTO input_event(session,turn,text,provider,source,at)
+                WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<120)
+                SELECT session,turn,'Private words. ' || i,provider,source,at+20 FROM input_event, n WHERE id=1";
+            f.hook().execute(many, []).unwrap();
             f.receive("claude", Some(&f.log), 10, "Private words.");
         }),
         ("conflicts with the preserved record", &|f| {
@@ -198,6 +203,9 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         let freshness = &shown["freshness"];
         assert!(freshness["captured_later"].is_null(), "{reason}");
         assert!(freshness["unread"].to_string().contains(reason), "{shown}");
+        if reason == "recorded source is unavailable" {
+            assert_eq!(freshness["captures"]["person"], 1);
+        }
         assert!(stderr.contains("Coverage unknown") && stderr.contains(reason));
         let plain = fixture.command(&["statements", SESSION]).output().unwrap();
         assert!(String::from_utf8_lossy(&plain.stderr).contains("Coverage unknown"));

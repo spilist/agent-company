@@ -174,6 +174,14 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     ] {
         assert_eq!(ac(bad).status.code(), Some(2));
     }
+    let mut help = Command::new(env!("CARGO_BIN_EXE_ac"));
+    let help = help
+        .args(["conversations", "statements", "--help"])
+        .output();
+    assert!(
+        String::from_utf8_lossy(&help.unwrap().stdout)
+            .contains("--sender person|sent-by-ac|automated|unknown")
+    );
 }
 
 #[path = "command_test/fresh.rs"]

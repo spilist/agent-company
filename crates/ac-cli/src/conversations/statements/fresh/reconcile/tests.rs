@@ -56,11 +56,14 @@ fn person(uuid: &str, second: u16, text: &str) -> Value {
 fn a_receipt_counts_only_for_the_one_message_it_can_have_become() {
     let twice = [person("one", 5, "first"), person("two", 5, "second")];
     let again = [person("one", 1, "first"), person("two", 2, "again")];
+    let same = [person("one", 5, "same"), person("two", 6, "same")];
     let lone = [person("old", 2, "again")];
+    let mut unowned_row = person("unowned", 5, "unowned");
+    unowned_row.as_object_mut().unwrap().remove("origin");
     let marked = [
         person("one", 5, "first"),
         shape("summary", "summary", 5, "compacted"),
-        shape("command", "unowned", 5, "unowned"),
+        unowned_row,
     ];
     let late = |second| [person("late", second, "first"), person("two", 30, "again")];
     let [one, middle, two] = [(5, "first"), (5, "middle"), (5, "second")];
@@ -69,7 +72,8 @@ fn a_receipt_counts_only_for_the_one_message_it_can_have_become() {
     let meta = |second| shape("meta", "m-1", second, "note");
     let [start, given, note] = [(1, "zero"), (10, "first"), (27, "note")];
     let [compacted, unowned] = [(5, "compacted"), (5, "unowned")];
-    let cases: [(&[Value], Receipts, &[i64]); 24] = [
+    let cases: [(&[Value], Receipts, &[i64]); 25] = [
+        (&same, &[(5, "same"), (6, "same")], &[]),
         (&twice, &[one, two], &[]),
         (&twice, &[two, one], &[1, 2]),
         (&twice, &[one, middle, two], &[2]),
@@ -110,7 +114,7 @@ fn receipts_are_counted_by_sender_and_codex_context_is_not_a_receipt() {
     let mut print = person("print", 5, "automated");
     print["origin"] = json!({"kind": "service"});
     let (one, two) = (notice("d-1"), notice("d-2"));
-    let rows = [
+    let mut rows = [
         person("p-1", 1, "first"),
         person("s-1", 2, &one),
         shape("queued-attachment", "p-2", 3, "queued"),
@@ -119,6 +123,7 @@ fn receipts_are_counted_by_sender_and_codex_context_is_not_a_receipt() {
         shape("summary", "summary", 6, "corrected"),
         person("p-3", 19, "corrected"),
     ];
+    rows[0]["timestamp"] = json!("2026-12-08T09:00:01+09:00");
     let receipts = [
         (2, "first"),
         (3, &one[..]),
@@ -164,9 +169,17 @@ fn a_typed_command_matches_only_its_own_arguments() {
 fn only_a_positive_mark_near_in_time_accounts_for_an_unarchived_receipt() {
     let first = || person("p-1", 1, "first");
     let task = |second| shape("notification", "n-1", second, "note");
-    let absorbed = || shape("notification-attachment", "d-9", 20, "note");
+    let absorbed = || {
+        let mut row = shape("notification-attachment", "n-9", 20, "note");
+        row["attachment"]["delivery_id"] = json!("d-9");
+        row
+    };
     let metas = |one, two| {
-        [("m-1", one), ("m-2", two)].map(|(id, second)| shape("meta", id, second, "note"))
+        [("m-1", one), ("m-2", two)].map(|(id, second)| {
+            let mut row = shape("meta", id, second, "note");
+            row["promptSource"] = json!("system");
+            row
+        })
     };
     let meta = |second| metas(second, 0)[0].clone();
     let mut removed = shape("remove", "", 202, "note");

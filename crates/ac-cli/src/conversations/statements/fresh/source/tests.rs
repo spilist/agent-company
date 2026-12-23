@@ -32,7 +32,7 @@ fn changed_source_or_archive_head_is_not_current() {
 #[test]
 fn a_source_that_did_not_import_whole_is_not_verified_and_keeps_what_was_archived() {
     let row = shape("typed", "a-1", 1, "Archived words.");
-    let rewritten = shape("typed", "a-1", 1, "Other words.");
+    let rewritten = shape("typed", "a-1", 1, "Rewritten text.");
     for (after, agent, session, reason) in [
         (
             Some(format!("{row}\n{{\"type\"")),

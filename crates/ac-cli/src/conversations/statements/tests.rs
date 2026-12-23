@@ -23,7 +23,7 @@ pub(super) fn shape(name: &str, uuid: &str, second: u16, text: &str) -> Value {
     });
     let queued = |mode: &str, origin: &Value| {
         json!({"type": "queued_command", "prompt": text, "delivery_id": uuid,
-            "commandMode": mode, "origin": origin, "timestamp": at(second)})
+            "commandMode": mode, "origin": origin, "timestamp": "2026-12-07T23:49:48.453Z"})
     };
     let own = match name {
         "typed" | "queued" => {
