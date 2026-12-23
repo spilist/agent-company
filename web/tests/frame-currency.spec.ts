@@ -512,9 +512,10 @@ test('the same pane number on two hosts opens each host inside the board and ret
 
 test('a cancelled list request shows no outage, and the list is read on until it closes', async ({ page }) => {
   let cancel = false, read = 0;
-  const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }, { name: 'c' + ++read, sessions: [] }]));
+  const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }, { name: 'b', sessions: [terminalPane('codex')] }, { name: 'c' + ++read, sessions: [] }]));
   const list = page.getByLabel('Overlord terminals');
   await expect(list.locator('[data-tree-id="here|%1"]')).toBeVisible();
+  await expect(list.locator('[data-tree-id="b|%1"]')).toBeVisible();
   // Safari cancels a request in flight when the page starts to leave, as an Open in Overlord link does.
   cancel = true;
   await page.clock.runFor(5000);
