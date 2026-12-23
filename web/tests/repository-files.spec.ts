@@ -67,7 +67,7 @@ test('repository drawer reads a real file through the workspace server', async (
 
   // Replace a two-step future with a shorter branch, then start over from Files.
   await page.getByRole('link', { name: 'Development', exact: true }).click();
-  await expect(page.locator('.markdown')).toContainText('Install rustup');
+  await expect(page.locator('.markdown').getByRole('heading', { name: 'Setup', exact: true })).toBeVisible();
   await page.goBack();
   await page.goBack();
   await page.getByRole('link', { name: 'live workspace' }).click();
