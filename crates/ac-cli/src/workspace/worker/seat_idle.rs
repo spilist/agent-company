@@ -1,9 +1,5 @@
 //! Whether a tick with a free slot can skip building the state: no task can be a seat candidate.
 //!
-//! The answer reads the tasks, conversation targets and holds that the state view is built
-//! from, in one read transaction and with the same types. A task is checked with the
-//! generated `seat_possible`. In Worker.lean, `favorable_facts_bound_every_candidate`
-//! proves rejection holds for all predecessor, routing, incident and goal facts.
 //! Anything unread or unparsable answers `None` and the tick reads the state as before.
 
 use super::{Result, generated};

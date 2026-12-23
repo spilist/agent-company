@@ -212,24 +212,25 @@ fn an_assignment_that_keeps_the_text_does_not_answer_the_commander() {
 
 #[test]
 fn a_full_landing_queue_offers_new_ac_work_last() {
+    let plain = "ws-state-build-0123456789abcdef0123456789abcdef01234567";
     let mut board = Board::new(
         vec![
             reported(task("repair", "x", OLD), OLD),
-            task("plain", "x", OLD),
+            task(plain, "x", OLD),
             task("web", "x", NEW),
         ],
-        vec![goal(&["repair", "plain", "web"])],
+        vec![goal(&["repair", plain, "web"])],
     );
     board.goals[0].work[2].repository = "web".into();
     board.landing = 3;
     let rows = board.rows(Taker::Member);
-    assert_eq!(candidates(&rows), ["repair", "web", "plain"]);
-    assert_eq!(row(&rows, "plain")["last"], "3 landings wait");
+    assert_eq!(candidates(&rows), ["repair", "web", plain]);
+    assert_eq!(row(&rows, plain)["last"], "3 landings wait");
     assert!(row(&rows, "repair")["last"].is_null());
     board.landing = 2;
     assert_eq!(
         candidates(&board.rows(Taker::Member)),
-        ["repair", "plain", "web"]
+        ["repair", plain, "web"]
     );
 }
 
@@ -293,18 +294,6 @@ fn routes_follow_take_explicit_main_and_dead_sessions_are_named() {
     let shown = board.rows(Taker::Member);
     assert_eq!(candidates(&shown), ["main-role", "open"]);
     assert_eq!(codes(&shown, "mine"), ["routed_elsewhere"]);
-}
-
-#[test]
-fn a_sole_installation_incident_leaves_nothing_takeable_and_rest_names_it() {
-    let id = format!("ws-state-build-{}", "0".repeat(32));
-    let board = Board::new(vec![task(&id, "Investigate", OLD)], vec![goal(&[&id])]);
-    let rows = board.rows(Taker::Member);
-    assert!(candidates(&rows).is_empty());
-    assert_eq!(codes(&rows, &id), ["automatic_incident"]);
-    assert_eq!(rest(&rows)["main_only"], json!([id]));
-    let plain = Board::new(vec![task("t", "x", OLD)], vec![goal(&["t"])]);
-    assert!(rest(&plain.rows(Taker::Member)).is_null());
 }
 
 #[test]

@@ -367,7 +367,7 @@ Status: cites Lean names that resolve.
 ### Actions
 
 - reconcile: Check abandoned slots and record why any stay held.
-- select: Look for eligible work. With none left that a live turn does not cover, and no ready work withheld except an installation incident, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
+- select: Look for eligible work. With none left that a live turn does not cover, and no ready work withheld, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
 - run: Run the next CLI non-interactively in one slot.
 - release: Attempt safe slot cleanup and return eligible conversation routes.
 

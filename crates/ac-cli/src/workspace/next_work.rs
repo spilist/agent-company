@@ -89,7 +89,6 @@ fn valid_selection(view: &Value) -> Option<()> {
                 _ => return None,
             };
             if !routes.contains(&route?)
-                || super::perf::automatic(task)
                 || *super::worker::selection::GROUNDS.get(rank)? != row["ground"].as_str()?
             {
                 return None;

@@ -11,10 +11,8 @@ use std::{
 
 mod confirmation;
 mod incident;
-mod origin;
 mod timing;
-pub(super) use incident::recovery::{check_recovery, recovery_guard};
-pub(crate) use incident::{automatic, tick};
+pub(crate) use incident::tick;
 pub(super) use timing::Phase;
 
 fn ratio(ms: f64, baseline: f64) -> Option<f64> {
@@ -54,7 +52,7 @@ struct Row {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    state: Option<incident::State>,
+    origin: Option<String>,
     #[serde(
         default,
         deserialize_with = "optional",
@@ -71,23 +69,21 @@ struct Row {
     // phase maps on every board and ETag read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     build: Option<Box<RawValue>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    first_ms: Option<f64>,
     rev: String,
     at: i64,
     ms: f64,
 }
 
 impl Row {
-    fn incident_ms(&self, median: bool, first_read: bool) -> Option<f64> {
-        if median {
-            return self.first_ms.map(|_| self.ms);
-        }
-        Some(if first_read {
-            self.first_ms.unwrap_or(self.ms)
-        } else {
-            self.ms
-        })
+    fn confirmation(&self) -> Option<confirmation::Confirmation> {
+        serde_json::from_str::<timing::Build>(self.build.as_deref()?.get())
+            .ok()?
+            .confirmation
+    }
+
+    fn confirmed_slower(&self) -> bool {
+        self.confirmation()
+            .is_some_and(|confirmation| confirmation.reproduced)
     }
 }
 
@@ -169,12 +165,9 @@ fn read_rows(file: &Path) -> Result<Vec<Row>> {
     std::io::read_to_string(crate::storage::open_regular(file, false)?)?
         .lines()
         .map(|line| {
-            let mut row: Row = serde_json::from_str(line)?;
+            let row: Row = serde_json::from_str(line)?;
             if !row.ms.is_finite() || row.ms <= 0.0 {
                 return Err("Invalid stored measurement".into());
-            }
-            if let Some(state) = row.state.as_mut() {
-                state.reopen_unpaired();
             }
             Ok(row)
         })
@@ -229,18 +222,13 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-use tests::{append, append_with_validation};
-
 /// Append one measured line, pruning to the bound while holding the lock.
 fn append_sample(
     store: &Path,
     revision: &str,
     ms: f64,
     origin: Option<&str>,
-    invalid: bool,
-    transient: bool,
-    build: Option<(f64, timing::Build)>,
+    build: Option<timing::Build>,
 ) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
@@ -260,50 +248,23 @@ fn append_sample(
         fs::remove_file(pending_file(store))?;
         return Ok(());
     }
-    let mut state = rows
-        .last_mut()
-        .and_then(|row| row.state.take())
-        .unwrap_or_default();
-    let observation = build
-        .as_ref()
-        .and_then(|(_, build)| build.confirmation.as_ref())
-        .and_then(|confirmation| confirmation.observation());
+    rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
     let mut current = Row {
         id,
-        state: None,
-        first_ms: build.as_ref().map(|b| b.0),
-        build: build.and_then(|(_, b)| to_raw_value(&b).ok()),
+        origin: None,
+        build: build.and_then(|b| to_raw_value(&b).ok()),
         local_ms,
         ci,
         rev: revision.to_string(),
         at: now,
         ms,
     };
-    let mut transient = transient;
-    if let Err(error) = state.supersede_recovery(store, &current, observation) {
-        eprintln!("Could not check pending performance recovery: {error}");
-        state.suspend();
-        transient = true;
+    if installed_rev(store).as_deref() == Some(revision)
+        && rows.last().is_some_and(|row| ratio(ms, row.ms).is_some())
+        && current.confirmed_slower()
+    {
+        current.origin = origin.map(str::to_owned);
     }
-    if let Err(error) = state.retry_validation(store) {
-        eprintln!("Could not retry performance origin validation: {error}");
-        transient = true;
-    }
-    if let Err(error) = state.supersede_recovery(store, &current, observation) {
-        eprintln!("Could not check replayed performance recovery: {error}");
-        state.suspend();
-        transient = true;
-    }
-    rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
-    state.record(
-        origin,
-        rows.last(),
-        &current,
-        installed_rev(store).as_deref() == Some(revision),
-        invalid,
-        transient,
-    );
-    current.state = Some(state);
     rows.push(current);
     let start = super::duty::generated::sample_start(rows.len() as u64);
     write_rows_atomic(&file, &rows[start as usize..])?;
@@ -327,26 +288,17 @@ pub(crate) fn measure_and_append(
             return;
         }
     };
-    let previous = confirmation::compared_with(store, revision, previous);
-    build.1.confirmation = confirmation::measure(store, previous.as_deref());
-    let (origin, invalid, transient) = match origin {
-        Some(id) => match incident::validate_origin(store, id) {
-            Ok(true) => (Some(id), false, false),
-            Ok(false) => {
-                eprintln!(
-                    "Invalid AC_PERF_ORIGIN: task or source conversation is missing or mismatched ({id})"
-                );
-                (None, true, false)
-            }
-            Err(e) => {
-                eprintln!("Could not validate AC_PERF_ORIGIN ({id}): {e}");
-                (Some(id), true, true)
-            }
-        },
-        None => (None, false, false),
-    };
-    if let Err(error) = append_sample(store, revision, ms, origin, invalid, transient, Some(build))
-    {
+    build.confirmation = confirmation::measure(store, previous);
+    let origin = origin.filter(|id| {
+        let valid = incident::valid_origin(store, id).unwrap_or(true);
+        if !valid {
+            eprintln!(
+                "Invalid AC_PERF_ORIGIN: task or source conversation is missing or mismatched ({id})"
+            );
+        }
+        valid
+    });
+    if let Err(error) = append_sample(store, revision, ms, origin, Some(build)) {
         eprintln!("perf append skipped: {error}");
     }
 }
@@ -356,17 +308,7 @@ pub(crate) fn measure_and_append(
 /// A sample recorded for another revision never reads as current.
 pub(crate) fn status(store: &Path) -> Perf {
     let mut history = read_rows(&series_file(store)).unwrap_or_default();
-    let state = history.last().and_then(|r| r.state.as_ref());
-    let active_incident = state.is_some_and(incident::State::active);
-    let closed = state.is_some_and(|state| state.closed(store));
-    let retry_overflow = state.is_some_and(incident::State::retry_overflowed);
-    let overflow_boundary = state.and_then(incident::State::overflow_boundary).cloned();
-    let confirmed = history
-        .last()
-        .and_then(|row| row.build.as_deref())
-        .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok())
-        .and_then(|build| build.confirmation)
-        .and_then(|confirmation| confirmation.observation());
+    let confirmed = history.last().is_some_and(Row::confirmed_slower);
     history.reverse();
     history.truncate(12);
     let current_id = history
@@ -374,9 +316,8 @@ pub(crate) fn status(store: &Path) -> Perf {
         .map(|row| row.id.clone())
         .unwrap_or_default();
     for row in &mut history {
-        row.state = None;
+        row.origin = None;
         row.build = None;
-        row.first_ms = None;
         row.id.clear();
     }
     let mut result = Perf {
@@ -392,13 +333,6 @@ pub(crate) fn status(store: &Path) -> Perf {
     let Some(cur) = result.history.first() else {
         return result;
     };
-    if retry_overflow {
-        result.summary = match overflow_boundary {
-            Some((id, at)) => format!("state-build: validation backlog overflow from sample {id} at {at}; some incident transitions were not retained"),
-            None => "state-build: validation backlog overflow; some incident transitions were not retained".into(),
-        };
-        return result;
-    }
     if let Some(installed) = installed_rev(store) {
         if cur.rev != installed {
             result.summary = format!(
@@ -446,15 +380,7 @@ pub(crate) fn status(store: &Path) -> Perf {
         cur.rev, cur.ms, prev.rev, prev.ms
     );
     let (level, summary) = match ratio {
-        _ if closed => (
-            Level::Ok,
-            format!("state-build: main closed the regression; latest {pair}"),
-        ),
-        _ if active_incident => (
-            Level::Attention,
-            format!("state-build: active regression; latest {pair}"),
-        ),
-        Some(r) if confirmed == Some(true) => (
+        Some(r) if confirmed => (
             Level::Attention,
             format!("state-build: same-host regression; history {pair} = {r:.1}x"),
         ),
