@@ -738,11 +738,11 @@ pub struct Thread {
     pub pending: bool,
 }
 
-/// Whether a completed conversation owes its conclusion wiki: completed, not published and not dismissed.
+/// Whether a completed conversation owes its conclusion wiki: completed and not published.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn wiki_outstanding(completed: bool, published: bool, dismissed: bool) -> bool {
-    (completed && !published) && !dismissed
+pub fn wiki_outstanding(completed: bool, published: bool) -> bool {
+    completed && !published
 }
 
 /// Whether a new proposal is needed: outstanding without a current proposal; this only hides the action.
@@ -1500,7 +1500,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "dates_acceptance" => dates_acceptance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wait_holder" => wait_holder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wait_end" => wait_end(Case::read(&args[0])).show(),
-        "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1])).show(),
         "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),

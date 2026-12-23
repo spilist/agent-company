@@ -39,8 +39,9 @@ A take time that cannot be read counts as recent, and a tree whose branch cannot
 A marker written by an earlier controller covers everything.
 The wake reads the board before the slot records, because a turn records a task before its take can appear on the board.
 
-A CLI whose failed turn reported a usage limit in its own events is skipped until the reset it named, or for an hour when it named none.
-Delete `cron-limit-CLI` in STATE to try it sooner, for example after buying credits or changing accounts.
+A CLI whose failed turn reported a usage limit in its own events is skipped for an hour, then tried again.
+The reset it named is not kept, because a changed account or bought credits can end the refusal days earlier.
+Delete `cron-limit-CLI` in STATE to try it sooner.
 
 Remaining limits: one wake hands over one stopped task, so several orphans take several wakes, and a turn that writes to the workspace without `ac workspace apply` after its first recorded write is not seen.
 A turn that never recorded its take and is on no handoff branch 20 minutes later, because it works without one or on a detached `HEAD` outside a rebase, can be overtaken.

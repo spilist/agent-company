@@ -416,7 +416,7 @@ fn project(
         home.goals = plan.goals;
     }
     if session.is_none() && task.is_none() {
-        home.company(&goals, &journal, &seat.machines, plan.requests);
+        home.company(&goals, &seat.machines, plan.requests);
     }
     let waiting = board::waiting(
         &goals,

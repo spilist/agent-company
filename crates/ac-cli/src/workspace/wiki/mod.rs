@@ -159,14 +159,6 @@ pub fn decisions_complete(content: &str, decisions: &[types::DecisionMade]) -> b
     generated::decisions_ready(section_present, all_listed)
 }
 
-pub fn dismissed(db: &Connection, thread: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_wiki_dismissals WHERE thread=?1)",
-        [thread],
-        |row| row.get::<_, bool>(0),
-    )?)
-}
-
 pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
@@ -396,15 +388,6 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             Ok(
                 json!({"publication":publication.id,"path":publication.path,"digest":publication.digest}),
             )
-        }
-        Command::Dismiss { thread, reason } => {
-            nonblank(reason, "Dismissal reason")?;
-            threads::target(db, thread)?;
-            db.execute(
-                "INSERT INTO workspace_wiki_dismissals(thread,reason,actor,recorded_at) VALUES (?1,?2,?3,?4) ON CONFLICT(thread) DO UPDATE SET reason=excluded.reason,actor=excluded.actor,recorded_at=excluded.recorded_at",
-                params![thread, reason, request.actor, at],
-            )?;
-            Ok(json!({"thread":thread,"dismissed":true}))
         }
         _ => Err("A wiki operation is required".into()),
     }

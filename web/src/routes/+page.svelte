@@ -229,15 +229,8 @@
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; takeFirst(null); queued = undefined; asked = false;
     clearAccess();
   }
-  function sendFailure(key: string, detail: string) {
-    if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail;
-  }
-  /** The submission this identity must settle first; one that another tab saved shows its Retry here too. */
-  function unconfirmed() {
-    const other = !pending || pending.committed ? loadPending(shown!.actor) : null;
-    if (other && !other.committed) pending = other;
-    return pending && !pending.committed ? pending : null;
-  }
+  function sendFailure(key: string, detail: string) { if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail; }
+  function unconfirmed() { const other = !pending || pending.committed ? loadPending(shown!.actor) : null; if (other && !other.committed) pending = other; return pending && !pending.committed ? pending : null; }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), draft?: Sent, openFrom?: string) {
     if (blocked || !shown || unconfirmed()) return false;
     const submission = { input: { key, command }, draft, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };

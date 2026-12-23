@@ -111,33 +111,3 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
     );
     assert_eq!(now["questions"][1]["about"]["id"], "adoption");
 }
-
-#[test]
-fn dismiss_clears_the_wiki_obligation_without_publication() {
-    let w = Workspace::new();
-    let task = "ws-request-task";
-    accepted(&w);
-    assert_eq!(
-        w.show()["wiki"]["owed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|o| o["thread"] == task)
-            .count(),
-        1
-    );
-    w.apply(
-        "dismiss",
-        "commander",
-        json!({"operation":"dismiss","thread":task,"reason":"No wiki needed for this fix."}),
-    );
-    let view = w.show();
-    assert!(
-        view["wiki"]["owed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|o| o["thread"] != task),
-        "dismissed is not owed"
-    );
-}
