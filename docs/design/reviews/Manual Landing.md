@@ -150,7 +150,6 @@ The matching case still recovers a lost merge reply.
 
 The adapter checks the review base against the PR and the final PR base against green main.
 Post-merge parent checks protect installation separately.
-The disabled automatic provider has its own [qualification limits](../../../crates/ac-cli/src/workspace/landing/Provider.md), which main must revisit before enabling it.
 This manual check assumes a trusted workflow and a single merger.
 
 ## Review during the final refresh

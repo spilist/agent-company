@@ -239,25 +239,9 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["look", first, second] if Path::new(first).is_dir() => look::run(&[first, second])?,
         ["look", store] => look::run(&[store])?,
-        ["landing-github-provider"] => landing::github_provider::run()?,
         ["landing-install-job", store, checkout, commit] => {
             landing::installer::fenced_job(Path::new(store), Path::new(checkout), commit)?
         }
-        ["landing-install-start", store, report, checkout, commit] => {
-            let unit = landing::installer::launch(
-                Path::new(store),
-                report,
-                Path::new(checkout),
-                commit,
-                &std::env::current_exe()?,
-                Path::new("systemd-run"),
-            )?;
-            println!("{unit}");
-        }
-        ["landing-install-status", store] => print(&landing::installer::status(
-            Path::new(store),
-            Path::new("systemctl"),
-        )?)?,
         ["upload-image", endpoint, credential, path] => {
             let id = client::upload_image(endpoint, Path::new(credential), path)?;
             print(&serde_json::json!({"id": id}))?;

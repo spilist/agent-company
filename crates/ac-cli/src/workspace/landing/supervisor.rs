@@ -1,4 +1,4 @@
-//! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
+//! The ac queue checks reports independently and finalizes one at a time.
 use super::step::step;
 use super::{Result, Work, checks, repair, serial};
 use crate::{
@@ -18,12 +18,9 @@ pub(in crate::workspace) fn pending(status: Option<&str>) -> bool {
     matches!(status, None | Some("active"))
 }
 
-/// Bind the built-in GitHub provider to one registered local repository. Its adapter separately
-/// checks the checkout's actual fetch/push origin before performing GitHub writes.
-pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<String>> {
-    if provider != Path::new("builtin:github") {
-        return Ok(None);
-    }
+/// Bind the queue to its registered local repository. Publication separately checks the
+/// checkout's actual fetch/push origin before GitHub writes.
+pub(super) fn queue_scope(db: &Connection) -> Result<String> {
     let slug = std::env::var("AC_LANDING_GITHUB_SLUG")
         .map_err(|_| "Set AC_LANDING_GITHUB_SLUG to the registered repository")?;
     let checkout = std::fs::canonicalize(
@@ -51,7 +48,7 @@ pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<S
             return Err("Registered repository remote does not match GitHub provider".into());
         }
     }
-    Ok(Some(slug))
+    Ok(slug)
 }
 
 pub(in crate::workspace) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
@@ -146,7 +143,6 @@ struct ArrivalCheck<'a> {
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
     root: &Path,
-    provider: &Path,
     key: &Path,
     hold: &mut Option<String>,
     checked: Option<&ArrivalCheck<'_>>,
@@ -155,7 +151,7 @@ fn tick(
     let actor = credentials::authenticate(root, token.trim())?
         .ok_or("Invalid landing supervisor credential")?;
     let handoff = if checked.is_none() {
-        super::handoff::pass(root, provider, &actor, &|| {
+        super::handoff::pass(root, &actor, &|| {
             crate::workspace::worker::resume::held_saved(root)
         })
     } else {
@@ -189,11 +185,7 @@ fn tick(
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
-    let scope = builtin_scope(&tx, provider)?;
-    let serial = provider == Path::new("builtin:github") && serial::ac_repo();
-    if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
-        return Err("The ac queue requires the ac slug and managed installation".into());
-    }
+    let scope = queue_scope(&tx)?;
     let mains = crate::workspace::lifecycle::Mains::read(&tx)?;
     let mut candidates = Vec::new();
     // A notice that cannot be written never stops the queue; it is reported like a hold.
@@ -204,10 +196,7 @@ fn tick(
         )?;
         for row in rows.query_map([], |r| r.get::<_, String>(0))? {
             let task: Value = serde_json::from_str(&row?)?;
-            if scope
-                .as_ref()
-                .is_some_and(|slug| task_repository(&tx, &task).ok().as_ref() != Some(slug))
-            {
+            if task_repository(&tx, &task).ok().as_ref() != Some(&scope) {
                 continue;
             }
             let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str())
@@ -244,7 +233,7 @@ fn tick(
             if status.as_deref() == Some("retry") {
                 continue;
             }
-            if serial && !serial::eligible(&tx, item)? {
+            if !serial::eligible(&tx, item)? {
                 if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
                     untold.push(format!(
                         "Report {report} gate failed; automatic verification retry requested for commit {commit}"
@@ -253,9 +242,7 @@ fn tick(
                 continue;
             }
             if !pending(status.as_deref()) {
-                // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
-                if serial
-                    && status.as_deref() == Some("done")
+                if status.as_deref() == Some("done")
                     && let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
                 {
                     untold.push(format!(
@@ -291,13 +278,10 @@ fn tick(
             params![task, report],
             |r| r.get(0),
         )?;
-        if serial
-            && !fenced
-            && checks::orphaned(&tx, &task, &report, &mut candidates, &mut withdrawn)?
-        {
+        if !fenced && checks::orphaned(&tx, &task, &report, &mut candidates, &mut withdrawn)? {
             continue;
         }
-        if fenced || (!serial && root.join("landing-install.json").exists()) {
+        if fenced {
             tx.commit()?;
             return Err(
                 "Stale report has an uncertain installation; reconcile its unit before continuing"
@@ -312,161 +296,151 @@ fn tick(
     let mut pass = checks::Pass::default();
     pass.reasons.extend(untold);
     pass.reasons.extend(handoff);
-    if serial {
-        checks::prepare(&tx)?;
-        let checkout = serial::checkout()?;
-        if checked.is_some_and(|check| check.checkout != checkout) {
-            return Err("Arrival checkout changed during main check".into());
-        }
-        let held = checkout.join(super::manual::PENDING).try_exists()?;
-        let installing = root.join("landing-install.json").try_exists()?;
-        checks::recover(&tx, &candidates, held, installing)?;
-        // An unreadable saved check is held by selection; for the bound it counts as awaiting.
-        pass.survey(
-            candidates
-                .iter()
-                .map(|(_, work)| {
-                    let check = checks::snapshot(&tx, work)
-                        .unwrap_or_else(|_| serde_json::json!({"ready": false}));
-                    (work.clone(), check)
-                })
-                .collect(),
-        );
-        let arrival = super::arrival::required(root)?;
-        let main = super::notice::Main::new();
-        let mut blockers = std::collections::BTreeMap::new();
-        let waiting = candidates.clone();
-        let mut visited = std::collections::BTreeSet::new();
-        let holds = checks::select(
-            &tx,
-            &mut candidates,
-            held || installing,
-            checks::single_lane()?,
-            |work, check| {
-                visited.insert(work.report.clone());
-                match pass
-                    .priority(Some(&tx), root, &actor, work, check)
-                    .and_then(|rank| {
-                        if !arrival || matches!(rank, checks::Priority::Parked(_)) {
-                            return Ok(rank);
-                        }
-                        arrival_authority(&tx, &actor, work)?;
-                        if let Some(block) = super::arrival::stage(
-                            &tx,
-                            root,
-                            &checkout,
-                            work,
-                            super::notice::fetched(&main).ok(),
-                        )? {
-                            blockers.insert(work.report.clone(), (work.clone(), block));
-                            return Ok(checks::Priority::Parked(None));
-                        }
-                        Ok(rank)
-                    }) {
-                    Ok(rank) => rank,
-                    Err(error) => {
-                        pass.reasons
-                            .push(format!("Queue report {} held. {error}", work.report));
-                        checks::Priority::Parked(None)
+    checks::prepare(&tx)?;
+    let checkout = serial::checkout()?;
+    if checked.is_some_and(|check| check.checkout != checkout) {
+        return Err("Arrival checkout changed during main check".into());
+    }
+    let held = checkout.join(super::manual::PENDING).try_exists()?;
+    let installing = root.join("landing-install.json").try_exists()?;
+    checks::recover(&tx, &candidates, held, installing)?;
+    // An unreadable saved check is held by selection; for the bound it counts as awaiting.
+    pass.survey(
+        candidates
+            .iter()
+            .map(|(_, work)| {
+                let check = checks::snapshot(&tx, work)
+                    .unwrap_or_else(|_| serde_json::json!({"ready": false}));
+                (work.clone(), check)
+            })
+            .collect(),
+    );
+    let arrival = super::arrival::required(root)?;
+    let main = super::notice::Main::new();
+    let mut blockers = std::collections::BTreeMap::new();
+    let waiting = candidates.clone();
+    let mut visited = std::collections::BTreeSet::new();
+    let holds = checks::select(
+        &tx,
+        &mut candidates,
+        held || installing,
+        checks::single_lane()?,
+        |work, check| {
+            visited.insert(work.report.clone());
+            match pass
+                .priority(Some(&tx), root, &actor, work, check)
+                .and_then(|rank| {
+                    if !arrival || matches!(rank, checks::Priority::Parked(_)) {
+                        return Ok(rank);
                     }
+                    arrival_authority(&tx, &actor, work)?;
+                    if let Some(block) = super::arrival::stage(
+                        &tx,
+                        root,
+                        &checkout,
+                        work,
+                        super::notice::fetched(&main).ok(),
+                    )? {
+                        blockers.insert(work.report.clone(), (work.clone(), block));
+                        return Ok(checks::Priority::Parked(None));
+                    }
+                    Ok(rank)
+                }) {
+                Ok(rank) => rank,
+                Err(error) => {
+                    pass.reasons
+                        .push(format!("Queue report {} held. {error}", work.report));
+                    checks::Priority::Parked(None)
                 }
-            },
-        )?;
-        pass.reasons.extend(holds);
-        for (_, work) in waiting.iter().filter(|(_, work)| {
-            arrival
-                && !visited.contains(&work.report)
-                && !candidates
-                    .iter()
-                    .any(|(_, owner)| owner.report == work.report)
-        }) {
-            let next = arrival_authority(&tx, &actor, work).and_then(|()| {
-                let check = checks::snapshot(&tx, work)?;
-                if check["publishing"] == true {
-                    return Ok(None);
-                }
-                let rank = pass.priority(None, root, &actor, work, &check)?;
-                if matches!(rank, checks::Priority::Parked(_)) {
-                    return Ok(None);
-                }
-                let base = super::notice::fetched(&main).ok();
-                super::arrival::off_lane(&tx, root, &checkout, work, base)
-            });
-            match next {
-                Ok(Some(block)) => {
-                    blockers.insert(work.report.clone(), (work.clone(), block));
-                }
-                Ok(None) => (),
-                Err(error) => pass
-                    .reasons
-                    .push(format!("Queue report {} held. {error}", work.report)),
             }
+        },
+    )?;
+    pass.reasons.extend(holds);
+    for (_, work) in waiting.iter().filter(|(_, work)| {
+        arrival
+            && !visited.contains(&work.report)
+            && !candidates
+                .iter()
+                .any(|(_, owner)| owner.report == work.report)
+    }) {
+        let next = arrival_authority(&tx, &actor, work).and_then(|()| {
+            let check = checks::snapshot(&tx, work)?;
+            if check["publishing"] == true {
+                return Ok(None);
+            }
+            let rank = pass.priority(None, root, &actor, work, &check)?;
+            if matches!(rank, checks::Priority::Parked(_)) {
+                return Ok(None);
+            }
+            let base = super::notice::fetched(&main).ok();
+            super::arrival::off_lane(&tx, root, &checkout, work, base)
+        });
+        match next {
+            Ok(Some(block)) => {
+                blockers.insert(work.report.clone(), (work.clone(), block));
+            }
+            Ok(None) => (),
+            Err(error) => pass
+                .reasons
+                .push(format!("Queue report {} held. {error}", work.report)),
         }
-        for (work, block) in blockers.into_values() {
-            let Some(check) = checked else {
-                tx.rollback()?;
-                let check = ArrivalCheck {
-                    actor: &actor,
-                    checkout: &checkout,
-                    main: super::arrival::remote_main(&checkout),
-                };
-                return tick(root, provider, key, hold, Some(&check));
+    }
+    for (work, block) in blockers.into_values() {
+        let Some(check) = checked else {
+            tx.rollback()?;
+            let check = ArrivalCheck {
+                actor: &actor,
+                checkout: &checkout,
+                main: super::arrival::remote_main(&checkout),
             };
-            if let Some(why) = arrival_block_reason(&check.main, &block) {
-                pass.reasons.push(format!(
-                    "Queue report {} waits. Arrival block is not current. {why}",
-                    work.report
-                ));
-                continue;
-            }
-            repair::review_comment(&tx, root, &actor, &work, &block)?;
-            super::step::retry(&tx, root, &actor, &work, &block)?;
+            return tick(root, key, hold, Some(&check));
+        };
+        if let Some(why) = arrival_block_reason(&check.main, &block) {
+            pass.reasons.push(format!(
+                "Queue report {} waits. Arrival block is not current. {why}",
+                work.report
+            ));
+            continue;
         }
+        repair::review_comment(&tx, root, &actor, &work, &block)?;
+        super::step::retry(&tx, root, &actor, &work, &block)?;
     }
     tx.commit()?;
     checks::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
     for (_, work) in candidates {
-        let result = step(root, provider, key, &actor, &work, serial, &mut pass);
-        if let Err(error) = result {
-            if !serial {
-                return Err(error);
-            }
+        if let Err(error) = step(root, key, &actor, &work, &mut pass) {
             pass.reasons
                 .push(format!("Queue report {} held. {error}", work.report));
         }
-        if serial && super::step::merging(root) {
+        if super::step::merging(root) {
             break;
         }
     }
-    if serial {
-        pass.reasons.extend(super::retire::sweep(root, &seen));
-    }
+    pass.reasons.extend(super::retire::sweep(root, &seen));
     if !pass.reasons.is_empty() {
         *hold = Some(pass.reasons.join("\n"));
     }
-    if serial {
-        return Ok(Some(if pass.rescan {
-            Duration::ZERO
-        } else {
-            Duration::from_secs(5)
-        }));
-    }
-    Ok(Some(Duration::from_secs(2)))
+    Ok(Some(if pass.rescan {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(5)
+    }))
 }
 
 pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<Duration>> {
-    let Some(provider) = std::env::var_os("AC_LANDING_PROVIDER").map(PathBuf::from) else {
+    if std::env::var_os("AC_LANDING_PROVIDER").is_none() {
         return Ok(Some(Duration::MAX));
-    };
+    }
+    if !serial::enabled() {
+        return Err("Landing serves only the ac queue: set AC_LANDING_PROVIDER, AC_LANDING_GITHUB_REPO, AC_LANDING_GITHUB_SLUG and AC_LANDING_MANAGED_INSTALL as Provider.md lists them".into());
+    }
     let key = std::env::var_os("AC_LANDING_KEY")
         .map(PathBuf::from)
         .ok_or("Set AC_LANDING_KEY to the current main credential")?;
     // Cover selection through cleanup, including the gap between SQLite and the Git hold.
-    let _lock = (provider == Path::new("builtin:github") && serial::ac_repo())
-        .then(|| super::lock(root))
-        .transpose()?;
+    let _lock = super::lock(root)?;
     let mut hold = None;
-    let result = tick(root, &provider, &key, &mut hold, None);
+    let result = tick(root, &key, &mut hold, None);
     if hold != *last_hold {
         if let Some(reason) = &hold {
             eprintln!("{reason}");

@@ -1,4 +1,4 @@
-This page is the shared review lens: workers apply the boundary self-check to their own diff before reporting, and the built-in landing provider sends it verbatim to its reviewer with each diff. It also holds the fixed lens for screen defects that no DOM measurement can decide.
+This page is the shared review lens: workers apply the boundary self-check to their own diff before reporting. It also holds the fixed lens for screen defects that no DOM measurement can decide.
 
 ## Answer
 

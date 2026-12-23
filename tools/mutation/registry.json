@@ -88,12 +88,6 @@
       "verdict": "keep"
     },
     {
-      "reason": "tail asserts on rerun_allowed/conflict_resume_allowed/review_allowed caught no mutant alone; deleted; remaining SHA-gate assertions test the handwritten action wrapper.",
-      "solo_kills": 0,
-      "test": "workspace::landing::tests::sha_test_failure_retries_without_rerun_and_red_waits",
-      "verdict": "keep-trimmed"
-    },
-    {
       "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone. Measured before deletion by the audit (2 probes, no solo kill); the post-deletion audit lists zero probes by design.",
       "solo_kills": 0,
       "test": "workspace::worker::seat::tests::seat_act_disabled_never_starts_even_with_work",

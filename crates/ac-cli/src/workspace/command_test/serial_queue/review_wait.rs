@@ -139,9 +139,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
         root.join("state").to_str().unwrap(),
     )
     .unwrap();
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
+    fs::write(root.join("builtin-landing"), "").unwrap();
     if lanes {
         fs::create_dir(root.join("lanes")).unwrap();
     }

@@ -6,9 +6,7 @@ fn queue_pass_context_reaches_real_local_start() {
         let (mut w, stand, root) = fixture();
         if automatic {
             w.stop();
-            for marker in ["builtin-landing", "serial-queue"] {
-                std::fs::write(root.join(marker), "").unwrap();
-            }
+            std::fs::write(root.join("builtin-landing"), "").unwrap();
             w.start();
         }
         project(&root, "Public fixture");

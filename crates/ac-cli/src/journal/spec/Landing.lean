@@ -7,9 +7,6 @@ import Translate
 
 namespace AcLanding
 
-/-- Identity and CI checks are separated so translated sample products remain bounded. -/
-def headMatches (reported : String) (head : Option String) : Bool := head == some reported
-
 def currentTest (head base testedHead testedBase testedMerge : Option String) : Bool :=
   head.isSome && base.isSome && testedMerge.isSome &&
     testedHead == head && testedBase == base
@@ -171,12 +168,11 @@ theorem infraFailure_iff (ci : Option String) : infraFailure ci = true ↔
   simp [infraFailure, or_assoc]
 
 def testFailure (ci : Option String) : Bool := ci == some "failure"
-def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
 
 inductive Action where
-  | open | wait | retry | merge | install | done | rerun
+  | open | wait | retry | install | done | rerun
   deriving Repr, DecidableEq
 
 /-- A durable attempt supersedes all new integration work, even on restart.
@@ -272,84 +268,6 @@ theorem idle_hold_loses_priority : serialRelease false true false = true := by r
 theorem in_flight_keeps_priority (hold : Bool) :
     serialRelease false hold true = false := by simp [serialRelease]
 
-/-- The built-in GitHub adapter merges the exact head without an update round.
-CI on the pull request already covers the merged result, so a changed head
-retires the attempt and a red main freezes merges. Runner, install, cancel
-and timeout are infra and rerun once on the same head; a test failure never
-reruns and is reported with its run identity. -/
-structure ShaFacts where
-  present : Bool
-  merged : Bool
-  installed : Bool
-  merging : Bool
-  conflict : Bool
-  current : Bool
-  mainRed : Bool
-  rerunAttempted : Bool
-  reviewBlocked : Bool
-  reviewPassed : Bool
-  alreadyFailing : Bool
-  ci : Option String
-
-def shaAction (f : ShaFacts) : Action :=
-  if !f.present then .open
-  else if f.merged then (if f.installed then .done else .install)
-  else if f.merging then .wait
-  else if f.conflict || f.reviewBlocked then .retry
-  else if !f.reviewPassed || !f.current then .wait
-  else if infraFailure f.ci && !f.rerunAttempted then .rerun
-  else if infraFailure f.ci then .retry
-  else if testFailure f.ci && f.alreadyFailing then .wait
-  else if testFailure f.ci then .retry
-  else if f.mainRed then .wait
-  else if f.ci == some "success" then .merge
-  else .wait
-
-theorem sha_merge_requires_current_success (f : ShaFacts) (h : shaAction f = .merge) :
-    f.present = true ∧ f.merged = false ∧ f.merging = false ∧ f.conflict = false ∧
-      f.mainRed = false ∧ f.reviewBlocked = false ∧ f.reviewPassed = true ∧ f.current = true ∧ f.ci = some "success" := by
-  simp only [shaAction, infraFailure, testFailure] at h
-  repeat' (first | split at h | simp_all)
-
-theorem sha_review_missing_waits (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
-    (review : f.reviewBlocked = false) (missing : f.reviewPassed = false) : shaAction f = .wait := by
-  simp [shaAction, present, unmerged, notMerging, clean, review, missing]
-
-theorem sha_red_main_waits (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
-    (review : f.reviewBlocked = false) (passed : f.reviewPassed = true) (current : f.current = true)
-    (red : f.mainRed = true) (ok : f.ci = some "success") : shaAction f = .wait := by
-  simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, red, ok, infraFailure, testFailure]
-
-theorem sha_already_failing_waits (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
-    (review : f.reviewBlocked = false) (passed : f.reviewPassed = true) (current : f.current = true)
-    (failed : testFailure f.ci = true) (ninja : infraFailure f.ci = false)
-    (already : f.alreadyFailing = true) : shaAction f = .wait := by
-  simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, failed, ninja, already]
-
-theorem sha_infra_reruns_once (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
-    (review : f.reviewBlocked = false) (passed : f.reviewPassed = true) (current : f.current = true)
-    (infra : infraFailure f.ci = true) :
-    shaAction f = if f.rerunAttempted then .retry else .rerun := by
-  cases h : f.rerunAttempted <;> simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, infra, h]
-
-theorem sha_rerun_irrelevant_when_settled (f : ShaFacts) (attempted : Bool)
-    (settled : f.merged = true ∨ infraFailure f.ci = false) :
-    shaAction { f with rerunAttempted := attempted } = shaAction f := by
-  rcases settled with merged | checked
-  · simp [shaAction, merged]
-  · simp [shaAction, checked]
-
-theorem sha_test_failure_retries_without_rerun (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
-    (review : f.reviewBlocked = false) (passed : f.reviewPassed = true) (current : f.current = true)
-    (failed : testFailure f.ci = true) (ninja : infraFailure f.ci = false)
-    (fresh : f.alreadyFailing = false) : shaAction f = .retry := by
-  simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, failed, ninja, fresh]
-
 def releaseFence (queue merged : Bool) (a : Action) : Bool :=
   a == .done || a == .retry || (a == .wait && !queue && !merged)
 
@@ -359,7 +277,6 @@ theorem missing_base_cannot_prove_current_test (head testedHead testedBase teste
     currentTest head none testedHead testedBase testedMerge = false := by simp [currentTest]
 
 rust_module rules where
-  emit_fn headMatches
   emit_fn currentTest
   emit_fn ciSuccess
   emit_fn originalPush
@@ -405,7 +322,6 @@ rust_module rules where
   emit_fn reviewBlocked
   emit_fn reviewPassed
   emit_fn reviewAnswered
-  emit_fn rerunAllowed
   emit_fn conflictResumeAllowed
   emit_fn reviewAllowed
   emit_fn continueSilence
@@ -416,14 +332,10 @@ rust_module rules where
   emit_type Failure
   emit_fn failure
   emit_fn serialAction
-  emit_type ShaFacts
-  emit_fn shaAction
   emit_fn repairGraceMs
   emit_fn restartingMs
   emit_fn isRestarting
   emit_fn repairHandoff
-  emit_fn reviewerVerdict
-  emit_fn combineReview
   emit_fn releaseFence
 
 def rustSource : String := "// Generated from journal/spec/Landing.lean.\n" ++ rules.rust

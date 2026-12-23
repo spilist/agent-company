@@ -183,9 +183,9 @@ The same operation on `d4f32eac` and `922847d` found three conflicts.
 A moved base alone cannot distinguish those outcomes.
 The manual verifier correctly refuses an event for an older base.
 At the original revision `86ada1f0`, [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) iterated every report at line 184.
-The [generic provider](../../../crates/ac-cli/src/workspace/landing/github_provider.rs) could start its internal reviewer before publication at line 454, published the report unchanged and looked up workflow conclusions for that tip.
-The [concurrent PR fixture](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) at line 512 expressly expected concurrent PRs.
-That contract remains available to other repositories.
+The generic provider could start its internal reviewer before publication at line 454, published the report unchanged and looked up workflow conclusions for that tip.
+Its fixture expressly expected concurrent PRs.
+That provider never landed a report outside tests and has been removed.
 
 | Surface | Missing observation | Check |
 |---|---|---|
@@ -267,12 +267,12 @@ An explicit decision remains binding even without a difference.
 A disposable replay of the first web trial with the real capture command and browser produced twelve equal pairs with zero rule failures on both sides.
 This checks the producer separately from the server fixture.
 The combined live GitHub and service path still needs observation after installation.
-Manual submission continues to require operator capture, and other providers keep their own workflow.
+Manual submission continues to require operator capture.
 The [landing guide](../../Landing.md#hold-or-disable) covers interruption and cleanup.
 
 ## Observing unavailable reviews
 
-Under concurrent Linux verification the [built-in provider fixture](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) failed all three unavailable-review cases.
+Under concurrent Linux verification the fixture of the since removed generic provider failed all three unavailable-review cases.
 A six-thread run of the provider cases reproduced the missing external review notice, while the invalid-output case passed alone.
 The fixture sampled the conversation once after six seconds, independently of the supervisor's progress.
 With the same six threads, the external review notice became visible after 8.88 seconds and all 14 cases passed.

@@ -1,6 +1,6 @@
 use super::{
     Result, Work, generated, repair,
-    supervisor::{builtin_scope, task_repository},
+    supervisor::{queue_scope, task_repository},
 };
 use crate::{
     journal::{self, Evidence, Expected, Verdict},
@@ -394,7 +394,6 @@ pub(super) fn observe(
 
 pub(super) fn pass(
     root: &Path,
-    provider: &Path,
     main: &str,
     holders: &dyn Fn() -> Result<Vec<resume::HeldSince>>,
 ) -> Vec<String> {
@@ -413,16 +412,16 @@ pub(super) fn pass(
         if lifecycle::main_session(&db)?.as_deref() != Some(main) {
             return Ok(Vec::new());
         }
-        let scope = builtin_scope(&db, provider)?;
+        let scope = queue_scope(&db)?;
         let mut unread = Vec::new();
         let early = read(&mut unread);
         let reaches = observe(
             &db,
-            scope.as_deref(),
+            Some(&scope),
             early.as_deref(),
             &crate::workspace::repositories::checkout,
         )?;
-        settle_under_launch_lock(root, &mut db, main, scope.as_deref(), &reaches, &read)
+        settle_under_launch_lock(root, &mut db, main, Some(&scope), &reaches, &read)
     })();
     match outcome {
         Ok(held) => reasons.extend(held),
