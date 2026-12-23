@@ -15,8 +15,22 @@ fn a_paired_recovery_leaves_a_taken_task_to_main() {
     let take = json!({"operation":"take","task":task,"expected":w.basis_for(&task)});
     w.apply("hold-incident", "worker-a", take);
     w.stop();
+    // An incident stored before medians opened work still reads the first read.
+    let mut stored = latest(&series);
+    let active = stored["state"]["active"].as_object_mut().unwrap();
+    active.remove("opened_by_median");
+    std::fs::write(&series, format!("{stored}\n")).unwrap();
+    install(&w, 1, &origin);
+    let row = latest(&series);
+    let (median, first) = (
+        row["ms"].as_f64().unwrap(),
+        row["first_ms"].as_f64().unwrap(),
+    );
+    assert!(median < 825.0 && first > 825.0, "{row}");
+    assert_eq!(row["state"]["pending"][0]["ms"], row["first_ms"], "{row}");
+    assert_eq!(row["state"]["pending"][0]["recovered"], false, "{row}");
     install(&w, 0, &origin);
-    let recovery = latest(&series)["state"]["pending"][0].clone();
+    let recovery = latest(&series)["state"]["pending"][1].clone();
     assert_eq!(recovery["paired"], true);
     w.start();
     drained();
