@@ -75,7 +75,9 @@ Three more need the commander's answer before they count as work: members on Win
 1. Choose for each responsibility whether to reuse, port, replace, keep or drop it, and name the new owner.
 2. Settle unfinished work and uncertain effects.
 3. Observe the new owner at the real caller, with a way back.
-4. Confirm that the old writer has stopped.
+4. Before cutover, record the exact source revision, caller, state, installation, new owner, replay and recovery evidence, and the old writer's shutdown condition.
+5. Qualify sustained operation and each outstanding trigger before retiring its old writer.
+6. Confirm that the old writer has stopped.
    A missing log line does not show that; an unknown state stays unknown.
 
 This page permits none of these acts.
