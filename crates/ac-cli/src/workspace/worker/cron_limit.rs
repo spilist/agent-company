@@ -4,6 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const RETRY: u64 = 3600;
+
 fn path(state: &Path, cli: &str) -> PathBuf {
     state.join(format!("cron-limit-{cli}"))
 }
@@ -20,11 +22,12 @@ pub(super) fn record(state: &Path, cli: &str, log: &Path) -> Option<u64> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_secs();
-    let until = BufReader::new(fs::File::open(log).ok()?)
+    BufReader::new(fs::File::open(log).ok()?)
         .split(b'\n')
         .map_while(Result::ok)
-        .filter_map(|line| ac_agents::limit::refused_until(std::str::from_utf8(&line).ok()?, now))
-        .max()?;
+        .any(|line| std::str::from_utf8(&line).is_ok_and(ac_agents::limit::refused))
+        .then_some(())?;
+    let until = now + RETRY;
     fs::write(path(state, cli), until.to_string()).ok()?;
     Some(until)
 }

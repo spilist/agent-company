@@ -79,6 +79,29 @@ impl World {
         pass(self.repo(), self.repo(), &gh, &queue, now, 1).unwrap()
     }
 
+    fn kept(&self, db: &Connection) -> Vec<String> {
+        let gh = GitHub {
+            repository: REPOSITORY,
+            executable: &self.repo().join("gh"),
+        };
+        let at = Checkout {
+            repo: self.repo(),
+            db,
+            main: &self.main,
+            hold: hold_head(self.repo()),
+            fetch: false,
+            reports: reports(db).unwrap(),
+        };
+        let (rows, _) = survey(&at, &gh).unwrap();
+        rows.iter()
+            .filter(|(decision, row)| {
+                *decision != Retirement::Close
+                    && (*decision != Retirement::Queued || row["on_main"] == true)
+            })
+            .map(|(_, row)| row["reason"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
     fn count(&self, file: &str) -> usize {
         fs::read_to_string(self.repo().join(file)).map_or(0, |text| text.lines().count())
     }
@@ -178,17 +201,13 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         failed[0].starts_with("Integration PR #1 not closed."),
         "{failed:?}"
     );
-    ends(&failed[1..], &kept);
+    assert_eq!(failed.len(), 1);
     assert_eq!(w.run("first", 99 + RETRY_SECONDS), failed);
     assert_eq!((w.count("listed"), w.count("closed")), (1, 1));
     fs::remove_file(w.repo().join("lose")).unwrap();
     let after = 100 + RETRY_SECONDS;
     let lines = w.run("first", after);
-    ends(&lines, &kept);
-    assert!(
-        lines[0].starts_with("Integration PR #2 stays open. source"),
-        "{lines:?}"
-    );
+    assert!(lines.is_empty(), "{lines:?}");
     assert_eq!((w.count("listed"), w.count("closed")), (2, 2));
     assert_eq!(w.run("first", after), lines);
     assert_eq!((w.count("listed"), w.count("closed")), (3, 3));
@@ -221,10 +240,6 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
     )
     .unwrap();
     let judged = w.run("first", after + 2);
-    assert!(
-        judged[0].contains("task-waiting is cancelled. Close it"),
-        "{judged:?}"
-    );
     assert_eq!(w.count("listed"), 4);
     for hold in [
         PENDING.to_owned(),
@@ -236,7 +251,7 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         assert_eq!(w.count("listed"), 4, "{hold}");
         assert_eq!(
             waiting.len(),
-            if hold.ends_with("red") { 8 } else { 7 },
+            usize::from(hold.ends_with("red")),
             "{waiting:?}"
         );
         fs::remove_file(w.repo().join(hold)).unwrap();
@@ -248,6 +263,14 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
             w.count("closed")
         ),
         (judged, 5, 3)
+    );
+    ends(
+        &w.kept(&db),
+        &[
+            &["task task-waiting is cancelled. Close it if the work was abandoned or landed as another commit"],
+            &kept[1..],
+        ]
+        .concat(),
     );
 }
 

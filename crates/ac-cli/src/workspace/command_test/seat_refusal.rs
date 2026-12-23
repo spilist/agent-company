@@ -7,7 +7,7 @@ use std::process::Command;
 
 const TASK: &str = "ws-request-task";
 #[test]
-fn a_refused_window_refunds_and_retries_with_backoff() {
+fn a_refused_window_refunds_and_rests_every_task() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
@@ -15,19 +15,50 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
     let stand = Overlord::start(&w, vec![]);
     w.start();
     seat_loop::ready_task(&w);
+    w.apply(
+        "second",
+        "commander",
+        json!({"operation":"open","title":"Second","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+    );
+    let told = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    told.execute_batch(
+        "CREATE TABLE IF NOT EXISTS seat_state(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+         INSERT OR IGNORE INTO seat_state VALUES('reason','');
+         CREATE TABLE told(value TEXT);
+         CREATE TRIGGER tell AFTER UPDATE ON seat_state WHEN NEW.key='reason' BEGIN
+           INSERT INTO told VALUES(NEW.value);
+         END;",
+    )
+    .unwrap();
     seat_loop::enable(&w);
-    until("refused starts refund with backoff", || {
-        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
-        let row: Option<(i64, i64)> = db
-            .query_row(
-                "SELECT a.count, r.failures FROM attempts a JOIN retry_after r ON r.task=a.task WHERE a.task=?1",
-                [TASK],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .ok();
-        row.filter(|(count, failures)| *count == 0 && *failures == 2)
+    let first: String = until("a refused pass", || {
+        told.query_row(
+            "SELECT min(rowid),value FROM told WHERE value GLOB 'start_failed*'",
+            [],
+            |r| r.get(1),
+        )
+        .ok()
     });
-    std::thread::sleep(std::time::Duration::from_secs(1));
+    let tried = [TASK, "ws-second-task"]
+        .into_iter()
+        .filter(|task| first.contains(task))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tried.len(),
+        1,
+        "a refused window is not asked for the next task: {first}"
+    );
+    let refused = until("a refused start refunds with a wait", || {
+        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
+        db.query_row(
+            "SELECT a.last, w.cause FROM attempts a, start_waits w WHERE a.task=?1 AND a.count=0 AND w.trigger='machine'",
+            [tried[0]],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .ok()
+    });
+    assert!(refused.1.contains("overlord"), "{refused:?}");
+    std::thread::sleep(std::time::Duration::from_secs(5));
     assert!(stand.posts(201).is_empty(), "no window was ever created");
     let view = w.show();
     let retry_reason = view["seat"]["reason"].as_str().unwrap();
@@ -45,17 +76,19 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
         retry_reason.contains(" (at "),
         "the reason carries its time: {retry_reason}"
     );
-    let cooldown: Option<i64> = {
-        let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-        db.query_row(
-            "SELECT json_extract(value,'$.deadline') FROM seat_state WHERE key='backoff:ws-request-task'",
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    let last: String = db
+        .query_row(
+            "SELECT group_concat(task||':'||last) FROM attempts",
             [],
             |r| r.get(0),
         )
-        .ok()
-    };
-    assert!(cooldown.is_some(), "the refusal left a per-task backoff");
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+        .unwrap();
+    assert_eq!(
+        last,
+        format!("{}:{}", tried[0], refused.0),
+        "every task waits before the next request"
+    );
     let confirmed: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM seat_starts WHERE state='confirmed'",
@@ -72,13 +105,67 @@ fn a_broken_skip_mirror_blocks_the_start() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
-    std::fs::write(root.join("agents.json"), "{not json").unwrap();
+    let agents = root.join("agents.json");
+    let whole = std::fs::read(&agents).unwrap();
+    std::fs::write(&agents, "{not json").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
     seat_loop::ready_task(&w);
     seat_loop::enable(&w);
     seat_loop::held_after(&w, &stand, "", "skip_error");
+    std::fs::write(&agents, whole).unwrap();
+    until("the start once the file is whole", || {
+        stand.requested_window().then_some(())
+    });
     w.stop();
+}
+
+#[test]
+fn a_fault_that_passes_delays_the_start_for_one_wait_only() {
+    for fault in [
+        "usage",
+        "observer",
+        "cut login",
+        "no login",
+        "locked cursor",
+    ] {
+        let mut w = Workspace::empty();
+        let root = w.directory.path().to_path_buf();
+        seat_loop::project(&root);
+        let login = root.join("codex-home/auth.json");
+        let whole = std::fs::read(&login).unwrap();
+        let stand = Overlord::start(&w, vec![]);
+        w.start();
+        seat_loop::ready_task(&w);
+        let cursor = rusqlite::Connection::open(w.store.join("worker-rotation.sqlite")).unwrap();
+        match fault {
+            "usage" => stand.quota_feed(|| None),
+            "observer" => stand.extensions(vec![]),
+            "cut login" => std::fs::write(&login, "{\"tok").unwrap(),
+            "no login" => std::fs::rename(&login, root.join("kept")).unwrap(),
+            _ => cursor.execute_batch("BEGIN EXCLUSIVE").unwrap(),
+        }
+        seat_loop::enable(&w);
+        let db = until("the ledger", || {
+            rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()
+        });
+        let left: i64 = until(fault, || {
+            let sql = "SELECT deadline-unixepoch('now') FROM start_waits WHERE trigger='machine'";
+            db.query_row(sql, [], |r| r.get(0)).ok()
+        });
+        assert!((1..=30).contains(&left), "{fault}: {left} s");
+        assert!(!stand.requested_window(), "{fault}");
+        match fault {
+            "usage" => stand.quotas(json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,"windows":[{"remaining":75}]}]})),
+            "observer" => stand.extensions(vec![json!({"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})]),
+            "cut login" => std::fs::write(&login, &whole).unwrap(),
+            "no login" => std::fs::rename(root.join("kept"), &login).unwrap(),
+            _ => cursor.execute_batch("ROLLBACK").unwrap(),
+        }
+        db.execute("UPDATE start_waits SET deadline=0", []).unwrap();
+        until(fault, || stand.requested_window().then_some(()));
+        w.stop();
+    }
 }
 
 #[test]

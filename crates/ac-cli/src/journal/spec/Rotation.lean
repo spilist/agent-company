@@ -329,20 +329,15 @@ theorem started_requires_confirmation (reported taken reserved confirmed : Bool)
     peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
   cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
 
-/-- Explain a closed gate before task-specific waits. A retry deadline is actionable
-even when other tasks require manual pickup. Each input describes the whole snapshot. -/
-def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+/-- Explain a closed gate before task-specific holds. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free held exhausted manual : Bool) : String :=
   if !enabled then "disabled"
   else if landing then "landing"
   else if !free then "full"
-  else if backoff then "backoff"
   else if held then "held"
   else if exhausted then "exhausted"
   else if manual then "manual"
   else "empty"
-
-theorem backoff_precedes_manual (held exhausted : Bool) :
-    peerIdle true false true true held exhausted true = "backoff" := rfl
 
 /-- Scan the shared order until a checkout is present and no local slot holds the task. -/
 inductive PeerPick where
