@@ -356,7 +356,7 @@ test('one Back returns from another goal to the conversation it was opened from'
 test('a read is lost by its silence alone, and a page in the background counts none', async () => {
   const document = Object.assign(new EventTarget(), { hidden: false });
   Object.defineProperty(globalThis, 'document', { value: document, configurable: true });
-  mock.timers.enable({ apis: ['setInterval'] });
+  mock.timers.enable({ apis: ['setInterval', 'Date'] });
   const step = async (seconds: number) => { for (let n = 0; n < seconds; n++) { mock.timers.tick(1000); await new Promise(done => setImmediate(done)); } };
   const show = (hidden: boolean) => { document.hidden = hidden; document.dispatchEvent(new Event('visibilitychange')); };
   try {
@@ -368,8 +368,9 @@ test('a read is lost by its silence alone, and a page in the background counts n
     expect(silence.signal.aborted).toBe(false);
     void writer.write(new TextEncoder().encode('}')); void writer.close();
     expect(await read).toEqual({ whole: 'answer' });
-    await step(10);
-    expect(silence.signal.aborted).toBe(true);
+    mock.timers.tick(900); document.dispatchEvent(new Event('visibilitychange'));
+    await step(9); expect(silence.signal.aborted).toBe(false);
+    await step(2); expect(silence.signal.aborted).toBe(true);
     silence.done();
   } finally { mock.timers.reset(); Reflect.deleteProperty(globalThis, 'document'); }
 });

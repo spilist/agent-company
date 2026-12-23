@@ -1,10 +1,15 @@
-const silenceSeconds = 10;
+const silenceMs = 10_000, tickMs = 1000;
 
 export function bySilence() {
   const controller = new AbortController(), ended = new AbortController();
-  let quiet = 0;
-  const heard = () => { quiet = 0; };
-  const ticks = setInterval(() => { if (document.hidden) heard(); else if (++quiet >= silenceSeconds) controller.abort(new DOMException('The workspace stopped answering.', 'TimeoutError')); }, 1000);
+  let quiet = 0, at = Date.now();
+  const heard = () => { quiet = 0; at = Date.now(); };
+  const ticks = setInterval(() => { 
+    if (document.hidden) return heard();
+    quiet += Math.min(tickMs, Date.now() - at);
+    at = Date.now();
+    if (quiet >= silenceMs) controller.abort(new DOMException('The workspace stopped answering.', 'TimeoutError'));
+  }, tickMs);
   document.addEventListener('visibilitychange', heard, { signal: ended.signal });
   return {
     signal: controller.signal,
