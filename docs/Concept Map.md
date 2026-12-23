@@ -347,7 +347,6 @@ A report names its head; CI tests the merge of that head and the base; the merge
 
 - Lean `AcLanding.headMatches`
 - Lean `AcLanding.currentTest`
-- Lean `AcLanding.mergeProven`
 - Lean `AcLanding.installClear`
 - Design [docs/Landing.md](<../docs/Landing.md>)
 

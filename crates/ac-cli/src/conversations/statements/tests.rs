@@ -378,34 +378,26 @@ fn a_recorded_adapter_reads_its_own_record_back_and_another_adapter_does_not() {
     let row = shape("typed", "owned", 1, "a session on this row");
     fs::write(&log, row.to_string() + "\n").unwrap();
     let import = || import("claude", root.path(), std::slice::from_ref(&log)).unwrap();
-    let snapshot = import().remove(0).snapshot;
+    import();
     let person = || {
         let found = statements(root.path(), root.path(), SESSION, Sender::Person).unwrap();
         found.statements.len()
     };
-    let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let source = crate::journal::Source {
-        session: SESSION.into(),
-        event: "owned".into(),
-        snapshot,
-    };
-    let exact = || crate::journal::intent::streaming_event(&journal, root.path(), &source);
     let archive = rusqlite::Connection::open(root.path().join("conversations.sqlite3")).unwrap();
     let agent = || {
         let recorded = |row: &rusqlite::Row| row.get::<_, Option<String>>(0);
         archive.query_row("SELECT agent FROM snapshots", [], recorded)
     };
     assert_eq!(agent().unwrap().as_deref(), Some("claude"));
-    assert_eq!((person(), exact().unwrap().id.as_str()), (1, "owned"));
+    assert_eq!(person(), 1);
     let before = "ALTER TABLE snapshots DROP COLUMN agent";
     archive.execute(before, []).unwrap();
-    assert!(person() == 1 && exact().is_err());
+    assert_eq!(person(), 1);
     assert_eq!(import()[0].stored, "known");
     assert_eq!(agent().unwrap().as_deref(), Some("claude"));
-    assert!(exact().is_ok());
     let other = "UPDATE snapshots SET agent = 'codex'";
     archive.execute(other, []).unwrap();
-    assert!(person() == 0 && exact().is_err());
+    assert_eq!(person(), 0);
 }
 
 #[test]
@@ -440,21 +432,18 @@ fn a_crafted_import_under_another_name_cannot_change_the_reading_of_an_earlier_s
     let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
     assert_eq!(found.statements.len(), 1);
     let cited = |snapshot: &str| cited(&store, SESSION, "owned", snapshot);
-    assert_eq!(cited(real), (true, true));
-    assert_eq!(cited(&forged[0]), (false, false));
-    assert_eq!(cited(&forged[1]), (false, false));
+    assert!(cited(real));
+    assert!(!cited(&forged[0]) && !cited(&forged[1]));
 }
 
-fn cited(store: &std::path::Path, session: &str, event: &str, snapshot: &str) -> (bool, bool) {
+fn cited(store: &std::path::Path, session: &str, event: &str, snapshot: &str) -> bool {
     let journal = rusqlite::Connection::open_in_memory().unwrap();
     let source = crate::journal::Source {
         session: session.into(),
         event: event.into(),
         snapshot: snapshot.into(),
     };
-    let context = crate::journal::intent::preserved(&journal, store, &source).is_ok();
-    let exact = crate::journal::intent::streaming_event(&journal, store, &source).is_ok();
-    (context, exact)
+    crate::journal::intent::preserved(&journal, store, &source).is_ok()
 }
 
 #[test]
@@ -468,9 +457,9 @@ fn the_adapter_recorded_on_the_cited_snapshot_decides_whether_its_row_is_a_sourc
     fs::write(&log, format!("{meta}\n{both}\n")).unwrap();
     let snapshot = import("codex", &store, &[log]).unwrap().remove(0).snapshot;
     let cited = || cited(&store, "thread", "m", &snapshot);
-    assert_eq!(cited(), (true, true));
+    assert!(cited());
     let archive = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
     let unrecorded = "UPDATE snapshots SET agent = NULL";
     archive.execute(unrecorded, []).unwrap();
-    assert_eq!(cited(), (false, false));
+    assert!(!cited());
 }

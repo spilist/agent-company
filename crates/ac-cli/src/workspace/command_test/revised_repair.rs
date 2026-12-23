@@ -68,7 +68,7 @@ fn rejected_repair(case: Repair) {
     fs::write(root.join("resume-enabled"), "").unwrap();
     crate::process_support::fixture(&root.join("repair-provider"), "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":false,"tested_head":commit,"tested_base":base,"tested_merge":"c".repeat(40),"ci":"failure"});
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":false,"tested_head":commit,"tested_base":base,"tested_merge":"c".repeat(40),"ci":"failure"});
     fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let mut slots = root.join("slots");
     if matches!(case, Repair::Cancelled) {

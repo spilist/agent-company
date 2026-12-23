@@ -49,4 +49,4 @@ Adopt the smallest option. The load threshold and freshness window are single ru
 - A report's commit must equal the tip of the task's handoff branch `worker/<actor>@<task>`, or of `worker/<actor>` while that branch does not exist (report is refused otherwise), and a queue head whose commit cannot be resolved releases the lane so the next report proceeds while the Board shows `Queue blocked · <reason>`.
 - A commit pushed on a worker handoff ref is fetched by another machine's resumed worker or the queue; a manual copy is not required.
 - A task with a report commit unavailable on a host is skipped there, and CI checks non-Linux `tools/xtask` compilation.
-- Each machine's latest peer request stores and shows its act, reason and task on Machines; `worker-pull.json` is optional so an idle peer session with a work grant can take ready work without a hand-written policy.
+- Each machine's latest peer request stores and shows its act, reason and task on Machines.
