@@ -1,7 +1,6 @@
 #[derive(Debug)]
 pub(crate) struct StartFailure {
     pub message: String,
-    /// The cause is this machine's, so no other task can start either.
     pub every_task: bool,
 }
 
