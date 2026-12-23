@@ -1,6 +1,6 @@
 This page records the legacy way a review is bound to one head and its receipt, and what ac takes from it.
 Legacy files under `legacy:` are the read-only checkout `~/.cache/ceal-orchestration`; ceal is also read-only. No legacy program was run for this page.
-The task's authority is its requirements field and rank 6, not the UI words on its origin thread or the mission original.
+The task's authority is its requirements field, not the UI words on its origin thread or the mission original.
 
 ## The three legacy ways
 

@@ -1,6 +1,6 @@
 On 2026-12-10 one worker session walked from an empty home directory and an empty Git repository to a worker session that took one task, reported it and was closed, with `ac` at `d31c586`.
 This page is the record of that walk: each step with its command, time, block and way round, what a new person must bring, a judgement for every block, and what changes in a repository that is not ac's own.
-The [installation draft](<../../Installation.md>) is the same route without the blocks.
+The [installation draft](<../../Install.md#first-machine>) is the same route without the blocks.
 The walk broke its own isolation once and left one false comment in the live workspace; [the breach](#the-breach) says what happened.
 
 ## Setting
@@ -102,7 +102,7 @@ The walk argues for one command, run in the repository, that changes little and 
 
 It should not install Rust, Node, tmux, overlord or a CLI, log anyone in, answer a dialog, or start a service.
 Steps 12 to 18 are seven starts that each failed at the next missing thing after claiming a slot; the same checks at the head of `ac worker start` would serve a person who never runs `init`, so they belong in one place that both call.
-A page alone is enough for everything the person does once by hand, which is the [installation draft](<../../Installation.md>).
+A page alone is enough for everything the person does once by hand, which is the [installation draft](<../../Install.md#first-machine>).
 
 ## Another repository
 
