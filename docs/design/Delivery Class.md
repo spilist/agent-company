@@ -1,5 +1,5 @@
 Proposal for how automated input reaches a session without a turn per event.
-The [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#delivery-class>) owns the implemented rule; one held batch has been [observed](#qualification) on the installed workspace, and no trigger with real volume posts to a held conversation yet.
+The [delivery contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#readiness-and-selection>) owns the implemented rule; one held batch has been [observed](#qualification) on the installed workspace, and no trigger with real volume posts to a held conversation yet.
 
 ## Consumer outcome
 
