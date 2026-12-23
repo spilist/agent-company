@@ -142,7 +142,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       for (const [query, content, needed] of [
         [`read=thread&id=${thread}`, 'Read this conversation.', 1],
         [`wiki=${wiki.key}`, 'Read this guide.', 2],
-        [`read=decision&id=${question.key}`, 'Read this decision?', 2],
+        [`read=decision&id=${question.key}`, 'Read this decision?', 2], ['read=decision&id=missing', 'Record not found.', 1],
       ] as const) {
         const url = f.origin + '/agent-company/?' + query, credentials: string[] = [];
         await page.route('**/api/state', route => {

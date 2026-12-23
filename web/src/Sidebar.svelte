@@ -40,7 +40,7 @@
     return () => { clearTimeout(typed); clearTimeout(retry); controller.abort(); };
   });
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
-    const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q)) ?? there.get(thread.id);
+    const matched = complete ? there.get(thread.id) : full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q)) ?? there.get(thread.id);
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
   }) : []);
   const reading = (loading: string) => online ? loading : 'Conversations are not loaded yet.';

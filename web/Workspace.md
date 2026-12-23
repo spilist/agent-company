@@ -38,9 +38,9 @@ An imported image by itself cannot establish the release at capture.
 
 ## Writing
 
-On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
-A confirmed request shows **Request received** and keeps the next text in place; an answer chosen there shows **Answer recorded** with the chosen words. **Open it ↗** beside either opens the conversation that recorded it. **Open goals and conversations** loads the full board.
-The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
+On a phone at the workspace root, **New request** works alongside Decisions before the rest of the company loads.
+A confirmed request shows **Request received** and keeps the next text in place; an answer chosen there shows **Answer recorded** with the chosen words. **Open it ↗** beside either opens the conversation that recorded it. **Open goals and conversations** loads every goal and conversation in short form.
+The page also reads that form, with the conversation of the saved work, to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, a report card in it shows the replies recorded on that report and turns that input to the report, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 Every place that writes is drawn by one [frame](src/ComposerFrame.svelte), at the bottom of its page or pane with the same controls; the place only says where the words go and what each control sends.
@@ -83,7 +83,7 @@ These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
 If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
-**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. Only that button sends it again. A 4xx answer other than 401 is a refusal and hands the words back. When another tab settled the same send, the next read, always of the full board, ends it here too, because that tab may have sent refused words again.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. Only that button sends it again. A 4xx answer other than 401 is a refusal and hands the words back. When another tab settled the same send, the next read of that conversation ends it here too, because that tab may have sent refused words again.
 In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
 A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
@@ -237,7 +237,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
-Before a phone loads the full board, either one opens the question in place with its choices under the grounds: a choice answers without loading the board, nothing can be chosen in the first half second so that a double tap sends nothing, no poll reads the board while the answer is on its way, and a question with saved words is answered in its conversation instead. When such an answer gets no receipt, the card stays and Retry sends the kept answer without loading the board; a reload loads it to check. If the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
+Before a phone loads the whole company in short form, either one opens the question in place with its choices under the grounds: a choice answers without loading the board, nothing can be chosen in the first half second so that a double tap sends nothing, no poll reads the board while the answer is on its way, and a question with saved words is answered in its conversation instead. When such an answer gets no receipt, the card stays and Retry sends the kept answer without loading the board; a reload reads that conversation to check. If the short form then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.

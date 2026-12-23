@@ -189,8 +189,8 @@ for (const viewport of sizes) {
       };
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
-      const opened = whole;
-      expect(opened).toBeLessThanOrEqual(1);
+      await expect(recent).toContainText('Collect my notes.'); await expect(recent).not.toContainText('Loading conversations…');
+      const opened = whole; expect(opened).toBeLessThanOrEqual(1);
       for (const word of ['Amber', 'Birch', 'Cedar']) {
         await arrive(mine, 'commander', word);
         await expect(recent.locator(`[data-recent="${mine}"]`)).toContainText(`${word} middle.`);
