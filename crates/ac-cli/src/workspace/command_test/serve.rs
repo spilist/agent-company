@@ -195,7 +195,6 @@ impl Workspace {
             server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
             fixture_bin = Some(root.join("bin"));
         } else if root.join("agents.json").exists() {
-            use std::os::unix::fs::PermissionsExt;
             let bin = root.join(if root.join("builtin-landing").exists() {
                 "builtin-bin"
             } else {
@@ -203,9 +202,7 @@ impl Workspace {
             });
             std::fs::create_dir_all(&bin).unwrap();
             if !bin.join("codex").exists() {
-                std::fs::write(bin.join("codex"), "#!/bin/sh\nexit 1\n").unwrap();
-                std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755))
-                    .unwrap();
+                crate::fixture::executable::script(bin.join("codex"), "#!/bin/sh\nexit 1\n");
             }
             fixture_bin = Some(bin);
         }

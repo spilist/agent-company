@@ -1,12 +1,11 @@
 use super::{Overlord, Workspace, pane, until};
 use serde_json::{Value, json};
 use std::{
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
 const TASK: &str = "ws-request-task";
-pub(in super::super) const AGENT: &str = "#!/bin/sh\ncase \"$0\" in\n  */pi)\n    if [ -e \"$0.delete\" ]; then rm -f \"$0\"; fi\n    if [ \"$1\" != --version ] && [ -e \"$0.wait\" ]; then n=0; while [ -e \"$0.wait\" ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; fi\n    printf '1.10.0\\n'\n    exit 0 ;;\nesac\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
+pub(in super::super) const AGENT: &str = "#!/bin/sh\ncase \"$0\" in\n  */pi)\n    if [ -e \"$0.delete\" ]; then rm -f \"$0\"; fi\n    if [ \"$1\" != --version ] && [ -e \"$0.wait\" ]; then n=0; while [ -e \"$0.wait\" ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; fi\n    printf '1.10.0\\n'\n    exit 0 ;;\nesac\npart=.worker/part\n[ -d .worker ] || part=seen.part\n{ pwd; printf '%s\\n' \"$@\"; } > $part && mv $part seen\nenv | cut -d= -f1 > $part && mv $part seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
 pub(in super::super) fn git(project: &Path, args: &[&str]) {
     let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
     let mut git = Command::new("git");
@@ -104,8 +103,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     git(&project, &["init", "--quiet"]);
     let first = ["commit", "--quiet", "--allow-empty", "--message", "First"];
     git(&project, &first);
-    std::fs::write(bin.join("codex"), AGENT).unwrap();
-    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(bin.join("codex"), AGENT);
     w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
     w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion", "session":null}));
     register_starter(&w);
@@ -418,8 +416,7 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
         git(folder, &["init", "--quiet"]);
         git(folder, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
     }
-    std::fs::write(bin.join(engine), AGENT).unwrap();
-    std::fs::set_permissions(bin.join(engine), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(bin.join(engine), AGENT);
     w.apply(
         "repository",
         "commander",

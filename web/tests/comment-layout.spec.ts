@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { Fixture } from './workspace-fixture.ts';
-import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, stood } from './comment-fixture.ts';
+import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -65,7 +65,7 @@ test.describe('short touch viewport', () => {
       await expect(kept(page)).toHaveCount(1);
       const usable = async () => await onScreen(page, message(page)) && await onScreen(page, send(page)) && (await box(body)).height >= 30;
       await expect.poll(usable).toBe(true);
-      expect((await box(pane(page).locator('.kept-list'))).height, 'what is written scrolls within a bounded block').toBeLessThanOrEqual(191);
+      expect((await box(pane(page).locator('form.composer .above'))).height, 'what is written scrolls within a bounded block').toBeLessThanOrEqual(height * 0.4 + 1);
       await shot(page, info, `${name}-long-written-input-visible`);
       await message(page).fill(long);
       await expect.poll(usable, 'also while a long text is typed').toBe(true);
@@ -119,7 +119,6 @@ test.describe('short touch viewport', () => {
       await expect(kept(page)).toHaveCount(0);
       expect((await f.state()).drafts).toEqual([]);
       const undo = button('Undo delete'); const u = await box(undo);
-      await expect(pane(page).locator('.thread-composer .kept-list')).toHaveCSS('background-color', await pane(page).evaluate(el => getComputedStyle(el).backgroundColor));
       if (touch) expect(Math.min(u.width, u.height), 'Undo delete').toBeGreaterThanOrEqual(44);
       await undo.click();
       await expect(kept(page)).toContainText('With a picture');
@@ -1124,5 +1123,225 @@ test.describe('on a phone', () => {
       }
       await expect(answerInput(page)).toBeFocused();
     } finally { await f.close(); }
+  });
+});
+
+/** A control of the input a finger can reach: wholly on the screen, above the keyboard, with nothing over it. */
+const reachable = (target: Locator) => target.evaluate(el => {
+  const r = el.getBoundingClientRect(), keys = document.querySelector('[role=group][aria-label="Virtual keyboard"]')?.getBoundingClientRect();
+  const floor = Math.min(innerHeight, keys?.height ? keys.top : innerHeight);
+  return r.height > 0 && r.top >= 0 && r.bottom <= floor + 0.5 && [r.top + 3, r.top + r.height / 2, r.bottom - 3].every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+});
+
+test.describe('saved words above the one input', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('every notice and state together leaves the input and Send wholly visible over the keyboard', async ({ page }) => {
+    test.setTimeout(480000);
+    const { f, thread, ask, closed } = await conversation(page);
+    try {
+      await open(page, 'Alpha plan');
+      const form = pane(page).locator('form.composer'), input = form.locator('textarea.text'), submit = form.locator('button.send');
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      const hideKeys = async () => { const button = page.getByRole('button', { name: 'Hide keyboard' }); if (await button.first().isVisible()) await button.first().tap(); };
+      const long = 'A long line of words. '.repeat(30);
+      const eight = Array.from({ length: 8 }, (_, i) => ({ ...png, name: `${i}.png` }));
+      const sizes = [[320, 568], [375, 553], [390, 400], [390, 501], [390, 560], [390, 664], [390, 844], [844, 390], [932, 430]] as const;
+      const table = async (state: string, typing = input) => {
+        for (const [width, height] of sizes) {
+          await hideKeys();
+          await page.setViewportSize({ width, height });
+          await typing.tap();
+          await expect(keys).toBeVisible();
+          // The page sizes itself to what the keyboard leaves over several frames.
+          await page.waitForTimeout(900);
+          expect.soft([await reachable(input), await reachable(submit)], `${state} at ${width}x${height}`).toEqual([true, true]);
+          if (typing !== input) expect.soft((await form.locator('.above').boundingBox())!.height, `${state}: room for the editor at ${width}x${height}`).toBeGreaterThanOrEqual(44);
+          expect.soft((await input.boundingBox())!.width / (await form.boundingBox())!.width, `${state}: the input's width at ${width}x${height}`).toBeGreaterThanOrEqual(0.5);
+        }
+        await hideKeys();
+        await page.setViewportSize({ width: 390, height: 844 });
+      };
+      // A notice that has just appeared is on the screen without the person looking for it.
+      const shown = (notice: Locator) => expect.poll(() => notice.evaluate(el => { const r = el.getBoundingClientRect(), region = el.closest('.above')!.getBoundingClientRect(); return Math.min(r.bottom, region.bottom) - Math.max(r.top, region.top); })).toBeGreaterThan(12);
+      const leave = async () => {
+        const question = await ask('Left behind?');
+        await toAnswer(page);
+        await input.fill('Words left for it');
+        await input.blur();
+        await hideKeys();
+        await toMessage(page);
+        await hideKeys();
+        await closed(question);
+        await turned(page);
+      };
+      // A notice about what was just done is read whole over the keyboard, also when the words being typed fill the input.
+      await page.setViewportSize({ width: 375, height: 553 });
+      await input.fill('A typed line\n'.repeat(6));
+      await input.tap();
+      await page.route('**/api/images', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'This picture could not be read.' }) }), { times: 1 });
+      await form.getByLabel('Attach images', { exact: true }).setInputFiles(png);
+      const told = form.locator('.stack > .problem');
+      await expect(told).toBeVisible();
+      await page.waitForTimeout(900);
+      expect.soft([await reachable(told), await reachable(input), await reachable(submit)], 'a refused image at 375x553').toEqual([true, true, true]);
+      await told.getByRole('button', { name: 'Dismiss', exact: true }).tap();
+      await input.fill('');
+      await hideKeys();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await leave();
+      await leave();
+      await ask('And the open one?');
+      await expect(pane(page).getByRole('button', { name: 'Answer the decision', exact: true })).toBeVisible();
+      const write = async (n: number) => {
+        await message(page).fill(`Written ${n} ${long}`);
+        await form.getByRole('button', { name: 'Write', exact: true }).click();
+        await expect(message(page)).toHaveValue('');
+      };
+      await write(0);
+      await message(page).blur();
+      await table('one written message and a saved row');
+      for (let n = 1; n < 10; n++) await write(n);
+      await form.getByLabel('Attach images', { exact: true }).setInputFiles(eight);
+      await expect(form.locator('.thumb img')).toHaveCount(8);
+      await message(page).fill(long);
+      await message(page).blur();
+      await table('10 saved, 8 images, long text');
+
+      await pane(page).getByRole('button', { name: 'Edit', exact: true }).last().scrollIntoViewIfNeeded();
+      await pane(page).getByRole('group', { name: 'Written message', exact: true }).last().getByRole('button', { name: 'Edit', exact: true }).tap();
+      const editor = pane(page).getByRole('textbox', { name: 'Edit written message', exact: true });
+      await table('editing a written message', editor);
+      await pane(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
+
+      // A closed decision the input is still turned to, with words and images of its own.
+      const refused = await ask('Turned to and then closed?');
+      await toAnswer(page);
+      await input.fill(long);
+      await input.blur();
+      await form.getByLabel('Attach images to the answer', { exact: true }).setInputFiles(eight);
+      await expect(form.locator('.thumb img')).toHaveCount(8);
+      await hideKeys();
+      await closed(refused);
+      await expect(pane(page).getByRole('button', { name: 'Send as a message', exact: true })).toBeVisible();
+      await table('closed decision');
+      await page.setViewportSize({ width: 390, height: 400 });
+      await page.waitForTimeout(900);
+      expect.soft([await reachable(input), await reachable(submit)], 'closed decision with a saved row, keyboard down at 390x400').toEqual([true, true]);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.route('**/api/commands', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: long.repeat(4) }) }));
+      await page.route('**/api/images', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: long.repeat(4) }) }));
+      await form.getByRole('button', { name: 'Remove attached image' }).first().tap();
+      await form.getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(form.locator('.stack > .problem').last()).toContainText('A long line of words.');
+      await shown(form.locator('.stack > .problem').last());
+      await table('closed decision, long error');
+      await page.unroute('**/api/commands');
+      await page.route('**/api/commands', route => route.abort());
+      await pane(page).getByRole('button', { name: 'Send as a message', exact: true }).tap();
+      await expect(form.locator('.recovery')).toBeVisible();
+      await shown(form.locator('.recovery'));
+      await table('closed decision, long error, unconfirmed send');
+      await page.route('**/api/**', route => route.abort());
+      await page.waitForTimeout(25000);
+      await table('closed decision, long error, unconfirmed send, offline');
+      expect((await f.state()).threads.some(t => t.id === thread)).toBe(true);
+    } finally { await f.close(); }
+  });
+
+  test('a double tap on the folded row only opens the list', async ({ page }) => {
+    const { f, ask, closed } = await conversation(page);
+    try {
+      await open(page, 'Alpha plan');
+      const hideKeys = async () => { const button = pane(page).getByRole('button', { name: 'Hide keyboard' }); if (await button.isVisible()) await button.tap(); };
+      for (let n = 0; n < 2; n++) {
+        const question = await ask(`Question ${n}?`);
+        await toAnswer(page);
+        await pane(page).getByRole('textbox', { name: 'Your answer', exact: true }).fill(`Words for question ${n}`);
+        await pane(page).getByRole('textbox', { name: 'Your answer', exact: true }).blur();
+        await hideKeys();
+        await toMessage(page);
+        await hideKeys();
+        await closed(question);
+        await turned(page);
+      }
+      const fold = pane(page).getByRole('button', { name: '2 unsent drafts' });
+      const place = await box(fold);
+      await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
+      await page.waitForTimeout(120);
+      await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
+      await page.waitForTimeout(900);
+      await expect(message(page), 'the second tap chose nothing').toBeVisible();
+      await expect(pane(page).getByRole('list', { name: 'Unsent words' })).toBeVisible();
+    } finally { await f.close(); }
+  });
+
+  test('any number of unsent report replies takes one row and each still reaches its own report', async ({ page }) => {
+    test.setTimeout(240000);
+    const f = await started(page);
+    try {
+      await f.enroll();
+      const task = (await f.apply('fixture-codex', { operation: 'open', title: 'Many reports', body: 'Many reports.', requirements: 'Show the words.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
+      const expected = async () => (await f.thread(task)).basis.task!.expected;
+      for (let n = 0; n < 10; n++) {
+        const take = await f.apply('fixture-codex', { operation: 'take', task, expected: await expected() });
+        await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: `Result number ${n}.`, evidence: [{ reference: 'fixture', observation: 'Seen.' }], commit: null });
+        if (n === 9) break;
+        const report = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!.id;
+        await f.apply('commander', { operation: 'assess', task, expected: await expected(), report, verdict: 'reject', summary: 'Again.', evidence: [{ reference: 'fixture', observation: 'Not yet.' }] });
+      }
+      await f.zoom(page, 'Many reports');
+      await page.locator(`article[data-thread="${task}"]`).click();
+      await turned(page);
+      const submit = pane(page).locator('form.composer button.send'), input = pane(page).locator('form.composer textarea.text');
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      const rows = pane(page).locator('form.composer .target');
+      const fold = pane(page).getByRole('button', { name: /^\d+ unsent replies/ });
+      const direct = pane(page).getByRole('button', { name: 'Reply on a report · not sent yet', exact: true });
+      let saved = 0;
+      for (const count of [0, 1, 2, 4, 10]) {
+        for (; saved < count; saved++) {
+          await pane(page).getByRole('article', { name: /^Report: / }).filter({ hasText: `Result number ${saved}.` }).getByRole('button', { name: /^Reply on this report/ }).tap();
+          const reply = pane(page).getByRole('textbox', { name: 'Your reply on the report', exact: true });
+          await turned(page);
+          await reply.fill(`Words for result ${saved}`);
+          await reply.blur();
+          if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+          await toMessage(page);
+          if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+          await turned(page);
+        }
+        await expect(rows, `${count} saved`).toHaveCount(count ? 1 : 0);
+      }
+      await message(page).fill('');
+      // Every saved reply opens from the one row, also on the shortest screen, and goes to its own report.
+      await page.setViewportSize({ width: 390, height: 400 });
+      for (let left = 10; left > 0; left--) {
+        if (left > 1) {
+          await fold.tap();
+          await expect(fold).toHaveAttribute('aria-expanded', 'true');
+          await turned(page);
+          await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `${left} listed` }).toEqual([true, true]);
+          await expect(direct).toHaveCount(left);
+          await direct.last().tap();
+        } else await direct.tap();
+        const reply = pane(page).getByRole('textbox', { name: 'Your reply on the report', exact: true });
+        await turned(page);
+        const words = await reply.inputValue();
+        await pane(page).getByRole('button', { name: 'Send reply', exact: true }).tap();
+        await expect.poll(async () => {
+          const state = await f.state();
+          const sent = state.comments.find(c => c.body === words);
+          const report = state.journal.tasks.find(t => t.id === task)!.reports.find(r => r.id === sent?.report);
+          return report?.summary;
+        }).toBe(`Result number ${words.split(' ').at(-1)}.`);
+        await expect(reply).toHaveValue('');
+        if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+        await toMessage(page);
+        if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+        await turned(page);
+      }
+      await expect(rows).toHaveCount(0);
+    } finally { await f.closeRouted(page); }
   });
 });

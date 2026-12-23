@@ -60,7 +60,7 @@ fn wake_fixture(root: &std::path::Path) {
         );
     }
     let fake = bin.join("codex");
-    std::fs::write(
+    crate::fixture::executable::script(
         &fake,
         format!(
             concat!(
@@ -70,10 +70,7 @@ fn wake_fixture(root: &std::path::Path) {
             ),
             root.join("prompts").display()
         ),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 }
 
 fn select(w: &Workspace, actor: &str) -> Value {

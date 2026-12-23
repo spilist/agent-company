@@ -14,13 +14,11 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         &["commit", "--quiet", "--allow-empty", "--message", "First"],
     );
     let codex = bin.join("codex");
-    std::fs::write(&codex, AGENT).unwrap();
-    std::fs::set_permissions(&codex, PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(&codex, AGENT);
     let pi_path = bin.join("pi");
     let delete_pi = bin.join("pi.delete");
     let install_pi = || {
-        std::fs::write(&pi_path, AGENT).unwrap();
-        std::fs::set_permissions(&pi_path, PermissionsExt::from_mode(0o755)).unwrap();
+        crate::fixture::executable::script(&pi_path, AGENT);
     };
     install_pi();
     w.apply(

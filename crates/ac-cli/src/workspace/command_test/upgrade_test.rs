@@ -79,7 +79,6 @@ fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
 
 #[test]
 fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and_three_backups() {
-    use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let store = root.join("store");
@@ -122,8 +121,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     std::fs::create_dir(&bin).unwrap();
     let old_ac = bin.join("ac");
     let shared = root.join("shared-ac");
-    std::fs::write(&shared, "old ac").unwrap();
-    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(&shared, "old ac");
     std::os::unix::fs::symlink(&shared, &old_ac).unwrap();
     let path = std::env::join_paths([
         bin.as_path(),

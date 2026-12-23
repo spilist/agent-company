@@ -170,6 +170,8 @@
   const conversationDraft = $derived(Boolean(thread));
   const actor = $derived(outbox.actor);
   const key = $derived(decision?.key() ?? composeKey(actor, context));
+  let listed = $state(false);
+  $effect(() => { if ((decision?.offered.filter(offer => offer.saved).length ?? 0) < 2) listed = false; });
   const upload = $derived(uploads.get(key)), uploading = $derived(!!upload?.total);
   const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : (upload?.kept && upload.problem) || undefined);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
@@ -353,13 +355,20 @@
 {#snippet pendingImages()}
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
 {/snippet}
+{#snippet choose(id: string, name: string, first: boolean)}
+  {@const waits = decision!.waits(id)}
+  <button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}>{#if first}<span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span> <strong>{name === 'Words for a closed decision' ? 'Closed' : name}{waits}</strong>{:else}<strong>{name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span>{/if}</button>
+{/snippet}
+{#snippet offered(id: string, name: string)}
+  <Notice id="decision-offered" tag="div" class="target offered">{@render choose(id, name, false)}</Notice>
+{/snippet}
 <ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
 {#snippet top()}
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
       <div class="written" role="group" aria-label="Written message">
-        <p class="state">{locked ? 'Sending' : written}{item.command.report ? ' · Reply on a report' : ''}</p>
+        <p class="state">{locked ? 'Sending' : written}{item.command.report ? ` · Reply on a report: ${decision?.about('report:' + item.command.report)}` : ''}</p>
         {#if outbox.failures[item.id]}<Notice id="composer-outbox-failure" class="problem">{outbox.failures[item.id]}</Notice>{/if}
         {#if editing === item.id}
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />
@@ -377,16 +386,32 @@
   {@render recovery?.()}
   {#if decision}
     {@const { question, replacement, closed } = decision}
-    {#if closed}<Notice id="decision-closed" tag="div" class="closed-target"><p>{question?.state === 'superseded' ? 'A new question replaced this decision.' : question?.state === 'answered' ? 'This decision is answered.' : 'This decision is closed.'}{ready ? ' Your words are kept and nothing is sent.' : ''}</p>
+    {#if closed}<Notice id="decision-closed" tag="div" class="closed-target"><p>{question?.state === 'superseded' ? 'A new question replaced this decision.' : question?.state === 'answered' ? 'This decision is answered.' : 'This decision is closed.'}{ready && decision.left(decision.id) ? ' Your words are kept and nothing is sent.' : ''}</p>
       {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling || uploading} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
     {#if decision.id}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : replying ? 'Replying on the report:' : 'Answering'}</strong> {decision.about()}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
     {/if}
-    {#if !decision.id || !keyboardOpen}{#each decision.offered as { id, label: name }, index (id)}
-      {@const waits = decision.waits(id)}
-      <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${index}`} onclick={() => { if (!settling) void decision!.aim(id); }}><strong>{name}{waits}</strong> <span id={`${hint}-offered-${index}`}>{decision.about(id)}</span></button></Notice>
-    {/each}{/if}
+    {#if !decision.id || !keyboardOpen}
+      {@const offers = decision.offered}
+      {@const saved = offers.filter(offer => offer.saved)}
+      {#if offers.length}<div class="offers">
+      {#each offers.filter(offer => !offer.saved) as { id, label: name } (id)}{@render offered(id, name)}{/each}
+      {#if saved.length === 1}{@render offered(saved[0]!.id, saved[0]!.label)}
+      {:else if saved.length}
+        {@const name = `${saved.length} unsent ${saved.every(offer => offer.label === 'Reply on a report') ? 'replies' : 'drafts'}`}
+        {@const waits = saved.some(offer => decision!.waits(offer.id) === ' · needs a look') ? ' · needs a look' : ''}
+        <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-expanded={listed} onclick={() => { listed = !listed; if (listed) decision!.settle(); }}><strong>{name}{waits}</strong> <span aria-hidden="true">{listed ? '▾' : '▸'}</span></button></Notice>
+      {/if}
+      </div>{/if}
+      {#if saved.length > 1 && listed}<ul class="saved-list" aria-label="Unsent words">{#each saved as { id, label: name } (id)}<li class="target offered">{@render choose(id, name, true)}</li>{/each}</ul>{/if}
+    {/if}
     {#if untouched}<Notice id="draft-returned" class="muted">Messages still waiting were not sent. Tap the input before you send them.</Notice>{/if}
   {/if}
+  {#if uploading}<Notice id="composer-uploading" class="composer-uploading">Uploading image {upload?.index} of {upload?.total}…</Notice>{/if}
+  {#if unkept || failed}<Notice id="composer-unkept" class="problem">{unkept || failed}</Notice>{/if}
+  {#if draftProblem}<Notice id="composer-draft-unreadable" class="problem" onclear={() => draftProblem = ''}>{draftProblem}</Notice>{/if}
+  {#if upload?.problem}<Notice id="composer-upload" class="problem dismissible"><span>{upload.problem}</span> <button type="button" onclick={() => uploads.delete(key)}>Dismiss</button></Notice>{/if}
+  {#if decision?.problem}<Notice id="question-problem" class="problem">{decision.problem}</Notice>{/if}
+  {#if clipboardProblem}<Notice id="composer-clipboard" class="problem" revision={clipboardRevision} onclear={() => clipboardProblem = ''}>{clipboardProblem}</Notice>{/if}
 {/snippet}
 {#snippet field()}
   <textarea class="text" aria-label={answering ? 'Your answer' : replying ? 'Your reply on the report' : label} aria-describedby={decision?.id ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
@@ -403,7 +428,6 @@
     onkeydown={e => { take(); finishInput(); keyed(e, write); }}></textarea>
 {/snippet}
 {#snippet between()}
-  {#if uploading}<Notice id="composer-uploading" class="composer-uploading">Uploading image {upload?.index} of {upload?.total}…</Notice>{/if}
   {#if !grouped || keyboardOpen}{@render pendingImages()}{/if}
 {/snippet}
 {#snippet row()}
@@ -424,13 +448,10 @@
     </button>
     {/if}
 {/snippet}
-{#snippet after()}
+{#snippet tail()}
   {#if grouped && !keyboardOpen}{@render pendingImages()}{/if}
-  {#if unkept || failed}<Notice id="composer-unkept" class="problem">{unkept || failed}</Notice>{/if}
-  {#if draftProblem}<Notice id="composer-draft-unreadable" class="problem" onclear={() => draftProblem = ''}>{draftProblem}</Notice>{/if}
-  {#if upload?.problem}<Notice id="composer-upload" class="problem dismissible"><span>{upload.problem}</span> <button type="button" onclick={() => uploads.delete(key)}>Dismiss</button></Notice>{/if}
-  {#if decision?.problem}<Notice id="question-problem" class="problem">{decision.problem}</Notice>{/if}
-  {#if clipboardProblem}<Notice id="composer-clipboard" class="problem" revision={clipboardRevision} onclear={() => clipboardProblem = ''}>{clipboardProblem}</Notice>{/if}
+{/snippet}
+{#snippet after()}
   {#if keyboardOpen && dock.host === 'local'}{@render keys()}{/if}
 {/snippet}
 </ComposerFrame>
@@ -438,17 +459,8 @@
     <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).catch(clipboardError); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
 {/snippet}
 <style>
-  /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
-  .kept-list { display: grid; gap: var(--g2); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
-  .kept-list.editing { max-height: min(520px, calc(var(--app-height, 100dvh) * .7)); }
-  @media (max-width: 899px) {
-    :global(.thread-composer):has(.kept-list :global(.keyboard-open)) .kept-list { position: static; max-height: min(240px, calc(var(--app-height, 100dvh) * .32)); }
-    :global(.thread-composer):has(.kept-list :global(.keyboard-open)) > :global(:is(.text, .row, .thumbs, .target)) { display: none; }
-    :global(.thread-composer.keyboard-open) > :global(.thumbs) { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
-    :global(.thread-composer) .kept-list.editing, :global(.thread-composer.keyboard-open) .kept-list { position: static; min-height: var(--tap); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); }
-  }
-  :global(.thread-composer) .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
-  .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
+  .kept-list { display: grid; gap: var(--g2); }
+  .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
   .acts { display: flex; gap: var(--g2); }.acts button, :global(.undo) button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: var(--g1) 0; }:global(.undo) { padding: 0 var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   @media (max-width: 650px), (pointer: coarse) { .written :global(textarea) { font-size: var(--fs-input); } .acts button, :global(.undo) button { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
   .target { display: flex; align-items: center; gap: var(--g3); min-width: 0; border-left: 3px solid var(--need); padding-left: var(--g3); font-size: var(--fs-ui); }
@@ -457,6 +469,9 @@
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
   :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }
+  .offers { display: flex; gap: var(--g2); min-width: 0; }.offers > :global(*) { flex: 1; min-width: 0; }
+  .offers > :global(:not(:only-child) .aim span:not([aria-hidden])) { display: none; }.offers :global(.aim strong) { line-height: 1.2; }
+  .saved-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g2); margin: 0; padding: 0; list-style: none; }
   :global(.offered) .aim { width: 100%; display: flex; gap: var(--g2); align-items: center; min-height: var(--tap); text-align: left; border: 1px solid var(--need); background: var(--need-bg); font-size: var(--fs-ui); }
   :global(.closed-target) { display: flex; flex-wrap: wrap; gap: var(--g2) var(--g3); font-size: var(--fs-ui); }
   :global(.closed-target) p { flex: 1 0 100%; margin: 0; font-weight: 700; }
