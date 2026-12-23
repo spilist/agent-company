@@ -1,6 +1,9 @@
 pub(in crate::workspace) mod png;
 pub(crate) mod rules;
-use super::Result;
+use super::{
+    Result,
+    copy::{Scratch, copy_store},
+};
 use std::{
     fmt, fs,
     net::TcpListener,
@@ -75,62 +78,13 @@ scroll, no shortcut to what is already on screen) per screen. A failed rule fail
 installation comparison and prints on a manual look.
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
-The copy lives in a temporary directory outside STORE and is removed when the
-command ends. Stored data is preserved and the service stays running.
+The copy is made, kept and removed as `ac workspace copy --help` says, except that
+an interrupted look leaves its copy to the next run.
+Stored data is preserved and the service stays running.
 SQLite may update reader marks in journal.sqlite3-shm.
 The capture script is web/playwright.config.ts of the ac checkout
 run from, or the directory named by AC_LOOK_WEB_DIR; run `cargo xtask web-bootstrap`
 there first, or the command says so and stops without touching anything.";
-
-const UNCOPIED: [&str; 9] = [
-    "journal.sqlite3",
-    "journal.sqlite3-wal",
-    "journal.sqlite3-shm",
-    "journal.sqlite3-journal",
-    "runtime",
-    "backups",
-    "evidence",
-    "sources",
-    "journal-requests",
-];
-
-pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir_all(to)?;
-    let journal = crate::storage::read_database(&from.join("journal.sqlite3"))?;
-    let snapshot = journal.unchecked_transaction()?;
-    snapshot.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
-    snapshot.backup(
-        rusqlite::MAIN_DB,
-        to.join("journal.sqlite3"),
-        None::<fn(rusqlite::backup::Progress)>,
-    )?;
-    snapshot.commit()?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if UNCOPIED.contains(&name.to_string_lossy().as_ref()) {
-            continue;
-        }
-        super::upgrade::copy(&entry.path(), &to.join(name))?;
-    }
-    Ok(())
-}
-
-fn scratch() -> Result<PathBuf> {
-    let mut bytes = [0u8; 8];
-    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate a temporary store name")?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let dir = std::env::temp_dir().join(format!(
-        "ac-look-{}-{stamp}-{}",
-        std::process::id(),
-        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-    ));
-    crate::storage::create_directory(&dir)?;
-    Ok(dir)
-}
 
 fn free_port() -> Result<u16> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -229,10 +183,9 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     }
     crate::storage::create_directory(&out)?;
     let out = out.canonicalize()?;
-    let scratch = scratch()?;
-    let result = serve_and_capture(&store, &ac, &assets, &out, &scratch, None);
-    let _ = fs::remove_dir_all(&scratch);
-    result
+    let scratch = Scratch::claim(&store)?;
+    serve_and_capture(&store, &ac, &assets, &out, scratch.path(), None)?;
+    scratch.remove()
 }
 
 #[derive(Clone, Copy)]
