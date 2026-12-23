@@ -364,7 +364,7 @@ Main alone merges and installs.
 
 ### Open the PR
 
-If the slot has no `.worker`, run `mkdir -p .worker && echo '*' > .worker/.gitignore`.
+If `.worker/.gitignore` is missing, run `mkdir -p .worker && echo '*' > .worker/.gitignore`.
 Write `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
 Set `AC` to the executable from the worker prompt and `HANDOFF` to the receipt's `handoff`, and run in Bash from the worker checkout:
 
@@ -493,8 +493,8 @@ Rerunning an old event cannot establish a new base: push a new head that include
 
 The consumer returns the task:
 
-1. Send `assess` with verdict `reject` and evidence identifying the fault, the full checkpoint commit and the PR.
-2. If the worker used `wait`, first observe its resume condition. If the task still waits after release, main sends `revise` with its existing contents and a reason identifying the checkpoint.
+1. While the task is `reported`, send `assess` with verdict `reject` and evidence identifying the fault, the full checkpoint commit and the PR.
+2. If the worker used `wait` instead, first observe its resume condition. If the task still waits, main sends `revise` with its existing contents and a reason identifying the checkpoint.
 3. Check that the task is ready, put the recovery instructions on its thread, and start a worker under a fresh name.
 
 The replacement worker reads the prior report and begins with the steps below.

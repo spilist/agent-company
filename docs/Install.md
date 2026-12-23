@@ -226,12 +226,13 @@ The receipt's `result.object` is the task ID, `TASK` below.
 
 A worker is started by a registered session that may `manage` the task; the commander's own key is refused.
 This makes one for a person at a terminal.
-Replace `COMMENT` with the ID of the commander's message that asks for this starter, here `open-first`:
+Replace `TASK`, and replace `COMMENT` with the ID of the commander's message that asks for this starter, here `open-first`.
+Each later task needs its own grant:
 
 ```sh
 echo '{"key":"register-starter","command":{"operation":"register","session":"starter","engine":"terminal","provider_session":"starter-terminal","label":"Starts workers"}}' > register.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" register.json
-ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage",command:{operation:"grant",session:"starter",scope:{kind:"company"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander" and .id=="COMMENT")][0].source),reason:"Starts workers"}}' > grant.json
+ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage-TASK",command:{operation:"grant",session:"starter",scope:{kind:"target",key:"task:TASK"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander" and .id=="COMMENT")][0].source),reason:"Starts the worker for TASK"}}' > grant.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" grant.json
 ac workspace key "$STORE" starter >/dev/null
 ```
