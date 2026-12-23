@@ -505,14 +505,15 @@ test.describe('terminal inside the page', () => {
   test.use({ hasTouch: true });
 
   /** A conversation long enough to scroll, an Overlord with the same pane number on two hosts, and its fake embedded screen. */
-  async function setup(page: Page, width: number, answer?: (host: string, pane: string) => Answer) {
+  async function setup(page: Page, width: number, answer?: (host: string, pane: string) => Answer, text?: Promise<void>) {
     const f = new Fixture();
     f.overlord = { base: 'http://127.0.0.1:9', page: OVERLORD };
     await f.start();
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the login on both machines', session: 'fixture-codex' })).result.thread as string;
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(80) });
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier.\n'.repeat(160) });
     await page.setViewportSize({ width, height: 844 });
     await page.route('**/api/state*', async route => {
+      if (route.request().headers()['ac-thread']) await text;
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
       await route.fulfill({ response, json: { ...await response.json(), overlord: OVERLORD }, headers: { ...response.headers(), etag: '' } });
     });
@@ -536,16 +537,21 @@ test.describe('terminal inside the page', () => {
   const scroller = (page: Page) => pane(page).locator('.pane-body');
 
   for (const width of [390, 1280]) test(`Terminals opens the chosen host's pane inside AC, takes a key there and returns to the conversation at ${width}px`, async ({ page }, info) => {
-    const { f, thread, asked } = await setup(page, width);
+    let arrive = () => {};
+    const { f, thread, asked } = await setup(page, width, undefined, new Promise<void>(done => { arrive = done; }));
     try {
       const address = page.url();
       expect(address).toContain(thread);
       await message(page).fill('A draft that must survive');
-      // Opening shows a preview first. Its end is no reading position: the pane follows the text that arrives there.
-      await expect(pane(page).getByText('Loading the rest of this conversation…')).toHaveCount(0);
+      // Opening shows a preview first. A line read above its end stays in place when the whole text arrives.
+      const rest = pane(page).getByText('Loading the rest of this conversation…');
+      await expect(rest).toBeVisible();
       await scroller(page).evaluate(el => { el.scrollTop = 400; });
       const original = await readingPosition(page, scroller(page));
       expect(original.scroll).toBe(400);
+      arrive();
+      await expect(rest).toHaveCount(0);
+      expect(await readingPosition(page, scroller(page))).toEqual(original);
       const depth = await page.evaluate(() => history.length);
 
       await choose(page, width, 'south');
@@ -607,7 +613,7 @@ test.describe('terminal inside the page', () => {
         await expect(page).toHaveURL(address);
         await expect(panel(page)).toHaveCount(0);
       }
-    } finally { await f.closeRouted(page); }
+    } finally { arrive(); await f.closeRouted(page); }
   });
 
   test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
