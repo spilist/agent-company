@@ -76,7 +76,7 @@ Response delay and idle cost still count as costs to reduce.
 
 | Part of the picture | Standing |
 |---|---|
-| Members wake by themselves | Adopted: [timed wakes](<Install.md#wake-members-on-a-timer>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). |
+| Members wake by themselves | Adopted: [timed wakes](<Install.md#wake-members-on-a-timer>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). Real unattended starts on other machines and physical peer operation are unqualified. |
 | A comment or a scheduled notice wakes main | Wanted. Delivery reaches an open, idle main; nothing starts or resumes a closed one. |
 | Goal checks and the daily retro wake main | Wanted. Their results are records and messages, and wait while main is closed. |
 | Goal check results appear on the board | Wanted for all results, not only the latest sample. |
@@ -99,7 +99,7 @@ The [authority rules](<../crates/ac-cli/src/workspace/Workspace Contract.md#dele
 | Main's window is closed | The same holder still has the role and the seat; its input waits. | Reroute its judgments or start a replacement because a reading found the window closed. |
 | The receiver cannot be reached | The operator repairs the named host, pane, question or draft. | Count waiting as delivery, type over a draft or question, or start another worker for the same task. |
 | No main is bound | Only the commander creates a commission; an enrolled session may then bind it. Reports that main must judge stay unjudged. | Let a member answer for main or judge those reports. |
-| Authority is delegated | The member acts inside its recorded capabilities and scope. | Treat a work grant as permission to manage, assess or publish, or any grant as the main role. |
+| Authority is delegated | The member acts inside its recorded capabilities and scope. Assessment also needs the current [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>). | Treat a work grant as permission to manage, assess or publish, or any grant as the main role or as permission to start another member. |
 
 A named consumer that never held main keeps the seat on its own task in every state.
 No step here changes a grant, commission, seat or publication right; a check that would need such a change stops and becomes a decision.
