@@ -12,7 +12,6 @@ Conversation Scaling.md
 Conversation Workspace Contract.md
 Conversation Workspace Qualification.md
 Delegated Workspace Contract.md
-Delegated Workspace Qualification.md
 Delivery Class.md
 Development Tool Qualification.md
 Initial Design Discussion.md

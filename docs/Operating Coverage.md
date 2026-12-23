@@ -43,7 +43,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | The separate goal picker and watchers | An experiment that was stopped; ordinary work selection covers its purpose. |
 | Chat messages for waiting decisions | Web push from the workspace. |
 | A separate sign-in for the page | The [tailnet identity](<design/reviews/Tailnet Identity.md>). |
-| Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. |
+| Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. Until then, adopt an instruction change on test results only when the old and new wording ran on the same recorded failure and protected cases with the same model, route and settings; a case that did not run proves nothing. |
 
 Smaller devices were not carried over either: design atlas publishing, translated issue titles, repository repacking and log rotation.
 Reopen one when somebody needs its result.
