@@ -68,14 +68,8 @@ fn assert_same(
 }
 
 fn post_sample(w: &Workspace, thread: &str) {
-    for (n, len) in [
-        (0, 30usize),
-        (1, 40),
-        (2, 65_500),
-        (3, 65_500),
-        (4, 50),
-        (5, 60),
-    ] {
+    for n in 0..20 {
+        let len = if (2..18).contains(&n) { 65_500 } else { 60 };
         let body = format!("sample-{n}-{}", "x".repeat(len - 9));
         w.apply(
             &format!("sample-{n}"),
@@ -83,6 +77,14 @@ fn post_sample(w: &Workspace, thread: &str) {
             json!({"operation":"comment","thread":thread,"body":body}),
         );
     }
+}
+
+fn last_in_order(rows: &[Value]) -> Option<String> {
+    let row = |n: usize| rows.iter().find(|row| row["id"] == format!("sample-{n}"));
+    let missing = (0..20).find(|n| row(*n).is_none()).unwrap();
+    assert!((3..18).contains(&missing), "{missing}");
+    let last = row(missing - 1).unwrap()["sequence"].as_i64().unwrap();
+    Some(last.to_string())
 }
 
 #[test]
@@ -120,11 +122,7 @@ fn the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections() {
                     .count(),
                 65_500
             );
-            assert!(!rows.iter().any(|row| row["id"] == "sample-3"));
-            assert_eq!(
-                next_after,
-                Some(first_long["sequence"].as_i64().unwrap().to_string())
-            );
+            assert_eq!(next_after, last_in_order(rows));
         }
         after = next_after.or(after);
         amended = next_amended.or(amended);
@@ -189,20 +187,11 @@ fn an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skip
                 rows.iter().find(|row| row["id"] == "sample-2").unwrap()["amended"]["original"],
                 original.as_str()
             );
-            assert!(!rows.iter().any(|row| row["id"] == "sample-3"));
-            let last_seq = rows.iter().find(|row| row["id"] == "sample-5").unwrap()["sequence"]
+            let last_seq = rows.iter().find(|row| row["id"] == "sample-19").unwrap()["sequence"]
                 .as_i64()
                 .unwrap()
                 .to_string();
-            assert_eq!(
-                next_after,
-                Some(
-                    rows.iter().find(|row| row["id"] == "sample-2").unwrap()["sequence"]
-                        .as_i64()
-                        .unwrap()
-                        .to_string()
-                )
-            );
+            assert_eq!(next_after, last_in_order(rows));
             assert_ne!(next_after.as_deref(), Some(last_seq.as_str()));
         }
         current_after = next_after;
@@ -251,7 +240,7 @@ fn the_screen_refresh_keeps_frame_currency_after_a_linked_cancellation() {
 fn many_corrections_stay_bounded_and_advance_only_contiguously() {
     let w = Workspace::new();
     let thread = start(&w);
-    for n in 0..4 {
+    for n in 0..16 {
         w.apply(
             &format!("fix-src-{n}"),
             "worker-a",
@@ -265,7 +254,7 @@ fn many_corrections_stay_bounded_and_advance_only_contiguously() {
         .as_str()
         .unwrap()
         .to_owned();
-    for n in 0..4 {
+    for n in 0..16 {
         w.apply(
             &format!("fix-new-{n}"),
             "worker-a",
@@ -288,13 +277,13 @@ fn many_corrections_stay_bounded_and_advance_only_contiguously() {
         let (_, next_amended) = cursors(&screen, &thread);
         if poll == 0 {
             first_pending = screen["screen_pending"] == true;
-            assert!(serde_json::to_vec(&screen).unwrap().len() < 300_000);
+            assert!(serde_json::to_vec(&screen).unwrap().len() < 1_200_000);
             assert!(
                 !screen["comments"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|row| row["id"] == "fix-src-2")
+                    .any(|row| row["id"] == "fix-src-14")
             );
         }
         amended = next_amended.or(amended);
@@ -421,4 +410,54 @@ fn a_receipt_for_an_older_message_reaches_an_open_conversation_without_its_body(
     )
     .unwrap();
     assert!(readers(&poll()).is_empty(), "a withdrawn receipt stayed");
+}
+
+#[test]
+fn a_correction_that_fits_no_remaining_budget_is_still_sent_whole_and_alone() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let long = |lead: String| format!("{lead:x<65500}");
+    for n in 0..25 {
+        let lead = format!("new-{n} ");
+        let body = if n < 24 {
+            long(lead)
+        } else {
+            format!("{lead:x<60}")
+        };
+        w.apply(
+            &format!("new-{n}"),
+            "worker-a",
+            json!({"operation":"comment","thread":thread,"body":body}),
+        );
+    }
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let sequence = |table: &str, key: &str, n: usize| -> Option<String> {
+        let read = format!("SELECT sequence FROM {table} WHERE {key}='new-{n}'");
+        let sequence: i64 = db.query_row(&read, [], |row| row.get(0)).unwrap();
+        Some(sequence.to_string())
+    };
+    let comment = |n| sequence("workspace_comments", "id", n);
+    let amendment = |n| sequence("workspace_amendments", "comment", n);
+    let expect = |read: Option<usize>, seen: Option<usize>, fixed: usize, last: usize| {
+        for n in [fixed, fixed + 1] {
+            let body = long(format!("fixed-{n} "));
+            w.apply(&format!("fix-{n}"), "worker-a", json!({"operation":"amend","thread":thread,"comment":format!("new-{n}"),"body":body}));
+        }
+        let screen = screen_poll(
+            &w,
+            &thread,
+            read.and_then(comment),
+            seen.and_then(amendment),
+        );
+        let rows = screen["comments"].as_array().unwrap();
+        let row = |n: usize| rows.iter().find(|row| row["id"] == format!("new-{n}"));
+        let whole = row(fixed).unwrap();
+        assert_eq!(whole["body"], long(format!("fixed-{fixed} ")));
+        assert_eq!(whole["amended"]["original"], long(format!("new-{fixed} ")));
+        assert!(row(last).is_some() && row(last + 1).is_none() && row(fixed + 1).is_none());
+        assert_eq!(screen["screen_pending"], true);
+        assert_eq!(cursors(&screen, &thread), (comment(last), amendment(fixed)));
+    };
+    expect(None, None, 12, 7);
+    expect(Some(5), Some(13), 2, 19);
 }

@@ -50,7 +50,7 @@ fn small_screen(author: &str, growth: usize) {
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    for n in 0..12 {
+    for n in 0..32 {
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
@@ -145,9 +145,9 @@ fn small_screen(author: &str, growth: usize) {
         "board {full_len} bytes in {full_time:?}; screen {screen_len} bytes in {screen_time:?}"
     );
     w.apply(
-        "record-12",
+        "record-32",
         author,
-        json!({"operation":"comment","thread":thread,"body":format!("record-12 {}", "x".repeat(40_000))}),
+        json!({"operation":"comment","thread":thread,"body":format!("record-32 {}", "x".repeat(40_000))}),
     );
     let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
     let (_, screen_after) = read_headers(
