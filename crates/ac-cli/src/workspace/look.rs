@@ -128,7 +128,7 @@ fn scratch() -> Result<PathBuf> {
         std::process::id(),
         bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
     ));
-    fs::create_dir(&dir)?;
+    crate::storage::create_directory(&dir)?;
     Ok(dir)
 }
 
@@ -227,7 +227,7 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
         )
         .into());
     }
-    fs::create_dir_all(&out)?;
+    crate::storage::create_directory(&out)?;
     let out = out.canonicalize()?;
     let scratch = scratch()?;
     let result = serve_and_capture(&store, &ac, &assets, &out, &scratch, None);

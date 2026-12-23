@@ -731,8 +731,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await open(page, 'Alpha plan');
       await toAnswer(page);
       await write(page, 'Because');
-      let arrive = () => {};
-      const held = new Promise<void>(done => { arrive = done; });
+      const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
       await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
       await press(page, 'Send answer ↗');
       await answerInput(page).fill('A second thought');
@@ -798,8 +797,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       // The input turns away while the answer is on its way.
       await toAnswer(page);
       await answerInput(page).fill('First reason');
-      let arrive = () => {};
-      const held = new Promise<void>(done => { arrive = done; });
+      const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
       await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
       await press(page, 'Send answer ↗');
       await toMessage(page);
@@ -1053,7 +1051,14 @@ test.describe('at a desk', () => {
       await expect(pane(page).getByText('Retry the saved submission first.')).toBeVisible();
       // Another identity in this tab neither sees those words nor can send them.
       const sign = (key: string) => page.evaluate(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, key]);
-      await sign(readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim());
+      const codex = readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim();
+      let reads = 0;
+      await page.route('**/api/identity', route => route.fulfill({ json: { credential: codex } }));
+      await page.route('**/api/state', route => route.fulfill({ status: reads++ ? 503 : 401, json: {} }));
+      await expect.poll(() => reads, { timeout: 15000 }).toBeGreaterThan(1);
+      await expect(retry).toBeDisabled();
+      await page.unroute('**/api/identity'); await page.unroute('**/api/state');
+      await sign(codex);
       await page.reload();
       await expect(message(page)).toHaveValue('');
       await expect(pane(page).getByRole('button', { name: /Words for a closed decision/ })).toHaveCount(0);
@@ -1088,8 +1093,24 @@ test.describe('at a desk', () => {
       await expect(retry).toBeVisible();
       await pane(late).getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toBeVisible();
+      await page.route('**/api/state', async route => { const response = await route.fetch(); return route.request().headers()['ac-refresh'] && response.status() === 200 ? route.fulfill({ json: { ...await response.json(), comments: [], message_state: undefined, screen_pending: true } }) : route.fulfill({ response }); });
       await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toHaveCount(0);
+      // The next read settles it in the first tab too, also while its refreshes arrive in parts.
+      await expect(retry).toHaveCount(0);
+      await expect(answerInput(page)).toHaveValue('');
+      await page.unroute('**/api/state');
+      // Words refused in one tab and sent again there do not go out a second time from the other.
+      let tries = 0;
+      await page.route('**/api/commands', route => ++tries === 1 ? route.abort() : tries === 2 ? route.fulfill({ status: 403, json: { error: 'Not now' } }) : route.continue());
+      for (const tab of [page, late]) { await answerInput(tab).fill('Only once'); await pane(tab).getByRole('button', { name: 'Comment', exact: true }).click(); await expect(pane(tab).getByRole('button', { name: 'Retry saved submission', exact: true })).toBeVisible(); }
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect.poll(said).toEqual(['Alpha plan', 'Because of cost', 'Once more', 'Only once']);
+      await expect(pane(late).getByRole('button', { name: 'Retry saved submission', exact: true })).toHaveCount(0);
+      await late.waitForTimeout(500);
+      expect(await said()).toEqual(['Alpha plan', 'Because of cost', 'Once more', 'Only once']);
     } finally { await f.closeRouted(page); }
   });
 

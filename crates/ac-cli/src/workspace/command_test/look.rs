@@ -200,6 +200,8 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         String::from_utf8_lossy(&done.stderr)
     );
     assert!(String::from_utf8_lossy(&done.stdout).contains("Captured into"));
+    let scratch = fs::read_to_string(root.join("look-mode")).unwrap();
+    assert_eq!(scratch, "40700");
     assert!(root.join("photos/rules.json").is_file());
     assert_eq!(
         fs::read_dir(root.join("photos"))
@@ -247,4 +249,6 @@ fn a_checkout_without_the_capture_script_is_named() {
         "{error}"
     );
     assert!(!root.join("photos/rules.json").exists());
+    let made = fs::metadata(root.join("photos")).unwrap();
+    assert_eq!(std::os::unix::fs::MetadataExt::mode(&made), 0o40700);
 }
