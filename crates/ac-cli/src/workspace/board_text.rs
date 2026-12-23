@@ -6,11 +6,6 @@
 //! disclosure). Every number comes from the same `View` the human page draws
 //! from. Unknown stays unknown and never fails the board.
 //!
-//! What it carries (same source as the human level-0 page): decisions with per-item respondent and waited, owed counts, goals and their
-//! home summaries, conditions, open promise counts/ids/threads/deadlines/overdue flags, the recent accepted change, stalled flags,
-//! blocked/waiting rows, waiting tasks, held work, active sessions (workers and main split), gate counts, installed state-build level
-//! (`perf`; its hash stays in the drill), unclosed rows (terminal tasks, main excluded, pane shown), unknown rows, push devices, live panes.
-//!
 //! What it omits and where: question and owed bodies (`.questions`,
 //! `.owed_replies`), boards, threads, comments, delivery, promise bodies,
 //! main brief, retro, stats, schedules, wiki, links and charts (their own
