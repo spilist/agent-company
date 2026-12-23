@@ -79,7 +79,8 @@ ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPE
 ```
 
 Always name the expected session; without it the check does not say which session answers.
-After it passes, advertise the host with the `tailscale serve` command above, then take over in this order:
+After it passes, advertise the host with the `tailscale serve` command above and have it approved if it is pending.
+Then take over in this order:
 
 <!-- service-takeover -->
 1. On the old host run `sudo tailscale serve drain svc:ac` to stop new connections. Keep the handler, entry and token intact.

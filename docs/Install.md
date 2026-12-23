@@ -24,15 +24,16 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 
 When an agent reaches one of these points, it writes the exact command on the task's conversation, sends `wait`, and resumes when the commander says it is done.
 Never copy a token, key or login from one machine to another.
-The only exception is the new session key in the [manual start](#start-the-session-and-register-it).
+The only exception is a started worker's own new key, which [peer starts](#let-the-machine-start-workers) or the [manual start](#start-the-session-and-register-it) sends.
 
 | Point | What the commander does |
 |---|---|
 | `NEW` is not on the tailnet | Run `sudo tailscale up` and approve the machine. |
 | The private repositories cannot be read | Run `gh auth login`, then `gh auth setup-git`. |
 | The coding CLI is not logged in | Run the CLI and log in. |
-| A CLI asks to trust a folder | Decide with [folder trust](#folder-trust). |
-| Tailscale refuses `tailscale serve` | Run `sudo tailscale set --operator=$USER` once. |
+| A CLI asks to trust a folder, or an answer must change | Run the [folder trust](#folder-trust) command. |
+| Claude Code shows its first-run dialogs | Run it once and [answer them](#folder-trust). |
+| Tailscale refuses `tailscale serve` | Run `sudo tailscale serve --bg --https=7377 http://127.0.0.1:7378`. To let this account serve from now on instead, run `sudo tailscale set --operator=$USER`. |
 | A Mac has no desktop session | Sign in to the desktop as the worker and stay signed in. |
 
 ## Prepare the machine
@@ -49,6 +50,8 @@ Install what is missing and leave existing tools alone:
 - About 6 GB of free disk for the builds.
 
 ### Build ac
+
+An existing clone folder or `~/.cargo/bin/ac` belongs to somebody; ask its owner before replacing it.
 
 ```sh
 git clone https://github.com/spilist/agent-company.git ~/codes/agent-company
@@ -67,8 +70,8 @@ Keep the clone as well.
 Overlord finds and types into the coding CLIs in tmux.
 It runs once per machine and listens on `127.0.0.1:7378`.
 
-Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `tailscale serve` mapping.
-Do not overwrite one; keep its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `7377` mapping in `tailscale serve status`.
+Ask its owner before replacing one; otherwise keep its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
 
 Without Tailscale, build it and leave it running in its own terminal:
 
@@ -90,6 +93,8 @@ MagicDNS and HTTPS certificates must be enabled for the tailnet.
      vendor/overlord/scripts/install.sh --no-statusline
    ```
 
+   If Tailscale refuses to serve, the installer stops there. After the commander's one-time command, finish with `~/.local/bin/overlord install-pi-link`. After the lasting permission, run the installer again.
+
 4. Check the service. On Linux it must be active and `Linger` must be `yes`; otherwise run `loginctl enable-linger`.
 
    ```sh
@@ -107,19 +112,21 @@ The first HTTPS request can wait a minute for its certificate.
 ### Folder trust
 
 Codex and Claude Code ask before working in a new folder, and a worker stopped at that question never starts.
-The commander answers once for all present and future slots.
+Only the commander gives, changes or withdraws this consent, once for all present and future slots.
 Stop the coding CLIs first, because one writing its configuration at the same time can undo the change.
+Then the commander runs:
 
 ```sh
 ac slot trust setup
-ac slot trust status
 ```
 
+Anyone may read the answers with `ac slot trust status`.
+
 - Use the same account, `HOME`, CLI configuration and `AC_SLOTS` as the workers.
-- Change an answer with `ac slot trust grant CLI` or `ac slot trust revoke CLI`, again with the CLIs stopped.
+- The commander changes an answer with `ac slot trust grant CLI` or `ac slot trust revoke CLI`, again with the CLIs stopped.
 - Revoking removes only entries ac recorded as its own. After an interrupted setup, inspect the CLI's configuration and remove an entry by hand only when you know ac wrote it.
 
-For Claude Code, also run `claude --dangerously-skip-permissions` once, answer its first-run dialogs and type `/exit`.
+For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once, answers its first-run dialogs and types `/exit`.
 
 ### Check what a worker will find
 
@@ -134,6 +141,14 @@ Each CLI to be used shows `recognized: true`.
 Install another CLI only when the commander asks.
 
 ## First machine
+
+Export these in every terminal you use below:
+
+```sh
+export STORE="$HOME/.local/share/agent-company"
+export ENDPOINT=http://127.0.0.1:4817/agent-company
+export AC_OVERLORD=http://127.0.0.1:7378
+```
 
 ### Start the workspace
 
@@ -234,6 +249,7 @@ Use this by hand only to try a machine before enrolling it; `ac worker start` op
 
 2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
 3. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
+   Send `register` and `grant` with `ac workspace apply ENDPOINT STORE/administration.key REQUEST.json MAIN_KEY`, naming main's session in the request's `acting` field beside `key`. Send `assign` with `MAIN_KEY` alone.
    The grant's `source` is a user message kept in the workspace, never an assistant's.
    Copy `generation` and `basis.task.expected` for `assign` from a fresh `ac workspace show`.
 4. On `MAIN`, mint the session's key and send it straight to `NEW`:
@@ -296,7 +312,7 @@ First list what this installation created, and remove nothing else.
 2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
-5. Withdraw folder trust with `ac slot trust revoke CLI`.
+5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`.
 6. Remove the clone, `ac` and the slots after checking that they hold no unfinished work. Leave shared toolchains and caches.
 
 To restore a changed Mac service, put back the saved binary and plist, then run `launchctl bootstrap "gui/$(id -u)" PLIST`.

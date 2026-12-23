@@ -34,9 +34,20 @@ cargo xtask install
 Neither touches the live service, which [the installer](Landing.md#installation-and-recovery) upgrades.
 
 The hooks protect the root `AGENTS.md` and check outgoing history before a push.
-If you already set `core.hooksPath`, add both hooks there yourself.
+Git's `--no-verify` skips them, so they do not prove what was pushed.
+
+If `core.hooksPath` already names another folder, `bootstrap` stops there.
+Add both hooks to that folder yourself, then run the remaining steps:
+
+```sh
+cargo xtask bootstrap-tools
+cargo xtask web-bootstrap
+cargo xtask web-browser
+cargo xtask context-hook-build
+```
 
 A [work slot](#disk) needs no bootstrap: `cargo xtask verify` links tools and packages from the primary checkout.
+To run any other check first in a new slot, run `cargo xtask tools-share`.
 
 ### Overlord
 
@@ -59,11 +70,12 @@ After a repair, run the affected checks again.
 | A TLA+ model | `cargo xtask model-check` |
 | Web code | `cargo xtask web-verify`; `cargo xtask web-lint` for style and notices only |
 | One named test file, on Linux | `cargo xtask suites NAME...`, such as `theme.spec` |
-| One Rust test | `cargo xtask formal` once, then `cargo xtask rust-test --test workspace-command NAME` |
+| One Rust test | `cargo xtask formal` once, then `cargo xtask rust-test --test TARGET NAME` or `--lib NAME` |
 | Overlord or a native observer | `cargo xtask worker-observers` |
 | The runner or CI plan | `cargo xtask-meta ci-test` |
 | Anything, before handing it off | `cargo xtask verify` |
 
+- `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0, so check that at least one test ran.
 - `test DOMAIN` checks proofs, generated files, models and Rust tests of that domain, but not models in nested folders.
 - `verify` returns at once when the same clean tree already passed in the same checkout and environment. `AC_VERIFY_NO_REUSE=1` forces every check.
 - On Linux, full runs of one account take turns on CPU lanes. A run without a free lane waits and says so.
