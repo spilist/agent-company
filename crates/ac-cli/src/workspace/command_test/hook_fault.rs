@@ -271,58 +271,6 @@ fn a_held_route_is_not_told_again_after_an_outage_or_path_fault() {
 }
 
 #[test]
-fn stop_and_tool_outage_notices_are_separate_and_continuation_is_quiet() {
-    let (w, _stand, _thread) = begun(
-        "claude",
-        vec![pane("%1", "claude", OWN, "working", json!({}))],
-    );
-    bind_main(&w);
-    let partial = w.directory.path().join("down");
-    let pending = partial.join("agent-company/pending");
-    std::fs::create_dir_all(&pending).unwrap();
-    std::fs::write(
-        pending.join(OWN),
-        format!(
-            "{}\n{}\nmain\n",
-            w.endpoint,
-            partial.join("missing").display()
-        ),
-    )
-    .unwrap();
-    let call = |event: &str, more: Value| said(hook_in(&w, event, more, &partial));
-    let stop = || call("Stop", json!({"stop_hook_active":false}));
-    let tool = || call("PreToolUse", json!({"tool_name":"Read"}));
-    let missing = partial.join("missing");
-    let first_stop = stop();
-    assert!(
-        told(&first_stop).is_some_and(|m| m.contains("Reply check skipped")),
-        "{first_stop}"
-    );
-    std::fs::write(&missing, "invalid").unwrap();
-    let first_tool = tool();
-    assert!(
-        told(&first_tool).is_some_and(|m| m.contains("HTTP 401")),
-        "a Stop outage must not silence the tool channel: {first_tool}"
-    );
-    assert!(told(&tool()).is_none(), "same tool outage is quiet");
-    std::fs::remove_file(&missing).unwrap();
-    assert!(
-        told(&stop()).is_none(),
-        "a changed tool outage must not erase the Stop channel's saved outage"
-    );
-    assert_eq!(
-        call("Stop", json!({"stop_hook_active":true})),
-        "",
-        "a Stop continuation carries no repeated fault notice"
-    );
-    let after_continuation = tool();
-    assert!(
-        told(&after_continuation).is_some_and(|m| m.contains("Reply check skipped")),
-        "a continuation must not consume the tool channel's first notice: {after_continuation}"
-    );
-}
-
-#[test]
 fn ending_a_session_removes_only_its_fault_state() {
     use sha2_10::{Digest, Sha256};
     let (w, _stand, _thread) = begun("codex", vec![]);

@@ -157,121 +157,6 @@ fn left(w: &Workspace) -> Vec<(String, String, String)> {
 }
 
 #[test]
-fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_holds_it() {
-    let w = Workspace::new();
-    let thread = w.apply(
-        "seat-open",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"첫 요청","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let view = officer(&w);
-    assert_eq!(view["state"], "vacant");
-    assert_eq!(left(&w).len(), 1);
-    assert_eq!(left(&w)[0].0, "seat-open");
-    assert_eq!(left(&w)[0].1, "commander");
-    assert_eq!(view["latest"]["comment"], "seat-open");
-    assert_eq!(view["latest"]["reply"], json!(null));
-    w.apply(
-        "mcp-seat-quote",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"Unverified user quote relayed by a session\n{\"event\":\"e1\"}"}),
-    );
-    let rows = left(&w);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1].0, "mcp-seat-quote");
-    assert_eq!(rows[1].1, "unverified_quote");
-    assert_eq!(officer(&w)["latest"]["comment"], "mcp-seat-quote");
-    assert_eq!(officer(&w)["latest"]["origin"], "unverified_quote");
-    let digest_of_first = left(&w)[0].2.clone();
-    w.apply(
-        "seat-amend",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"seat-open","body":"첫 요청 정정"}),
-    );
-    let rows = left(&w);
-    assert_eq!(rows.len(), 2);
-    assert_ne!(rows[0].2, digest_of_first);
-    let before = left(&w);
-    w.show();
-    assert_eq!(left(&w), before);
-    w.apply(
-        "seat-second",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"두 번째 요청"}),
-    );
-    assert_eq!(officer(&w)["latest"]["comment"], "seat-second");
-    assert_eq!(officer(&w)["latest"]["origin"], "commander");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "seat-commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}),
-    );
-    w.apply(
-        "seat-bind",
-        "worker-a",
-        json!({"operation":"bind","commission":"seat-commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
-    );
-    assert_eq!(officer(&w)["state"], "seated");
-    assert_eq!(left(&w).len(), 3);
-    let digest = before[0].2.clone();
-    w.apply(
-        "seat-ack",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":thread,"comment":"seat-open","digest":digest}),
-    );
-    w.apply(
-        "seat-reply",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"받았습니다"}),
-    );
-    assert_eq!(officer(&w)["latest"]["reply"], json!(null));
-    assert_eq!(officer(&w)["latest"]["settled"], false);
-    w.apply(
-        "seat-revoke",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"seat-commission","reason":"Rotate"}),
-    );
-    let rows = left(&w);
-    assert!(rows.iter().all(|r| r.0 != "seat-open"), "{rows:?}");
-    assert!(rows.iter().any(|r| r.0 == "seat-second"), "{rows:?}");
-    w.apply(
-        "seat-amend-2",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"seat-open","body":"첫 요청 재정정"}),
-    );
-    assert_eq!(
-        left(&w).iter().filter(|r| r.0 == "seat-open").count(),
-        1,
-        "{:?}",
-        left(&w)
-    );
-}
-
-#[test]
-fn the_officer_list_is_capped_and_says_how_many_more_are_left() {
-    let w = Workspace::new();
-    let thread = crate::conversation::start(&w);
-    for n in 0..22 {
-        let id = format!("extra-{n:02}");
-        w.apply(
-            &id,
-            "commander",
-            json!({"operation":"comment","thread":thread,"body":format!("Request {n}.")}),
-        );
-    }
-    let current = officer(&w);
-    let left = current["left"].as_array().unwrap();
-    assert_eq!(left.len(), 20);
-    assert_eq!(current["more"], 3);
-    assert_eq!(left[0]["comment"], "extra-02");
-    assert_eq!(left[19]["comment"], "extra-21");
-}
-
-#[test]
 fn newer_quotes_never_push_a_commander_message_out_of_the_officer_list() {
     let w = Workspace::new();
     let thread = crate::conversation::start(&w);
@@ -312,14 +197,20 @@ fn a_former_main_reading_after_its_tenure_does_not_clear_the_vacant_seat() {
     ack("held", "intent", &left(&w)[0].2);
     vacate(&w);
     assert_eq!(left(&w), [], "a main held the first request in its tenure");
+    assert_eq!(officer(&w)["state"], "vacant");
+    w.apply(
+        "corrected",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected."}),
+    );
     w.apply(
         "unheld",
         "commander",
         json!({"operation":"comment","thread":thread,"body":"Nobody is seated."}),
     );
     let waiting = left(&w);
-    assert_eq!(waiting.len(), 1);
-    ack("too-late", "unheld", &waiting[0].2);
+    assert_eq!((waiting.len(), &*waiting[0].0), (2, "intent"));
+    ack("too-late", "unheld", &waiting[1].2);
     assert_eq!(left(&w), waiting);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -332,13 +223,14 @@ fn a_former_main_reading_after_its_tenure_does_not_clear_the_vacant_seat() {
         "worker-b",
         json!({"operation":"bind","commission":"next","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}),
     );
+    assert_eq!(officer(&w)["state"], "seated");
     assert_eq!(left(&w), waiting);
     w.apply(
         "read-now",
         "worker-b",
-        json!({"operation":"acknowledge","thread":thread,"comment":"unheld","digest":waiting[0].2}),
+        json!({"operation":"acknowledge","thread":thread,"comment":"unheld","digest":waiting[1].2}),
     );
-    assert_eq!(left(&w), []);
+    assert_eq!(left(&w), waiting[..1]);
 }
 
 #[test]

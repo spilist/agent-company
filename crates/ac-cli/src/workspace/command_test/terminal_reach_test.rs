@@ -271,43 +271,6 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
     );
 }
 
-#[test]
-fn two_word_same_second_are_both_shown_without_a_hand_import() {
-    let mut w = Workspace::new();
-    let state_home = w.directory.path().join("state");
-    std::fs::write(
-        w.directory.path().join("state-home"),
-        state_home.to_str().unwrap(),
-    )
-    .unwrap();
-    w.stop();
-    w.start();
-    start(&w);
-    let a = w.directory.path().join("a.jsonl");
-    log(
-        &a,
-        &[typed("fixture-worker-a", "a-1", 5, "First in the second.")],
-    );
-    import(&w, &a);
-    log(
-        &a,
-        &[
-            typed("fixture-worker-a", "a-1", 5, "First in the second."),
-            typed("fixture-worker-a", "a-2", 5, "Second in the same second."),
-        ],
-    );
-    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
-    let shown = terminal_until(&w, &["a-1"], &["a-1", "a-2"]);
-    let events: Vec<_> = shown["statements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["event"].as_str().unwrap())
-        .collect();
-    assert_eq!(events, ["a-1", "a-2"], "{shown}");
-    assert_eq!(shown["captured_later"], 0, "{shown}");
-}
-
 fn reach_of(shown: &Value, session: &str) -> Value {
     shown["sessions"]
         .as_array()

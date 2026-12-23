@@ -143,37 +143,6 @@ pub(super) fn rotate_main(w: &Workspace, during_vacancy: impl FnOnce()) {
 }
 
 #[test]
-fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
-    let (w, stand, thread, sortie) = taken_by_b();
-    // Old main pane absent: report pends.
-    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    w.apply(
-        "report-b",
-        "worker-b",
-        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Pending through vacancy.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
-    );
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 1, "no typing while main absent");
-    assert_eq!(
-        without_messages(w.show()["delivery"]["pending"].clone()),
-        json!([{"count":1,"session":"worker-c","thread":thread}]),
-        "pending survives vacancy"
-    );
-    // Rotate main: pending goes to new main once.
-    rotate_main(&w, || {});
-    stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
-    let typed = receive(&w, &stand, 1, "fixture-e");
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains("Pending through vacancy."),
-        "pending notice reaches next main once"
-    );
-    delivered(&w, &stand, &[("worker-b", "request"), ("worker-e", "report-b")]);
-}
-
-#[test]
 fn a_report_notice_amend_does_not_retype() {
     let (w, stand, thread, sortie) = taken_by_b();
     w.apply(
@@ -244,66 +213,6 @@ fn a_wait_does_not_push_to_commander_and_notice_is_not_counted_as_answer() {
         !w.show()["owed_replies"].as_array().unwrap().is_empty(),
         "owed remains after wait"
     );
-}
-
-#[test]
-fn a_main_instruction_survives_a_relief() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    receive(&w, &stand, 0, "fixture-b");
-    // Main writes while worker absent (only main present)
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    w.apply(
-        "main-instr",
-        "worker-c",
-        json!({"operation":"comment","thread":thread,"body":"Waiting task: MAIN INSTRUCTION written before the relief."}),
-    );
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 1, "no typing while worker absent");
-    assert_eq!(
-        without_messages(w.show()["delivery"]["pending"].clone()),
-        json!([{"count":1,"session":"worker-b","thread":thread}]),
-        "pending before relief"
-    );
-    // Relief
-    w.apply(
-        "register-e",
-        "commander",
-        json!({"operation":"register","session":"worker-e","engine":"codex","provider_session":"fixture-e","label":"worker-e"}),
-    );
-    key(&w, "worker-e");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "revoke-main-duty",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"main-duty","reason":"Relieved"}),
-    );
-    w.apply(
-        "commission-e",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-e"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"New main"}),
-    );
-    w.apply(
-        "bind-e",
-        "worker-e",
-        json!({"operation":"bind","commission":"commission-e","generation":0,"session":"worker-e","reason":"New main active","evidence":[{"reference":"fixture","observation":"Registered"}]}),
-    );
-    assert_eq!(
-        without_messages(w.show()["delivery"]["pending"].clone()),
-        json!([{"count":1,"session":"worker-b","thread":thread}]),
-        "pending survives relief"
-    );
-    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    let second = receive(&w, &stand, 1, "fixture-b");
-    assert!(
-        second["text"]
-            .as_str()
-            .unwrap()
-            .contains("> Waiting task: MAIN INSTRUCTION written before the relief."),
-        "instruction still types after relief"
-    );
-    delivered(&w, &stand, &[("worker-b", "request"), ("worker-b", "main-instr")]);
-    assert!(w.show()["comments"].as_array().unwrap().iter().any(|c| c["id"] == "main-instr"));
 }
 
 #[test]

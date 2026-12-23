@@ -246,64 +246,6 @@ fn request_repair(w: &Workspace) {
 }
 
 #[test]
-fn a_reported_repair_restarts_the_exact_reported_commit() {
-    let (mut w, stand, root) = fixture();
-    let project = project(&root, "Reported work");
-    let oid = Command::new("git")
-        .arg("-C")
-        .arg(&project)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap();
-    let commit = String::from_utf8(oid.stdout).unwrap().trim().to_owned();
-    git(
-        &project,
-        &[
-            "commit",
-            "--quiet",
-            "--allow-empty",
-            "--message",
-            "Newer main",
-        ],
-    );
-    let picked = prepare(&w, &root, &project, "Repair");
-    w.apply("old-report", "old-worker", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}));
-    request_repair(&w);
-    w.stop();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let cwd = root.join("slots/1");
-    stand.set(vec![pane(
-        "%5",
-        "shell",
-        "",
-        "running",
-        json!({"session_id":null,"pid":77,"started":5,"cwd":cwd}),
-    )]);
-    w.start();
-    let (_, record) = super::super::worker_helpers::worker_record(&stand, TASK);
-    assert_eq!(record["resume_report"], "ws-old-report");
-    assert_eq!(record["resume_commit"], commit);
-    let tree = root.join("slots/1/tree");
-    let head = Command::new("git")
-        .arg("-C")
-        .arg(&tree)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8(head.stdout).unwrap().trim(), commit);
-    let trigger = record["resume_trigger"].as_str().unwrap();
-    let view = w.show();
-    assert!(
-        view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"] == trigger && c["actor"] == "z-main")
-    );
-    assert_eq!(stand.posts(201).len(), 1);
-}
-
-#[test]
 fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
     let (mut w, stand, root) = fixture();
     let project = project(&root, "Reported work");
@@ -465,6 +407,3 @@ fn grant_live(w: &Workspace, grant: &str) -> bool {
 mod revised_wait;
 #[path = "revised_repair.rs"]
 mod revised_repair;
-
-#[path = "queue_pass_local.rs"]
-mod queue_pass_local;

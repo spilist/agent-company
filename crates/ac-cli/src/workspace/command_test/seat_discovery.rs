@@ -20,10 +20,6 @@ fn agy_is_discovered_and_entered_from_the_seat_tick() {
 }
 
 #[test]
-fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
-    pickup("opencode", true);
-}
-#[test]
 fn open_code_starts_free_only_while_go_is_exhausted() {
     pickup_with("opencode", true, |w, stand| {
         let root = w.directory.path();

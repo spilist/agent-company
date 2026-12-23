@@ -1,6 +1,6 @@
 use super::*;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
+use std::{os::unix::fs::PermissionsExt, process::Command};
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -93,9 +93,9 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         let cli = bin.join("claude");
         crate::fixture::executable::script(&cli, crate::delivery::worker::AGENT);
         let (endpoint, reads) = recorded(&w.endpoint, whole);
-        if whole {
-            let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["worker", "cron"])
+        let wake = || {
+            let mut wake = Command::new(env!("CARGO_BIN_EXE_ac"));
+            wake.args(["worker", "cron"])
                 .arg(root.join("wake-state"))
                 .arg(&endpoint)
                 .arg(w.credential("worker-a"))
@@ -103,25 +103,18 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
                 .arg("claude")
                 .env("AC_SLOTS", root.join("slots"))
                 .env("AC_SLOT_COUNT", "1")
-                .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-                .output()
-                .unwrap();
+                .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+            wake
+        };
+        if whole {
+            let output = wake().output().unwrap();
             let result: Value = serde_json::from_slice(&output.stdout).unwrap();
             assert_eq!(result["act"], "unreadable", "{result}");
             assert!(!root.join("slots/1/tree").exists());
             assert!(!reads.lock().unwrap().is_empty());
             continue;
         }
-        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "cron"])
-            .arg(root.join("wake-state"))
-            .arg(&endpoint)
-            .arg(w.credential("worker-a"))
-            .arg(&repo)
-            .arg("claude")
-            .env("AC_SLOTS", root.join("slots"))
-            .env("AC_SLOT_COUNT", "1")
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        let output = wake()
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -150,6 +143,19 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         assert!(prompt.contains(&takeable), "{prompt}");
         assert_ne!(thread(&w, &finished)["session"], "worker-a");
         assert!(!reads.lock().unwrap().is_empty());
+        let full: Value = serde_json::from_slice(&wake().output().unwrap().stdout).unwrap();
+        assert_eq!(full["act"], "no_slot", "{full}");
+        assert_eq!(full["held"][0]["token"], "1.1", "{full}");
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o644)).unwrap();
+        let failed = wake().env("AC_SLOT_COUNT", "2").output().unwrap();
+        let failed: Value = serde_json::from_slice(&failed.stdout).unwrap();
+        assert_eq!(failed["ended"]["exit"], 127, "{failed}");
+        assert_eq!(failed["released"], true, "{failed}");
+        assert_eq!(failed["held"][0]["token"], "1.1", "{failed}");
+        let reason = failed["held"][0]["reason"].as_str().unwrap();
+        assert!(reason.contains("seen") && tree.join("seen").exists());
+        let log = fs::read_to_string(failed["log"].as_str().unwrap()).unwrap();
+        assert!(log.contains("Permission denied"), "{log}");
     }
 }
 

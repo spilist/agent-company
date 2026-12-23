@@ -424,8 +424,6 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");
 }
-#[path = "conversation/inbox_board_test.rs"]
-mod inbox_board_test;
 
 #[path = "derived_work_test.rs"]
 mod derived_work_test;

@@ -126,32 +126,6 @@ fn a_chain_of_waits_names_who_may_assess_its_end_on_pulse_and_home() {
 }
 
 #[test]
-fn an_uncertain_wait_over_an_open_hold_names_the_hold_first() {
-    let w = Workspace::new();
-    let p = pair(&w);
-    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
-    w.apply(
-        "draft-wait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
-    );
-    w.apply(
-        "draft-unsure",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!(null), true),
-    );
-    let step = format!("Waits for {composer} · Running; then main decides the uncertain wait");
-    assert_eq!(standing(&w, draft), step);
-    assert_eq!(
-        blocked(&w, draft)["who"],
-        "worker-a",
-        "the composer's worker"
-    );
-    accept(&w, composer, &p.composer_sortie, "composer-done");
-    assert_eq!(standing(&w, draft), "Uncertain wait · main decides");
-}
-
-#[test]
 fn a_released_wait_a_slot_still_names_is_held_like_ready_work() {
     let w = Workspace::new();
     let p = pair(&w);

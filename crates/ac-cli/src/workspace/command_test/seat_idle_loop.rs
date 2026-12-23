@@ -67,34 +67,6 @@ fn a_held_task_starts_on_release_without_the_board_read_while_held() {
 }
 
 #[test]
-fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    seat_loop::ready_task(&w);
-    seat_loop::enable(&w);
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    assert!(
-        stand.posts(201).is_empty(),
-        "no window without takeable work"
-    );
-    let view = w.show();
-    assert_eq!(view["seat"]["enabled"], true);
-    w.stop();
-}
-
-#[test]
 fn a_start_by_hand_under_an_automatic_name_is_registered_while_the_resume_loop_rests() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();

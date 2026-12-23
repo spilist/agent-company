@@ -1,38 +1,6 @@
 use super::*;
 
 #[test]
-fn work_sources_reconstruct_exact_fenced_text_not_later_input() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("first-amend", "commander", json!({"operation":"amend","thread":main,"comment":"intent","body":"The icon should toggle like a dashboard."}));
-    let (_, task) = create_work(&w, &main);
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    w.apply(
-        "later-amend",
-        "commander",
-        json!({"operation":"amend","thread":main,"comment":"intent","body":"Later correction."}),
-    );
-    w.apply(
-        "later-post",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Later additional input."}),
-    );
-    let view = w.show();
-    let source = view["work_sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|source| source["task"] == task)
-        .unwrap();
-    assert_eq!(source["state"], "verified");
-    assert_eq!(source["messages"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        source["messages"][0]["content"][0]["text"],
-        "The icon should toggle like a dashboard."
-    );
-}
-
-#[test]
 fn the_same_image_retains_each_attaching_release_in_the_message_and_work_source() {
     let w = Workspace::new();
     let thread = start(&w);

@@ -11,6 +11,12 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     let (mission, task) = create_work(&w, &main);
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     assert_eq!(decisions(&w), json!([]));
+    let mut routed = work(&w, &main, &mission);
+    routed["session"] = json!("worker-b");
+    let routed = w.apply("routed", "worker-a", routed)["result"]["object"].clone();
+    let asked = question(&w, routed.as_str().unwrap(), "worker-b");
+    w.apply("asked", "worker-a", asked);
+    assert_eq!(inbox(&w, "worker-a")["goals"][0]["untouched"], false);
     w.apply("first", "worker-a", question(&w, &task, "commander"));
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
     let second = w.apply("second", "worker-a", question(&w, &main, "commander"))["result"].clone();
@@ -190,54 +196,6 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
     let list = w.show()["boards"]["list"].clone();
     assert_eq!(list[3]["readings"], json!(["deployment"]));
     assert_eq!(list[1]["readings"], json!([]));
-}
-
-#[test]
-fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    let assign = |key: &str, session: &str| {
-        let now = thread(&w, &task);
-        w.apply(key, "worker-a", json!({"operation":"assign","thread":task,"generation":now["generation"],"expected":now["basis"]["task"]["expected"],"session":session,"reason":"Fixture route"}));
-    };
-    let answered = |key: &str, body: &str| {
-        let mut ask = question(&w, &task, "commander");
-        ask["body"] = json!(body);
-        w.apply(key, "worker-a", ask)["result"]["response_basis"].clone()
-    };
-    let owed = |session: &str| {
-        w.show()["delivery"]["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["thread"] == task && p["session"] == session)
-            .map_or(0, |p| p["count"].as_u64().unwrap())
-    };
-    assign("delegate", "worker-b");
-    let basis = answered("asks", "Which boundary?");
-    w.apply("answer", "commander", answer(&task, "asks", &basis));
-    assert_eq!(owed("worker-a"), 1);
-    let worker = owed("worker-b");
-    assert!(worker > 0);
-    let digest = found(&w.show(), "comments", "id", "answer")["source"]["snapshot"].clone();
-    w.apply(
-        "main-read",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":task,"comment":"answer","digest":digest}),
-    );
-    assert_eq!((owed("worker-a"), owed("worker-b")), (0, worker));
-
-    assign("keep-route", "worker-a");
-    let basis = answered("before-handoff", "Proceed?");
-    w.apply("bind-successor", "worker-b", binding(1, "worker-b"));
-    let before = owed("worker-b");
-    w.apply(
-        "after-handoff",
-        "commander",
-        answer(&task, "before-handoff", &basis),
-    );
-    assert_eq!(owed("worker-b"), before + 1);
 }
 
 fn work_with_worker_grant(w: &Workspace) -> String {

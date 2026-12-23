@@ -301,6 +301,8 @@ fn workspace_delivery_without_a_commit_asks_for_no_verification() {
         r.as_object_mut().unwrap().remove("commit");
         r["gate"] = json!({"status":"not_run","observation":"workspace delivery"});
         let h = handoff(c.submit(r));
+        let gate = &c.w.show()["journal"]["tasks"][0]["reports"][0]["gate"];
+        assert_eq!(gate["observation"], "workspace delivery");
         if declared {
             assert_eq!(h, json!({"status":"outside_queue","reason":DECLARED}));
         } else {
@@ -317,22 +319,6 @@ fn workspace_delivery_without_a_commit_asks_for_no_verification() {
         assert!(!note.contains("Main must return the task"), "{note}");
         assert!(!note.contains("verify the commit"), "{note}");
         assert!(!note.contains("Main must read the external review"));
-    }
-}
-#[test]
-fn each_queue_row_mistake_is_refused_with_its_own_reason() {
-    for (rows, problem) in [
-        (&[][..], "neither ac:queue nor ac:outside-queue"),
-        (
-            &["routine, verified"][..],
-            "not exactly decision or routine",
-        ),
-        (&["routine", "routine"][..], "more than one ac:queue row"),
-    ] {
-        let c = open(true, false);
-        let err = c.refused(&c.submit(c.report(rows)));
-        assert!(err.contains(problem), "{rows:?}: {err}");
-        assert!(err.contains("resend with the same key"), "{err}");
     }
 }
 #[test]
@@ -369,40 +355,6 @@ fn unpassed_report_with_a_declared_hold_keeps_the_declaration_and_names_the_next
     assert!(!h["reason"].as_str().unwrap().contains("row"));
 }
 #[test]
-fn ownership_and_basis_refusals_come_before_the_handoff_check() {
-    let c = open(true, false);
-    let mut stale = c.report(&[]);
-    stale["expected"]["revision"] = json!(22);
-    let other = c.submit_as("worker-b", c.report(&[]));
-    for out in [c.submit(stale), other] {
-        let err = c.refused(&out);
-        assert!(!err.contains("Report not sent"), "{err}");
-    }
-    assert!(c.submit(c.outside()).status.success());
-}
-#[test]
-fn replay_after_a_lost_response_returns_the_stored_receipt() {
-    let mut c = open(true, false);
-    let first = success(c.submit(c.report(&["routine"])));
-    queue(&mut c.w, false);
-    assert_eq!(first, success(c.submit(c.report(&["routine"]))));
-    c.delivered(&["routine"]);
-}
-#[test]
-fn verify_and_commit_shape_errors_are_not_handoff_requests() {
-    for shape in ["blank-observation", "abbreviated-commit"] {
-        let c = open(true, false);
-        let mut r = c.report(&[]);
-        if shape == "blank-observation" {
-            r["gate"]["observation"] = json!("  ");
-        } else {
-            r["commit"] = json!("1234567");
-        }
-        let err = c.refused(&c.submit(r));
-        assert!(!err.contains("ac:outside-queue"), "{shape}: {err}");
-    }
-}
-#[test]
 fn old_delivery_can_be_returned_and_resubmitted_without_editing_the_old_report() {
     let c = open(true, false);
     let first = c.w.apply("report", "worker-a", c.outside());
@@ -430,4 +382,26 @@ fn old_delivery_can_be_returned_and_resubmitted_without_editing_the_old_report()
     assert_eq!(reports[0]["commit"], reports[1]["commit"]);
     assert_eq!(first["result"]["handoff"]["status"], "outside_queue");
     assert_eq!(second["result"]["handoff"]["status"], "handoff_recorded");
+}
+#[test]
+fn ownership_and_basis_refusals_come_before_the_handoff_check() {
+    let c = open(true, false);
+    let mut stale = c.report(&[]);
+    stale["expected"]["revision"] = json!(22);
+    let other = c.submit_as("worker-b", c.report(&[]));
+    let mut short = c.report(&[]);
+    short["commit"] = json!("1234567");
+    for out in [c.submit(stale), other, c.submit(short)] {
+        let err = c.refused(&out);
+        assert!(!err.contains("Report not sent"), "{err}");
+    }
+    assert!(c.submit(c.outside()).status.success());
+}
+#[test]
+fn replay_after_a_lost_response_returns_the_stored_receipt() {
+    let mut c = open(true, false);
+    let first = success(c.submit(c.report(&["routine"])));
+    queue(&mut c.w, false);
+    assert_eq!(first, success(c.submit(c.report(&["routine"]))));
+    c.delivered(&["routine"]);
 }

@@ -14,12 +14,6 @@ fn a_repair_still_owed_or_claimed_after_the_reject_keeps_its_slot() {
 }
 
 #[test]
-fn a_committed_repair_assignment_keeps_its_slot() {
-    rejected_repair(Repair::Returned);
-    rejected_repair(Repair::AssignedThenRevised);
-}
-
-#[test]
 fn a_repair_with_changes_another_session_or_a_commit_on_no_branch_keeps_its_slot() {
     rejected_repair(Repair::Guarded);
     rejected_repair(Repair::Unreferenced);
@@ -32,8 +26,6 @@ enum Repair {
     Revised,
     Reported,
     Claimed,
-    Returned,
-    AssignedThenRevised,
     Guarded,
     Unreferenced,
 }
@@ -45,7 +37,6 @@ fn out(root: &Path, args: &[&str]) -> String {
 }
 
 fn rejected_repair(case: Repair) {
-    use crate::delegation::administration::administer;
     use std::fs;
     let (mut w, stand, root) = fixture();
     let project = project(&root, "Reported work");
@@ -89,7 +80,6 @@ fn rejected_repair(case: Repair) {
     stand.set(vec![shell.clone()]);
     w.start();
     let (_, record) = super::super::super::worker_helpers::worker_record(&stand, TASK);
-    let trigger = record["resume_trigger"].as_str().unwrap().to_owned();
     assert_eq!(record["resume_report"], "ws-old-report");
     let entry = super::super::super::worker_helpers::worker_entry(&stand);
     let name = entry["text"].as_str().unwrap().split_whitespace().last().unwrap().to_owned();
@@ -132,31 +122,6 @@ fn rejected_repair(case: Repair) {
         assert!(run().status.success());
         assert!(w.credential(name).exists());
         assert_eq!(w.show()["threads"][0]["session"], name);
-        assert!(!closed());
-        return;
-    }
-    if matches!(case, Repair::Returned | Repair::AssignedThenRevised) {
-        // Commit the repair's own launch requests without delivering their replies to pass.
-        let proof = [STARTER, STARTER];
-        let source = w.show()["comments"][0]["source"].clone();
-        let reason = "Started as a worker for this task";
-        assert!(administer(&w,&format!("{name}-register"),proof,json!({"operation":"register","session":name,"engine":"codex","provider_session":"native","label":name})).status.success());
-        assert!(administer(&w,&grant,proof,json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":source,"reason":reason})).status.success());
-        w.apply(&format!("{name}-assign"),STARTER,json!({"operation":"assign","session":name,"thread":TASK,"generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"reason":reason,"resume_report":"ws-old-report","resume_trigger":trigger}));
-        if matches!(case, Repair::AssignedThenRevised) {
-            assert!(run().status.success());
-            fs::remove_file(w.credential(name)).unwrap();
-            w.apply("later",STARTER,json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Later","requirements":"Changed after assignment","consumer":"commander","reason":"New request"}));
-            assert_eq!(w.show()["threads"][0]["session"], name);
-        } else {
-            w.apply("moved", STARTER, json!({"operation":"return_thread","thread":TASK,"generation":w.show()["threads"][0]["generation"],"session":name}));
-        }
-        // Ready at a later revision of the same generation, as after main's revise, but assigned.
-        assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
-        assert!(!run().status.success());
-        assert!(!run().status.success());
-        assert!(!w.credential(name).exists());
-        assert!(grant_live(&w, &grant));
         assert!(!closed());
         return;
     }

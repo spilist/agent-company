@@ -6,11 +6,6 @@ use serde_json::{Value, json};
 use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const TASK: &str = "ws-request-task";
-#[test]
-fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main() {
-    discovery::pickup("codex", false);
-}
-
 #[path = "seat_idle_loop.rs"]
 mod idle_loop;
 

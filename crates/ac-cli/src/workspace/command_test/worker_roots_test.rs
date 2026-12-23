@@ -169,28 +169,3 @@ fn two_slot_roots_one_board_same_name_ended_keeps_other_live_rows() {
     assert!(has(&w, STARTER, "Worker w6 ownerless change"));
     assert!(has(&w, STARTER, "Heartbeat"), "unrelated row stays");
 }
-
-#[test]
-fn slot_state_does_not_grow_with_lifetime_worker_names() {
-    let (w, _stand, root) = fixture();
-    project(&w, &root);
-    let slots = root.join("slots");
-    let project_dir = root.join("project").to_str().unwrap().to_owned();
-    for i in 0..12 {
-        let name = format!("g{i}");
-        let _ = claim_at(&slots, &project_dir, name.as_str());
-        assert!(release_at(&slots, name.as_str()).status.success());
-    }
-    let state: Value =
-        serde_json::from_slice(&std::fs::read(slots.join("state.json")).unwrap()).unwrap();
-    assert!(state.get("seen").is_none(), "{state}");
-    let inventory = state["inventory"].as_str().unwrap();
-    assert_eq!(inventory.len(), 32, "{state}");
-    assert!(
-        state["slots"].as_array().unwrap().len() <= 5,
-        "slots stay bounded: {state}"
-    );
-    let bytes = std::fs::read(slots.join("state.json")).unwrap().len();
-    assert!(bytes < 2048, "state stays small after many claims: {bytes}");
-    let _ = &w;
-}

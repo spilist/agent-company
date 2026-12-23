@@ -58,47 +58,6 @@ fn a_contended_release_without_a_limit_row_keeps_the_key_until_retry() {
 }
 
 #[test]
-fn a_model_check_refusal_does_not_blame_go_credit_when_go_is_positive() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    seat_loop::project(&root);
-    let stand = Overlord::start(&w, vec![]);
-    discovery::install(&root, &stand, "opencode");
-    record_free_limit_today(&root);
-    stand.quotas(quota(ACCOUNT, "go", now_ms(), 70.0, None));
-    let path = root.join("bin/opencode");
-    crate::fixture::executable::script(
-        &path,
-        concat!(
-            "#!", "/bin/sh\n",
-            "if [ \"$1\" = \"models\" ]; then printf '%s\\n' opencode/custom-free; exit 0; fi\n",
-            "while [ ! -e \"$HOME/stop-opencode\" ]; do sleep 0.05; done\n",
-            "exit 0\n",
-        ),
-    );
-    w.start();
-    seat_loop::ready_task(&w);
-    let store = w.store.to_str().unwrap().to_owned();
-    let key = w.credential(STARTER).to_str().unwrap().to_owned();
-    let out = worker(
-        &w,
-        "",
-        &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
-    )
-    .env("HOME", &root)
-    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
-    .output()
-    .unwrap();
-    assert!(!out.status.success());
-    let error = String::from_utf8_lossy(&out.stderr);
-    assert!(error.contains("model check"), "{error}");
-    assert!(!error.contains("today's recorded free-limit"), "{error}");
-    assert!(!error.contains("Go credit is unavailable"), "{error}");
-    assert!(stand.posts(201).is_empty());
-}
-
-#[test]
 fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();

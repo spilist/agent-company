@@ -310,6 +310,11 @@ fn rejected_verdict_reaches_next_taker_in_result_and_thread() {
             .count(),
         1
     );
+    w.apply("change","commander",json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Changed","requirements":"Changed","consumer":"commander","reason":"New text"}));
+    assert_eq!(w.show()["goals"][0]["work"][0]["title"], "Changed");
+    w.apply("stop","commander",json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Stop work"}));
+    let comments = w.show()["comments"].to_string();
+    assert!(!comments.contains("ws-stop-verdict"));
 }
 
 #[test]
@@ -397,47 +402,6 @@ fn report_omitted_gate_is_not_run_and_blank_is_refused_with_shape() {
             .as_str()
             .unwrap()
             .contains("gate result not supplied; execution unknown")
-    );
-}
-
-#[test]
-fn cancel_and_assign_alone_deliver_no_verdict() {
-    let w = Workspace::new();
-    w.open();
-    let first = w.apply(
-        "c-first-take",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("c-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
-    w.apply("c-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-c-first-report","verdict":"reject","summary":"Needs no verdict after cancel.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
-    w.apply("c-cancel", "commander", json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Stop work"}));
-    assert!(
-        w.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
-    );
-    let w2 = Workspace::new();
-    w2.open();
-    let p1 = w2.apply(
-        "a-first-take",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w2.basis()}),
-    );
-    let s1 = p1["result"]["key"].as_str().unwrap().to_owned();
-    w2.apply("a-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w2.basis(),"sortie":s1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
-    w2.apply("a-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w2.basis(),"report":"ws-a-first-report","verdict":"reject","summary":"Needs no verdict before take.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
-    let g = w2.show()["threads"][0]["generation"].as_u64().unwrap();
-    w2.apply("a-assign", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g,"expected":w2.basis(),"session":"worker-b","reason":"Assign only"}));
-    assert!(
-        w2.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
     );
 }
 

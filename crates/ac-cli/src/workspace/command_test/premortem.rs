@@ -303,6 +303,10 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
     assert_eq!(again["checks"]["ws-begin"]["notice"], *notice);
     let pending_before_report = main_pending(&w);
     assert!(pending_before_report > 0);
+    w.apply("ask-again", "worker-a", question(&w, task, "commander"));
+    assert_eq!(main_pending(&w) + 1, pending_before_report);
+    w.apply("go-on","commander",json!({"operation":"answer","thread":task,"question":"ask-again","basis":thread(&w,task)["basis"],"body":"Installation"}));
+    assert_eq!(main_pending(&w), pending_before_report);
     assert_eq!(
         w.show()["comments"]
             .as_array()
@@ -313,6 +317,7 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
         1
     );
     w.read_message("worker-a", "release", "Installation");
+    w.read_message("worker-a", "go-on", "Installation");
     w.apply("progress","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":"ws-begin","summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}],"commit":"0123456789abcdef0123456789abcdef01234567"}));
     assert_eq!(main_pending(&w) + 1, pending_before_report);
     let progressed = sample(&mut w, 6);
@@ -420,68 +425,4 @@ fn premortem_running_notice_is_retired_by_a_real_worker_wait() {
         "premortem-ws-begin-again"
     );
     assert!(recurrence["checks"]["ws-begin"].is_null());
-}
-
-#[test]
-fn premortem_progress_check_reaches_main_once() {
-    let (mut w, db, _, _) = unclaimed();
-    w.apply(
-        "begin",
-        "worker-a",
-        json!({"operation":"take","task":"ws-work","expected":w.basis_for("ws-work")}),
-    );
-    sample(&mut w, 1);
-    age_sample(&db, 1);
-    let result = sample(&mut w, 2);
-    let notice = result["checks"]["ws-begin"]["notice"].as_str().unwrap();
-    let pending = main_pending(&w);
-    w.apply("clarify", "worker-a", question(&w, "ws-work", "commander"));
-    assert_eq!(main_pending(&w) + 1, pending);
-    w.apply("release", "commander", json!({"operation":"answer","thread":"ws-work","question":"clarify","basis":thread(&w,"ws-work")["basis"],"body":"Installation"}));
-    assert_eq!(main_pending(&w), pending);
-    let stand = Overlord::start(
-        &w,
-        vec![pane("%1", "codex", "fixture-worker-a", "idle", json!({}))],
-    );
-    w.stop();
-    w.start();
-    until("main sees the progress notice", || {
-        let posts = stand.posts(200);
-        let target = posts.iter().find(|post| {
-            post["text"].as_str().is_some_and(|text| {
-                text.contains("sortie ws-begin") && text.contains("owned by worker-a")
-            })
-        })?;
-        let id = target["id"].as_str()?;
-        stand.set(vec![pane(
-            "%1",
-            "codex",
-            "fixture-worker-a",
-            "idle",
-            json!({"latest_request":format!("Agent Company delivery {id}")}),
-        )]);
-        w.show()["delivery"]["attempts"]
-            .as_array()?
-            .iter()
-            .any(|a| {
-                a["id"] == id
-                    && a["seen_at"].is_string()
-                    && a["messages"]
-                        .as_array()
-                        .is_some_and(|m| m.iter().any(|m| m["id"] == notice))
-            })
-            .then_some(())
-    });
-    let again = sample(&mut w, 3);
-    assert_eq!(again["checks"]["ws-begin"]["notice"], notice);
-    assert_eq!(
-        stand
-            .posts(200)
-            .iter()
-            .filter(|p| p["text"]
-                .as_str()
-                .is_some_and(|s| s.contains("sortie ws-begin")))
-            .count(),
-        1
-    );
 }

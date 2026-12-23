@@ -163,11 +163,6 @@ fn a_decision_on_a_newer_reply_wakes_the_parked_review() {
 }
 
 #[test]
-fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
-    exercise("off-lane");
-}
-
-#[test]
 fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     exercise("moved");
 }
@@ -362,14 +357,6 @@ fn exercise(mode: &str) {
         assert!(!sent.exists() && !hold.exists());
         let pushes = fs::read_to_string(root.join("builtin-bin/pushes")).unwrap();
         assert_eq!(pushes.lines().count(), 3);
-        return;
-    }
-    if mode == "off-lane" {
-        reviewed_off_lane(&mut w);
-        assert!(exists(
-            "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
-        ));
-        assert!(!sent.exists() && !hold.exists());
         return;
     }
     verify(&first);

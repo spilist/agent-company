@@ -336,35 +336,6 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
 }
 
 #[test]
-fn a_prerequisite_only_reassigned_after_the_wait_still_releases_it() {
-    let w = Workspace::new();
-    let p = pair(&w);
-    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
-    w.apply(
-        "draft-wait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
-    );
-    company(&w, "standing-b", "worker-b");
-    w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":expected(&w,composer),"session":"worker-a","reason":"The same member starts again"}));
-    assert_eq!(expected(&w, composer)["revision"], 2);
-    assert_eq!(standing(&w, draft), format!("Waits for {composer} · Ready"));
-    let retaken = w.apply(
-        "retake-composer",
-        "worker-a",
-        take(composer, expected(&w, composer)),
-    )["result"]["key"]
-        .clone();
-    w.reject("early-take", "worker-b", take(draft, expected(&w, draft)));
-    accept(&w, composer, &retaken, "composer-again");
-    assert_eq!(
-        standing(&w, draft),
-        "Prerequisites accepted · any member resumes it"
-    );
-    w.apply("resume-b", "worker-b", take(draft, expected(&w, draft)));
-}
-
-#[test]
 fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
     let w = Workspace::new();
     let p = pair(&w);

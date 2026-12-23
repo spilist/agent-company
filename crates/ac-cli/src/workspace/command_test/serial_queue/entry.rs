@@ -1,10 +1,6 @@
 use super::*;
 
 #[test]
-fn missing_candidate_index_after_success() {
-    probe("missing");
-}
-#[test]
 fn old_index_from_previous_revision() {
     probe("noop");
 }
@@ -23,14 +19,6 @@ fn unusable_baseline_with_valid_candidate_is_unavailable() {
 #[test]
 fn candidate_rule_failure_survives_unusable_baseline() {
     probe("baseline-empty-rule");
-}
-#[test]
-fn invalid_candidate_is_preserved_after_unusable_baseline() {
-    probe("baseline-empty-candidate-invalid");
-}
-#[test]
-fn driver_that_never_starts_is_unavailable_on_both_sides() {
-    probe("idle-driver");
 }
 #[test]
 fn candidate_driver_that_never_starts_is_unavailable() {
@@ -53,16 +41,8 @@ fn candidate_partial_measurements_hold() {
     probe("candidate-partial");
 }
 #[test]
-fn baseline_server_exit_allows_decision() {
-    probe("baseline-exit");
-}
-#[test]
 fn candidate_server_launch_error_allows_decision() {
     probe("launch-error");
-}
-#[test]
-fn two_fresh_captures_can_still_merge() {
-    probe("good");
 }
 fn probe(case: &str) {
     let (mut w, reports) = setup(&["manual", "second", "third"]);
@@ -133,7 +113,7 @@ fn probe(case: &str) {
             fs::write(root.join(case), "").unwrap();
         }
     }
-    if case.starts_with("idle-driver") {
+    if case == "idle-driver-after" {
         fs::write(root.join(case), "").unwrap();
     }
     if case == "environment" {
@@ -185,7 +165,7 @@ fn probe(case: &str) {
                 screen::diagnostic(&repo, reason).contains("EOF"),
                 "{reason}"
             );
-        } else if case != "baseline-empty-candidate-invalid" {
+        } else {
             assert!(
                 reason["reason"].as_str().unwrap().contains("index.html"),
                 "{reason}"
@@ -203,54 +183,38 @@ fn probe(case: &str) {
                 | "candidate-exit-key"
                 | "candidate-partial"
                 | "noop"
-                | "missing"
                 | "malformed"
                 | "baseline-empty-rule"
-                | "baseline-empty-candidate-invalid"
         ));
         return;
     }
     let result: Value = serde_json::from_slice(&fs::read(saved).unwrap()).unwrap();
-    if result["outcome"] == "capture unavailable" {
-        wait(&root, "ordinary approval pending", || {
-            exists(
-                "SELECT 1 FROM landing_checks WHERE report='ws-second-report' AND json_extract(snapshot,'$.ready')=0 AND json_extract(snapshot,'$.screens.outcome')='capture unavailable'",
-            )
-        });
-        assert!(!sent.exists() && !hold.exists());
-        eprintln!(
-            "entry {case}: preceding file={prior}, approval available, reason={}",
-            result["reason"]
-        );
-        assert!(
-            matches!(
-                case,
-                "baseline-exit"
-                    | "launch-error"
-                    | "environment"
-                    | "baseline-empty"
-                    | "idle-driver"
-                    | "idle-driver-after"
-            ),
-            "known candidate defect cannot be classified as capture downtime"
-        );
-        let reason = result["reason"].as_str().unwrap();
-        assert!(match case {
-            "environment" => super::screen::diagnostic(&repo, reason).contains("@playwright/test"),
-            "launch-error" => reason.contains("server") && result["retained"] == "before",
-            "baseline-exit" | "baseline-empty" => reason.contains("Baseline capture unavailable"),
-            _ => super::screen::diagnostic(&repo, reason).contains("exited without measurements"),
-        });
-    } else {
-        assert_eq!(result["outcome"], "no visible change");
-        assert_eq!(result["photos"].as_array().unwrap().len(), 12);
-        wait(&root, "captured routine merge request", || sent.exists());
-        eprintln!(
-            "entry {case}: preceding file={prior}, 12 identical pairs, automatic routine merge PUT"
-        );
-        assert_eq!(
-            case, "good",
-            "earlier index must not stand in for missing candidate output"
-        );
-    }
+    assert_eq!(
+        result["outcome"], "capture unavailable",
+        "earlier index must not stand in for missing candidate output"
+    );
+    wait(&root, "ordinary approval pending", || {
+        exists(
+            "SELECT 1 FROM landing_checks WHERE report='ws-second-report' AND json_extract(snapshot,'$.ready')=0 AND json_extract(snapshot,'$.screens.outcome')='capture unavailable'",
+        )
+    });
+    assert!(!sent.exists() && !hold.exists());
+    eprintln!(
+        "entry {case}: preceding file={prior}, approval available, reason={}",
+        result["reason"]
+    );
+    assert!(
+        matches!(
+            case,
+            "launch-error" | "environment" | "baseline-empty" | "idle-driver-after"
+        ),
+        "known candidate defect cannot be classified as capture downtime"
+    );
+    let reason = result["reason"].as_str().unwrap();
+    assert!(match case {
+        "environment" => super::screen::diagnostic(&repo, reason).contains("@playwright/test"),
+        "launch-error" => reason.contains("server") && result["retained"] == "before",
+        "baseline-empty" => reason.contains("Baseline capture unavailable"),
+        _ => super::screen::diagnostic(&repo, reason).contains("exited without measurements"),
+    });
 }

@@ -119,56 +119,6 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
 }
 
 #[test]
-fn a_hand_acknowledgement_names_the_text_it_read_so_a_later_text_still_arrives_once() {
-    let own = || pane("%1", "codex", OWN, "idle", json!({}));
-    let (w, stand, thread) = started(vec![own()]);
-    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
-    key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
-    assert!(key.output().unwrap().status.success());
-    stand.post(200, 0);
-    let original = w.show()["comments"][0]["source"]["snapshot"].clone();
-    w.apply(
-        "fix-1",
-        "commander",
-        amend(&thread, "request", "Fixed first"),
-    );
-    let read = |digest: &Value| json!({"operation":"acknowledge","thread":thread,"comment":"request","digest":digest});
-    w.reject("read-nothing", "worker-a", read(&json!("0".repeat(64))));
-    w.apply("read-original", "worker-a", read(&original));
-    let view = w.show();
-    assert_eq!(
-        view["comments"][0]["acknowledged_by"],
-        json!([]),
-        "reading the original is not reading the correction"
-    );
-    assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-    sql(&w, EXPIRE);
-    let correction = stand.post(200, 1);
-    let text = correction["text"].as_str().unwrap();
-    assert!(
-        text.contains("replacing the text you were given:\n> Fixed first\n"),
-        "{text}"
-    );
-
-    w.apply(
-        "fix-2",
-        "commander",
-        amend(&thread, "request", "Fixed twice"),
-    );
-    let view = w.show();
-    assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-    let latest = view["comments"][0]["amended"]["digest"].clone();
-    w.apply("read-latest", "worker-a", read(&latest));
-    let view = w.show();
-    assert_eq!(
-        view["comments"][0]["acknowledged_by"],
-        json!(["worker-a"]),
-        "an acknowledgement of the latest text holds it"
-    );
-    assert_eq!(view["delivery"]["pending"], json!([]));
-}
-
-#[test]
 fn a_refused_first_text_amended_in_flight_leaves_again_as_a_first_text() {
     let own = || pane("%1", "codex", OWN, "idle", json!({}));
     let (w, stand, thread) = started(vec![]);

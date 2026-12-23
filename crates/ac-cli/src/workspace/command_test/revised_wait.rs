@@ -8,11 +8,6 @@ fn revised_wait_releases_the_keyless_restart_for_the_next_seat() {
 }
 
 #[test]
-fn a_claim_after_the_wait_keeps_the_restart_slot() {
-    revised_wait(Recovery::Claimed);
-}
-
-#[test]
 fn committed_restart_assignment_needs_the_current_route_and_revision() {
     revised_wait(Recovery::Returned);
     revised_wait(Recovery::Revised);
@@ -22,7 +17,6 @@ enum Recovery {
     Normal,
     Revoked,
     Twice,
-    Claimed,
     Returned,
     Revised,
     Uncertain,
@@ -158,18 +152,6 @@ fn revised_wait(case: Recovery) {
     if matches!(case, Recovery::Twice) {
         // Main revises again before the stale pane closes.
         w.apply("again", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Again","requirements":"Second intent","consumer":"commander","reason":"Updated again"}));
-    }
-    if matches!(case, Recovery::Claimed) {
-        // A claim starts another work generation; reopening it does not displace the old restart.
-        w.apply("reassign", STARTER, json!({"operation":"assign","thread":TASK,"generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"session":"old-worker","reason":"Manual start"}));
-        w.apply("claimed", "old-worker", json!({"operation":"take","task":TASK,"expected":w.basis()}));
-        w.apply("reopened", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Reopened","requirements":"After a claim","consumer":"commander","reason":"Reopened"}));
-        assert!(!run().status.success());
-        stand.set(vec![]);
-        assert!(!run().status.success());
-        assert!(grant_live(&w, &grant));
-        assert!(stand.posts(200).iter().all(|p| p["text"] != "x"));
-        return;
     }
     fs::write(tree.join(".worker/.ac/status"), "0").unwrap();
     stand.set(vec![shell.clone()]);

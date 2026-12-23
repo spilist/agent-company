@@ -163,6 +163,11 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
             .unwrap(),
     );
     assert!(narrowed["main_brief"]["main_receiver"].is_null());
+    let counts = |view: &Value| -> Vec<Value> {
+        let rows = view["main_brief"]["waiting_delivery"].as_array().unwrap();
+        rows.iter().map(|r| json!([r["session"], r["count"]])).collect()
+    };
+    assert_eq!(counts(&narrowed), counts(&view));
     for row in narrowed["main_brief"]["waiting_delivery"].as_array().unwrap() {
         assert!(row["messages"].is_null(), "{row}");
     }
@@ -176,6 +181,11 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         "ack-stale",
         "worker-c",
         json!({"operation":"acknowledge","thread":main_thread,"comment":"main-intent","digest":original}),
+    );
+    w.reject(
+        "ack-unknown",
+        "worker-c",
+        json!({"operation":"acknowledge","thread":main_thread,"comment":"main-intent","digest":"0".repeat(64)}),
     );
     let stale = w.show();
     let stale_views = main_pending(&stale);
@@ -272,23 +282,4 @@ fn main_behind_a_confirmation_dialog_asks_a_person_while_plain_work_asks_nothing
     let view = w.show();
     assert!(view["home"]["stalled"]["main_receiver"].is_null());
     assert!(view["main_brief"]["main_receiver"]["blocked"] == false);
-}
-
-#[test]
-fn a_refused_pending_message_blocks_a_ready_receiver_until_it_is_delivered() {
-    let own = || pane("%1", "codex", OWN, "idle", json!({}));
-    let (w, stand, _thread) = started(vec![own()]);
-    stand.draft("human is typing");
-    assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
-    let blocked = until("the refusal to read as blocked", || {
-        let seen = w.show()["delivery"]["receivers"][0].clone();
-        (seen["blocked"] == true).then_some(seen)
-    });
-    assert_eq!(blocked["receiver"], "ready");
-    assert!(blocked["action"].as_str().unwrap().contains("input box"));
-    stand.draft("");
-    stand.post(200, 0);
-    let delivered = w.show()["delivery"]["receivers"][0].clone();
-    assert_eq!(delivered["blocked"], false);
-    assert_eq!(delivered["action"], "No action needed");
 }

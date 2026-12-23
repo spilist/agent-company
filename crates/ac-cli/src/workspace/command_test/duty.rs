@@ -283,45 +283,6 @@ pub(super) fn age_first_report(w: &Workspace, seconds: u32, timers: [u32; 3]) {
     let args = [seconds, valid, unknown, settle];
     assert_eq!(db.execute(shift, args).unwrap(), 1);
 }
-
-#[test]
-fn a_reporter_that_stops_is_one_outage_that_the_controller_raises_to_main_once() {
-    let mut w = Workspace::new();
-    let thread = main(&w);
-    let mut probe = Probe::new(&w, None);
-    probe.set(0);
-    probe.start(&w);
-    until("a fine report", 20, || condition(&w)["level"] == "ok");
-    probe.stop();
-    // A fresh OK sight starts neither a condition nor an outage. Leave a real idle
-    // wakeup before expiry and charge the skipped prefix to the same deadline.
-    const SKIP: u32 = 16;
-    age_first_report(&w, SKIP, [22, 1, 1]);
-    assert_eq!(condition(&w)["level"], "ok");
-    until("silence becomes an outage", 40 - u64::from(SKIP), || {
-        !condition(&w)["occurrence"].is_null()
-    });
-    let shown = condition(&w);
-    assert_eq!(shown["stale"], true);
-    let outage = &shown["occurrence"];
-    assert_eq!(outage["kind"], "outage");
-    assert_eq!(outage["state"], "reporter silent · raised to main");
-    let age = "SELECT CAST(ROUND((julianday(c.recorded_at)-julianday(r.observed_at))*86400000) AS INTEGER)
-        FROM workspace_comments c JOIN workspace_readings r ON r.source='probe' WHERE c.id='duty-occurrence-1-controller'";
-    let ms = stored(&w, age);
-    assert!((24_000..=40_000).contains(&ms), "alert at age {ms} ms");
-    delivered_once(&restart_with_main(&mut w), "Reporter probe has gone quiet");
-    // Re-enter settlement before replacing the stale row, even on an idle controller.
-    probe.report(&w, 0);
-    let view = w.show();
-    assert_eq!(view["occurrences"]["outages"], 1);
-    assert_eq!(view["occurrences"]["outages_told"], 1);
-    assert_eq!(view["occurrences"]["began"], 0);
-    let operations = w.show()["main_conversation"].as_str().unwrap().to_owned();
-    assert_ne!(operations, thread);
-    only_post_to(&w, "controller", &operations);
-    assert!(posts(&w).is_empty());
-}
 fn sustain(since: Instant, minimum: u64, report: impl Fn(&str) -> Value, done: impl Fn() -> bool) {
     let mut round = 0;
     while !done() {
