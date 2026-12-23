@@ -3,7 +3,7 @@ profile: design
 ---
 
 ac names two agent CLIs in its core, and the commander required on 2026-12-09 that it serve Claude Code, Codex, opencode, Muse Code and Antigravity (`agy`) alike, with a very good extension structure and its role properly separated from overlord's (conversation `036fee75-d4c8-4406-a018-c8bf51aee459`, events `544d7737-31b2-4381-8d64-4682f2370b0c` and `699b8961-b9e5-475b-8abc-f19e3667de15`).
-This note fixes the boundary, one extension point, its enforcement and the order of work for the commander who adds a CLI and for every session; it implements nothing, its [review record](<reviews/Extension Structure.md>) holds what reshaped it, and it rests on seven principles.
+This note fixes the boundary, one extension point, its enforcement and the order of work for the commander who adds a CLI and for every session; it implements nothing, and it rests on seven principles.
 
 1. Core names no agent, and structure plus a check hold it.
 2. Built-in and external adapters use one contract; trust comes from installation, never from a manifest.

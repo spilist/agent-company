@@ -111,6 +111,8 @@ Lean proves that adoption requires current, covered, authorized, reviewed eviden
 The [bounded publication model](../../journal/spec/Publication.tla) includes two competing publishers, one revision change, one appended message, authority revocation, unknown legacy coverage, file changes and one replacement proposal per publisher.
 It distinguishes historical adoption evidence from current view state and explored 702,720 distinct states for the recorded specification.
 It does not model a later review or disposition changing readiness after preparation, nor prove fairness, credential binding, prefix construction, review truth, filesystem behavior, power-loss recovery or cryptography.
+The [publication proof](../../journal/spec/Publication.lean) covers the decision on supplied facts.
+It cannot guarantee the SQL selection, the preceding head supplied by the reader or the contents of a file.
 
 Deliberate removal of coverage and authority guards produces adoption counterexamples.
 Within this model, removing review checks must affect preparation as well as recovery because its review state cannot change after preparation.

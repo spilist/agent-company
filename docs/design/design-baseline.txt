@@ -1,9 +1,3 @@
-Conversation Company.md
-Conversation Company Pilot.md
-Conversation Completion.md
-Conversation Pilot Recovery.md
-Conversation Scaling.md
-Conversation Workspace Contract.md
 Initial Design Discussion.md
 Initial Design Research.md
 Session Recovery.md

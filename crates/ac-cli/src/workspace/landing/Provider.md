@@ -126,7 +126,7 @@ That version stops on a second lane.
 ## When no worker resumes a repair
 
 A repair request names the reported commit. A conflict is sent back at most three times per task and a review blocker twice; after that the queue posts one last comment on the task instead, and the task still reopens as below.
-A stored retry with neither gets its [missing comment](repair.rs#progress), and its wait [starts then](<../../../../../docs/design/reviews/Legacy Landing Retry.md>).
+A stored retry with neither gets its [missing comment](repair.rs#progress), and its wait starts then.
 
 The [handoff](handoff.rs) then reopens the task as the current main, by rejecting the report with the request and the checkpoint commit. It waits longer while someone may still be working:
 

@@ -38,7 +38,7 @@ areas:
   - kind: check
     what: The browser suite in `cargo xtask web-verify` opens the page from fixtures at 390 and 1440 pixels.
   - kind: record
-    what: The commander's judgements of the page are workspace comments; the page review is design/reviews/Page Renders.md.
+    what: The commander's judgements of the page are workspace comments.
   - kind: number
     what: none yet; the snapshot size was measured once, 1,048,249 bytes on 2026-12-10.
 - id: company
@@ -74,7 +74,7 @@ areas:
   - kind: check
     what: "`cargo xtask verify` builds the Lean proofs, runs the TLC models with their broken variants and refuses generated code that is not fresh."
   - kind: record
-    what: Mutant counts are written in single reviews under design/reviews, for example 35 of 37 failed in design/reviews/Proofs Replace Tests.md; nothing collects them.
+    what: Nothing collects mutant counts.
   - kind: number
     what: none yet; no standing mutation figure and no count of defects found after a merge.
 - id: developer

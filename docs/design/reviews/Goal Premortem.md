@@ -2,14 +2,6 @@ A main session needs evidence of progress even when nobody has opened a decision
 The [scheduler](../../../crates/ac-cli/src/workspace/schedule/mod.rs) now registers a goal sample three hours after first startup.
 The daily retrospective keeps its own schedule.
 
-## Diagnosis
-
-A due device could record `ok` with no observation of a goal.
-The [existing restart fixture](../../../crates/ac-cli/src/workspace/command_test/schedule.rs) demonstrated this with an empty journal.
-Its checks covered run identity, completion and the next due time.
-There was no producer of a comparison or a notice for old reports.
-A schedule entry alone cannot establish that anyone considered an outcome.
-
 ## Reading the evidence
 
 In [workspace show](../../../web/Workspace.md), inspect `.schedules[] | select(.device == "goal-premortem") | .premortem`.
@@ -62,9 +54,4 @@ The [process fixture](../../../crates/ac-cli/src/workspace/command_test/premorte
 
 A receipt for a premortem must never suppress the later request to assess that report.
 The two comments have different keys and can belong to different conversations.
-A temporary fault in delivery selection excluded an installed report when main had acknowledged its premortem key.
-Only the [installation case](../../../crates/ac-cli/src/workspace/command_test/premortem_install.rs) that delivers the premortem before installation timed out waiting for the assessment text.
-The case with an untyped premortem passed under the same fault.
 Keep both orders and resample after both acknowledgements to check for repeat delivery across restart.
-The process fixture already checks that a report keeps its premortem key across installation.
-In separate fault runs, removing the assessment acknowledgement on resampling produced two installed notices instead of one, and changing an existing notice key failed the process fixture's identity check.

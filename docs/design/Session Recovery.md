@@ -1,5 +1,5 @@
 A resumed or compacted enrolled Codex Main needs preserved conversation context and the current workspace responsibilities owned by the existing controller.
-The initial proposal was blocked by [independent specification reviews](<reviews/Session Recovery Specification.md>); the frozen original and its verdicts remain preserved.
+Independent specification reviews blocked the initial proposal; at commit `e2ca59733622c9b61dd480f772f0a606304be8d1` the frozen original is under `docs/design/evidence/` and the verdicts are in `docs/design/reviews/Session Recovery Specification.md`.
 This revision separates read-only reconstruction from the supervised first recovery turn and does not claim that either is implemented.
 
 ## Source and authority
