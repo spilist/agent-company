@@ -27,7 +27,7 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field.
+Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field. In Settings and an open message edit an emptied field holds it too, until you save or close.
 The page waits for uploads and writes and checks the version again before reloading.
 While a finger or a mouse button is down, no [answer of the server](src/press.ts) reaches the page until the click has been handled, so a control stays under the finger that presses it. An answer waits for at most a second. A press without a click, such as a scroll or a key of the on-screen keyboard, is over a tenth of a second after it lifts. Only the first finger counts.
 A read that fails does not stop a press already made: the write is sent and says itself how it went.
