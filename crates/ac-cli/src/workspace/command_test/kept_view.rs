@@ -149,17 +149,19 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
     page.settle();
     let sequence = || condition(&w.show())["report_sequence"].as_u64().unwrap();
     let mut last = sequence();
-    let from = |tag: &str, base: &str| {
+    let screen = |thread: &str, tag: &str, base: &str| {
         w.http
             .get(format!("{}/api/state", w.endpoint))
             .header("Authorization", w.authorization("commander"))
             .header("AC-View", "board")
             .header("AC-Refresh", "1")
+            .header("AC-Thread", thread)
             .header("If-None-Match", tag)
             .header("AC-Base", base)
             .call()
             .unwrap()
     };
+    let from = |tag: &str, base: &str| screen("", tag, base);
     let whole = from("none", "none");
     let named = |name: &str| whole.headers()[name].to_str().unwrap();
     let (tag, base) = (named("etag"), named("ac-base"));
@@ -205,6 +207,33 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
     assert_eq!(seen[1..], [200, 304]);
     say("here", &task);
     assert_eq!(page.statuses()[1..], [200, 200]);
+    let threads: Vec<String> = (0..16)
+        .map(|n| {
+            let text = format!("Screen {n} {}", "long ".repeat(200));
+            let body =
+                json!({"operation":"discuss","target":{"kind":"main"},"body":text,"session":null});
+            let made = w.apply(&format!("screen-{n}"), "commander", body);
+            made["result"]["thread"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    page.settle();
+    let whole = from("none", "none");
+    let named = |name: &str| whole.headers()[name].to_str().unwrap();
+    let (tag, base) = (named("etag"), named("ac-base"));
+    let others: std::collections::HashSet<_> = threads
+        .iter()
+        .map(|thread| screen(thread, "none", "none").headers()["ac-base"].clone())
+        .collect();
+    assert_eq!(others.len(), 16);
+    let again = from(tag, base);
+    assert_eq!(again.status().as_u16(), 304);
+    assert_eq!(again.headers()["ac-base"], base);
+    report("last", "Broken in three places");
+    let changed: Value = from(tag, base).body_mut().read_json().unwrap();
+    assert!(
+        changed["change"].is_object(),
+        "the pushed-out base was not kept again"
+    );
 }
 
 #[test]

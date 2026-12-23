@@ -19,10 +19,10 @@ impl Views {
         headers: &axum::http::HeaderMap,
     ) -> Result<Response, Failure> {
         let base = headers.get("ac-base").and_then(|value| value.to_str().ok());
-        let next = known
-            .is_none_or(|known| !known.contains(&ready.tag))
-            .then_some(&ready);
-        let Some(base) = base.and_then(|base| self.since(reader, base, next)) else {
+        let same = known.is_some_and(|known| known.contains(&ready.tag));
+        let next = (!same || base == Some(&*ready.body)).then_some(&ready);
+        let held = base.and_then(|base| self.since(reader, base, next));
+        let Some(base) = held.filter(|_| !same) else {
             return respond(ready, known, headers).await;
         };
         let whole = ready.clone();
@@ -46,7 +46,7 @@ impl Views {
         while sent.len() > KEPT {
             sent.pop_front();
         }
-        held.filter(|_| next.is_some())
+        held
     }
 }
 
