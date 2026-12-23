@@ -97,17 +97,6 @@ theorem revised_mission_owns_its_title (revision current : Nat) (display : Optio
 /-- File access requires the commander and a registered, locally mapped checkout. -/
 def fileAccess (commander registered checkout : Bool) : Bool := commander && registered && checkout
 
-/-- A new temporary terminal is limited to the commander, a single resolved registered
-repository, its local checkout and a local Overlord daemon. Existing receipts are read separately. -/
-def terminalAccess (commander registered checkout localDaemon unambiguous : Bool) : Bool :=
-  commander && registered && checkout && localDaemon && unambiguous
-
-theorem terminal_access_requires_commander (registered checkout localDaemon unambiguous : Bool) :
-    terminalAccess false registered checkout localDaemon unambiguous = false := by simp [terminalAccess]
-
-theorem terminal_access_requires_a_local_daemon (commander registered checkout unambiguous : Bool) :
-    terminalAccess commander registered checkout false unambiguous = false := by simp [terminalAccess]
-
 /-- Each filesystem component is normal and visible; the OS must separately refuse symlinks. -/
 def fileComponent (normal hidden : Bool) : Bool := normal && !hidden
 
@@ -117,32 +106,8 @@ theorem a_worker_cannot_access_files (registered checkout : Bool) :
 theorem a_hidden_component_is_denied (normal : Bool) :
     fileComponent normal true = false := by simp [fileComponent]
 
-/-- Replacing the target can withdraw an unclaimed request. An uncertain claim blocks both actions. -/
-def releaseIdle (current replacing : Bool) (status : String) : Bool :=
-  current && (status == "idle" || status == "confirmed" || status == "different" || (replacing && status == "requested"))
-
-/-- The first claim puts a release in doubt, even before contacting the provider. -/
-def releaseStep (executor host current claiming : Bool) (status : String) : Bool :=
-  executor && host && current && status == (if claiming then "requested" else "uncertain")
-
-theorem uncertainty_blocks_reissue (executor host current replacing : Bool) :
-    releaseIdle current replacing "uncertain" = false ∧
-    releaseStep executor host current true "uncertain" = false := by
-  simp [releaseIdle, releaseStep]
-
-def releaseResult (revision observed : String) : String :=
-  if revision == observed then "confirmed" else "different"
-
-theorem confirmed_only_by_readback (revision observed : String) :
-    releaseResult revision observed = "confirmed" ↔ revision = observed := by
-  simp [releaseResult]
-
 rust_module rules where
-  emit_fn releaseIdle
-  emit_fn releaseStep
-  emit_fn releaseResult
   emit_fn fileAccess
-  emit_fn terminalAccess
   emit_fn fileComponent
   emit_fn home
   emit_fn reservedSlug

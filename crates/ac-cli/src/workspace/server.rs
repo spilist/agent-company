@@ -45,7 +45,6 @@ pub(super) mod response_perf;
 mod share;
 mod sidebar;
 mod state;
-mod terminal;
 mod views;
 
 pub(super) struct App {
@@ -227,7 +226,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
-        .route("/terminal-open", post(terminal::open))
         .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))

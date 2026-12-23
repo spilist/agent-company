@@ -178,7 +178,6 @@ The journal itself has no automatic failover or external-effect executor.
 | [Translated rules](spec/Emit.lean) | The rule table, the refusal and its message, and the next state are translated from their Lean definitions and compared with them over every phase, action and guard combination and at the largest stored numbers by the workspace's single rule comparison. |
 | [TLA+](spec/Journal.tla) | Two actors retain stale observations while operations commit atomically; the bounded model checks one grant per current generation and acceptance against current mission, task and report basis. |
 | [CLI and SQLite](command_test.rs) | Independent processes exercise competing claims, identity and revision facts, latest-report checks, waiting and cancellation, history preservation, lost output, interrupted writers and rollback when receipt insertion fails. |
-| [Browser](../../../../web/tests/journal.spec.ts) | Real CLI records reach the offline Svelte view; changed requirements remove current completion while preserving history, and original text is escaped and readable on mobile and desktop. |
 
 The [generated TLA+ rule table](spec/generated/JournalRules.tla) shares the Lean action definition; the surrounding model abstracts one task, local trusted actors and successful evidence observations.
 Receipt replay is a stuttering step in that model; SQL atomicity and identity deduplication are qualified at the actual process boundary.
@@ -186,4 +185,3 @@ The bounds and invariants live in [Journal.cfg](spec/Journal.cfg); this is bound
 A qualification mutation that disables claim generation advancement produces a `SingleGeneration` counterexample.
 
 Use `cargo xtask generate` after changing the formal definition and `cargo xtask verify` for its consumers, proofs, concurrency model and adapter boundaries.
-The [shared view](../../../../web/Journal.md) renders a consistent observed snapshot from `ac journal show`; it does not infer acceptance from a merge, a report or passing checks.

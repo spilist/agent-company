@@ -120,41 +120,6 @@ test('the company gathers every repository, a repository zooms in at its own add
   } finally { await f.close(); }
 });
 
-test('repository release request waits for settings and carries the verified revision on a phone', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await f.connect(page);
-    await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();
-    await page.getByText('Release targets and settings').click();
-    await page.getByRole('button', { name: 'Add target' }).click();
-    await page.getByLabel('Destination', { exact: true }).fill('preview');
-    await page.getByLabel('Execution host').fill('fixture-host');
-    await page.getByLabel('Executor session').selectOption('fixture-codex');
-    await page.getByRole('button', { name: 'Add setting' }).click();
-    await page.getByLabel('Setting name').fill('SITE');
-    const save = page.getByRole('button', { name: 'Save target' });
-    await save.click();
-    const request = page.getByRole('button', { name: 'Request release to preview' });
-    await expect(request).toBeDisabled();
-    await page.getByRole('button', { name: 'Edit target' }).click();
-    await page.getByRole('checkbox', { name: 'Ready', exact: true }).check();
-    await save.click();
-    await expect(request).toBeEnabled();
-    const revision = 'a'.repeat(40);
-    await page.getByLabel('Verified commit').fill(revision);
-    await request.click();
-    await expect(page.getByText(revision)).toBeVisible();
-    expect((await f.state()).repositories[0].release_targets?.preview).toMatchObject({
-      revision, host: 'fixture-host', executor: 'fixture-codex', status: 'requested', settings: { SITE: true }
-    });
-    await page.getByRole('button', { name: 'Withdraw request to preview' }).click();
-    await expect(request).toBeEnabled();
-    expect((await f.state()).repositories[0].release_targets?.preview.status).toBe('idle');
-  } finally { await f.close(); }
-});
-
 for (const width of [390, 1280]) test.describe(`document folders at ${width}px`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });

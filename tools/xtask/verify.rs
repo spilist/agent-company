@@ -262,28 +262,6 @@ mod lanes {
         Ok(lease)
     }
 
-    pub fn reservation_probe(millis: u64) -> Result {
-        let lease = run()?;
-        let inherited = Command::new(std::env::current_exe()?)
-            .arg("verify-affinity-mask")
-            .output()?;
-        if !inherited.status.success() {
-            return Err("Reservation probe child failed".into());
-        }
-        let parallelism = std::thread::available_parallelism()?.get();
-        if parallelism > lease.cpus.len() {
-            return Err(format!(
-                "Effective CPU count {parallelism} exceeds reservation {}",
-                lease.cpus.len()
-            )
-            .into());
-        }
-        print!("{}", String::from_utf8(inherited.stdout)?);
-        std::thread::sleep(std::time::Duration::from_millis(millis));
-        drop(lease);
-        Ok(())
-    }
-
     pub fn cases() -> Result {
         assert_eq!(
             standard((0..36).collect()),
@@ -468,14 +446,6 @@ pub fn cases() -> Result {
     super::docscope::cases()?;
     super::reuse::cases()?;
     super::suites::cases()?;
-    Ok(())
-}
-
-pub fn reservation_probe(millis: &str) -> Result {
-    #[cfg(target_os = "linux")]
-    lanes::reservation_probe(millis.parse()?)?;
-    #[cfg(not(target_os = "linux"))]
-    let _ = millis;
     Ok(())
 }
 

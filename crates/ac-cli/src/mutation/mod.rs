@@ -147,55 +147,6 @@ fn judge(built: &Built, items: &[Item], jobs: usize, timeout: u64) -> (Vec<Value
     )
 }
 
-fn audit(items: &[Item], timeout: u64) -> Result<bool> {
-    let built = switch::build(items)?;
-    let list = String::from_utf8(output(Command::new(&built.binary).arg("--list"))?)?;
-    let mut report = json!({"seat-act":{"solo_kills":0,"probes":0},"schedule-emitted":{"solo_kills":0,"probes":0}});
-    for (key, func, spec, rules) in [
-        (
-            "issues-check",
-            "draft_facts_rejects_duplicate_acceptance_and_wrong_column",
-            "issues",
-            &["check"][..],
-        ),
-        (
-            "landing-allowed",
-            "sha_test_failure_retries_without_rerun_and_red_waits",
-            "journal",
-            &["rerun_allowed", "conflict_resume_allowed", "review_allowed"][..],
-        ),
-    ] {
-        let test = list
-            .lines()
-            .filter_map(|l| l.strip_suffix(": test"))
-            .find(|l| l.ends_with(&format!("::{func}")))
-            .ok_or_else(|| format!("test fn not found: {func}"))?;
-        let (mut probes, mut kills) = (0, 0);
-        for (id, item) in items
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.rule.spec == spec && rules.contains(&i.rule.rule.as_str()))
-        {
-            let candidate = match run_test(&built, test, Some(id), timeout)? {
-                "error:inactive" => run_test(&built, test, None, timeout)?,
-                outcome => outcome,
-            };
-            let compare = run_test(&built, &item.rule.test, Some(id), timeout)?;
-            if candidate.starts_with("error") || compare.starts_with("error") {
-                return Err(format!("{}: {candidate} {compare}", item.name).into());
-            }
-            probes += 1;
-            kills += usize::from(candidate == "FAILED" && compare == "passed");
-            println!("{} cand={candidate} compare={compare}", item.name);
-        }
-        report[key] = json!({"solo_kills":kills,"probes":probes});
-    }
-    let bytes = serde_json::to_vec_pretty(&report)?;
-    atomic(Path::new("tools/mutation/audit-result.json"), &bytes)?;
-    println!("{report}");
-    Ok(true)
-}
-
 fn status(files: &BTreeSet<&str>) -> Result<String> {
     Ok(String::from_utf8(output(
         Command::new("git")
@@ -212,7 +163,7 @@ fn today() -> Result<String> {
     )?)
 }
 
-const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | review [--advance REASON [--to COMMIT]] [--registry PATH] | list | audit | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--jobs N] [--check-clean]";
+const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | review [--advance REASON [--to COMMIT]] [--registry PATH] | list | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--jobs N] [--check-clean]";
 
 pub fn run(args: &[String]) -> Result<bool> {
     let mut iter = args.iter().map(String::as_str);
@@ -223,11 +174,11 @@ pub fn run(args: &[String]) -> Result<bool> {
         "daily" => return daily::run(&args[1..]),
         "--help" | "-h" => {
             println!(
-                "{USAGE}\nUse daily for a disposable slot. Run and audit temporarily add every mutant to the generated Rust in a clean checkout."
+                "{USAGE}\nUse daily for a disposable slot. Run temporarily adds every mutant to the generated Rust in a clean checkout."
             );
             return Ok(true);
         }
-        "run" | "list" | "audit" | "review" => (),
+        "run" | "list" | "review" => (),
         _ => return Err(USAGE.into()),
     }
     let (mut only, mut limit, mut timeout) = (None, None, 120);
@@ -282,12 +233,6 @@ pub fn run(args: &[String]) -> Result<bool> {
     let dirty = status(&files)?;
     if !dirty.is_empty() {
         return Err(format!("refusing: generated files are not clean:\n{dirty}").into());
-    }
-    if action == "audit" {
-        if only.is_some() || limit.is_some() || items.iter().any(|item| item.kind == "span-error") {
-            return Err("audit requires complete enumeration".into());
-        }
-        return audit(&items, timeout);
     }
     let registry = std::path::absolute(registry)?;
     let mut data: Value = serde_json::from_slice(&fs::read(&registry)?)?;
