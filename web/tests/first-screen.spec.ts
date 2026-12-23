@@ -1743,10 +1743,10 @@ for (const [name, view] of [['a phone at 390', handset], ['a desktop at 1280', {
       await report('Broken');
       await f.receiverRecorded();
       const page = await context.newPage();
-      const reads: { scope: string; status: number }[] = [];
+      const reads: { scope: string; status: number; thread?: string }[] = [];
       page.on('response', response => {
         const headers = response.request().headers();
-        if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status() });
+        if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status(), thread: headers['ac-thread'] });
       });
       await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}`);
       await expect(heading(page, 'Alpha works')).toBeVisible();
@@ -1761,7 +1761,9 @@ for (const [name, view] of [['a phone at 390', handset], ['a desktop at 1280', {
       await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
       if (name.includes('390')) expect(new Set(repeated.map(read => read.scope))).toEqual(new Set([`mission:${alpha.mission}`]));
       await page.locator(`article[data-thread="${alpha.task}"] .note-content`).click();
-      await expect(pane(page)).toBeVisible();
+      await expect.poll(() => reads.slice(-2).map(read => [read.thread, read.status]), { timeout: 30000 }).toEqual([[alpha.task, 304], [alpha.task, 304]]);
+      await expect(pane(page)).toContainText('Which day for Alpha?');
+      await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
       await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: 'A new message in the open goal.' });
       const said = reads.length;
       await expect(pane(page)).toContainText('A new message in the open goal.', { timeout: 15000 });

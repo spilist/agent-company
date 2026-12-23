@@ -488,9 +488,6 @@ test('the terminal list distinguishes empty, unknown and stale hosts', async ({ 
   await expect(terminalHost(page, 'far')).toContainText('unavailable');
   await expect(list.locator('[data-tree-id="far|%1"]')).toHaveClass(/stale/);
   await expect(list.locator('[data-tree-id="here|%1"]')).not.toHaveClass(/stale/);
-  hosts.push({ name: 'late', sessions: [] });
-  await page.clock.runFor(5000);
-  await expect(terminalHost(page, 'late')).toBeVisible();
 });
 
 test('the same pane number on two hosts opens each host inside the board and returns, with no credential sent', async ({ page }) => {
@@ -513,9 +510,9 @@ test('the same pane number on two hosts opens each host inside the board and ret
   expect(frames.map(a => a.authorization)).toEqual([undefined, undefined]);
 });
 
-test('a cancelled list request shows no outage', async ({ page }) => {
-  let cancel = false;
-  const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }]));
+test('a cancelled list request shows no outage, and the list is read on until it closes', async ({ page }) => {
+  let cancel = false, read = 0;
+  const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }, { name: 'c' + ++read, sessions: [] }]));
   const list = page.getByLabel('Overlord terminals');
   await expect(list.locator('[data-tree-id="here|%1"]')).toBeVisible();
   // Safari cancels a request in flight when the page starts to leave, as an Open in Overlord link does.
@@ -526,6 +523,14 @@ test('a cancelled list request shows no outage', async ({ page }) => {
   await expect(list.locator('[data-tree-id="here|%1"]')).not.toHaveClass(/stale/);
   await expect(terminalHost(page, 'here')).not.toContainText('unavailable');
   await expect(page.getByText('Terminal list unavailable')).toHaveCount(0);
+  for (const host of ['c2', 'c3']) {
+    await page.clock.runFor(5000);
+    await expect(terminalHost(page, host)).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Terminals', exact: true }).click();
+  await expect(list).toBeHidden();
+  await page.clock.runFor(30_000);
+  expect(asked).toHaveLength(4);
 });
 
 for (const first of [false, true]) test(`a request cancelled by opening a terminal shows no disconnection, while a real outage still does${first ? ' on the first view' : ''}`, async ({ page }) => {

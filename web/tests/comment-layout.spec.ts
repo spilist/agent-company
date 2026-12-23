@@ -424,14 +424,18 @@ for (const answer of ['', 'Typed last']) test(`the send keys on ${answer ? 'a wr
     const thread = (await f.state()).comments[0].thread;
     await f.enroll();
     await open(page, 'Alpha plan');
-    for (const body of ['Written first', 'Written second']) {
-      await message(page).fill(body);
-      await message(page).press('Control+Enter');
-      await expect(kept(page).filter({ hasText: body })).toHaveCount(1);
-    }
+    await message(page).fill('Written first');
+    await message(page).press('Control+Enter');
+    await expect(kept(page).filter({ hasText: 'Written first' })).toHaveCount(1);
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
     const field = pane(page).getByLabel('Your answer', { exact: true });
     await toAnswer(page);
+    await field.fill('Written second');
+    await field.press('Control+Enter');
+    await expect(kept(page).filter({ hasText: 'Written second' })).toHaveCount(1);
+    await expect(field).toHaveValue('');
+    await expect(field).toBeFocused();
+    expect((await f.state()).comments).toHaveLength(1);
     await field.fill(answer);
     await field.press('Control+Shift+Enter');
     const expected = ['Alpha plan', 'Written first', 'Written second', ...answer ? [answer] : []];

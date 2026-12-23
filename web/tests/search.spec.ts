@@ -25,7 +25,7 @@ test('search finds an earlier message and still finds boards', async ({ page }) 
 const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
 
 /** The full board is read, then six messages arrive in a conversation that stays closed: the third is never sent to the page and the fifth is cut. */
-const bodies = ['One.', 'Two.', 'Three names heliotrope.', 'Four.', `${'Five is long. '.repeat(50)}zanzibar`, 'Six.'];
+const bodies = ['One.', 'Two.', 'Three names heliotrope.', 'Four.', `${'Five is long. '.repeat(50)}zanzibar`, `${'Six is newest. '.repeat(50)}vermilion`];
 async function heldInPart(f: Fixture, page: Page, viewport: typeof sizes[number]) {
   await f.start();
   const say = async (body: string) => (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
@@ -34,7 +34,7 @@ async function heldInPart(f: Fixture, page: Page, viewport: typeof sizes[number]
   await f.openAuthenticated(page);
   await f.whole(page);
   for (const body of bodies) await f.apply('fixture-codex', { operation: 'comment', thread: talk, body });
-  const arrived = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.status() === 200 && (await r.text()).includes('Six.'));
+  const arrived = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.status() === 200 && (await r.text()).includes('Six is newest.'));
   await wake(page);
   await arrived;
   if (viewport.width < 900) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
@@ -120,11 +120,14 @@ for (const viewport of sizes) {
       await wake(page);
       await expect(matches.getByRole('link')).toContainText('heliotrope');
       await expect(matches).not.toContainText('Still reading newer messages…');
-      await search.fill('zanzibar');
-      await expect(matches.getByRole('link')).toContainText('zanzibar');
+      for (const ending of ['zanzibar', 'vermilion']) {
+        await search.fill(ending);
+        await expect(matches.getByRole('link')).toContainText(ending);
+      }
       await search.fill('nowhere at all');
       await expect(matches).toContainText('Nothing matches.');
       expect(whole, 'the loaded board is never read whole again').toBe(0);
+      await expect(page.getByRole('button', { name: /Reconnect/ })).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
 
@@ -158,7 +161,7 @@ for (const viewport of sizes) {
         db.prepare(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'hidden-notice',thread,'controller','The job saffron failed.',recorded_at,json_set(source,'$.kind','report_notice'),'hidden-notice' FROM workspace_comments WHERE id=?`).run(third.id);
       } finally { db.close(); }
       const refreshed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 200);
-      await f.read('fixture-codex', (await f.state()).comments.find(c => c.body === 'Six.')!);
+      await f.read('fixture-codex', (await f.state()).comments.find(c => c.body === bodies[5])!);
       await wake(page);
       await refreshed;
       await expect(matches, 'the unchanged search notices it too').toContainText('Still reading newer messages…');

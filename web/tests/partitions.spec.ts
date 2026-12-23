@@ -67,7 +67,7 @@ test('foreign origins and optional state views cannot recover transport', () => 
     stateRequest(mainFrame, 'http://foreign.test'),
     stateRequest(mainFrame, 'http://look.test', 'stats'),
     stateRequest(mainFrame, 'http://look.test', 'board', 'script'),
-    Object.assign(stateRequest(mainFrame), { url: () => 'http://look.test/optional' }),
+    Object.assign(stateRequest(mainFrame), { url: () => 'http://look.test/optional', headers: () => ({}) }),
   ]) {
     events.emit('request', request);
     events.emit('requestfailed', request);
@@ -226,7 +226,7 @@ test('browser-side state transport loss is not a product observation', async ({ 
   }
 });
 
-test('optional scripts and fonts do not hide a missing region', async ({ browser }) => {
+test('optional scripts, fonts and reads do not hide a missing region', async ({ browser }) => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-optional-'));
   const marker = join(dir, 'observation');
   const failed: string[] = [];
@@ -234,14 +234,14 @@ test('optional scripts and fonts do not hide a missing region', async ({ browser
     if (request.url === '/agent-company/api/state') {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('{"boards":{"list":[]},"repositories":[]}');
-    } else if (request.url === '/agent-company/optional.js' || request.url === '/agent-company/optional.woff2') {
+    } else if (request.url?.startsWith('/agent-company/optional.')) {
       response.writeHead(200, { 'content-length': '1000' });
       response.write('partial');
       setTimeout(() => response.destroy(), 20);
     } else {
       response.writeHead(200, { 'content-type': 'text/html' });
       response.end(`<style>@font-face { font-family: Optional; src: url('/agent-company/optional.woff2'); }</style>
-        <script async src="/agent-company/optional.js"></script>
+        <script async src="/agent-company/optional.js"></script><script>fetch('/agent-company/optional.json').then(r => r.text()).catch(() => {})</script>
         <div style="font-family: Optional">font probe</div>
         <div aria-label="Different screen">missing whiteboard</div>`);
     }
@@ -257,7 +257,7 @@ test('optional scripts and fonts do not hide a missing region', async ({ browser
     const transport = trackTransport(page, origin);
     transport.reset();
     await page.goto(origin);
-    await expect.poll(() => failed.length, { timeout: 2000 }).toBe(2);
+    await expect.poll(() => failed.length, { timeout: 2000 }).toBe(3);
     page.setDefaultTimeout(500);
     await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
     expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
