@@ -77,7 +77,7 @@ fn an_entry_started_with_an_old_controller_asks_for_the_upgrade_and_recovers_aft
     // A check no one owns tells main at once.
     let notes = crate::duty::posts_by(&w, "worker-a");
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!(notes[0]["thread"], main);
+    assert_eq!(notes[0]["thread"], "main-operations-thread");
     assert!(notes[0]["body"].as_str().unwrap().contains(summary));
     drop(first);
     let previous = launch(second);
