@@ -17,7 +17,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Goals, tasks, waits and acceptance | [Journal](<../crates/ac-cli/src/journal/Journal Contract.md>) | |
 | Choosing work and starting members, here and on other machines | [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>), [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>), [timed wakes](<Install.md#wake-members-on-a-timer>) | Sustained running on two machines without main is a [mission](<Roadmap.md#progress-while-main-is-closed>). |
 | Seeing machines, members, balances and stalls | [Machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) | A stall is a reason to look, never proof. |
-| Changing main and recovering its context | [Relieve skill](../.agents/skills/relieve/SKILL.md), [relief design](<design/Relief.md>) | Recovery after an arbitrary interruption is unverified. Nothing starts a closed main. |
+| Changing main and recovering its context | The `relieve` skill and its [design](<design/Relief.md>) | Recovery after an arbitrary interruption is unverified. Nothing starts a closed main. |
 | Delivering messages to the right session | [Delivery](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) | Input waits while the receiver is busy, ambiguous or closed. |
 | Standing conditions and who was told | [Standing conditions](<../crates/ac-cli/src/workspace/Workspace Contract.md#standing-conditions>) | A condition nobody owns waits on the board. |
 | Schedules, goal checks and the daily retro | [Daily retro](<../web/Workspace.md#daily-retro>), [goal premortem](<design/reviews/Goal Premortem.md>) | |
