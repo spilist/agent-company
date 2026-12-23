@@ -149,6 +149,7 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     let digest = "f29712f460017b05090ab77d4f34524a0236cd3800f0c2f154eef3554f63129b";
     let ac = archive(directory.path(), "claude", &rows, digest);
     let unverified = ac(&["statements", "statement-session"]);
+    assert!(unverified.status.success());
     assert!(String::from_utf8_lossy(&unverified.stderr).contains("No delivery table was read"));
     assert_eq!(
         String::from_utf8(unverified.stdout).unwrap(),
@@ -175,8 +176,9 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
         ("unknown", directory.path().to_str().unwrap(), &json!([])),
         ("person", "/absent", &person),
     ] {
-        let options = ["--json", "--sender", sender, "--deliveries", deliveries];
-        let found = ac(&[&["statements", "statement-session"], &options[..]].concat());
+        let options = ["--json", "--deliveries", deliveries, "--sender", sender];
+        let named = if sender == "person" { 3 } else { 5 };
+        let found = ac(&[&["statements", "statement-session"], &options[..named]].concat());
         assert!(found.status.success());
         let found: Value = serde_json::from_slice(&found.stdout).unwrap();
         assert_eq!(&found, expected, "{sender}");

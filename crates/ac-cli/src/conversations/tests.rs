@@ -50,7 +50,10 @@ impl Archive {
         };
         let journal = Connection::open_in_memory().unwrap();
         match crate::journal::intent::preserved(&journal, &self.store, &source) {
-            Ok((found, ..)) => (found.id != event).then_some(found.id),
+            Ok((found, ..)) => {
+                assert_eq!(found.id, event);
+                None
+            }
             Err(error) => Some(error.to_string()),
         }
     }
@@ -246,9 +249,16 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
     std::os::unix::fs::symlink(&moved, &container).unwrap();
     assert_eq!(stored(&archive.store, snapshot).unwrap(), bytes);
     assert_eq!(archive.cited(SESSION, "message-1", snapshot), None);
-    assert_eq!(archive.import().stored, "extend");
+    let longer = fs::read(&archive.log).unwrap();
+    fs::write(&archive.log, &bytes).unwrap();
+    assert_eq!(archive.import().replayed, 1);
+    fs::write(&archive.log, &longer).unwrap();
+    let extended = archive.import();
+    assert_eq!(extended.stored, "extend");
     assert!(container.is_symlink());
-    assert_eq!(fs::read(moved).unwrap(), fs::read(&archive.log).unwrap());
+    assert_eq!(fs::read(moved).unwrap(), longer);
+    assert_eq!(stored(&archive.store, &extended.snapshot).unwrap(), longer);
+    assert_eq!(stored(&archive.store, snapshot).unwrap(), bytes);
 }
 
 #[test]

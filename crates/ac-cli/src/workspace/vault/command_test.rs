@@ -214,6 +214,10 @@ fn set_succeeds_for_two_updates_of_the_same_scope() {
     let home = temp.path();
     let before = b"KEEP=old\nID=before\n";
     vault(home, &["import", "fixture", "live"], before, 0);
+    for value in [&b"synthetic-one\n"[..], b"synthetic-two\n"] {
+        vault(home, &["set", "fixture", "live", "ID"], value, 0);
+    }
+    matches(home, b"ID=synthetic-two\nKEEP=old\n");
     let set = |value: &str| {
         let args = ["set", "fixture", "live", "ID"];
         start(home, &args, value.as_bytes(), Stdio::piped())
