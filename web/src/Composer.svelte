@@ -118,13 +118,13 @@
     display(composing);
     if (key === 'C-a') { cursorStart = 0; cursorEnd = body.length; editor.setSelectionRange(cursorStart, cursorEnd); control = false; return; }
     if (key === 'C-c' || key === 'C-x') {
-      const captured = { body, start: cursorStart, end: cursorEnd };
+      const captured = { visit, body, start: cursorStart, end: cursorEnd };
       void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).then(() => {
-        if (key === 'C-x' && body === captured.body && cursorStart === captured.start && cursorEnd === captured.end) insert('');
+        if (key === 'C-x' && visit === captured.visit && body === captured.body && cursorStart === captured.start && cursorEnd === captured.end) insert('');
       }).catch(clipboardError);
       control = false; return;
     }
-    if (key === 'C-v') { void navigator.clipboard.readText().then(text => { if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); control = false; return; }
+    if (key === 'C-v') { pasteClipboard(); control = false; return; }
     if (key.startsWith('C-')) { control = false; return; }
     if (key === 'BSpace') {
       if (cursorStart === cursorEnd && cursorStart > 0) cursorStart = boundary(cursorStart, -1);
@@ -149,6 +149,11 @@
       cursorEnd = shifted ? Math.max(anchor, next) : next;
       editor.setSelectionRange(cursorStart, cursorEnd, shifted && next < anchor ? 'backward' : 'forward');
     }
+  }
+
+  function pasteClipboard() {
+    const from = visit;
+    void navigator.clipboard.readText().then(text => { if (!loaded || visit !== from) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError);
   }
 
   onDestroy(() => { loaded = false; dock.release(finishInput); flushDraft(); detach(); });
@@ -191,7 +196,7 @@
   let resumed: Held | null = null;
   let detach = () => {}, visit = 0;
   function open(key: string) {
-    detach(); loaded = false; visit += 1;
+    finishInput(); detach(); loaded = false; visit += 1;
     body = ''; images = []; keeping = previousKeep = null; unkept = failed = draftProblem = '';
     let original: string | null = null;
     try {
@@ -265,7 +270,8 @@
   });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
-  const attach = (files: File[]) => { take(); return arrive(key, actor, files, put); };
+  let picking = '';
+  const attach = (files: File[], at = key) => { take(); return arrive(at, actor, files, put); };
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {
@@ -284,8 +290,8 @@
     return next;
   }
   async function prepareSend() {
-    const kept = await write(true);
-    if (kept && !ready && (!thread || matchMedia('(max-height: 500px)').matches)) dock.release(finishInput);
+    const from = visit, kept = await write(true);
+    if (kept && from === visit && !ready && (!thread || matchMedia('(max-height: 500px)').matches)) dock.release(finishInput);
     return kept;
   }
   async function keep(posting: boolean) {
@@ -332,10 +338,10 @@
     if (!revision.trim() && !item.command.images?.length) return false;
     unkept = '';
     if (!await outbox.revise(item.id, revision)) { if (outbox.reason) unkept = `The edit was not kept; it is still open. ${outbox.reason}`; return false; }
-    editing = ''; return true;
+    if (editing === item.id) editing = ''; return true;
   }
   async function remove(item: Draft) { unkept = ''; if (await outbox.remove(item.id)) { removed = item; removedRevision += 1; } else if (outbox.reason) unkept = `The written message was not deleted. ${outbox.reason}`; }
-  async function restore() { if (!removed) return; unkept = ''; if (await outbox.write($state.snapshot(removed.command))) removed = null; else unkept = `The deleted message was not restored. ${outbox.reason}`; }
+  async function restore() { const one = removed; if (!one) return; unkept = ''; if (await outbox.write($state.snapshot(one.command))) { if (removed === one) removed = null; } else unkept = `The deleted message was not restored. ${outbox.reason}`; }
   // Ctrl/⌘+Enter keeps the text as written; with Shift it also sends everything written. Escape leaves an edit, not the conversation.
   function keyed(e: KeyboardEvent, save: () => Promise<boolean>) {
     if (e.key === 'Escape' && editing && save === revise) { e.preventDefault(); editing = ''; return; }
@@ -432,8 +438,8 @@
   {#if !grouped || keyboardOpen}{@render pendingImages()}{/if}
 {/snippet}
 {#snippet row()}
-    <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label={answering ? 'Attach images to the answer' : 'Attach images'} onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
-    <button class="attach" type="button" aria-label={answering ? 'Attach an image to the answer' : 'Attach an image'} title={uploading ? 'Uploading image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
+    <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label={answering ? 'Attach images to the answer' : 'Attach images'} onchange={() => { void attach([...input.files ?? []], picking || key); picking = input.value = ''; }} oncancel={() => picking = ''} />
+    <button class="attach" type="button" aria-label={answering ? 'Attach an image to the answer' : 'Attach an image'} title={uploading ? 'Uploading image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => { picking = key; input.click(); }}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
     {#if keyboardOpen}<HideKeyboard onclick={toggleKeyboard} />{/if}
     {#if answering}
     <button type="button" class="labeled" disabled={!sendable} onclick={() => void decision!.comment(true)}>Note only</button>
@@ -457,7 +463,7 @@
 {/snippet}
 </ComposerFrame>
 {#snippet keys()}
-    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).catch(clipboardError); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
+    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)).catch(clipboardError); }} onpaste={pasteClipboard} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
 {/snippet}
 <style>
   .kept-list { display: grid; gap: var(--g2); }
