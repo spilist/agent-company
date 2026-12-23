@@ -22,7 +22,7 @@ A program that reads review records must first take its inputs out of this scope
 | Changed files | Specs |
 |---|---|
 | Only Lean sources, their toolchain or review Markdown | None |
-| Any other change, or an unreadable difference | All |
+| Anything else except the spec edits below, or an unreadable difference | All |
 
 Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
 
