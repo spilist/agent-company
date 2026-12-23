@@ -552,7 +552,7 @@ test('a long decision list keeps the goals one open away from the phone first re
       await goals.scrollIntoViewIfNeeded();
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
-      await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
+      await expect(goals.getByText('No accepted result yet', { exact: false }).first()).toBeInViewport({ ratio: 1 });
       if (context === phone) {
         const deferredWorkBeforeNextPollMs = 1000;
         await page.clock.runFor(deferredWorkBeforeNextPollMs);

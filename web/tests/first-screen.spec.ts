@@ -199,7 +199,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
   } finally { await f.close(); }
 });
 
-test('each goal reads accepted of all, its latest result and its oldest turns by area on the phone first read and the full board', async ({ browser }) => {
+test('each goal reads its latest result and its oldest turns by area on the phone first read and the full board', async ({ browser }) => {
   test.setTimeout(180000);
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -242,7 +242,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
-    await expect(early.locator(`[data-goal="${large}"] [data-last]`)).toContainText(/^4 of 11 accepted · last accepted \d+m ago by You — Accepted part \d ↗$/);
+    await expect(early.locator(`[data-goal="${large}"] [data-last]`)).toContainText(/^last accepted \d+m ago by You — Accepted part \d ↗$/);
     await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toContainText('You · to assess the report');
     await expectState(views, 'first');
     const beforeTap = views.length;
@@ -263,7 +263,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       await expect(goals.locator('h3.area a').first()).toHaveAttribute('href', /area%3Aac%3Aboard|area:ac:board/);
       const big = goals.locator(`[data-goal="${large}"]`);
       // Accepted of all uncancelled work is a state, not a rate; the oldest four turns follow and the rest are counted.
-      await expect(big.locator('[data-last]')).toContainText(/^4 of 11 accepted · last accepted/);
+      await expect(big.locator('[data-last]')).toContainText(/^last accepted/);
       await expect(big.locator('[data-turn]')).toHaveCount(4);
       // The oldest turn comes first: the first task, still waiting for pickup, then the reports for the judge.
       await expect(big.locator('[data-turn]').first()).toContainText(/^Nobody yet · not taken yet · Observe the journey · ready for pickup \d+m/);
@@ -367,7 +367,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     const done = goals.locator(`[data-goal="${small}"]`);
     await expect(done.locator('[data-closed]')).toHaveText('Achieved');
     await expect(big.locator('[data-closed]')).toHaveCount(0);
-    await expect(done.locator('[data-last]')).toContainText(/^1 of 1 accepted · last accepted \d+m ago by You — Readable board on a phone ↗$/);
+    await expect(done.locator('[data-last]')).toContainText(/^last accepted \d+m ago by You — Readable board on a phone ↗$/);
     await expect(done.locator('[data-turn]')).toHaveCount(0);
     // At 320px nothing is cut sideways.
     await page.setViewportSize({ width: 320, height: 700 });
@@ -378,7 +378,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await f.apply('commander', { operation: 'answer', thread, question: onAccepted.key, basis: onAccepted.result.response_basis, body: 'The board as it is.' });
     await page.reload();
     await f.whole(page);
-    await expect(big.locator('[data-last]')).toContainText(/^4 of 11 accepted/);
+    await expect(big.locator('[data-last]')).toContainText(/^last accepted/);
     await expect(done).toHaveCount(0);
     await expect(goals.locator('.head .count')).toHaveText('1');
 
@@ -562,7 +562,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals.locator(`[data-goal="${goal}"] [data-status]`)).toHaveText('1 awaiting assessment');
-    await expect(goals.locator(`[data-goal="${goal}"] [data-last]`)).toHaveText('0 of 1 accepted · No accepted result yet');
+    await expect(goals.locator(`[data-goal="${goal}"] [data-last]`)).toHaveText('No accepted result yet');
     await expect(goals.locator(`[data-goal="${quiet}"] [data-status]`)).toHaveText('1 ready for pickup');
     await expect(goals.locator(`[data-goal="${goal}"] [data-work-details]`)).not.toHaveAttribute('open');
     await goals.locator(`[data-goal="${goal}"] [data-work-details] summary`).click();
