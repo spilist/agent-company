@@ -370,7 +370,7 @@
 {/snippet}
 {#snippet choose(id: string, name: string, first: boolean)}
   {@const waits = decision!.waits(id)}
-  <button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}>{#if first}<span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span> <strong>{name}{waits}</strong>{:else}<strong>{name === 'Words for a closed decision' ? 'Closed' : name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span>{/if}</button>
+  <button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}>{#if first}<span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span> <strong>{name === 'Words for a closed decision' ? 'Closed' : name}{waits}</strong>{:else}<strong>{name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span>{/if}</button>
 {/snippet}
 {#snippet offered(id: string, name: string)}
   <Notice id="decision-offered" tag="div" class="target offered">{@render choose(id, name, false)}</Notice>
@@ -474,7 +474,7 @@
 {/snippet}
 <style>
   .kept-list { display: grid; gap: var(--g2); }
-  .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
+  .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
   .acts { display: flex; gap: var(--g2); }.acts button, :global(.undo) button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: var(--g1) 0; }:global(.undo) { padding: 0 var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   @media (max-width: 650px), (pointer: coarse) { .written :global(textarea) { font-size: var(--fs-input); } .acts button, :global(.undo) button { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
   .target { display: flex; align-items: center; gap: var(--g3); min-width: 0; border-left: 3px solid var(--need); padding-left: var(--g3); font-size: var(--fs-ui); }

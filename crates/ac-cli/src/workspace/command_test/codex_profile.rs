@@ -7,8 +7,7 @@ const KEY: &str = "gate-secret-value";
 fn fixture(root: &Path) {
     let bin = root.join("node/v24/bin");
     fs::create_dir_all(&bin).unwrap();
-    fs::write(bin.join("codex"), AGENT).unwrap();
-    fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(bin.join("codex"), AGENT);
     fs::write(
         root.join(".profile"),
         "echo rc noise\nPATH=\"$HOME/node/v24/bin:$HOME/server-tools\"\n",

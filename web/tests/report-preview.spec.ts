@@ -25,7 +25,7 @@ test.describe(name, () => {
     await f.apply('fixture-codex', { operation: 'report', task: withCommit, expected: (await f.thread(withCommit)).basis.task!.expected, sortie: takeA.result.key, summary: 'Changed the screen.', evidence: [{ reference: 'browser fixture', observation: 'Screen changed.' }], commit });
     const withoutCommit = (await f.apply('fixture-codex', { operation: 'open', title: 'Report without a screen change', body: 'Report without a screen change.', requirements: 'Show the words.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
     const takeB = await f.apply('fixture-codex', { operation: 'take', task: withoutCommit, expected: (await f.thread(withoutCommit)).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: withoutCommit, expected: (await f.thread(withoutCommit)).basis.task!.expected, sortie: takeB.result.key, summary: 'Only words.', evidence: [{ reference: 'browser fixture', observation: 'No screen change.' }], commit: null });
+    await f.apply('fixture-codex', { operation: 'report', task: withoutCommit, expected: (await f.thread(withoutCommit)).basis.task!.expected, sortie: takeB.result.key, summary: 'Only words. ' + 'A real summary runs to several sentences. '.repeat(24), evidence: [{ reference: 'browser fixture', observation: 'No screen change.' }], commit: null });
     const reportA = (await f.state()).journal.tasks.find(t => t.id === withCommit)!.reports[0].id;
 
     // The fixture serves without overlord, so the commit cannot be reached: the card
@@ -96,6 +96,7 @@ test.describe(name, () => {
     await page.reload();
     await expect(kept(page)).toContainText('Written on a report.');
     await expect(kept(page)).toContainText('Reply on a report');
+    expect((await kept(page).locator('.state').boundingBox())!.height, 'a long summary leaves the words in sight').toBeLessThanOrEqual(48);
     await turned(page);
     await pane(page).locator('button.send').click();
     await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Written on a report.')?.report).toBe(plainReport);

@@ -260,8 +260,7 @@ fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     std::fs::create_dir_all(root.join("bin")).unwrap();
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
     let agents = root.join("agents.json");
     std::fs::write(
         &agents,

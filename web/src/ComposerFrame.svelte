@@ -48,6 +48,8 @@
   .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g2); flex: none; }
   .dock, .words { display: flex; flex-direction: column; gap: var(--g2); min-height: 0; }
   .dock { min-height: calc(var(--tap) * 2 + var(--g2)); }
+  .composer.keyboard-open:has(.stack > :global(:is(.problem, .recovery, .closed-target))) > .above { flex-shrink: 1; }
+  .composer.keyboard-open:has(.stack > :global(:is(.problem, .recovery, .closed-target))) > .dock { flex-shrink: 1000; }
   .words { min-height: var(--tap); overflow: clip; overflow-clip-margin: var(--g2); }
   .composer .words > :global(.thumbs) { flex: none; }
   .composer :global(.text) { flex: 0 100 auto; }
