@@ -11,7 +11,7 @@
   {/if}
   {#if closed.length}
   <h2>Closed promises · {closed.length}</h2>
-    <ul>{#each closed as promise (promise.id)}<li><button onclick={() => open(promise.thread)}><strong>{actorName(data, promise.actor)}</strong> · {promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'}<br />{promise.body}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</button></li>{/each}</ul>
+    <ul>{#each closed as promise (promise.id)}<li><button onclick={() => open(promise.thread)}><strong>{actorName(data, promise.actor)}</strong> · {promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} <time datetime={promise.deadline}>{new Date(promise.deadline).toLocaleString()}</time><br />{promise.body}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</button></li>{/each}</ul>
   {/if}
 </section>{/if}
 <style>
