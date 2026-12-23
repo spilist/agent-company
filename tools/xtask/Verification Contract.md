@@ -62,6 +62,9 @@ The final `verify` job accepts a skipped suite only where the plan excluded it.
 - Only a successful run on main writes the shared tool and download caches, and a miss still runs every check.
 - Nose is unavailable there, so the local gate covers it.
 - `cargo xtask non-linux-build` compiles the runner for macOS.
+- A run or job list longer than one page, a missing or repeated ID, or a marker that is not unique, completed and successful also selects the full checks. A newer run is passed over only when GitHub names another pull request for it.
+- A bigger runner would shorten the run further but costs hosted minutes, so that choice is the commander's.
+- The [Lean cache seed](../../.github/workflows/lean-seed.yml) is a separate workflow, because landing waits for all of Verify to succeed and an optional job there could delay or fail a release.
 - Should a pull request review job with a repository secret be added, it never runs pull request code, merges or approves. Before any checkout it checks that the pull request is open, not a draft, from this repository and opened by its owner; `pull_request_target` alone does not ensure this. Its secret stays in an environment limited to this repository, and its token has the least permission it needs.
 
 The run summary shows each phase's time; overlapping rows must not be added together.

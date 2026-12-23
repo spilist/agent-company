@@ -1,4 +1,4 @@
-The [serial queue](<Serial Landing.md>) can finish review and still need main to decide whether to install an integration.
+The [serial queue](../../Landing.md#automatic-queue-handoff) can finish review and still need main to decide whether to install an integration.
 The [installation choice](../../Landing.md#who-decides) remains a separate act.
 
 ## Diagnosis
