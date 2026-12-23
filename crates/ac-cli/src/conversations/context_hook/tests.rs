@@ -386,7 +386,7 @@ fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
             let (provider, log) = match *session {
                 "print" => ("claude", Some(&print)),
                 "terminal" => ("claude", Some(&terminal)),
-                _ => ("codex", None),
+                _ => ("codex", Some(&print)),
             };
             submit(provider, session, log.map(PathBuf::as_path), session, &env);
         }

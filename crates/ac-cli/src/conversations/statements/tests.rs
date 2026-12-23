@@ -22,7 +22,7 @@ pub(super) fn shape(name: &str, uuid: &str, second: u16, text: &str) -> Value {
         "entrypoint": "cli", "cwd": "/work/project", "version": "2.1.337", "gitBranch": "main"
     });
     let queued = |mode: &str, origin: &Value| {
-        json!({"type": "queued_command", "prompt": text, "delivery_id": uuid,
+        json!({"type": "queued_command", "prompt": text, "delivery_id": "d-0", "source_uuid": "s-0",
             "commandMode": mode, "origin": origin, "timestamp": "2026-12-07T23:49:48.453Z"})
     };
     let own = match name {
@@ -296,6 +296,7 @@ fn archive_order_and_its_end_follow_the_instant_and_then_the_import() {
         found.archived_through.as_deref(),
         rows[2]["timestamp"].as_str()
     );
+    assert_eq!(found.statements[3].time, rows[2]["timestamp"]);
     let shown = serde_json::to_value(history(&store, SESSION, None).unwrap()).unwrap();
     assert!(shown["entries"][0]["sources"][0].get("path").is_none());
 
