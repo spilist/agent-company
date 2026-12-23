@@ -173,7 +173,15 @@ for (const width of [390, 1280]) {
     const machines = button('Machines');
     const usage = page.locator('.tokens');
     const panel = page.locator('.machines');
-    if (!phone) await button('Collapse the sidebar').click();
+    if (!phone) {
+      await button('Collapse the sidebar').click();
+      await expect(button('Expand the sidebar')).toHaveAttribute('aria-expanded', 'false');
+      await page.setViewportSize({ width: 844, height: 390 });
+      await button('Boards and decisions').click();
+      await expect(page.getByLabel('Find a conversation')).toBeVisible();
+      await page.setViewportSize({ width, height: 800 });
+      await expect(button('Expand the sidebar')).toBeVisible();
+    }
     await expect(usage).toBeHidden();
     await expect(panel).toBeHidden();
     expect(await tokens.evaluate(el => el.nextElementSibling?.textContent?.trim())).toBe('Machines');

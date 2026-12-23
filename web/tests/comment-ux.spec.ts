@@ -23,6 +23,7 @@ test.describe(name, () => {
       await message(page).fill('Alpha extra');
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') });
       await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect.poll(() => pane(page).locator('.thumb img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       await message(page).press('Meta+Enter');
       await expect(kept(page)).toHaveCount(2);
       await kept(page).nth(1).getByRole('button', { name: 'Delete', exact: true }).click();

@@ -390,7 +390,10 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
         await f.keep('commander', '0f8fad5b-d9cb-469f-a165-70867728950e', 0, { operation: 'comment', thread: other, body: 'Written elsewhere' });
         await message(page).fill('UNFINISHED');
       }
+      const element = await theInput(page);
       await toAnswer(page);
+      await expect(pane(page).locator('form.composer')).toHaveCount(1);
+      expect(await answerInput(page).evaluate((input, before) => input === before, element)).toBe(true);
       await write(page, 'Because');
       if (how === 'Send') { await hide(page); await toMessage(page); await message(page).fill('Thanks'); }
       const pressed = pane(page).getByRole('button', { name: how, exact: true });

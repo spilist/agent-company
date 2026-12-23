@@ -259,7 +259,14 @@ test.describe('standalone keyboard', () => {
         await toolbar.getByRole('button', { name, exact: true }).tap();
         expect(await toolbar.locator('button[aria-pressed=true]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')))).toEqual(pressed ? [pressed] : []);
         if (pressed === 'Links') await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeInViewport({ ratio: 1 });
-        if (pressed === boards) await expect(page.locator('.stage')).toHaveAttribute('inert', '');
+        if (pressed === boards) {
+          const stage = page.locator('.stage'), list = page.locator('.side.menu .list');
+          await expect(stage).toHaveAttribute('inert', '');
+          const behind = await stage.evaluate(el => el.scrollTop);
+          expect(await list.evaluate(el => { el.scrollTo(0, el.scrollHeight); return el.scrollTop; })).toBeGreaterThan(0);
+          await expect(list.getByRole('link').last()).toBeInViewport();
+          expect(await stage.evaluate(el => el.scrollTop)).toBe(behind);
+        }
       }
       await expect(form.locator('.thumb img')).toBeVisible();
       await expect(request).toHaveValue('Review the page');

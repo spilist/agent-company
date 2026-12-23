@@ -424,6 +424,10 @@ test('reader history keeps each passage through links, delayed files and browser
 			const spot = () => link('State ownership').evaluate(el => el.getBoundingClientRect().top), held = await spot();
 			await link('State ownership').click();
 			await expect(page.locator('h1')).toHaveText('State Ownership');
+			await link('intake review').click();
+			await expect(page.getByRole('heading', { name: 'Conversation intake', exact: true })).toBeInViewport();
+			await back.click();
+			await expect(page.locator('h1')).toHaveText('State Ownership');
 			const gate = Promise.withResolvers<void>();
 			await page.route('**/api/repo-file?*', async route => { await gate.promise; await route.fulfill({ status: 404 }); }, { times: 1 });
 			await back.click();
@@ -666,7 +670,7 @@ test.describe('Browser timings', () => {
 			const field = message(page);
 			const peer = await context.newPage();
 			await peer.goto(f.origin + '/agent-company/_app/version.json');
-			await peer.evaluate(() => localStorage.setItem('ac.timings.commander', JSON.stringify({ board: [], comment: Array.from({ length: 18 }, () => [Date.now(), 456]) })));
+			await peer.evaluate(() => localStorage.setItem('ac.timings.commander', JSON.stringify({ board: [[Date.now() - 6 * 86400000, 777], [Date.now(), 778]], comment: Array.from({ length: 18 }, () => [Date.now(), 456]) })));
 			await field.press('a');
 			await frames(page);
 			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
@@ -678,7 +682,7 @@ test.describe('Browser timings', () => {
 			const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
 			expect(saved.comment).toHaveLength(20);
 			expect(saved.comment.slice(0, 17).map((row: number[]) => row[1])).toEqual(Array(17).fill(456));
-			expect(saved.board).toEqual([]);
+			expect(saved.board.map((row: number[]) => row[1])).toEqual([778]);
 			await page.getByLabel('Access key', { exact: true }).fill(readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim());
 			await page.getByRole('button', { name: 'Connect', exact: true }).click();
 			const panel = await index(page);
