@@ -19,16 +19,9 @@
     observer.observe(stack, { childList: true, subtree: true });
     return () => observer.disconnect();
   }
-  function reserve(form: HTMLFormElement) {
-    const stage = form.parentElement;
-    if (!stage?.matches('.stage')) return;
-    const observer = new ResizeObserver(() => stage.style.setProperty('--request-height', getComputedStyle(form).position === 'sticky' ? `${form.offsetHeight}px` : '0px'));
-    observer.observe(form);
-    return () => { observer.disconnect(); stage.style.removeProperty('--request-height'); };
-  }
 </script>
 
-<form {@attach reserve} class="composer" class:keyboard-open={open} class:thread-composer={thread} class:board-keyboard={!thread && open} data-decision-composer={decision ? '' : undefined} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); submit(); }}>
+<form class="composer" class:keyboard-open={open} class:thread-composer={thread} class:board-keyboard={!thread && open} data-decision-composer={decision ? '' : undefined} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); submit(); }}>
   <div class="above"><div class="stack" {@attach reveal}>{@render top?.()}</div></div>
   <div class="dock">
     <div class="words">{@render field()}{@render between?.()}</div>
@@ -53,7 +46,7 @@
   .words { min-height: var(--tap); overflow: clip; overflow-clip-margin: var(--g2); }
   .composer .words > :global(.thumbs) { flex: none; }
   .composer :global(.text) { flex: 0 100 auto; }
-  :global(.board-stack:where(.stage)) > .composer { order: 2; flex: none; position: sticky; bottom: 0; background: var(--bg); }
+  :global(:where(.frame > .board-stack)) > .composer { margin: 0 var(--space-board-right) 0 var(--space-board-left); }
   :global(:is(.board-stack, .pane)) > .composer .row { gap: var(--g0); align-items: end; }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button:not(.send)) { background: transparent; }
@@ -104,5 +97,5 @@
   }
   @media (max-width: 650px), (pointer: coarse) { .composer :global(.text) { font-size: var(--fs-input); } }
   @media (max-width: 650px), (pointer: coarse) { :global(body.kb .board-stack) > .composer:not(.thread-composer):focus-within:has(:global(.text)) { border-width: 1px 0 0; border-color: var(--line); border-radius: 0; outline: 0; } }
-  @media (max-width: 650px), (pointer: coarse) { .composer.board-keyboard, :global(body.kb) .composer:not(.thread-composer):focus-within { padding: var(--g3) var(--g5); border-top: 1px solid var(--line); background: var(--bg); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } .composer :global(:is(.send, .attach, .write)), .row > :global(button) { min-height: var(--tap); min-width: var(--tap); }.composer :global(.text) { min-height: var(--tap); }.composer :global(.unattach) { min-height: var(--tap); min-width: var(--tap); } }
+  @media (max-width: 650px), (pointer: coarse) { .composer.board-keyboard, :global(body.kb) .composer:not(.thread-composer):focus-within { margin: 0; padding: var(--g3) var(--g5); border-top: 1px solid var(--line); background: var(--bg); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } .composer :global(:is(.send, .attach, .write)), .row > :global(button) { min-height: var(--tap); min-width: var(--tap); }.composer :global(.text) { min-height: var(--tap); }.composer :global(.unattach) { min-height: var(--tap); min-width: var(--tap); } }
 </style>

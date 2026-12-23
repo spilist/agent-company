@@ -162,12 +162,14 @@
 }
 
 .board-stack {
+  --space-board-left: var(--g7);
+  --space-board-right: max(var(--g7), var(--sr));
   min-width: 0;
-  padding: var(--g5) max(var(--g7), var(--sr)) var(--g11) var(--g7);
+  padding: var(--g5) var(--space-board-right) var(--g11) var(--space-board-left);
   background: var(--bg);
 }
 @media (max-width: 650px) {
-  .board-stack { padding: var(--space-board-top) max(var(--g5), var(--sr)) var(--g9) var(--g5); }
+  .board-stack { --space-board-left: var(--g5); --space-board-right: max(var(--g5), var(--sr)); padding-top: var(--space-board-top); padding-bottom: var(--g9); }
 }
 .board-section {
   padding: var(--g4) 0;
