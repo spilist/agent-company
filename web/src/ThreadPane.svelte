@@ -20,7 +20,7 @@
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
   import { productOfThread } from './products.ts';
-  import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, clock, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   let mode = $state('conversation');
@@ -104,7 +104,6 @@
   const current = $derived(thread.interpretation?.current);
   const links = $derived(data.interpretations.filter(i => i.thread === thread.id || i.object === (thread.target.kind === 'main' || thread.target.kind === 'document' ? '' : thread.target.id)));
   const tasks = $derived(data.journal.tasks.filter(t => (thread.target.kind === 'task' && thread.target.id === t.id) || (thread.target.kind === 'mission' && thread.target.id === t.mission) || links.some(i => i.object === t.id)));
-  const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   // A report's preview follows from that report alone: no commit means no preview, a commit
   // that cannot be reached through the file screen fails visibly, and a reachable commit
   // opens its own preview. It never borrows another commit's preview.

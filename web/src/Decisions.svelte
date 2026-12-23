@@ -4,7 +4,7 @@
   import DecisionSubject from './DecisionSubject.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { actorName, addressOf, elapsed, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, elapsed, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, inside, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
   let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
@@ -34,7 +34,6 @@
     }
     return current.recorded_at;
   }
-  function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
   function navigate(event: MouseEvent, href: string, question: Question) {
     inside(event, () => {
       history.pushState(history.state, '', href);

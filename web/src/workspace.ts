@@ -421,6 +421,8 @@ export function latestReport(data: Workspace, taskId: string) {
   return task?.reports.find(report => report.id === task.latest_report);
 }
 
+export const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
+export const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 /** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
 export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 /** The one-line review status for a report's own commit, as the server computed it from the reviews
