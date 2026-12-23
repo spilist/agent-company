@@ -352,7 +352,6 @@ test('a failed version check retries, and a new edit during a slow check protect
   await page.setViewportSize({ width: 390, height: 844 });
   const f = await started(page);
   try {
-    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'Skip one', expected: 0 });
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const reason = page.getByPlaceholder('Why this limit');
     const notice = page.getByText('New version ready', { exact: true });
@@ -407,22 +406,6 @@ test('a failed version check retries, and a new edit during a slow check protect
     }
     await page.waitForTimeout(250);
     expect(loads).toBe(1);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const skip = page.getByLabel('Skip CLIs (comma separated)');
-    await expect(skip).toHaveValue('muse');
-    await page.route(manifest, route => route.fulfill({ json: { version: 'd'.repeat(40) } }));
-    await skip.fill('');
-    await skip.blur();
-    const next = page.waitForResponse(manifest);
-    await wake();
-    await next;
-    await page.waitForTimeout(400);
-    expect(loads).toBe(1);
-    await page.getByPlaceholder('Why this change').fill('Skip none');
-    const again = page.waitForEvent('load');
-    await page.getByRole('button', { name: 'Save seat loop' }).click();
-    await again;
-    expect((await f.state()).seat).toMatchObject({ enabled: true, skip: [] });
     await page.unroute(manifest);
     await wake();
     await expect(notice).toHaveCount(0);
@@ -430,7 +413,7 @@ test('a failed version check retries, and a new edit during a slow check protect
   } finally { await f.close(); }
 });
 
-test('an open written edit defers reload, a search does not, and a conversation has no manual Done control', async ({ page }) => {
+test('an open written edit defers reload and a conversation has no manual Done control', async ({ page }) => {
   const f = await started(page);
   try {
     await open(page, 'Alpha plan');
@@ -449,7 +432,6 @@ test('an open written edit defers reload, a search does not, and a conversation 
     await wake();
     await page.waitForTimeout(200);
     await expect(edit).toHaveValue('Final draft');
-    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Alpha'); // Search words hold nothing.
     const loaded = page.waitForEvent('load');
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     await loaded;

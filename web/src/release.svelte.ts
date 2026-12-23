@@ -1,6 +1,5 @@
 import { version } from '$app/env';
 import { shiftConversation, syncConversationLayout } from './reading.ts';
-import { Press } from './press.ts';
 import type { ImageRef } from './workspace.ts';
 
 const attemptKey = 'ac.release.attempt';
@@ -100,8 +99,8 @@ export class PageRelease {
   ready = $state(false);
   private uploads = 0;
   private editor: Element | null = null;
-  private touched = new WeakSet<Element>();
-  private press = new Press(() => this.settled());
+  private settingsEdits = new WeakMap<Element, number>();
+  private pressing = false;
   private choosing = false;
   private checking?: AbortController;
   private navigating = false;
@@ -157,11 +156,11 @@ export class PageRelease {
       const pair = this.version + ':' + next;
       if (sessionStorage.getItem(attemptKey) === pair) return;
       sessionStorage.removeItem(attemptKey);
-      if (!this.ready || this.press.down || this.choosing || this.uploads || this.writing()) return;
+      if (!this.ready || this.pressing || this.choosing || this.uploads || this.writing()) return;
       const active = document.activeElement;
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
-      if ([...document.querySelectorAll<HTMLInputElement>('textarea, input')].some(field => this.touched.has(field) && (field.value || field.closest('.company-settings, .amend')) && !field.matches('.composer .text, .find input, [type=search]'))) return;
-      if (document.querySelector('[aria-busy=true]')) return;
+      if (Array.from(document.querySelectorAll('.company-settings form')).some(form => this.settingsEdits.has(form))) return;
+      if (document.querySelector('.amend, [aria-busy=true]')) return;
       sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor() ?? null, view: this.view(),
         stage: position('.stage'), pane: position('.pane-body') }));
       sessionStorage.setItem(attemptKey, pair);
@@ -171,32 +170,43 @@ export class PageRelease {
   }
 
   async saving(form: HTMLFormElement, result: Promise<boolean>) {
-    const fields = [...form.elements].filter(field => this.touched.delete(field));
-    if (!await result) for (const field of fields) this.touched.add(field);
+    const edit = this.settingsEdits.get(form);
+    const saved = await result;
+    if (saved && this.settingsEdits.get(form) === edit) this.settingsEdits.delete(form);
+    return saved;
   }
 
   settled(sent = false) {
     if (sent && this.editor instanceof HTMLTextAreaElement && !this.editor.value) this.editor = null;
-    if (this.ready && !this.press.down && !this.writing() && this.editor !== document.activeElement) void this.check();
+    if (this.ready && !this.pressing && !this.writing() && this.editor !== document.activeElement) void this.check();
   }
 
   watch() {
     const events = new AbortController();
     const options = { signal: events.signal, capture: true };
-    this.press.watch(events.signal);
-    const wake = () => { void this.check(); };
+    const wake = () => { if (document.hidden) this.pressing = false; void this.check(); };
     const edit = (event: Event) => {
       const field = event.target;
-      if (!(field instanceof Element) || !field.matches('textarea, input:not([type=file])')) return;
-      this.touched.add(this.editor = field);
+      if (!(field instanceof Element)) return;
+      const form = event.type === 'input' && field.closest('.company-settings form');
+      if (form) this.settingsEdits.set(form, (this.settingsEdits.get(form) ?? 0) + 1);
+      if (field.matches('textarea, input:not([type=file]), [contenteditable=true]')) this.editor = field;
     };
-    for (const type of ['input', 'keydown', 'compositionstart', 'pointerdown']) document.addEventListener(type, edit, options);
+    document.addEventListener('input', edit, options);
     document.addEventListener('click', event => {
       if (event.target instanceof HTMLInputElement && event.target.type === 'file') this.choosing = true;
       else edit(event);
     }, options);
-    for (const type of ['change', 'cancel']) document.addEventListener(type, () => { this.choosing = false; }, options);
-    document.addEventListener('focusout', () => { if (!this.press.down) this.settled(); }, options);
+    const picked = () => { this.choosing = false; };
+    document.addEventListener('change', picked, options);
+    document.addEventListener('cancel', picked, options);
+    document.addEventListener('keydown', edit, options);
+    document.addEventListener('compositionstart', edit, options);
+    document.addEventListener('pointerdown', event => { this.pressing = true; edit(event); }, options);
+    const release = () => { this.pressing = false; this.settled(); };
+    document.addEventListener('pointerup', () => setTimeout(release, 0), options);
+    document.addEventListener('pointercancel', release, options);
+    document.addEventListener('focusout', () => { if (!this.pressing) this.settled(); }, options);
     document.addEventListener('visibilitychange', wake, options);
     window.addEventListener('pageshow', wake, options);
     window.addEventListener('online', wake, options);

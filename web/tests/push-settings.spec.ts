@@ -611,7 +611,6 @@ test.describe('push notification open', () => {
       const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
       await key('ㅎ').tap();
       await key('ㅏ').tap();
-      await page.clock.runFor(100); // These keys make no click, so the page's clock ends the press.
       await expect(field).toHaveValue('A하');
       expect(await field.evaluate(el => el === document.activeElement)).toBe(true);
       await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
