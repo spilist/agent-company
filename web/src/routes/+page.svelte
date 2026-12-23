@@ -27,7 +27,7 @@
   import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
-  import { applyChange } from '../screenMerge.ts'; import { bySilence } from '../silence.ts'; import { updateFavicon } from '../favicon';
+  import { applyChange } from '../screenMerge.ts'; import { bySilence } from '../silence.ts'; import { recentFirst } from '../recentFirst.ts'; import { updateFavicon } from '../favicon';
   import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
@@ -77,7 +77,7 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {}, base: { tag: string; answer?: unknown } = { tag: 'none' };
-  const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
+  let early = $state.raw<Workspace>(), showRecent: (() => void) | undefined; const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
@@ -155,16 +155,19 @@
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false; const later = (wait: number) => { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
     try {
-      const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); const active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
+      const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); let active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
+      if (!firstOnly && !scoping && (!data || scope) && !early && (data ?? first)?.actor === 'commander' && (queued ? queued.run === showRecent : view === 'recent')) {
+        const cut = await recentFirst(endpoint, sent, silence, controller.signal); if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
+        if (typeof cut === 'number') return later(cut); if (cut?.answer.actor === 'commander') { base = cut; early = cut.answer; if (queued && queued.run === showRecent) { const { run } = queued; queued = undefined; run(); await tick(); if (epoch !== refreshEpoch) return; } } } if (early && !scoping) active = filling = '';
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = keyRefused = true; clearAccess(); }
       const wait = response.status === 503 ? await stillBuilding(response) : null; if (wait !== null && (controller.signal.aborted || token !== sent || epoch !== refreshEpoch)) return;
-      if (wait !== null) { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); return; }
+      if (wait !== null) return later(wait);
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const body = unchanged || await silence.json(response), answer: First | Workspace = body?.change ? applyChange(base.answer, body.change) as Workspace : body;
@@ -192,7 +195,7 @@
         forget(pending); pending = null;
       }
       if (!data) placed = false;
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; early = undefined; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
       if (gone && pending === gone && response.headers.get('AC-Stale') !== '1' && !snapshot.screen_pending && (snapshot.own_messages || !snapshot.lacking?.has(settling))) { pending = outbox.posted(gone.input.key) ? { ...gone, committed: true } : null; if (pending && gone.draft) spend(gone.draft, gone.actor); } if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (!scoped && next(snapshot) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
@@ -219,7 +222,7 @@
   function reconnect(kind: RefreshKind = 'confirm') { if (token) void refresh(kind); else if (!needsLogin) void identify(); }
   async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
-    token = ''; tag = ''; base = { tag: 'none' }; sessionStorage.removeItem(workspaceAccessKey);
+    token = ''; tag = ''; early = undefined; base = { tag: 'none' }; sessionStorage.removeItem(workspaceAccessKey);
     if (data) data = readingPage ? null : { ...data, comment_cursors: {}, amendment_cursors: {} };
   }
   async function disconnect() {
@@ -323,7 +326,7 @@
   function leaveScope() { const waited = intent?.kind === 'scope'; drop(); if (!scope) { if (waited) supersede(); return; } if (first) { unsure = Date.now(); staleReads = 0; } data = null; scope = ''; tag = ''; intent = null; rooted = true; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
   const loadedBoard = $derived(!!data); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } $effect(() => { if ((readingPage ? token : view !== 'boards') && loadedBoard) untrack(wholeNow); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (sending || blocked) return false; sending = true; receipt = null; observation?.abort(); try { return await send(command); } finally { sending = false; void refresh('confirm'); } }
-  $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
+  $effect(() => { if ((wide || view !== 'boards') && first && !data) untrack(() => view === 'boards' ? need(undefined, true) : wholeNow()); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>(); $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord && shown?.actor !== 'commander') || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
   function dismissPanel() { inlinePanel = undefined; }
@@ -456,7 +459,7 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={keying || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={wholeNow} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar whole={wholeNow} recentRows={early} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; showRecent = v === 'recent' ? go : undefined; if (v === 'boards') go(); else if (v === 'recent' && early) { drop(); go(); wholeNow(); } else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
