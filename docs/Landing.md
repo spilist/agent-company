@@ -104,7 +104,7 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 - Resolve a pending merge under [Installation and recovery](#installation-and-recovery) before starting another landing.
 - While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
 - Use `ac workspace show` to inspect existing reports, questions, assignments and worker names.
-- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` every few seconds until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
+- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` every few seconds until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report. Use the controller's slot count and Overlord settings.
 - For an existing worker run only `pass` with its registered name, once per worker.
 - On refusal inspect the [worker standing](<../crates/ac-cli/src/workspace/worker/Worker Contract.md>) and `ac slot list`, fix the reported condition and resume pass.
   A lost reply may already have released the slot.
@@ -155,7 +155,7 @@ Only the queue offers this. It never authorizes a merge, and manual land and wor
 2. Read both, check their scope, resolve every finding and retain each result under a distinct reference. Main attests to their independence and contents.
 3. Save the notice's exact evidence and record the decision as above.
 
-For a pass only, replace the inner jq object with `{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and add `--arg first "$FIRST" --arg second "$SECOND"`.
+For a pass only, set `FIRST` and `SECOND` to the two references, replace the inner jq object with `{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and add `--arg first "$FIRST" --arg second "$SECOND"`.
 A late entry on the PR invalidates this evidence. The installation decision and screen checks still apply.
 
 ## Who decides
@@ -206,7 +206,7 @@ Main's choice counts only when all of these hold:
 - An unanswered commander question on an older report, even if stale, still blocks unless it was withdrawn. So does one in another conversation that affects the task.
 - An earlier commander approval of another head neither carries over nor blocks main.
 
-To clear a hold or an unsettled question, ask the commander `Install <head>` on this report.
+To clear a hold or an unsettled question, ask the commander `Install <head>` on this report. A question in another conversation must be answered or withdrawn there.
 
 ### Read the commander's answer
 
@@ -259,14 +259,14 @@ In `GROUNDS`, identify the affected screens and explain the sheets in order.
 Put this legend before the first image and describe the actual effect on reading or interaction.
 For effects outside the stills, add pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")` when captures exist, up to eight images in all.
 
-For a queued report, set `pictures=()` and `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
+For a queued report, before adding other pictures, set `pictures=()` and `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
 
 ## Hold or disable
 
 The service logs the current holds when they change:
 
 ```sh
-journalctl --user -u agent-company-workspace.service -f
+journalctl --user -u agent-company-workspace.service -n 200 --no-pager
 ```
 
 Preserve every hold across service restarts. Most clear by themselves; act on the ones below.
@@ -289,22 +289,31 @@ The queue posts one repair comment with the full reported commit.
 A failed Verify run gets one rerun of its failed jobs first. Main investigates other failed checks and missing evidence on the integration PR.
 
 If no worker resumes within five minutes, the supervisor returns the task to ready; it waits longer while a worker still holds or is starting it.
-The next worker continues from that commit: merge current main, resolve, verify and repeat the handoff.
+
+The next worker continues from that commit. In its slot it sets `CHECKPOINT` to that full commit, runs `git fetch origin "$CHECKPOINT"` and then the `git switch` of [Repair after release](#repair-after-release), merges current main, resolves, verifies and repeats the handoff.
+
 After three conflict repairs or two review repairs on a task, the queue posts one last comment on the task instead, and the task still reopens if no worker resumes.
 
 Leave an uncertain merge with main even if a later review blocks it.
 
 ### A comparison is stuck
 
-- The queue never replaces an existing comparison. To capture the same merge again, inspect the set and move it aside first.
+- The queue never replaces an existing comparison. To capture the same merge again, inspect the set and move it out of `.git/ac-screens` first. A renamed copy left there counts as a running comparison.
 - A failure of the candidate stays recorded until a good capture of the same merge clears it.
 - At most four comparisons run at once. The hold names the unfinished directories.
 - An interrupted run can leave its builds in `.git/ac-screen-work`. Confirm that no Cargo, npm or browser process still runs under that directory before you remove it. Do not remove published evidence from `.git/ac-screens`.
+- An interrupted run also leaves an unfinished directory in `.git/ac-screens`: any name but a bare merge ID, or no `screens.json`. Once no such process belongs to it, move it out of that folder.
 - Pause the queue before running `ac worker screens` by hand on the exact trusted merge.
 
 ### A publication is uncertain
 
-Before any retry, inspect the matching `landing-github-pr-create-*` file in the store and the remote branch.
+Before any retry, inspect the matching `landing-github-pr-create-ID.json` file in the store and the remote branch `ac-report-ID`.
+If the PR exists, leave the file: the queue clears it.
+If half an hour after the request `gh pr list --repo spilist/agent-company --head ac-report-ID --state all` still shows none:
+
+1. Stop the queue with `systemctl --user stop agent-company-workspace.service`.
+2. Confirm again that no PR exists, then move that one file to a private folder. Do not delete it.
+3. Start the service. The queue creates the PR.
 
 After a confirmed rejection of a merge, clear the pending file only once no merge is outstanding.
 If cleanup was interrupted after a confirmed installation and a recorded done result, remove the leftover matching reservation and hold.
@@ -494,7 +503,7 @@ Rerunning an old event cannot establish a new base: push a new head that include
 The consumer returns the task:
 
 1. While the task is `reported`, send `assess` with verdict `reject` and evidence identifying the fault, the full checkpoint commit and the PR.
-2. If the worker used `wait` instead, first observe its resume condition. If the task still waits, main sends `revise` with its existing contents and a reason identifying the checkpoint.
+2. If the worker used `wait` instead, first observe its resume condition. If the task still waits after release, main sends `revise` with its existing contents and a reason identifying the checkpoint.
 3. Check that the task is ready, put the recovery instructions on its thread, and start a worker under a fresh name.
 
 The replacement worker reads the prior report and begins with the steps below.
@@ -581,11 +590,13 @@ When a notice says the installation is held:
 The **Workspace upgrade** condition follows `runtime/upgrade-pending` until an upgrade of the intended revision succeeds.
 
 1. Preserve the hold.
-2. If the controller itself is down, inspect `$STORE/runtime/upgrade-pending` locally and restore service with the rollback below, or with the install block, which works while the controller is down if `runtime/upgrade-units` names its service.
+2. If the controller itself is down, inspect `$STORE/runtime/upgrade-pending` locally.
+   - Absent: no upgrade failed, so do not roll back. Read `journalctl --user -u agent-company-workspace.service -n 100 --no-pager`, fix the cause and run `systemctl --user restart agent-company-workspace.service`.
+   - Present: restore service with the rollback below, or with the install block when a merge is held and `runtime/upgrade-units` names the service.
 3. Resolve missing units or dependencies. The installer refuses to switch unless `agent-company-workspace.service` is active or in its saved list `runtime/upgrade-units`.
 4. Repeat the block for the held merge. Leave the primary checkout on that merge.
 
-To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale). Keep the landing hold, any red marker and the upgrade markers until their normal resolution, and preserve newer writes in the journal.
+To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale), which keep the live journal and everything written since. Keep the landing hold, any red marker and the upgrade markers until their normal resolution.
 
 ### Workers already running
 

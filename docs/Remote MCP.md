@@ -11,7 +11,7 @@ An entry started by hand can keep running a deleted executable.
 
 1. Run `mkdir -p ~/.config/systemd/user ~/.config/agent-company/mcp` and install the unit in the first.
 2. Write `~/.config/agent-company/mcp/NAME.env`, readable only by its owner, with the entry's existing values.
-   Use absolute file paths and preserve the existing mode, session and loopback address.
+   Use absolute file paths and preserve the existing mode, session and loopback address. Copy `AC_MCP_CONVERSATION` too when the entry sets it.
 
    ```ini
    AC_MCP_ADDRESS=127.0.0.1:4819
@@ -52,7 +52,7 @@ A Tailscale Service gives the client `https://ac.TAILNET:10000/mcp`, whichever m
 The names below are those of [Install](Install.md#names-used-below); `KEY` is main's credential file and `THREAD` the conversation ID.
 `ac tailscale url svc:ac 10000 TAILNET` prints the address.
 
-1. Run `ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET`. It opens a commander decision with the exact setup steps.
+1. Run `ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET`. It opens a commander decision with the exact setup steps. Choose a conversation without an open decision, because a proposal replaces it.
 2. Prepare the serving host as in [the next section](#take-over-the-fixed-address-on-another-host), including its check, before advertising it.
 3. Advertise it. Approve the pending host in Tailscale's Services page if the tailnet does not do so itself.
 
@@ -60,7 +60,7 @@ The names below are those of [Install](Install.md#names-used-below); `KEY` is ma
    sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
    ```
 
-4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them.
+4. Once the commander has answered the decision of step 1, run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000` on `MAIN`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them.
    Over ssh, run its `ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET` command with `ssh -t`, so the prompt can hide what you type.
 5. The commander reads the policy lines on the decision and applies or postpones them. Existing rules stay, and a policy that changed meanwhile is never overwritten: ac asks again with a new difference.
 6. Keep the token private, in a file readable only by its owner. Give the client the address and the header `Authorization: Bearer TOKEN`. From the client, confirm that a missing or wrong token gets `401` and the right one gets a result.
@@ -77,11 +77,18 @@ The new host needs all of these, or it cannot stand in for the old one:
 The commander or an operator provides the token and credential through an approved secret channel; an agent never copies them.
 Do not point two providers at copied stores: writes would split, and the check cannot tell which controller answered.
 
-Start the entry on the new host and check it before advertising it, using the client's expected values:
+Start the entry on the new host and check it before advertising it, using the client's expected values.
+The entry and this loopback check must run the same file, because another copy of the same version is refused.
+Set `AC` to that file:
+
+- With an installed release, `~/.local/share/agent-company/runtime/current/ac`, which the unit runs.
+- Otherwise `~/.cargo/bin/ac`. Before starting the unit, write a drop-in that resets `ExecStart=` and repeats the unit's line with `%h/.cargo/bin/ac` as its program.
 
 ```sh
-ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION
+"$AC" workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD MODE EXPECTED_SESSION
 ```
+
+`MODE` is `read` or `write`.
 
 Pass the expected session for takeover; without it the check does not say which session answers.
 After it passes, advertise the host with the `tailscale serve` command above and have it approved if it is pending.

@@ -109,9 +109,13 @@ tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Pe
 4. Check the service. On Linux it must be active and `Linger` must be `yes`; otherwise run `loginctl enable-linger`.
 
    ```sh
-   systemctl --user is-active dev.overlord.daemon            # Linux
-   loginctl show-user "$USER" -p Linger                      # Linux
-   launchctl print "gui/$(id -u)/dev.overlord.daemon"        # macOS
+   systemctl --user is-active dev.overlord.daemon
+   loginctl show-user "$USER" -p Linger
+   ```
+
+   On macOS, run `launchctl print "gui/$(id -u)/dev.overlord.daemon"` instead. On both, check the peers:
+
+   ```sh
    curl -s -H 'X-Overlord: ac' http://127.0.0.1:7378/api/peers
    ```
 
@@ -330,7 +334,7 @@ This is the manual fallback and the way to try a machine before enrolling it; `a
 6. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box and the pane shows no trust question.
 
 After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
-Release the slot with its token on `NEW`; main revokes the grant.
+Release the slot with its token on `NEW`; main revokes the grant with `revoke`, sent like `grant` in step 3.
 Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
 
 ## Start workers automatically
