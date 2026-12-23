@@ -711,7 +711,7 @@ The journal model governs task transitions; the publication model and its limits
 They reject duplicate review contexts, insufficient perspectives, unexplained exceptions, unresolved findings and reuse across changed coverage or context.
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
-The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.
+The [operating coverage map](<../../../../docs/Operating Coverage.md>) lists the limits of live delivery, main handoff and remote work, and what is still missing.
 
 ## Host output
 
@@ -806,7 +806,7 @@ Without an eligible owner the occurrence waits on the board by default.
 A check with `"notify_main_if_unowned": true` instead sends that comment to main's conversation if its current reading is at attention or unknown.
 Each report considers open, untold occurrences, and a told MCP occurrence that began with a missing listener may receive one additional diagnostic for each distinct fixed MCP fault. A stable follow-up key and the persisted comment prevent repeating that follow-up across restarts.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
-The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
+The snapshot names it as `main_conversation`, and a [hold](<../../../../docs/design/Delivery Class.md>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
 Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
 Request keys that begin with `duty-` are reserved: the controller refuses one unless it is the actor's own post key, and Lean proves that an actor may use its own, cannot use another author's, the controller's included, and is not restricted outside the prefix.
