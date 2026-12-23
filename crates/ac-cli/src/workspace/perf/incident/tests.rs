@@ -315,7 +315,7 @@ fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_wa
     let root = dir.path();
     let mut last = row("last", Some(850.), 850., Some(slower()));
     let mut state = State::default();
-    record(
+    record_then_restart(
         &mut state,
         Some(&row("before", Some(300.), 300., None)),
         &last,
