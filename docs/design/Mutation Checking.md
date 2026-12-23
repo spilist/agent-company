@@ -44,7 +44,7 @@ The daily job is the smallest form of that audit that can run every day.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | The survivor registry and mutation runner | Handwritten | Mutation and Cargo require file and process access | Check the runner status on unregistered survivors and stale registry entries |
-| Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | [Service and board probes](<reviews/Mutation Publication.md>) and `many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run` |
+| Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | `many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run` |
 | Whether the daily test review reads clear and whether its reviewed commit may advance | Lean | | `testReviewClear` and `testReviewAdvances` in the shared compare |
 | Listing test candidates, selecting a repeated source path and recording an advance in the registry | Handwritten | Reading git objects and writing the registry need file and process access | `each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit` and the retro command test |
 
@@ -85,7 +85,7 @@ The launcher builds the Lean specs there with `cargo xtask formal`, runs that re
 The installed service and manual launcher both take the existing runtime file lock from Rust.
 For the first switch, main stops the timer, lets any running service finish and holds the shared lock during the checkout and runtime upgrade.
 With the new runtime installed, refresh any copied service file or retain the existing link, run `systemctl --user daemon-reload` and confirm the loaded `ExecStart` runs `ac mutation daily` with `--ac %h/.local/share/agent-company/runtime/current/ac` expanded to the installed path.
-This lets [publication and slot release](<reviews/Mutation Publication.md#runtime-replacement>) follow runtime upgrades while the check runs.
+This lets publication and slot release follow runtime upgrades while the check runs.
 Release the lock and restart the timer.
 For rollback repeat the drain and restore the previous checkout, runtime and unit together before reloading.
 An abrupt stop such as the one-hour timeout can leave a claim held.

@@ -15,6 +15,7 @@ Unknown operations fail; descriptions neither grant authority nor claim a comple
 
 The commander credential remains in `commander.key`.
 The server also keeps `administration.key`, whose requests are stored under the reserved actor `administration`: it passes register, grant and revoke and no other operation, as [Workspace.lean](../journal/spec/Workspace.lean) proves, so it stores no words, assigns no conversation and issues no commission.
+Grant and revoke are not bounded by scope or issuer.
 Every request by that key carries `acting`, the registered session on whose behalf it is made, and that session's own credential in the `acting-authorization` header, which `ac workspace apply` reads from a last argument; a request without the name, without its credential or with another session's is refused, no other request may carry `acting`, and the receipt and a grant record it.
 A reserved name is never a session, even where an older store holds one registered under it: as an actor it is no participant and holds no capability or commission, and it cannot be named as `acting`.
 `controller` stays the server's own name for the posts it writes itself.
@@ -39,10 +40,31 @@ A failed read leaves the attempt pending.
 Two isolated delays cannot dominate the median, although sustained contention can still raise it.
 Elapsed `ms` covers the same read as `show()` through the return of the view, before dropping it, checking the origin or recording the append time `at`.
 The optional private `build` records the approximate start in Unix milliseconds and counts of conversation threads, comments and proposals.
-Each [phase](<../../../../docs/design/reviews/Installed Read Timing.md>) has elapsed and installer thread CPU times in microseconds.
+Each [phase](perf/timing.rs) has elapsed and installer thread CPU times in microseconds.
 On Linux, `run_queue_us` is the change in reported scheduling delay around the whole read.
 Missing clocks are null and a zero counter alone cannot rule out contention.
 Older rows and unknown diagnostic shapes remain usable.
+
+| Interval | Work ending at this boundary |
+| --- | --- |
+| `open` | Database open, start of the read transaction and schema check |
+| `inputs` | Shared conditions, occurrences, installed performance, devices and repository registrations |
+| `journal` | Interpretations, conversation outline, repository placement and journal projection |
+| `board` | Sessions, authority, frames, questions and goals, with the observed conditions and performance |
+| `conversations` | Selected threads and their comments |
+| `wiki` | Wiki projection |
+| `history` | Reply and source history |
+| `delivery` | Delivery projection including unread selections, and what stops each piece of work |
+| `finish` | Marks, thread status, terminal history, uncovered work and return of the view |
+
+Compare the same phase across samples with similar input counts.
+For example, if `build.wall_us.open` grows while `build.thread_cpu_us.open` stays flat, inspect the whole-read `build.run_queue_us` delta and look for blocking during database setup.
+If both clocks grow together, check work volume, query cost and CPU sharing.
+These signals narrow an investigation without identifying a lock owner or proving a specific source of contention.
+The clocks are read separately and each interval discards fractional microseconds.
+The wall-clock start and Linux scheduling counters bracket the monotonic measurement only approximately.
+Repeating the read after the fact cannot distinguish competing CPU work from a held lock for the original sample.
+
 Before recording an install, the upgrader alternates the previous and current release executables on the same store with `workspace admin-show` for up to three pairs, recording their elapsed times, the one-minute load and CPU count in the private confirmation. It stops as soon as no remaining pair could show the current release clearly slower. A slowdown is confirmed only when the current release is slower in every pair and above 1.5x in at least two of the three, whatever the ratio of the installed measurements, because those may have been taken under contention. A current release that exceeds the 10 s comparison limit counts as that slow. A missing previous release, a failed comparison or a previous release that times out leaves the sample unconfirmed and never fails the install. Pairs that miss a real slowdown are not repeated at the next install.
 Board history and ETags omit the private diagnostics. `show()` and the level-0 text board carry one `perf` line (current, previous, ratio), at attention while the newest installed release is confirmed slower than the one before it, whatever became of the task, and unknown for an unconfirmed slowdown, first sample, missing or stale (48h) series, unreadable series or a latest revision other than the installed one.
 The ETag includes that status.
@@ -66,7 +88,7 @@ Queue time runs from workflow creation to the first non-skipped job start, then 
 Retries, missing times and inconsistent ordering leave CI timing unknown.
 
 The server binds to loopback and serves built assets only under `/agent-company`.
-Before initializing the journal or starting duties it [binds the listener](<../../../../docs/design/reviews/Workspace Listener.md>) and checks that [workspace clients](client.rs) can use the resulting HTTP endpoint.
+Before initializing the journal or starting duties it binds the listener and checks that [workspace clients](client.rs) can use the resulting HTTP endpoint.
 Use `127.0.0.1:PORT` or `[::1]:PORT`.
 Other loopback aliases can bind on some systems but clients refuse to send credentials to them.
 For port zero the kernel selects the port.
@@ -79,6 +101,7 @@ When `AC_COMMANDER_LOGIN` is set, `GET /api/identity` returns the commander cred
 It answers only a loopback IPv4 connection whose client socket the kernel's table attributes to the proxy's OS user, `AC_IDENTITY_PROXY_UID` or root when unset, carrying exactly one `Tailscale-User-Login` header equal to the configured value and exactly one `X-Forwarded-For` header holding one address that is not this machine's own and lies in a range Tailscale assigns, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
 Tailscale Serve, running as that user, sets the header from the tailnet identity and removes a copy supplied by the client; a tagged device, a public Funnel request and another tailnet or shared user carry no matching value.
 Every other local client, including one owned by the controller's own OS user and a browser page rebound to the loopback port, is refused whatever header it writes; a foreign Origin or a `Sec-Fetch-Site` other than `same-origin` is refused too.
+Tailscale Serve's own behaviour, removing a client's header and omitting it for tagged devices and Funnel, rests on its documentation.
 A request is answered 503 instead, still without a credential, when the socket table cannot be read or does not show exactly one owner of the connection, so the page asks again rather than taking it as a refusal. That answer is the same whatever login the request carries, so a local client whose socket the table does not list learns nothing about the configured one. The proxy's own connection carrying the configured login gets it too when this machine cannot be asked whether the source is its own. A connection the table shows as another user's, a source that is this machine's own or outside those ranges, and a foreign page stay refused. A host that has no such table answers 404.
 The login identifies a tailnet account only on a connection from another machine: Tailscale Serve attaches the machine owner's login to every connection that starts on its own machine, whichever OS account opened it, and sets `X-Forwarded-For` to the connection's source in place of any value the client sent, so a source to which a socket can be bound here, or a missing, repeated or unreadable one, is refused.
 The route exists only behind Tailscale Serve, so a source outside those ranges, such as a container or virtual machine on this machine whose address cannot be bound here, is refused, and so is a tailnet that uses other ranges.
@@ -128,7 +151,7 @@ Connect a client only when it may read the full thread and post as that session.
   Its `status` still shows main's own frames and interpretations of the shared thread.
   An `officer` that an older controller does not send stays null, which means unknown.
   Reading, replying through `record_statement` or posting from a connection that is not bound as main discharges nothing: the seat is held only through the ordinary `relieve` binding, so responsibility cannot become two or none.
-  A routine check outside those three kinds stays on the board and in delivery. The [attribution investigation](<../../../../docs/design/reviews/Officer Reply Attribution.md>) records the repaired failure.
+  A routine check outside those three kinds stays on the board and in delivery.
   The [command test](command_test/officer.rs) checks vacancy, a relayed quote, a correction, a hold, a revoke and a reopening against a disposable store; the [bridge test](command_test/mcp.rs) checks that another conversation's words stay out.
   A live Grok Bot round trip has not been observed; the [roadmap](../../../../docs/Roadmap.md) still lists it as outstanding.
 - `record_statement` posts a session comment labeled as an unverified quote with the supplied provider-qualified `conversation`, `event`, `revision` and verbatim `text`.
@@ -377,7 +400,6 @@ A repeated request key replays its original receipt for identical bytes.
 For different bytes, the [replay rule](../journal/spec/Workspace/Requests.lean) requires two questions with identical request fields, including `actor` and `acting`.
 Only the question's `basis` and `supersedes` may differ.
 The [adapter](store/replay.rs) distinguishes absent fields from JSON null and compares nested values in full.
-The [retry checks](<../../../../docs/design/reviews/Question Retry Receipts.md>) cover the field comparison and the receipt printed for each key.
 A new key with the same text after an answer posts a new decision. Scheduled retros leave all decisions unchanged.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, and neither does new input (including an amendment) in its own thread.
@@ -428,7 +450,7 @@ The [idle wait](retro.rs#until_minute) ends at the next minute so the [five-seco
 Other periods retain both the elapsed interval since publication and the KST time of day as lower bounds.
 After downtime, one eligible post records the display window from installation or the previous window end through the current check.
 The previous end identifies the KST day served even for older rows whose comment was recorded later.
-Once valid journal, request and comment sequence checkpoints exist, the strict sequence after each checkpoint is the exclusive lower coverage boundary for its records: a record committed before the publication that saved its sequence never recurs, and a record committed after it appears exactly once in the next post even when it is backdated or shares the previous window end's second. The date window remains display metadata. The [boundary analysis](<../../../../docs/design/reviews/Retro Publication Boundaries.md>) explains the transition. When an existing store lacks any required sequence checkpoint, the next post reconciles all recorded history once and labels that broader scope, which can include entries from before installation; subsequent posts use the transactionally saved checkpoints.
+Once valid journal, request and comment sequence checkpoints exist, the strict sequence after each checkpoint is the exclusive lower coverage boundary for its records: a record committed before the publication that saved its sequence never recurs, and a record committed after it appears exactly once in the next post even when it is backdated or shares the previous window end's second. The date window remains display metadata. When an existing store lacks any required sequence checkpoint, the next post reconciles all recorded history once and labels that broader scope, which can include entries from before installation; subsequent posts use the transactionally saved checkpoints.
 A failed [publication](retro.rs#publish) rolls back its conversation, body and window together, leaving the same period eligible for retry.
 The [summary](retro/summary.rs#details) keeps the UTC bounds, linked actions, counts and daily readings within 10 KiB, reserving room for delivery headers and quoting under the [delivery limit](<delivery/Delivery Contract.md>).
 It includes whole rows as space permits and gives each section’s omitted count.
@@ -438,6 +460,7 @@ Read the matching journal records or comments by ID, using `amended.original` fo
 The [writer](operations/support.rs#append_anchored) includes these references in the source digest and the [reader](store/comments.rs#comments_for) returns them with the post.
 Older posts and posts without omissions have no index.
 The generated [retroInterval and retroDue](../journal/spec/Board/Retro.lean) check eligibility using calendar facts sampled again inside the write transaction.
+The generated calendar rule assumes the supplied clock facts; it does not prove polling, body size or record collection.
 [Clock tests](retro/clock_tests.rs#late_daily_posts_do_not_move_tomorrows_clock) exercise the database and actual body independently of the theorem.
 Process tests cover routing and collection around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
@@ -479,7 +502,7 @@ The full snapshot grows with the visible record set because its comments, publis
 Each candidate must be ready or a released wait, with no blockers, a route its phase allows and consistent goal and priority fields.
 The owned slice must tie each active task to its latest sortie and list the unread messages of each waiting task.
 A malformed wake record makes the whole selection unreadable.
-The [wake checks](<../../../../docs/design/reviews/Cron Selection Evidence.md>) cover both selection and continuation.
+Only the server sees all grants and holds, and a later take still has to check current ownership.
 The task and look reads use two bounded attempts of 30 seconds, with a short jittered pause between them, when a read times out or its body cannot be decoded. A successful retry adds `read.attempts` and `read.failures`, and the text look prints the recovered read; an explicit refusal or a response over the size limit is not retried, and two failures name both attempts instead of leaving the worker without an observable failure. `task-sources` carries the same `read` field when its task read recovered.
 `GET /api/state?workers=true` is the read of worker supervision: the resume tick and its sweep, `worker pass`, reclaim, the trust question, worker start, and host registration, trust and finish.
 A loop that repeats asks for its own rows beside `workers=true`: `rows=resume` for [the resume tick](worker/resume.rs) (work that waits or is reported, the work such a wait names, the sessions an automatic start can name or replace, and the readings about workers), `rows=readings` for the sweep, and `worker=NAME&work=ID` for `pass`, reclaim, free-limit recovery and the trust question (that worker's session, grants, conversations, sorties and readings, and the task or conversation asked about). [Each row](store/workers_view.rs) is the whole read's own row, the parts keep their names, and a part no such loop decides on is empty; a server that does not know these names answers with every row.
@@ -566,7 +589,6 @@ The size budget judges the compressed body actually delivered, gzip or zstd; mea
 For completed commander `first` and whole `board` responses, whether built for the request or served from a held answer, the controller observes its own request-to-response-header time, state construction time, the serialized body length and the actual encoded body length. It does not construct another snapshot for measurement. A reader that leaves before the answer after more than the 300 ms budget is counted the same way as a `building` answer, with the time it waited. A 304, incomplete body, unmeasurable length or `AC-Refresh` read, which carries part of the board, is not a sample, and neither is a `first` read with `If-None-Match`: that page already shows the home and waits for a fresh build by design. A `building` answer counts toward latency only, as a read whose view was not ready in that time. These server times do not include network transit to the reader. Recording is asynchronous and bounded; it cannot fail the response. `GET /api/response-performance` returns only the budget state and staleness, independently of the snapshot ETag, for the collapsed board panel's poll; `GET /api/response-performance/trend` adds the latest 180 daily rows and is read when the panel is opened. Both are commander-only. The board and standing-condition projection show that state for the first-view 300 ms server-headers-ready time and the first- and board-view 1,000,000-byte budgets on the compressed body. A bounded daily history keeps the latest sample per view and encoding, up to 540 rows. Up to 60 recent observations are kept per view and encoding, so frequent reads in another view or encoding cannot evict the observations a budget compares. Two observations at least ten seconds apart and at most 48 hours apart confirm a half-budget warning, an over-budget state or recovery below half-budget; an over-budget state becomes a warning once every compared reading is within the budget. Each size budget uses the latest gzip or zstd reading and the latest earlier one at least ten seconds older. Latency checks that cross-encoding pair and the latest spaced pair within each encoding read within the last 24 hours of the newest first-view reading, so a healthy read in another encoding cannot hide a slow pair or clear it while that encoding is still read, and an encoding no longer read cannot hold an old alarm; an over-budget pair takes precedence, a warning pair prevents a healthy pair from clearing, and every compared pair must be healthy to recover. A pair that disagrees keeps the current state. To display “Within budget”, all three metrics must also have confirmed health within the last 48 hours. Each confirmation is dated by the newer member of its own qualifying pair. A missing, expired or future confirmation leaves health unconfirmed, including after a restart. Latency is assessed for all encodings; the size budget uses compressed responses only. Missing or stale readings do not clear an existing warning or abnormal state, and stale data is marked. A different reader, scoped request, 304, uncompressed response or different view cannot clear a size breach. An unreadable record is unknown, not healthy.
 The standing-condition projection adds this check only while it is warning, abnormal or unreadable; a confirmed recovery removes it. The dedicated board display also shows healthy and unconfirmed readings.
 The CLI requests gzip on snapshot reads, including session views, and also accepts a plain response.
-The [peer read check](<../../../../docs/design/reviews/Peer Snapshot Reads.md>) covers the worker’s first read before take and the decoded size bound.
 The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries `Vary: AC-View`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
 The controller uses SQLite WAL on local storage so a long board read can coexist with a commit and a new hook read.
@@ -575,6 +597,9 @@ Stop the controller before replacing the store. Preserve the WAL with its databa
 It includes existing journal tasks even if no workspace route was recorded.
 The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
+
+`ac workspace look STORE [OUTDIR]` runs an installed server against a disposable store.
+The live controller must still be the only owner of its reply routes and pending markers after that server exits, so the disposable server gets a private HOME and runtime directory.
 
 `work_sources` projects each visible conversation-first `work` interpretation's (in a task read, only that task's own) source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
@@ -667,6 +692,11 @@ Its inputs must be independently validated and bound to the exact source identit
 Reading it does not claim work, wake a model or establish that a provider is online.
 [Delivery](<delivery/Delivery Contract.md>) types unread input into the pane that runs the assigned session, through overlord, and records it before it is sent.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
+
+### Known limits of the page
+
+- An outdated interpretation still counts in `needs_me` after the commander answers by commenting, because that count reads whom the latest frame asked whether or not it is current.
+- Currency compares wall-clock times, so a clock stepped back can make a later entry look earlier. An order that does not depend on the clock needs frames and journal entries to share a sequence.
 
 ## Vault settings
 
@@ -784,8 +814,6 @@ Until a worker's rows are retracted they follow the ordinary rule above and stay
 
 ### Occurrences
 
-The [connector cutover diagnosis](<../../../../docs/design/reviews/Connector Health Cutover.md>) records the MCP notification failure and recovery boundary.
-
 An occurrence is one stretch in which a standing condition needs someone; the [design](<../../../../docs/design/Duty Run.md>) records the choice, and this is its first step, without a provider run.
 [Duty.lean](duty/spec/Duty.lean) defines it: an occurrence begins when a condition without one is seen at attention, or has stayed unknown longer than the `unknown_seconds` its reporter stated, 900 when it stated none.
 It ends when the condition has been reported fine for the reporter's `settle_seconds`, 300 when it stated none and 0 to 86400, or is no longer reported.
@@ -840,6 +868,7 @@ In this model the request key alone carries the once-only checks: a reporter tha
 There is one post per outage, none for silence that ended before the stated time, every silence that lasted is seen and told once the reporter is back, a new outage needs the one before it to have ended with the reporter settled, and nothing stays open once the controller has seen the reporter back and settled.
 There `brief_begins`, an outage for any silence, `unkeyed`, a post whenever an outage is open, `return_first`, a returning report stored before the silence is settled, `unsettled_ends`, a return that ends the outage at once, and `never_ends` each fail one of the five; the model assumes that main has a conversation.
 The same model lets main read the sequence of the reporter's last report and end it later, with returns and reports in between: an ending never removes a report newer than the one it named and leaves no outage open, and `unversioned`, an ending that ignores the named sequence, fails the first, and `end_unsettled`, an ending that removes the readings without settling, fails the second.
+The model abstracts all rows together and does not check which subjects a partial retract selects.
 
 The interval between rounds may be one second.
 That is safe because a round reports only when a level or summary changed, the validity must still cover two rounds and ten seconds for each check, and checks run one after another, so a short interval adds runs of the checks and no stored requests.

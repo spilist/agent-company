@@ -33,7 +33,7 @@ An entry started by hand can keep running a deleted executable.
    ```
 
 5. Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval. A refused connection reads as unknown while the entry starts.
-   Each open occurrence posts once, so use the latest board diagnosis before acting.
+   Each open occurrence posts once, or again for each different known fault found after a missing listener was reported, so use the latest board diagnosis before acting.
 
 | What the check or unit log says | What to do |
 |---|---|

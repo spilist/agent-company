@@ -153,7 +153,7 @@ Set `AC_SHOTS` to a different absolute directory per revision to keep those scre
 Named inspection captures are off by default in hosted CI; images used by assertions or attached to an explicit result are still captured.
 
 The run replaces the clipboard with a fixture and skips the swipe step, which the default Chromium run covers.
-The [WebKit observations](<design/reviews/Phone Find Focus.md>) explain the limits.
+The checkout file endpoint refuses on macOS, so there the [test fixture](../web/tests/workspace-fixture.ts) supplies HTML only for the selected file’s exact request.
 
 ## Looking at the installed build
 
