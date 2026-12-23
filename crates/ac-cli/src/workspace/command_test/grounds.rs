@@ -48,14 +48,15 @@ fn new_grounds_or_evidence_ask_anew_and_unusable_ones_are_refused() {
         ("page-2", "evidence_html", "<p>second</p>"),
     ] {
         w.apply(key, "worker-a", with(field, json!(text)));
-        let questions = w.show()["questions"].clone();
-        let last = questions.as_array().unwrap().last().unwrap();
+        let view = w.show();
+        let questions = view["questions"].as_array().unwrap();
+        let last = questions.last().unwrap();
         assert_eq!(last["id"], key);
         // The state carries only the flag: accumulated evidence must not ride along in every read.
-        assert!(last.get("evidence_html").is_none());
+        assert!(questions.iter().all(|q| q.get("evidence_html").is_none()));
         match field {
             "grounds" => assert_eq!(last["grounds"], text),
-            _ => assert_eq!(last["evidence_present"], true),
+            _ => assert!(questions[2..].iter().all(|q| q["evidence_present"] == true)),
         }
     }
     let oversize = with("evidence_html", json!("x".repeat(262_145)));

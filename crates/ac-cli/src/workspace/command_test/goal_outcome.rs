@@ -254,6 +254,7 @@ fn each_recorded_outcome_is_sampled_once_whatever_its_recorded_time() {
     let main = start(&w);
     let achieved = accepted_goal(&w, "achieved-first").0;
     let awaiting = cancelled_goal(&w, "awaiting");
+    let unjudged = accepted_goal(&w, "unjudged").0;
     let empty = empty_goal(&w, &main, "empty");
     conclude(&w, "achieve", &achieved, "achieved");
     super::goal_unconcluded::registered(&w);
@@ -261,7 +262,7 @@ fn each_recorded_outcome_is_sampled_once_whatever_its_recorded_time() {
         let goals = &sample["goals"];
         assert_eq!(goals[closed]["closed"], true, "{sample}");
         assert_eq!(goals[closed]["outcome"], "achieved", "{sample}");
-        for open in [&awaiting, &empty] {
+        for open in [&awaiting, &unjudged, &empty] {
             assert_eq!(goals[open]["closed"], false, "{sample}");
         }
         assert!(gone.is_none_or(|id| goals.get(id).is_none()), "{sample}");

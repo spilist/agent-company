@@ -132,7 +132,7 @@ fn large_and_backdated_answers_do_not_stop_later_posts() -> Result<()> {
     decide(&db, "old", &large, "2026-01-01T00:00:30Z")?;
     assert!(tick_at(root, "2026-01-02T00:01:37.485Z")?.is_none());
     decide(&db, "a", &large, "2026-01-01T00:00:30Z")?;
-    decide(&db, "b", &large, "2026-01-02T12:00:00Z")?;
+    decide(&db, "b", &large[..12_000], "2026-01-02T12:00:00Z")?;
     decide(&db, "c", "backdated decision", "2026-01-01T00:00:30Z")?;
     let body = retro(root, &db, "2026-01-03T00:00:00Z")?;
     let first = view(&db)?.latest.unwrap();

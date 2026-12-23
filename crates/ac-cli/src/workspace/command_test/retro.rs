@@ -223,7 +223,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
 
     // An answer too long for a retro is named by that retro alone and stays whole in its
     // conversation, even when an earlier retro names one with the same words.
-    let long = format!("Keep{}", "한".repeat(5_000));
+    let long = format!("Keep{}", "한".repeat(21_844));
     let mut basis = asked["response_basis"].clone();
     for (id, question) in [
         ("confirmed", "follow-up"),
