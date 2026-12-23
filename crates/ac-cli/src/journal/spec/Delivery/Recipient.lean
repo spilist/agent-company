@@ -149,24 +149,26 @@ theorem selected_exactly (assigned mainAnswer returnedUnread worker isMain anyAc
   cases assigned <;> cases mainAnswer <;> cases returnedUnread <;> cases worker <;>
     simp [selectedFor, h, recipientEligible]
 
-/-- An ordinary wait predating main's judgment on the current report. -/
-def settledWait (certain compatible accepted mainAccepted : Bool) : Bool :=
-  certain && compatible && accepted && mainAccepted
+/-- Whether a message that is itself a task's report or wait still needs main. Every other notice
+only refers to a report and keeps its own condition. `current`: the task is reported or waiting on
+this one. `dropped`: an edit of the goal's intent reopened the task, so nobody decided on it.
+`reviewed`: main recorded a review of it. -/
+def awaited (current dropped reviewed : Bool) : Bool := (current || dropped) && !reviewed
 
-theorem settled_wait_exact (certain compatible accepted mainAccepted : Bool) :
-    settledWait certain compatible accepted mainAccepted = true ↔
-    certain = true ∧ compatible = true ∧ accepted = true ∧ mainAccepted = true := by
-  simp [settledWait, and_assoc]
+theorem awaited_exactly (current dropped reviewed : Bool) :
+    awaited current dropped reviewed = true ↔
+      (current = true ∨ dropped = true) ∧ reviewed = false := by
+  simp [awaited]
 
 /-- Retirement affects automatic delivery alone. Corrections and requests still need attention.
-`settledNotice`: main judged this report or settled the wait through a later acceptance. -/
-def retireNotice (amended requested endedDuty verdict finished settledNotice : Bool) : Bool :=
-  !amended && !requested && (endedDuty || (verdict && finished) || settledNotice)
+`moot`: the report or wait itself no longer needs main. -/
+def retireNotice (amended requested endedDuty verdict finished moot : Bool) : Bool :=
+  !amended && !requested && (endedDuty || (verdict && finished) || moot)
 
-theorem retire_notice_exactly (amended requested endedDuty verdict finished settledNotice : Bool) :
-    retireNotice amended requested endedDuty verdict finished settledNotice = true ↔
+theorem retire_notice_exactly (amended requested endedDuty verdict finished moot : Bool) :
+    retireNotice amended requested endedDuty verdict finished moot = true ↔
       amended = false ∧ requested = false ∧
-        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ settledNotice = true) := by
+        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ moot = true) := by
   simp [retireNotice, and_assoc, or_assoc]
 
 /-- Input enters a running turn through its receiver's hook only when the commander wrote it and
