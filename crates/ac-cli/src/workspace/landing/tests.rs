@@ -378,6 +378,12 @@ fn sha_test_failure_retries_without_rerun_and_red_waits() {
     let mut missing = sha_state("success");
     missing["review"] = json!(null);
     assert_eq!(action(missing), "wait");
+    for mode in [json!(null), json!("queue")] {
+        let mut unreviewed = sha_state("success");
+        unreviewed["mode"] = mode;
+        let refused = pass_observed(dir.path(), &absent, &work(), None, false, unreviewed);
+        assert!(refused.is_err_and(|e| e.to_string() == "Unknown landing provider mode"));
+    }
 }
 
 #[test]
