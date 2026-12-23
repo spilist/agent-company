@@ -1,5 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { workspaceAccessKey } from '../src/workspace.ts';
 import { Fixture } from './workspace-fixture.ts';
 import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
 
@@ -1081,6 +1083,15 @@ test.describe('at a desk', () => {
       await turned(page);
       await move.click();
       await expect(pane(page).getByText('Retry the saved submission first.')).toBeVisible();
+      // Another identity in this tab neither sees those words nor can send them.
+      const sign = (key: string) => page.evaluate(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, key]);
+      await sign(readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim());
+      await page.reload();
+      await expect(message(page)).toHaveValue('');
+      await expect(pane(page).getByRole('button', { name: /Words for a closed decision/ })).toHaveCount(0);
+      await sign(f.token);
+      await page.reload();
+      await expect(retry).toBeVisible();
       await page.unroute('**/api/commands');
       await retry.click();
       await expect(retry).toHaveCount(0);

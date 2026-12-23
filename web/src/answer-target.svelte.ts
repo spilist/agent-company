@@ -52,7 +52,7 @@ export class AnswerTarget {
   get report() { return this.id.startsWith(report) ? this.id.slice(report.length) : ''; }
   key(id = this.id) {
     const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`);
-    return id.startsWith(report) ? message + reports + id.slice(report.length) : id ? answerKey(id) : message;
+    return id.startsWith(report) ? message + reports + id.slice(report.length) : id ? answerKey(id, outbox.actor) : message;
   }
   about(id = this.id) { return this.reported(id)?.summary ?? this.asked.find(q => q.id === id)?.body ?? id.replace(report, ''); }
   get question() { return this.asked.find(q => q.id === this.id); }

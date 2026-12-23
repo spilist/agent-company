@@ -37,7 +37,7 @@
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
-  const adding = $derived(uploads.get(answerKey(question.id)));
+  const adding = $derived(uploads.get(answerKey(question.id, data.actor)));
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -55,7 +55,7 @@
   function fetchTable() { if (table) return; tableFailed = false; loadEvidence(`${question.id}/table`).then(html => { table = html; }).catch(() => { tableFailed = true; }); }
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
-  const kept = $derived.by(() => { void looked; const key = answerKey(id); return adding?.total || unsent(key, data.actor) ? 'Your saved answer is waiting in the conversation.' : lostImage(key, data.actor); });
+  const kept = $derived.by(() => { void looked; const key = answerKey(id, data.actor); return adding?.total || unsent(key, data.actor) ? 'Your saved answer is waiting in the conversation.' : lostImage(key, data.actor); });
   async function pick(option: string) {
     looked++; if (kept) return;
     problem = '';
