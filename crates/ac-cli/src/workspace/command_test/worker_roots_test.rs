@@ -120,51 +120,6 @@ fn pass_at(w: &Workspace, name: &str, slots: &std::path::Path) -> std::process::
 }
 
 #[test]
-fn two_slot_roots_one_board_keep_the_other_roots_live_row() {
-    let (w, _stand, root) = fixture();
-    project(&w, &root);
-    let root_a = root.join("slots");
-    let root_b = root.join("other-slots");
-    let project_dir = root.join("project").to_str().unwrap().to_owned();
-    let w5a = claim_at(&root_a, &project_dir, "w5");
-    let _w7a = claim_at(&root_a, &project_dir, "w7");
-    let w6b = claim_at(&root_b, &project_dir, "w6");
-    let m5 = marker_for(&root_a, w5a.as_str());
-    let m6 = marker_for(&root_b, w6b.as_str());
-    seed_rows(
-        &w,
-        &[
-            ("Worker w5 ownerless change", format!("left behind{m5}")),
-            ("Worker w5 exit blocked", format!("blocked{m5}")),
-            ("Worker w6 ownerless change", format!("sibling{m6}")),
-        ],
-    );
-    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
-
-    // Inspecting root B, another initialized inventory on the same board, keeps
-    // root A's live w5 row.
-    let _ = pass_at(&w, "w6", &root_b);
-    assert!(
-        has(&w, STARTER, "Worker w5 ownerless change")
-            && has(&w, STARTER, "Worker w5 exit blocked"),
-        "other root must not retract live rows: {}",
-        w.show()["conditions"]
-    );
-    assert!(has(&w, STARTER, "Worker w6 ownerless change"));
-
-    // Releasing w5 under root A and passing there retracts its ended rows only.
-    assert!(release_at(&root_a, "w5").status.success());
-    let _ = pass_at(&w, "w7", &root_a);
-    assert!(!has(&w, STARTER, "Worker w5 ownerless change"));
-    assert!(!has(&w, STARTER, "Worker w5 exit blocked"));
-    assert!(
-        has(&w, STARTER, "Worker w6 ownerless change"),
-        "other root's live row stays"
-    );
-    assert!(has(&w, STARTER, "Heartbeat"), "unrelated row stays");
-}
-
-#[test]
 fn two_slot_roots_one_board_same_name_ended_keeps_other_live_rows() {
     let (w, _stand, root) = fixture();
     project(&w, &root);

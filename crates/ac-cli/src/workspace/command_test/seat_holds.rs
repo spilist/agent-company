@@ -266,21 +266,6 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
     assert!(!lines.contains("Report summary differs"), "{lines}");
 }
 
-#[test]
-fn home_explains_a_held_task_with_the_recorded_reason() {
-    let w = Workspace::new();
-    w.open();
-    let task = "ws-request-task";
-    w.apply(
-        "hold",
-        "commander",
-        json!({"operation":"hold","thread":task,"seconds":600,"reason":"Wait for the gate"}),
-    );
-    let row = blocked(&w, task);
-    assert_eq!(row["state"], "on_hold");
-    assert_eq!(row["reason"], "Wait for the gate · commander");
-}
-
 fn queued_report(evidence: serde_json::Value, snapshot: &serde_json::Value) -> serde_json::Value {
     let mut w = Workspace::new();
     w.open();

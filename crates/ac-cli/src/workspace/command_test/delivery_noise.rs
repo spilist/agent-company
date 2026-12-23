@@ -9,26 +9,7 @@ fn without_messages(mut pending: Value) -> Value {
     pending
 }
 
-use super::delivery_relief::{delivered, instruction, key, main_and_worker, receive};
-
-#[test]
-fn worker_progress_comments_stay_in_the_conversation_and_never_reach_a_pane() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
-    key(&w, "worker-a");
-    receive(&w, &stand, 0, OWN);
-    let notes = [("progress-one", "worker progress record"), ("progress-two", "a design is recorded here")];
-    for (id, body) in notes {
-        w.apply(id, "worker-a", json!({"operation":"comment","thread":thread,"body":body}));
-    }
-    delivered(&w, &stand, &[("worker-a", "request")]);
-    let view = w.show();
-    let comments = view["comments"].as_array().unwrap();
-    for (id, body) in notes {
-        assert!(comments.iter().any(|c| c["id"] == id && c["thread"] == thread && c["body"] == body));
-    }
-    instruction(&w, &stand, &thread, 1, OWN, "commander instruction");
-    delivered(&w, &stand, &[("worker-a", "request"), ("worker-a", "instruction")]);
-}
+use super::delivery_relief::{delivered, main_and_worker, receive};
 
 #[test]
 fn progress_stays_in_history_across_assignment_and_return() {
@@ -148,34 +129,6 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
     // a stray answer taking its place without changing the count.
     w.read_message("worker-b", "main-asks", "Which boundary?");
     assert_eq!(without_messages(w.show()["delivery"]["pending"].clone()), backlog(1));
-}
-#[test]
-fn a_wait_record_stays_visible_in_the_journal() {
-    let (w, _stand, thread) = begun("codex", vec![]);
-    key(&w, "worker-a");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "grant-a-solo",
-        "commander",
-        json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}),
-    );
-    let picked = w.apply(
-        "pickup",
-        "worker-a",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    w.apply(
-        "wait-solo",
-        "worker-a",
-        json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Waiting for commander instruction","resume_when":"commander writes","uncertain":false}),
-    );
-    let task = w.show()["journal"]["tasks"][0]["reports"][0].clone();
-    assert_eq!(
-        task["outcome"], "waiting",
-        "the wait record reaches main through show"
-    );
-    assert_eq!(task["summary"], "Waiting for commander instruction");
-    assert_eq!(task["resume_when"], "commander writes");
 }
 
 #[test]

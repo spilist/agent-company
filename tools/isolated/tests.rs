@@ -240,7 +240,7 @@ fn inherited_descriptors_do_not_cross_into_the_sandbox() {
 #[cfg(target_os = "linux")]
 #[test]
 fn missing_guard_or_trace_and_child_failure_are_fatal() {
-    assert!(require("/dev/null").is_err());
+    assert!(require("/dev/null", "").is_err());
     let (tx, _) = mpsc::channel();
     let targets = Targets::new("/repo".into(), "/home/operator".into()).unwrap();
     assert!(

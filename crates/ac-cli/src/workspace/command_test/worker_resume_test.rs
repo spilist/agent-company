@@ -364,6 +364,7 @@ fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
     w.start();
     let (_, record) = super::super::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], "ws-old-report");
+    assert_eq!(record["resume_commit"], commit);
     assert_eq!(record["resume_trigger"], resumed_trigger(&w, TASK));
     stand.rounds();
     assert_eq!(stand.posts(201).len(), 1, "only the replacement window opens");

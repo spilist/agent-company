@@ -35,22 +35,9 @@ fn a_worker_report_types_once_to_the_current_main() {
     assert_eq!(notices, 1, "one report notice row after double-apply");
     // Keep progress out of the next commander message on the worker route too.
     stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    instruction(&w, &stand, &thread, 2, "fixture-b", "commander still reaches the worker");
+    instruction(&w, &stand, &thread, 2, "fixture-b", "Report task: commander still reaches the worker");
     delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b"), ("worker-b", "instruction")]);
-}
-#[test]
-fn a_worker_wait_types_once_to_the_current_main() {
-    let (w, stand, thread, sortie) = taken_by_b();
-    w.apply(
-        "wait-b",
-        "worker-b",
-        json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":sortie,"reason":"Blocked on decision","resume_when":"main decides","uncertain":false}),
-    );
-    notice_to_main(&w, &stand, "wait-b", &[
-        &format!("Waiting task:{thread}"), "Blocked on decision", "resume_when:main decides",
-        "uncertain:false", "commit:none",
-    ]);
-    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "wait-b")]);
+    assert!(w.show()["comments"].as_array().unwrap().iter().any(|c| c["id"] == "instruction"));
 }
 #[test]
 fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_successor() {
@@ -321,12 +308,18 @@ fn waits_survive_main_rotation_and_follow_the_current_report() {
         .output().unwrap());
     w.apply("first-wait", "worker-b", json!({"operation":"wait","task":thread,"expected":w.basis(),
         "sortie":sortie,"reason":"Need decision","resume_when":"Decision recorded","uncertain":false}));
-    notice_to_main(&w, &stand, "first-wait", &["Need decision"]);
+    notice_to_main(&w, &stand, "first-wait", &[
+        &format!("Waiting task:{thread}"), "Need decision", "resume_when:Decision recorded",
+        "uncertain:false", "commit:none",
+    ]);
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "first-wait")]);
     rotate_main(&w, || {});
     w.stop();
     w.start();
     let task = &w.show_as("worker-e")["journal"]["tasks"][0];
     assert_eq!(read(&w), json!([{"task":thread,"title":task["revisions"][0]["title"],"report":task["reports"][0]}]));
+    assert_eq!(task["reports"][0]["outcome"], "waiting");
+    assert_eq!(task["reports"][0]["resume_when"], "Decision recorded");
     w.apply("next-wait", "worker-b", json!({"operation":"wait","task":thread,"expected":w.basis(),
         "sortie":sortie,"reason":"Receipt unknown","resume_when":"Receipt found","uncertain":true}));
     let current = read(&w);
