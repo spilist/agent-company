@@ -43,7 +43,7 @@
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   let unsure = $state(0); const shown = $derived<First | Workspace | null>(data ?? first);
   let receipt = $state<{ said: string; thread: string } | null>(null), restoring = $state(false);
-  const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor), composing(seen.actor), first?.actor === seen.actor);
+  const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor) && pending?.input.command.operation !== 'answer', composing(seen.actor), first?.actor === seen.actor);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && needsRecovery(seen), asked);
   let token = $state(''), accessKey = $state('');
   let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
@@ -153,10 +153,10 @@
     if (queuedConfirm && kind !== 'click') { kind = 'confirm'; queuedConfirm = false; }
     const speculative = kind === 'speculative';
     const epoch = ++refreshEpoch;
-    if (first && !data && needsRecovery(first)) restoring = true;
+    const gone = elsewhere(); if (first && !data && (gone || needsRecovery(first))) restoring = true;
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
-    const wanted = intent, scoping = restoring ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = wanted?.kind === 'whole';
-    const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
+    const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
+    const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && !gone && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
       const active = wanted?.kind === 'scope' && wanted.thread ? wanted.thread : data ? nextThread(data, held, selected, spans > 0, new URLSearchParams(readingPage ? location.search : '')) : selected;
@@ -176,7 +176,7 @@
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = null; pending = null; written = []; failures = {}; }
-        const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1'); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
+        const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
@@ -196,7 +196,7 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null;
-      if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (spans && snapshot.lacking?.size && nextThread(snapshot, held, selected, true, new URLSearchParams(readingPage ? location.search : '')) !== active))) refreshAfterCommit = true;
+      if (gone && pending === gone && response.headers.get('AC-Stale') !== '1') { pending = outbox.posted(gone.input.key) ? { ...gone, committed: true } : null; if (pending && gone.draft) spend(gone.draft, gone.actor); } if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (spans && snapshot.lacking?.size && nextThread(snapshot, held, selected, true, new URLSearchParams(readingPage ? location.search : '')) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
     } catch (cause) {
@@ -239,18 +239,19 @@
     pending = submission;
     return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
+  const elsewhere = () => pending && !pending.committed && !busy && !outbox.posted(pending.input.key) && loadPending(pending.actor)?.input.key !== pending.input.key ? pending : null;
   async function retry(openFrom?: string) {
+    if (elsewhere()) { void refresh('confirm'); return false; }
     if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
     const epoch = connection, submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
     const current = () => epoch === connection && shown?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });
-      const result = await response.json();
+      if (response.status >= 500 || response.status === 401) throw new Error(`Workspace unavailable (${response.status}).`);
+      const result = await response.json().catch(cause => { if (response.ok) throw cause; return {}; });
       if (!response.ok) {
-        const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.';
-        if (![400, 409, 422].includes(response.status)) throw new Error(detail);
-        const key = submission.input.key;
+        const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.', key = submission.input.key;
         forget(submission);
         if (current()) {
           refused = true;
@@ -267,7 +268,7 @@
       submission.committed = true; forgetHeld(submission.input.key); if (submission.draft) spend(submission.draft, submission.actor); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) takeFirst(asks.drawn(first, false)); }
       const { operation, body, question } = submission.input.command, chosen = operation === 'answer' && !selected;
       if (received(!!first, current(), operation === 'discuss' || chosen)) {
-        forget(submission); pending = null; receipt = { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread: result.result.thread }; if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); } return true; }
+        forget(submission); pending = null; ++commitEpoch; receipt = { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread: result.result.thread }; if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); } return true; }
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) {
         if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
@@ -276,7 +277,7 @@
       }
       return true;
     } catch (cause) {
-      if (current()) { if (first) restoring = true; error = cause instanceof Error ? cause.message : String(cause); }
+      if (current()) { if (first) restoring = needsRecovery(first); error = cause instanceof Error ? cause.message : String(cause); }
       return false;
     }
     finally { busy = false; activeSubmission = ''; if (!sending) release.settled(submission.committed); }

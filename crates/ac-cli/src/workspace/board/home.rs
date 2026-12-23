@@ -109,7 +109,6 @@ pub struct HomeInstalled {
 #[derive(Debug, Clone, Serialize)]
 pub struct Home {
     pub promises: Vec<HomePromise>,
-    pub recent: Option<HomeResult>,
     pub goals: Vec<HomeGoal>,
     pub blocked: Vec<HomeBlock>,
     pub stalled: HomeStalled,
@@ -196,26 +195,6 @@ pub fn home(
             !generated::settled(goal.closed, asked)
         })
         .collect();
-    // The newest accepted result is a company fact even when that acceptance closed its goal.
-    let mut recent: Option<HomeResult> = None;
-    for goal in goals {
-        let Some(last) = goal
-            .pulse
-            .last
-            .as_ref()
-            .map(|last| result(&goal.mission, last))
-        else {
-            continue;
-        };
-        let newer = last.at.is_some()
-            && recent
-                .as_ref()
-                .and_then(|r| r.at.as_ref())
-                .is_none_or(|at| last.at.as_ref().is_some_and(|new| new > at));
-        if newer || (recent.is_none() && last.at.is_none()) {
-            recent = Some(last);
-        }
-    }
     let mut home_goals = Vec::new();
     let mut blocked = Vec::new();
     for goal in &cards {
@@ -377,7 +356,6 @@ pub fn home(
         .map(|b| b.key.clone());
     Home {
         promises,
-        recent,
         goals: home_goals,
         blocked,
         stalled: HomeStalled {
