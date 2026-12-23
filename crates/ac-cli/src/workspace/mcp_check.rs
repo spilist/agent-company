@@ -322,16 +322,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_classes_and_success_messages_are_distinct() {
-        let direct = target("127.0.0.1:4819").unwrap();
-        assert!(direct.direct && direct.local_identity);
-        assert_eq!(success(&direct), LOCAL_SUCCESS);
-        let loopback_url = target("http://127.0.0.1:4819/mcp").unwrap();
-        assert!(!loopback_url.direct && loopback_url.local_identity);
-        assert_eq!(success(&loopback_url), FIXED_LOCAL_SUCCESS);
-        let remote = target("https://ac.example.com:10000/mcp").unwrap();
-        assert!(!remote.direct && !remote.local_identity);
-        assert_eq!(success(&remote), FIXED_SUCCESS);
+    fn a_target_is_a_loopback_address_or_an_https_url_and_success_says_which() {
+        for (value, says) in [
+            ("127.0.0.1:4819", LOCAL_SUCCESS),
+            ("http://127.0.0.1:4819/mcp", FIXED_LOCAL_SUCCESS),
+            ("https://ac.example.com:10000/mcp", FIXED_SUCCESS),
+        ] {
+            assert_eq!(success(&target(value).unwrap()), says, "{value}");
+        }
+        for value in [
+            "0.0.0.0:4819",
+            "http://example.com/mcp",
+            "https://ac.example.com/other",
+            "https://user\u{40}localhost/mcp",
+            "https://ac.example.com/mcp?x=1",
+            "https://ac.example.com/mcp#f",
+            "ftp://127.0.0.1/mcp",
+        ] {
+            assert!(target(value).is_err(), "{value}");
+        }
     }
 
     #[test]

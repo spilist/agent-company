@@ -1,110 +1,28 @@
 use super::*;
-use sha2::{Digest, Sha256};
 use std::{
-    fmt::Write as _,
     fs,
     io::Write as _,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Output, Stdio},
 };
 
-const TASK: &str = "ws-request-task";
 const KEY: &str = "gate-secret-value";
-const DEFAULT_ACCOUNT: &str = "codex:1a40d318853e04e906f7";
-const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
-const SHEBANG: &str = concat!("#!", "/bin/sh");
+const OWN_ACCOUNT: &str = "codex:1a40d318853e04e906f7";
+const PROFILE_ACCOUNT: &str = "codex:bda037c92238e9e77cd8";
+const SHEBANG: &str = concat!("#!", "/bin/sh\n");
+const PEER: &str = r#"
+case "$(cat)" in
+  *'"op":"discover"'*)
+    printf '%s' '{"act":"offers","offers":[{"task":"ws-request-task","repository":"ac"}],"held":[]}' ;;
+  *)
+    printf '%s' '{"act":"reserved","name":"peer-worker","task":"ws-request-task","repository":"ac","skip":[],"tail":""}' ;;
+esac
+"#;
 
-#[derive(Clone, Copy)]
-pub(super) enum PathKind {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Start {
     Rotation,
     Peer,
-    NamedProfile,
-    NamedOwn,
-    NamedDefault,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Tamper {
-    Auth,
-    Config,
-    ProfilePresence,
-    ProfileAddress,
-    Key,
-}
-
-pub(super) struct Row {
-    pub(super) label: &'static str,
-    pub(super) path: PathKind,
-    pub(super) setting: Option<&'static str>,
-    pub(super) profile_arg: Option<&'static str>,
-    pub(super) route: Option<Value>,
-    pub(super) own: bool,
-    account: fn() -> String,
-}
-
-fn profile_account() -> String {
-    let digest = Sha256::digest(format!("profile\0gate\0https://gate.test/v1\0{KEY}").as_bytes());
-    let mut account = "codex:".to_owned();
-    for byte in &digest[..10] {
-        write!(account, "{byte:02x}").unwrap();
-    }
-    account
-}
-
-pub(super) fn default_account() -> String {
-    DEFAULT_ACCOUNT.to_owned()
-}
-
-pub(super) fn rows() -> Vec<Row> {
-    vec![
-        Row {
-            label: "automatic rotation",
-            path: PathKind::Rotation,
-            setting: None,
-            profile_arg: None,
-            route: None,
-            own: false,
-            account: default_account,
-        },
-        Row {
-            label: "peer start",
-            path: PathKind::Peer,
-            setting: None,
-            profile_arg: None,
-            route: None,
-            own: false,
-            account: default_account,
-        },
-        Row {
-            label: "named start with profile",
-            path: PathKind::NamedProfile,
-            setting: Some("og"),
-            profile_arg: Some("og"),
-            route: Some(
-                json!({"profile":"og","provider":"gate","readable":false,"key":"GATE_KEY"}),
-            ),
-            own: false,
-            account: profile_account,
-        },
-        Row {
-            label: "named start with -",
-            path: PathKind::NamedOwn,
-            setting: Some("-"),
-            profile_arg: None,
-            route: None,
-            own: true,
-            account: default_account,
-        },
-        Row {
-            label: "named start without setting",
-            path: PathKind::NamedDefault,
-            setting: None,
-            profile_arg: None,
-            route: None,
-            own: false,
-            account: default_account,
-        },
-    ]
+    Named,
 }
 
 pub(super) fn vault(root: &Path, document: &str) {
@@ -115,120 +33,47 @@ pub(super) fn vault(root: &Path, document: &str) {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(document.as_bytes())
-        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(document.as_bytes()).unwrap();
+    drop(input);
     assert!(child.wait().unwrap().success(), "vault import");
 }
 
 fn starter_path(root: &Path) -> String {
-    format!("{}/bin:{}/server-tools", root.display(), root.display())
+    format!("{0}/bin:{0}/server-tools", root.display())
 }
 
-fn tool(root: &Path, row: &Row) -> String {
-    let files = root.join("slots/1/tree/.worker/.ac");
-    let path = starter_path(root);
-    let key = if matches!(row.path, PathKind::NamedProfile) {
-        KEY
-    } else {
-        ""
-    };
-    let body = format!(
-        r#"want_home='{}' want_path='{}' want_codex_home='{}' want_key='{}' want_pwd='{}' want_prompt='Read the file {}/prompt.txt and do what it says.'
-{{
-  [ "$HOME" = "$want_home" ] && echo home=ok || echo home=bad
-  [ "$PATH" = "$want_path" ] && echo path=ok || echo path=bad
-  [ "${{CODEX_HOME-}}" = "$want_codex_home" ] && echo codex_home=ok || echo codex_home=bad
-  [ "${{GATE_KEY-}}" = "$want_key" ] && echo gate_key=ok || echo gate_key=bad
-  [ "$(pwd)" = "$want_pwd" ] && echo pwd=ok || echo pwd=bad
-  out="" sep=""
-  for arg in "$@"; do
-    case "$arg" in
-      *prompt.txt*)
-        if [ "$arg" = "$want_prompt" ]; then arg=prompt:ok; else arg=prompt:bad; fi ;;
-    esac
-    out="$out$sep$arg"; sep='|'
-  done
-  printf 'args=%s\n' "$out"
-}} > seen
-"#,
-        root.display(),
-        path,
-        root.join("codex-home").display(),
-        key,
-        root.join("slots/1").display(),
-        files.display(),
-    );
-    format!("{SHEBANG}\n{body}")
-}
-
-pub(super) fn fixture(root: &Path, row: &Row) {
-    seat_loop::project(root);
-    let bin = root.join("bin/codex");
-    crate::fixture::executable::script(&bin, tool(root, row));
-    let decoy = root.join("pane-bin/codex");
-    fs::create_dir_all(decoy.parent().unwrap()).unwrap();
-    crate::fixture::executable::script(&decoy, format!("{SHEBANG}\necho decoy > seen\n"));
-    match row.path {
-        PathKind::NamedProfile => {
-            fs::write(
-                root.join("codex-home/config.toml"),
-                "model = \"m\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n",
-            )
-            .unwrap();
-            fs::write(
-                root.join("codex-home/og.config.toml"),
-                "model_provider = \"gate\"\n",
-            )
-            .unwrap();
-            fs::write(
-                root.join("agents.json"),
-                json!([{"agent":"codex","account":profile_account(),"enabled":true}]).to_string(),
-            )
-            .unwrap();
-            vault(root, &format!("export GATE_KEY='{KEY}'\n"));
-        }
-        PathKind::NamedOwn => {
-            fs::write(root.join("codex-home/config.toml"), "model = \"m\"\n").unwrap();
-            fs::write(root.join("codex-home/og.config.toml"), "model = \"p\"\n").unwrap();
-        }
-        PathKind::Rotation | PathKind::Peer | PathKind::NamedDefault => {}
-    }
-}
-
-pub(super) fn start_env(command: &mut Command, root: &Path, row: &Row) {
+fn starter(root: &Path, setting: Option<&str>, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
     command
+        .args(args)
         .env_clear()
         .env("HOME", root)
         .env("CODEX_HOME", root.join("codex-home"))
         .env("PATH", starter_path(root))
         .env("SHELL", "/bin/sh")
         .env("AC_SLOTS", root.join("slots"))
-        .env("AC_SLOT_COUNT", "5")
         .env("AC_REPOSITORIES", root.join("repositories.json"))
         .env("AC_WORKER_AGENTS", root.join("agents.json"))
         .env(
             "AC_OVERLORD",
             fs::read_to_string(root.join("overlord")).unwrap(),
-        );
-    if let Some(value) = row.setting {
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(value) = setting {
         command.env("AC_WORKER_PROFILE_CODEX", value);
     }
+    command
 }
 
-pub(super) fn enter(root: &Path, name: &str) -> std::process::Output {
+fn enter(root: &Path, name: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "enter", name])
         .env_clear()
         .env("AC_SLOTS", root.join("slots"))
         .env("HOME", root.join("pane-home"))
-        .env(
-            "PATH",
-            format!("{}:/usr/bin:/bin", root.join("pane-bin").display()),
-        )
+        .env("PATH", format!("{}/pane-bin:/usr/bin:/bin", root.display()))
         .env("CODEX_HOME", root.join("pane-codex"))
         .env("SHELL", "/bin/cat")
         .env("TMUX_PANE", "%5")
@@ -237,109 +82,183 @@ pub(super) fn enter(root: &Path, name: &str) -> std::process::Output {
         .unwrap()
 }
 
-pub(super) fn typed_name(stand: &Overlord) -> String {
-    let entry = until("typed enter", || {
-        stand.posts(200).into_iter().find(|p| {
-            p["text"]
-                .as_str()
-                .is_some_and(|s| s.contains(" worker enter "))
-        })
-    });
-    entry["text"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .last()
-        .unwrap()
-        .to_owned()
-}
-
-pub(super) fn cases(row: &Row) -> Vec<(Tamper, &'static str)> {
-    match row.path {
-        PathKind::NamedProfile => vec![
-            (Tamper::ProfileAddress, "login does not match"),
-            (Tamper::Key, "login does not match"),
-        ],
-        PathKind::NamedOwn => vec![
-            (Tamper::Auth, "login does not match"),
-            (Tamper::Config, "own login route is overridden"),
-        ],
-        PathKind::NamedDefault => vec![
-            (Tamper::Auth, "login does not match"),
-            (Tamper::Config, "own login route is overridden"),
-            (Tamper::ProfilePresence, "names none"),
-        ],
-        PathKind::Rotation | PathKind::Peer => vec![
-            (Tamper::Auth, "login does not match"),
-            (Tamper::Config, "own login route is overridden"),
-        ],
+fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str, &str)) {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    let label = format!("{start:?} {setting:?}");
+    let profile = setting == Some("og");
+    seat_loop::project(&root);
+    let codex_home = root.join("codex-home");
+    if profile {
+        let gate =
+            "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
+        fs::write(codex_home.join("config.toml"), gate).unwrap();
+        vault(&root, &format!("GATE_KEY={KEY}\n"));
+        if start == Start::Rotation {
+            fs::write(root.join("codex-profile"), "").unwrap();
+            fs::write(
+                root.join(".profile"),
+                "PATH=\"$HOME/bin:$HOME/server-tools\"\n",
+            )
+            .unwrap();
+        }
+        let listed = json!([{"agent":"codex","account":PROFILE_ACCOUNT,"enabled":true}]);
+        fs::write(root.join("agents.json"), listed.to_string()).unwrap();
     }
-}
+    if setting.is_some() {
+        let layer = "model_provider = \"gate\"\n";
+        fs::write(codex_home.join("og.config.toml"), layer).unwrap();
+    }
+    let shows = "printf '%s\\n' \"$HOME\" \"$PATH\" \"$CODEX_HOME\" \"key=${GATE_KEY-}\" \"$(pwd)\" \"$@\" > seen\n";
+    crate::fixture::executable::script(root.join("bin/codex"), format!("{SHEBANG}{shows}"));
+    fs::create_dir(root.join("pane-bin")).unwrap();
+    let decoy = "echo decoy > seen\n";
+    crate::fixture::executable::script(root.join("pane-bin/codex"), format!("{SHEBANG}{decoy}"));
 
-pub(super) enum Restore {
-    File(PathBuf, Option<String>),
-    Vault,
-}
-
-pub(super) fn tamper(root: &Path, tamper: Tamper) -> Restore {
-    let (path, value) = match tamper {
-        Tamper::Auth => (
-            root.join("codex-home/auth.json"),
-            Some(json!({"tokens":{"account_id":"another"}}).to_string()),
-        ),
-        Tamper::Config => (
-            root.join("codex-home/config.toml"),
-            Some("model = \"m\"\nforced_login_method = \"api\"\n".to_owned()),
-        ),
-        Tamper::ProfilePresence => (
-            root.join("codex-home/og.config.toml"),
-            Some("model = \"p\"\n".to_owned()),
-        ),
-        Tamper::ProfileAddress => (
-            root.join("codex-home/og.config.toml"),
-            Some("model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://else.test/v1\"\n".to_owned()),
-        ),
-        Tamper::Key => {
-            vault(root, "export GATE_KEY='another-key'\n");
-            return Restore::Vault;
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    let shell = json!({"pid":77,"started":5,"cwd":root.join("slots/1")});
+    stand.set(vec![pane("%5", "shell", "", "running", shell)]);
+    let child = match start {
+        Start::Rotation => {
+            seat_loop::enable(&w);
+            None
+        }
+        Start::Peer => {
+            let mut peer = starter(&root, setting, &["worker", "peer"]);
+            peer.arg(root.join("peer-store"))
+                .arg(&w.endpoint)
+                .args(["%1", "--", "/bin/sh"])
+                .args(["-c", PEER]);
+            Some(peer.spawn().unwrap())
+        }
+        Start::Named => {
+            let mut named = starter(&root, setting, &["worker", "start"]);
+            named
+                .arg(&w.store)
+                .arg(&w.endpoint)
+                .arg(w.credential(STARTER))
+                .args(["probe", TASK, "codex", "%1"]);
+            Some(named.spawn().unwrap())
         }
     };
-    let original = fs::read_to_string(&path).ok();
-    fs::write(&path, value.unwrap()).unwrap();
-    Restore::File(path, original)
-}
-
-pub(super) fn restore(root: &Path, restore: Restore) {
-    match restore {
-        Restore::File(path, Some(value)) => fs::write(path, value).unwrap(),
-        Restore::File(path, None) => {
-            if path.exists() {
-                fs::remove_file(path).unwrap();
-            }
+    let typed = until("typed enter", || {
+        stand.posts(200).into_iter().find_map(|post| {
+            let (_, name) = post["text"].as_str()?.split_once(" worker enter ")?;
+            Some(name.trim().to_owned())
+        })
+    });
+    let created = stand.posts(201);
+    assert_eq!(created.len(), 1, "{label}: {created:?}");
+    let files = root.join("slots/1/tree/.worker/.ac");
+    for record in [
+        created[0]["record"].as_str().unwrap(),
+        &fs::read_to_string(files.join("worker.json")).unwrap(),
+    ] {
+        assert!(!record.contains(KEY), "{label}: secret in {record}");
+        let record: Value = serde_json::from_str(record).unwrap();
+        assert_eq!(record["agent"], "codex", "{label}");
+        let mut bound = json!({
+            "agent":"codex", "account":if profile { PROFILE_ACCOUNT } else { OWN_ACCOUNT },
+            "home":root, "config":codex_home, "executable":root.join("bin/codex"),
+            "path":starter_path(&root), "opencode_db":false
+        });
+        if profile {
+            bound["route"] =
+                json!({"profile":"og","provider":"gate","readable":false,"key":"GATE_KEY"});
         }
-        Restore::Vault => vault(root, &format!("export GATE_KEY='{KEY}'\n")),
+        if setting == Some("-") {
+            bound["own_sign_in_chosen"] = json!(true);
+        }
+        assert_eq!(record["account_binding"], bound, "{label}");
     }
-}
 
-pub(super) fn verify_entered(root: &Path, row: &Row) {
-    let seen = fs::read_to_string(root.join("slots/1/seen")).unwrap();
-    let mut expected = vec![
-        "--no-daemon".to_owned(),
-        "--no-alt-screen".to_owned(),
-        "--dangerously-bypass-approvals-and-sandbox".to_owned(),
-        "-c".to_owned(),
-        TITLE.to_owned(),
-        "prompt:ok".to_owned(),
-    ];
-    if let Some(profile) = row.profile_arg {
-        expected.splice(0..0, ["--profile".to_owned(), profile.to_owned()]);
+    let (file, text, refusal) = change;
+    let path = codex_home.join(file);
+    let saved = fs::read(&path).ok();
+    if file == "vault" {
+        vault(&root, text);
+    } else {
+        fs::write(&path, text).unwrap();
     }
-    let expected = format!(
-        "home=ok\npath=ok\ncodex_home=ok\ngate_key=ok\npwd=ok\nargs={}\n",
-        expected.join("|")
+    let refused = enter(&root, &typed);
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && said.contains(refusal),
+        "{label}: {said}"
     );
-    assert_eq!(seen, expected, "{}", row.label);
+    let status = fs::read_to_string(files.join("status")).unwrap();
+    for private in [KEY, &root.display().to_string()] {
+        assert!(
+            !said.contains(private) && !status.contains(private),
+            "{label}: {said}"
+        );
+    }
+    assert!(!root.join("slots/1/seen").exists(), "{label}: launched");
+    assert!(!files.join("entered").exists(), "{label}: marked entered");
+    match saved {
+        Some(bytes) => fs::write(&path, bytes).unwrap(),
+        None if file == "vault" => vault(&root, &format!("GATE_KEY={KEY}\n")),
+        None => fs::remove_file(&path).unwrap(),
+    }
+    let entered = enter(&root, &typed);
+    assert!(entered.status.success(), "{label}: {entered:?}");
+    let seen = fs::read_to_string(root.join("slots/1/seen")).unwrap();
+    let named = if profile { "--profile\nog\n" } else { "" };
+    let key = if profile { KEY } else { "" };
+    let title = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
+    assert_eq!(
+        seen,
+        format!(
+            "{home}\n{path}\n{codex}\nkey={key}\n{home}/slots/1\n{named}--no-daemon\n--no-alt-screen\n--dangerously-bypass-approvals-and-sandbox\n-c\n{title}\nRead the file {files}/prompt.txt and do what it says.\n",
+            home = root.display(),
+            path = starter_path(&root),
+            codex = codex_home.display(),
+            files = files.display(),
+        ),
+        "{label}"
+    );
+    if let Some(child) = child {
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{label}: {output:?}");
+    }
+    w.stop();
 }
 
-#[path = "codex_paths_test.rs"]
-mod tests;
+#[test]
+fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
+    let mismatch = "login does not match";
+    let another = r#"{"tokens":{"account_id":"another"}}"#;
+    let forced = "forced_login_method = \"api\"\n";
+    let overridden = "own login route is overridden";
+    let elsewhere =
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://else.test/v1\"\n";
+    for (start, setting, change) in [
+        (Start::Rotation, None, ("auth.json", another, mismatch)),
+        (Start::Peer, None, ("config.toml", forced, overridden)),
+        (
+            Start::Rotation,
+            Some("og"),
+            ("vault", "GATE_KEY=another-key\n", mismatch),
+        ),
+        (
+            Start::Named,
+            Some("og"),
+            ("vault", "GATE_KEY=another-key\n", mismatch),
+        ),
+        (
+            Start::Named,
+            Some("og"),
+            ("og.config.toml", elsewhere, mismatch),
+        ),
+        (Start::Named, Some("-"), ("auth.json", another, mismatch)),
+        (
+            Start::Named,
+            None,
+            ("og.config.toml", "model = \"p\"\n", "names none"),
+        ),
+    ] {
+        started_and_entered(start, setting, change);
+    }
+}
