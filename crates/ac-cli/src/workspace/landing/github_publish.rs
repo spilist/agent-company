@@ -154,28 +154,6 @@ pub fn lookup(
     checkout: &Path,
     gh: &Path,
 ) -> Result<Option<Value>> {
-    lookup_impl(repo, report, commit, checkout, gh, false)
-}
-
-/// Observe the report PR after update-branch, verifying the reported commit remains an ancestor.
-pub fn lookup_updated(
-    repo: &str,
-    report: &str,
-    commit: &str,
-    checkout: &Path,
-    gh: &Path,
-) -> Result<Option<Value>> {
-    lookup_impl(repo, report, commit, checkout, gh, true)
-}
-
-fn lookup_impl(
-    repo: &str,
-    report: &str,
-    commit: &str,
-    checkout: &Path,
-    gh: &Path,
-    updated: bool,
-) -> Result<Option<Value>> {
     let (owner, _) = repository(repo)?;
     if !oid(commit) {
         return Err("Publication requires a full lowercase commit ID".into());
@@ -215,26 +193,7 @@ fn lookup_impl(
         }
         let head = pr["head"]["sha"].as_str().ok_or("PR head missing")?;
         if head != commit {
-            if !updated {
-                return Err("Existing pull request does not match report head".into());
-            }
-            let compare = format!("repos/{repo}/compare/{commit}...{head}");
-            let value: Value = serde_json::from_slice(&run(
-                gh,
-                checkout,
-                &[
-                    "api",
-                    "--hostname",
-                    "github.com",
-                    "--method",
-                    "GET",
-                    &compare,
-                ],
-                &[],
-            )?)?;
-            if value["status"] != "ahead" && value["status"] != "identical" {
-                return Err("Report commit is not an ancestor of the PR head".into());
-            }
+            return Err("Existing pull request does not match report head".into());
         }
         return Ok(Some(pr.clone()));
     }
@@ -274,22 +233,6 @@ fn push_report(
 
 /// Returns a validated PR after observing it. None means an effect was attempted and a later
 /// observation must confirm it. A failed or timed-out remote operation has unknown outcome.
-pub fn publish(
-    repo: &str,
-    report: &str,
-    commit: &str,
-    checkout: &Path,
-    gh: &Path,
-    git: &Path,
-    store: &Path,
-) -> Result<Option<Value>> {
-    let client = super::github::GitHub {
-        repository: repo,
-        executable: gh,
-    };
-    publish_checked(&client, report, commit, checkout, git, store, || Ok(()))
-}
-
 pub(super) fn publish_checked(
     client: &super::github::GitHub<'_>,
     report: &str,
@@ -415,15 +358,19 @@ mod tests {
         fs::write(checkout.join("pr"), pull_request().to_string()).unwrap();
         fixture(&git, "unit-git");
         fixture(&gh, "unit-gh");
+        let client = super::super::github::GitHub {
+            repository: "owner/repo",
+            executable: &gh,
+        };
         let publish_once = || {
-            publish(
-                "owner/repo",
+            publish_checked(
+                &client,
                 "report-1",
                 COMMIT,
                 &checkout,
-                &gh,
                 &git,
                 &checkout,
+                || Ok(()),
             )
         };
         assert!(publish_once().is_err());

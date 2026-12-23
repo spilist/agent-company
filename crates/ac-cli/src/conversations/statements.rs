@@ -1,4 +1,4 @@
-use super::{Event, Result, reader::history, view::fenced};
+use super::{Event, Result, reader::said, view::fenced};
 use crate::workspace::{
     attribute_all, delivery_mentions,
     origin::{self, Sender},
@@ -47,10 +47,8 @@ pub struct Found {
 /// The archived user messages of `session` attributed to `sender`, in archive order, rewound
 /// branches included; `deliveries` is the workspace store whose delivery table is consulted.
 pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender) -> Result<Found> {
-    let conversation = history(root, session, None)?;
-    let user = |entry: &&super::Entry| entry.event.role == "user" && entry.event.kind == "message";
-    let entries: Vec<_> = conversation.entries.iter().filter(user).collect();
-    let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
+    let entries = said(root, session)?;
+    let events: Vec<&Event> = entries.iter().map(|(event, _)| event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
     let archived_through = events
         .iter()
@@ -65,14 +63,11 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
     let rows: Vec<origin::Row> = entries
         .iter()
         .zip(mentions)
-        .map(|(entry, mentions)| {
-            let read =
-                |source: &super::Source| ac_agents::marks(source.agent.as_deref(), &entry.event);
+        .map(|((event, logs), mentions)| {
             let owned = |marks: &ac_agents::Marks| *marks != Default::default();
-            let marks = entry
-                .sources
+            let marks = logs
                 .iter()
-                .map(read)
+                .map(|(agent, _)| ac_agents::marks(agent.as_deref(), event))
                 .find(owned)
                 .unwrap_or_default();
             origin::Row {
@@ -93,14 +88,13 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
         .iter()
         .zip(&texts)
         .zip(&attributed)
-        .map(|((entry, text), sender)| ArchivedUser {
-            sources: entry
-                .sources
+        .map(|(((event, logs), text), sender)| ArchivedUser {
+            sources: logs
                 .iter()
-                .filter_map(|source| Some((source.agent.clone()?, source.path.clone()?)))
+                .filter_map(|(agent, path)| Some((agent.clone()?, path.clone()?)))
                 .collect(),
-            event: entry.event.id.clone(),
-            time: entry.event.timestamp.clone(),
+            event: event.id.clone(),
+            time: event.timestamp.clone(),
             text: text.clone(),
             sender: *sender,
         })
