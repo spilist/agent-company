@@ -372,7 +372,7 @@ impl Views {
                     start(inner, key, &source, slot, ticket);
                 }
             }
-            if ahead && drawn && patience == Wait::Held {
+            if ahead && drawn {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
