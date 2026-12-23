@@ -155,19 +155,19 @@
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false; const later = (wait: number) => { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); let active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
       if (!firstOnly && !scoping && (!data || scope) && !early && (data ?? first)?.actor === 'commander' && (queued ? queued.run === showRecent : view === 'recent')) {
         const cut = await recentFirst(endpoint, sent, silence, controller.signal); if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
-        if (cut?.answer.actor === 'commander') { base = cut; early = cut.answer; if (queued && queued.run === showRecent) { const { run } = queued; queued = undefined; run(); await tick(); if (epoch !== refreshEpoch) return; } } } if (early && !scoping) active = filling = '';
+        if (typeof cut === 'number') return later(cut); if (cut?.answer.actor === 'commander') { base = cut; early = cut.answer; if (queued && queued.run === showRecent) { const { run } = queued; queued = undefined; run(); await tick(); if (epoch !== refreshEpoch) return; } } } if (early && !scoping) active = filling = '';
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = keyRefused = true; clearAccess(); }
       const wait = response.status === 503 ? await stillBuilding(response) : null; if (wait !== null && (controller.signal.aborted || token !== sent || epoch !== refreshEpoch)) return;
-      if (wait !== null) { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); return; }
+      if (wait !== null) return later(wait);
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const body = unchanged || await silence.json(response), answer: First | Workspace = body?.change ? applyChange(base.answer, body.change) as Workspace : body;

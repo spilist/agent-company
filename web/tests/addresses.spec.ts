@@ -407,10 +407,11 @@ async function said(f: Fixture, page: Page) {
   return { main, asked };
 }
 
-async function gated(page: Page) {
+async function gated(page: Page, building = 0) {
   let release = () => {}; const gate = new Promise<void>(done => { release = done; }), bases: string[] = [];
   await page.route('**/api/state', async route => {
     const headers = route.request().headers();
+    if (headers['ac-scope'] === 'recent' && building-- > 0) return route.fulfill({ status: 503, headers: { 'Retry-After': '1' }, json: { building: true, error: 'still building' } });
     if (headers['ac-view'] === 'board' && !headers['ac-scope']) { bases.push(headers['ac-base'] ?? ''); await gate; }
     await route.continue().catch(() => {});
   });
@@ -443,13 +444,15 @@ test('Recent shows its rows before the rest of the board and they stay as they a
   } finally { await context.close(); await f.close(); }
 });
 
-test('a conversation opened from Recent does not wait for the rest of the board', async ({ page, browser }) => {
+test('Recent waits for a board still being built, and a conversation opened from it does not wait for the rest', async ({ page, browser }) => {
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { main } = await said(f, page);
-    const phone = await context.newPage(), whole = await gated(phone);
+    const phone = await context.newPage(), whole = await gated(phone, 1);
     await f.openAuthenticated(phone, '/agent-company/');
     await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
+    await expect(rows(phone).locator('[data-recent]')).toHaveCount(2);
+    expect(whole.bases, 'the full board is not asked for in its place').not.toContain('none');
     await rows(phone).locator(`[data-recent="${main}"] a`).tap();
     const pane = phone.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane).toContainText('Reading it now.');
