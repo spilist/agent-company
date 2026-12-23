@@ -1,4 +1,4 @@
-The [verification design](<../Verification Efficiency.md>) reduces repeated builds and state reads. The measurements below distinguish command counts, hosted job durations and local response times.
+The [verification](<../../../tools/xtask/Verification Contract.md>) design reduces repeated builds and state reads. The measurements below distinguish command counts, hosted job durations and local response times.
 
 ## Hosted baseline
 

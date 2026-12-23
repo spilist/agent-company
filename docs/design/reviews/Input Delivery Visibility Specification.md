@@ -1,4 +1,4 @@
-Two independent contexts reviewed [input delivery visibility](<../Input Delivery Visibility.md>) before implementation.
+Two independent contexts reviewed [input delivery visibility](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) before implementation.
 Fresh-Eye Satisfaction: parent-delegated.
 
 The intent context `/root/input_status_intent` blocked `5a0e5d4` because it did not require visible updates without reload or explain an absent or unavailable connector.

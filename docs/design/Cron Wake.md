@@ -7,8 +7,8 @@ A machine's timer wakes one CLI with one line; the controller assigns nothing, o
 
 ## Existing practice
 
-Today the seat loop reserves a task for a name, `ac worker start` claims a slot and types a prompt into a new window, and `pass` reads the window to decide when to type an exit ([Worker Turns](<Worker Turns.md>), [Worker Contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>)).
-Taken here: the slot claim and release, `take` with its generation check, the member skill, and the four CLIs' non-interactive runs measured in Worker Turns.
+Today the seat loop reserves a task for a name, `ac worker start` claims a slot and types a prompt into a new window, and `pass` reads the window to decide when to type an exit ([Worker Contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>)).
+Taken here: the slot claim and release, `take` with its generation check, the member skill, and the four CLIs' non-interactive runs.
 Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on waiting, never an unbounded pipe join) the wake follows; the turn executor of PR #984 is not on main and is not reused.
 
 ## Comparison
@@ -87,5 +87,6 @@ Once real wakes have run, delete for the served CLIs: the input-field judgement 
 
 A result that meets the written task and still violates the commander's words: wakes that run but leave a window, a process or a slot, or an agent that still needs main to assign it work.
 Observable: a ready task is taken, worked and reported with no human input, and afterwards `ac slot list` shows the slot free, no process of the turn remains and no window was opened.
-A mid-turn correction waits for the next wake, which is a loss against option B of Worker Turns and is accepted by the commander's picture.
+A mid-turn correction waits for the next wake, which is a loss against starting the next turn when a message arrives and is accepted by the commander's picture.
 Only Claude and Codex are served; Pi, OpenCode and agy follow once the first piece holds.
+agy needs `-p='PROMPT'`; `codex exec resume` does not carry the sandbox mode and has no `-s`, so pass it every turn with `-c sandbox_mode=MODE`.

@@ -1,4 +1,4 @@
-The operator's renewed instruction, “완료까지 가봐”, authorizes completing the accepted [conversation workspace](<Conversation Workspace Contract.md>) after the [direct-start correction](<Workspace Delivery Qualification.md#direct-start-correction>).
+The operator's renewed instruction, “완료까지 가봐”, authorizes completing the accepted [conversation workspace](<Conversation Workspace Contract.md>) after the direct-start correction.
 This completion run preserves the two earlier failed pilots and their limits, receipts, revoked commissions and uncertain deliveries.
 It cannot make those windows compliant or establish a productivity improvement by using a larger envelope.
 
@@ -36,5 +36,3 @@ The parent probes refusal after commission revocation and then creates an explic
 Do not restore an old database over subsequent work.
 Merge only after the actual continuation, technical assessments, required independent review and exact integrated checks pass.
 Provider generalization, SSH/Claude ac adapters, legacy retirement and quantitative productivity claims remain separate scope.
-
-The [qualification record](<Conversation Completion Qualification.md>) owns the observed result, independently discovered repair and separate preparation, native-window and closure accounting.

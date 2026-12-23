@@ -1,4 +1,4 @@
-Two independent contexts reviewed the proposed [workspace delivery contract](<../Workspace Delivery.md>) before the Rust adapter was implemented.
+Two independent contexts reviewed the proposed workspace delivery contract before the Rust adapter was implemented.
 Both blocked the initial revision on the same retry assumption; their original verdicts remain recorded below.
 
 ## Reviewed subject
@@ -14,7 +14,7 @@ The parent received and read both complete results.
 
 | Context | Lens | Original verdict | Unread or unqualified scope |
 |---|---|---|---|
-| `/root/delivery_spec_intent` | Consumer intent, first use, workflow burden and alternatives | block | External Codex source and original provider transcripts were not independently inspected; native evidence was read from the retained artifact. Actual adapter, UI and migration were not yet implemented. |
+| `/root/delivery_spec_intent` | Consumer intent, first use, workflow burden and alternatives | block | External Codex source and original provider transcripts were not independently inspected. Actual adapter, UI and migration were not yet implemented. |
 | `/root/delivery_spec_state` | State ownership, crash/retry ordering, identity and routing fences, verifier strength | block | Full provider implementation, exhaustive generated Rust audit beyond freshness, actual HTTP/process boundary, browser, migration/restoration and live authenticated receipt. |
 
 The state reviewer confirmed generator freshness and inspected the normal and negative model logs.
@@ -25,12 +25,12 @@ The intent reviewer identified the same missing temporal condition and additiona
 | Finding | Parent disposition | Repair and evidence |
 |---|---|---|
 | DI-1 / DS-1: the model assumes no old send permission remains, but the written and generated retry contracts require only non-submission | Act Before Ship | Add a separate `quiescent` guard alongside `not_submitted`, require two explicit recovery assertions, and pass the old permission into the model predicate. A paused claimant and buffered native request are not retired merely because nothing has appeared yet. |
-| DI-2: initial native results lack response and terminal identity evidence | Bundle Anyway | Extend the retained native artifact with sanitized transcript excerpts, provider message identities, transcript/capture references and the unchanged Codex/Claude process identities. Existing observations suffice; the original result is not relabeled as an ac-adapter qualification. |
+| DI-2: initial native results lack response and terminal identity evidence | Bundle Anyway | Extend the native evidence with sanitized transcript excerpts, provider message identities, transcript/capture references and the unchanged Codex/Claude process identities. Existing observations suffice; the original result is not relabeled as an ac-adapter qualification. |
 | Parent P-1: acknowledgement in the same call that fetches content could claim reading before the model receives the result | Act Before Ship | Separate read-only fetch from explicit authenticated acknowledgement after the receiver reads the tool result. Lost reads change nothing; acknowledgement retries are idempotent. This remains a receiver assertion, distinct from comprehension and knowledge incorporation. |
 
 The repaired model retains the original 30-state normal result and adds a third deliberate failure: removing quiescence permits a delayed old claimant and a new claimant to submit the same input.
 All three mutants violate the intended duplicate or stale-receipt invariant.
-The [native artifact](../evidence/2026-12-05-native-queue.json) preserves the initial probes; the busy probe also shows two ordered responses and an unsent draft retained outside the provider transcript.
+The busy probe also showed two ordered responses and an unsent draft retained outside the provider transcript.
 These observations do not replace the required HTTP/process, real receiver and installation checks.
 
 ## Repair follow-up
@@ -51,7 +51,7 @@ The parent received and read both results; their pass applies to this repair bou
 
 ## Claude Code connector
 
-Two fresh read-only reviewers examined commit `2688c91`, the first Claude Code wake connector, since [removed](<../Workspace Delivery Qualification.md#claude-code-wake>); both blocked it.
+Two fresh read-only reviewers examined commit `2688c91`, the first Claude Code wake connector, since removed; both blocked it.
 Fresh-Eye Satisfaction: parent-delegated for both; neither started a Claude Code session.
 
 The failure-ordering reviewer ran the built executable against an isolated controller and a stand-in session listing.

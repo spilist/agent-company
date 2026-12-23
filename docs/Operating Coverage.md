@@ -38,7 +38,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Terminals, files and session detection | [Overlord](Install.md#overlord) already does this on every machine. |
 | Building, deploying and smoke-testing a product | The product's own repository. ac covers the company's machinery, not product implementation. |
 | Blocking a change for duplicated code | [Review](<Development.md#structural-review>) judges it; the finding is advisory. |
-| Ceilings on total code size | A [limit on each file](<design/Growth Gate.md>); totals are only reported. |
+| Ceilings on total code size | A [limit on each file](<../crates/ac-cli/src/docs/Document Contract.md>); totals are only reported. |
 | Asking for alternatives in every commit | A [design issue](<adr/Issue Admission and Structure.md>) carries them once. |
 | The separate goal picker and watchers | An experiment that was stopped; ordinary work selection covers its purpose. |
 | Chat messages for waiting decisions | Web push from the workspace. |
@@ -57,6 +57,8 @@ Reopen one when somebody needs its result.
 - Adopt only an improvement that was seen in a run, with no protected case worse. For a judgment of quality, a named accountable person decides on the kept outputs.
 - Keep the cases used to write the wording out of the protected cases, and never tune the wording against them. Keep the old and new wording at a retrievable commit, every command or action with its result, and rejected or deferred results too.
 - In a case that tests a stop, a change or another risky act, the target must be observed before the act. One act on a wrong or unknown target fails the case, and a later correction does not repair it. A model's score never replaces a direct observation.
+- Separate incidents, goals, and time periods across learning and evaluation data.
+- An experiment cannot silently weaken its own evaluation criteria, authority boundaries, or core principles.
 - A pair speaks only for its own case. A case that did not run, or whose original is unavailable, proves nothing.
 
 ## Still missing
@@ -75,7 +77,7 @@ The order is a judgment of harm first, then lost time.
 | Backup apart from upgrades | The original brief asks for backup with a proven restore | Copies are made only at upgrade, on the same disk, without evidence and sources | A daily copy on another disk or machine restores into a separate store |
 | Limits and records for CI time and model cost | Kept CI and model spending in bounds for the commander | Load and quota guide starts and some CI time and token use are shown, but no budget is set for either cost | Operator wait and contention are measured, then a budget is chosen |
 | Wider retrospectives | Added CI waiting time, product issues and machine use, was checked by a second reader, and had weekly and monthly editions | The daily retro reads only the workspace's own records, so trends stay unseen | A weekly edition traces each number to its source and names the sources it could not read |
-| Warning about overlapping changes | Showed which files other open work was changing | Two members can finish conflicting work | Starting or taking work names the open branch that changes the same files |
+| Warning about overlapping changes | Showed which files other open work was changing | Two members can finish conflicting work, and changes to different files may still conflict semantically | Starting or taking work names the open branch that changes the same files |
 | Working preview of an unfinished screen | Served the candidate page so the commander could try it before deciding | ac shows photographs and a static page, which cannot be used | A decision opens the exact candidate, or says that it is not running |
 | Product records for members elsewhere | Published a read-only copy of logs and product data to other machines | A member there cannot diagnose a product | An authorized member reads the needed record from another machine and sees its age |
 

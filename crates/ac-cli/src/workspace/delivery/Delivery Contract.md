@@ -76,6 +76,8 @@ The controller holds `AC_OVERLORD`; without it nothing is delivered and pending 
 Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
 It also reads `GET /api/peers`, and reads each peer overlord's sessions the same way, so a session on another machine is addressed by overlord's own peer list: input is sent only to the one answering host where exactly one pane runs the session, it waits with the down host named while its host does not answer, and the same session on two hosts reads ambiguous with nothing sent.
 A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
+Readiness does not check the CLI's login: text typed into a session whose login expired can be marked seen although no model answered.
+A session a person interrupted reads as idle, so when the other conditions hold and its input box is clear, waiting input is sent to it and starts a turn.
 Input for a session whose name starts with `ar-`, which may be a peer start, is held while the peer ledger exists but cannot be read or is locked. Other sessions never wait for that ledger.
 Before the first attempt, a busy peer’s detail can locate the worker using the last observation from the same poll. Only one answering host and one matching, non-approximate pane can yield a location. A silent host remains unknown. This observation grants no permission to type.
 Remote busy detail shows only the state words `working` and `needs_you`. An unknown state contributes no text. The location is `Overlord NAME %NUMBER` when the operator’s registered peer name contains only ASCII letters, digits, hyphens and underscores and the pane is `%` followed by one or more ASCII digits. The name is trusted as an identifier. Other names, including addresses with dots, spaces and non-ASCII names, remain routable but show only the allowed state, as do malformed pane IDs. The formatter uses no endpoint URL, screen or credential. Local detail is unchanged.
@@ -99,7 +101,9 @@ Both use the same transactional claim and recheck the bound main on each pass.
 The interval starts after each pass finishes, so host reads, a busy receiver, an earlier unobserved attempt or a queue can still increase latency.
 Peers are read one after another with no limit on their number, so each silent peer adds up to two seconds to a pass; add a bound before the peer list grows large.
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.
-A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
+A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its hold; a conversation without a hold and a stored time that cannot be read are due.
+Held input can wait behind steady unheld input.
+For reporters' comments, no subject key lets a newer unread message supersede an older one; recheck at the source.
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
 Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting.
 An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
@@ -148,6 +152,7 @@ A latest amendment that cannot be read fails the claim; the original is not type
 
 The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit. A `delivery: true` marker appears only when the pane advertises the prompt channel; OpenCode then sends an idempotent `msg_...` prompt with `delivery: "queue"`, and only 400/401/403/404/405/409/413 or a pre-send discovery/connection failure is a definite refusal (409 to ac); 408/429, other statuses and post-send transport failures stay uncertain and are never retried. A free-limit continuation may also carry `model:{providerID,id}` and `restore_model:{providerID,id}`; Overlord accepts those fields only with the same guarded prompt delivery, changes the session model first and sends the prompt only after a 2xx model response. A definite model refusal sends no prompt. A definite prompt refusal after a successful switch triggers `restore_model` within the same budget; success is returned as a definite refusal naming both the refused prompt and restored model, while refused or unknown restoration is returned as a non-retrying 409 partial state naming that the paid model may remain active. A prompt-side connection failure after the switch stays uncertain for retry. A Linux daemon advertises `delivery_model:true` and `delivery_restore_model:true` in `/api/capabilities`; an older daemon is not sent either model field.
 Overlord answers 409 when it would not type.
+ac does not deliver through `muse session-message`: a restarted Muse keeps its UUID, so that send cannot be fenced to one process.
 A refused TCP connection also establishes that the request could not reach the listener.
 In these two cases the controller run that asked takes back the attempt and its acknowledgements, so the messages are pending again for the next reading.
 A refusal takes back only the text its attempt gave: the receiver then holds what that attempt corrected, or nothing for a first text, so the next reading sends it again, a correction as a correction.
@@ -167,10 +172,12 @@ Overlord cuts `latest_request` to 240 characters, so the id leads the text; a pe
 ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
 The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.
 Typing is not reading, work completion or knowledge incorporation, and a typed text grants no authority.
+A Codex terminal with a read-only sandbox blocks the connection that `ac workspace` commands make.
+Codex takes Enter inside a rapid paste burst as a newline, so paste through a named tmux buffer with `paste-buffer -p` and send Enter separately.
 
 ## The hook channel
 
-Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's own hook, as additional context at its next tool boundary or at its stop, which then continues the turn; nothing is typed for it, typing into an idle receiver stays as above, and the [design](<../../../../../docs/design/Reaching A Busy Receiver.md>) records the choice, the limits and what was observed.
+Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's own hook, as additional context at its next tool boundary or at its stop, which then continues the turn; nothing is typed for it, and typing into an idle receiver stays as above.
 At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding its loopback endpoint and the path of that session's credential, for exactly the sessions with such unread input.
 It removes unneeded markers only when both the endpoint and the store's session credential path match.
 A marker left by another store on a reused port or by a controller on another port stays until removed by hand.
@@ -179,6 +186,13 @@ For reply checks the controller remembers only the last empty answer, keyed by a
 The controller grants a claim, typed or by hook, inside the transaction that records the attempt and its acknowledgements, only to the registered provider session with unread input and no attempt in flight, so two racing hooks get the text once and a hook claim and a typed send to one session never both go.
 The text is the typed text of the commander's messages alone under a first line that states who posted it, where and when, within the adapter's limit; the adapter renders it as additional context and never as a decision.
 A hook attempt is never watched or marked seen: the page reads "Handed to the agent's hook at" and its time, which means claimed, and if the CLI discards the output the words are lost and still shown as handed.
+A controller crash after the record, or an answer slower than the hook's two seconds, also leaves words shown as handed that never arrived.
+The words arrive as a system reminder, which a model may weigh below a prompt.
+Hook details also reach the CLI's debug log, so the text is no more secret than a typed one.
+A session generating without tool calls, or waiting on a subagent or a permission prompt, is reached only afterwards.
+`$XDG_RUNTIME_DIR` is readable by the same OS user only, any process of that user can claim, and any holder of the commander key can use this channel.
+Only the commander's messages are handed, so other unread rows of that conversation are skipped and typed later, out of order.
+Codex waits for idle for ordinary delivery.
 Whether a session has the hook is known only from a granted claim: until one is recorded for the session, whose provider session never changes, waiting commander input reads "Mid-turn channel is off: this session's hook has not claimed yet", and without a writable runtime directory it reads "Mid-turn channel is off: the controller has no writable runtime directory".
 
 ## Persistence and verification

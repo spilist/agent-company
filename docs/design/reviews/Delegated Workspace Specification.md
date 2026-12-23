@@ -1,5 +1,5 @@
 Two independent contexts reviewed the delegated workspace specification before runtime implementation.
-Both passed the bounded specification subject; implementation, migration and consumer observations remain shipment obligations in the [owning contract](<../Delegated Workspace Contract.md>).
+Both passed the bounded specification subject; implementation, migration and consumer observations remain shipment obligations in the [owning contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>).
 
 ## Subject and delivered judgments
 

@@ -75,5 +75,4 @@ Terminal rendering and the mobile coding keyboard will reuse an external impleme
 They do not block the initial company loop.
 Agent CLIs and terminal sessions remain adapters, with availability and capabilities observed on each host.
 
-The [workflow hypotheses](<Company Workflow Hypotheses.md>) describe candidate runtime boundaries, and the [research record](<Initial Design Research.md>) records their basis and limits.
-The [workspace concept](<Workspace Concept.html>) is a historical interactive mockup using sample data, not a running company view.
+The [research record](<Initial Design Research.md>) records the basis and limits of the design.

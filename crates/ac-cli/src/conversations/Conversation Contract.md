@@ -57,7 +57,7 @@ The attachment's own `uuid` and timestamp identify the event, so rows imported b
 Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
 Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
-That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was [observed](<../../../../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) to record a human-origin queued prompt.
+That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was observed to record a human-origin queued prompt.
 `import claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
@@ -67,7 +67,6 @@ Source selection is explicit and preserves each full snapshot, including history
 Source bytes, events, occurrences, source heads, and receipts commit together under the [schema](schema.sql) and the [container tables](containers.sql).
 On Linux a stored file is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
 The backward-compatible [occurrence index](occurrence_lookup.sql) resolves a particular event and snapshot without scanning all snapshots containing that event; it is built by import without changing the schema version.
-The [long-session scaling target](<../../../../docs/design/Conversation Scaling.md>) covers the remaining whole-source read, decoding and replay of each import.
 A failed transaction may leave bytes past a container's recorded length, but cannot publish a partial receipt or advance source coverage.
 A lost reply does not undo a commit; retrying the same source identities recovers the result without rewriting messages.
 
@@ -114,7 +113,9 @@ An extension of a container damaged inside its recorded length succeeds and reco
 Conversation reads, `show` and `history`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
 A failed read names the container file and the remedy.
 No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
+The existing filesystem does not enforce immutability against an uncooperative process with the same OS identity; metadata checks alone cannot prove its absence.
 The adapter still reads and decodes the whole source and replays every event on each import; only storage is proportional to the new bytes.
+The import does not bound memory for decoded event content, record count or one exceptionally large record.
 A rewrite that changes a received event under the same identity is still rejected as an event conflict, and that import records nothing.
 
 With this the archive's disk use is bounded by one copy of each provider log, plus one more copy for each time a log was rewritten, plus rows.
@@ -209,8 +210,10 @@ The read covers the archive after the prompt-hook-recorded sources are caught up
 When no delivery table was read the command says so in one line on stderr.
 The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
 In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.
-The Claude Code import filter drops meta, compaction summary, sidechain, unmarked command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification; steps two and three of the [design](<../../../../docs/design/Original Statements.md>) own changing that.
-Until the shared reader of step two, `citable` in the adapter crate and this sender rule are two definitions of a person's message.
+The idle main reminder is typed without a delivery record, so its row reads as a person's; a new send path must create a delivery.
+Statements in sessions on other machines or of the legacy runtime stay unknown until they are imported.
+The Claude Code import filter drops meta, compaction summary, sidechain, unmarked command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification.
+`citable` in the adapter crate and this sender rule are two definitions of a person's message.
 
 ## Views and limits
 
@@ -283,7 +286,14 @@ The output identifies the source and bounded coverage, or reports that the sourc
 The hook does not determine whether an input was answered or whether a task is complete.
 The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
 The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
-The [qualification record](<../../../../docs/design/Context Recovery Qualification.md>) distinguishes actual compact, resume, prompt-edit and cross-provider new-session observations from remaining sustained-operation work.
+
+These parts of context recovery are unverified:
+
+- model comprehension, and a person finding the restored context sufficient or accepting it
+- an interactive terminal handoff
+- a rewound Claude conversation in an actual session, and Claude transcripts beyond the 8 MiB tail
+- arbitrary mid-effect failure recovery and provider-wide compatibility
+- a productivity improvement
 
 ### Hook builds
 

@@ -20,7 +20,7 @@ areas:
   - kind: record
     what: Every comment in the snapshot carries `acknowledged_by` and `mark`, every question a `state`, and every typed delivery its `sent_at` and `seen_at`.
   - kind: record
-    what: One measured case, 18 minutes from written to typed on 2026-12-09, in design/Reaching A Busy Receiver.md.
+    what: One measured case, 18 minutes from written to typed on 2026-12-09.
   - kind: number
     what: none yet; no reach time or count of unanswered statements is computed.
 - id: board
@@ -93,7 +93,7 @@ areas:
   - kind: number
     what: "`cargo xtask verify` prints the elapsed time of each phase and seven category totals of source lines."
   - kind: record
-    what: Hosted CI job times, 6m34s to 9m0s over four runs, in design/Verification Efficiency.md, and the shrink-only records docs/design/length-baseline.txt.
+    what: Hosted CI job times, 6m34s to 9m0s over four runs.
   - kind: record
     what: none yet for onboarding; no path exists for a new repository, and whether it is a command such as `ac init` or an install page is open.
   - kind: condition
