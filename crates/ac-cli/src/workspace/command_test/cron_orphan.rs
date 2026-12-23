@@ -81,6 +81,9 @@ impl Machine {
         command
             .args(args)
             .env("AC_SLOTS", self.root.join("slots"))
+            .env_remove("AC_OVERLORD")
+            .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+            .env("HOME", "/nonexistent")
             .env("AC_SLOT_COUNT", "3")
             .env("PATH", format!("{}/bin:/usr/bin:/bin", self.root.display()));
         command
@@ -97,9 +100,18 @@ fn expected(w: &Workspace, task: &str) -> Value {
         .clone()
 }
 
+fn switch(w: &Workspace, version: u64, enabled: bool, skip: &[&str]) {
+    w.apply(
+        &format!("switch-{version}"),
+        "commander",
+        json!({"operation":"seat_loop","enabled":enabled,"skip":skip,"reason":"Fixture","expected":version}),
+    );
+}
+
 #[test]
 fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let w = Workspace::new();
+    crate::seat_loop::enable(&w);
     w.open();
     w.apply("second", "commander", json!({"operation":"open","title":"Held task","body":"A member is on it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
     for (key, task) in [("held", "ws-request-task"), ("orphan", "ws-second-task")] {
@@ -232,6 +244,9 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     age_take(&w, "ws-third-task");
     let beside = machine.wake(&w);
     assert_eq!(beside["act"], "idle", "{beside}");
+    switch(&w, 1, false, &[]);
+    let off = machine.wake(&w);
+    assert_eq!((&off["act"], &off["live"]), (&json!("off"), &json!(2)));
 
     let log = fs::read_dir(root.join("state"))
         .unwrap()
@@ -254,6 +269,22 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let slots = machine.ac(&["slot", "list"]);
     assert!(slots["slots"][0]["owner"].is_null(), "{slots}");
     assert_eq!(slots["slots"][1]["owner"], owner.as_str(), "{slots}");
+
+    assert_eq!(machine.wake(&w)["act"], "off", "stopped work waits too");
+    switch(&w, 2, true, &["claude@host-a"]);
+    let unreadable = machine.wake(&w);
+    assert_eq!(unreadable["act"], "unreadable", "{unreadable}");
+    assert!(unreadable["reason"].as_str().unwrap().contains("own name"));
+    switch(&w, 3, true, &[]);
+    let load = root.join("loadavg");
+    fs::write(&load, "9999.00 9999.00 9999.00 1/1 1").unwrap();
+    let mut loaded = machine.command(&machine.wake_args(&w));
+    let loaded = loaded.env("AC_WORKER_LOADAVG_FILE", load).output().unwrap();
+    let loaded: Value = serde_json::from_slice(&loaded.stdout).unwrap();
+    assert_eq!(loaded["act"], "overloaded", "{loaded}");
+    let turns = fs::read_dir(root.join("state")).unwrap();
+    let turns = turns.filter(|e| e.as_ref().unwrap().path().extension().is_some());
+    assert_eq!(turns.count(), 1, "no refused wake starts a turn");
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

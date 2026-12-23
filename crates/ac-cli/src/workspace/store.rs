@@ -144,12 +144,8 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    if let Command::Report {
-        task,
-        commit: Some(commit),
-        ..
-    } = &request.command
-    {
+    let mut left_out = String::new();
+    if let Command::Report { task, commit, .. } = &request.command {
         let existing: Option<i64> = db
             .query_row(
                 "SELECT 1 FROM workspace_requests WHERE key=?1",
@@ -160,7 +156,9 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
             .ok()
             .flatten();
         if existing.is_none() {
-            super::report_commit::validate(root, &db, &request.actor, task, Some(commit))?;
+            let commit = commit.as_deref();
+            super::report_commit::validate(root, &db, &request.actor, task, commit)?;
+            left_out = super::report_commit::left_out(&db, task, commit)?;
         }
     }
     let tx = journal::store::begin(&mut db)?;
@@ -177,6 +175,11 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;
+    let mut noted: Request = serde_json::from_str(&encoded)?;
+    if let Command::Report { summary, .. } = &mut noted.command {
+        summary.push_str(&left_out);
+    }
+    let request = if left_out.is_empty() { request } else { &noted };
     super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);

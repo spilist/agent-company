@@ -27,6 +27,15 @@ pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
     Ok(())
 }
 
+/// Whether any machine can fetch the commit: a branch that origin keeps holds it.
+pub(crate) fn on_origin(repo: &Path, commit: &str) -> Result<bool> {
+    fetch_worker_refs(repo, Duration::from_secs(60))?;
+    let kept = ["worker", "main", "HEAD"].map(|name| format!("refs/remotes/origin/{name}"));
+    let mut refs = vec!["for-each-ref", "--count=1", "--contains", commit];
+    refs.extend(kept.iter().map(String::as_str));
+    Ok(line(repo, &refs).is_ok_and(|held| !held.is_empty()))
+}
+
 fn present(repo: &Path, commit: &str) -> bool {
     Command::new("git")
         .current_dir(repo)

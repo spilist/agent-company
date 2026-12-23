@@ -22,8 +22,6 @@ pub fn run(args: &[String]) -> Result<()> {
             endpoint,
             [key, name, task, agent, target],
             false,
-            None,
-            &[],
         )
         .map_err(|failure| failure.message)?,
         ["start", store, endpoint, key, name, task, target] => start(
@@ -31,8 +29,6 @@ pub fn run(args: &[String]) -> Result<()> {
             endpoint,
             [key, name, task, "", target],
             false,
-            None,
-            &[],
         )
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {

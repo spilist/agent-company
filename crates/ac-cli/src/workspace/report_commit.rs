@@ -1,7 +1,11 @@
 use super::Result;
-use rusqlite::{Connection, OptionalExtension};
+use crate::journal::store::load;
+use rusqlite::Connection;
 use serde_json::Value;
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
     let output = Command::new("git")
@@ -121,42 +125,37 @@ pub(super) fn validate(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
         );
     }
-    let task_doc: Option<String> = db
-        .query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let task_doc = task_doc.ok_or_else(|| format!("Report task {task} cannot be validated"))?;
-    let task_id = task;
-    let task: Value = serde_json::from_str(&task_doc)?;
-    let mission_id = task["mission"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or("Report task has no mission")?;
-    let mission_doc: String = db
-        .query_row(
-            "SELECT document FROM missions WHERE id=?1",
-            [mission_id],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| format!("Report task mission {mission_id} is missing"))?;
-    let mission: Value = serde_json::from_str(&mission_doc)?;
-    let slug = task["repository"]
-        .as_str()
-        .filter(|slug| !slug.is_empty())
-        .or_else(|| {
-            mission["repository"]
-                .as_str()
-                .filter(|slug| !slug.is_empty())
-        })
-        .unwrap_or("ac")
-        .to_owned();
-    let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
-        format!("Report repository {slug} has no checkout to validate its commit")
-    })?;
-    verify(&checkout, actor, task_id, commit, true)?;
+    let found = load(db, "SELECT document FROM tasks WHERE id=?1", task)
+        .map_err(|error| format!("Report task {task} cannot be validated: {error}"))?;
+    verify(&checkout(db, &found)?, actor, task, commit, true)?;
     Ok(())
+}
+
+fn checkout(db: &Connection, task: &Value) -> Result<PathBuf> {
+    let slug = super::landing::supervisor::task_repository(db, task)?;
+    super::repositories::checkout(&slug).ok_or_else(|| {
+        format!("Report repository {slug} has no checkout to validate its commit").into()
+    })
+}
+
+pub(crate) fn continue_from(commit: &str) -> String {
+    format!("Continue from {commit}: git fetch, then check it out before working.")
+}
+
+/// What main reads when a report leaves out the saved commit its task was to continue from.
+pub(super) fn left_out(db: &Connection, task: &str, commit: Option<&str>) -> Result<String> {
+    let task: Value = load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    let Some(saved) = task["continues"].as_str() else {
+        return Ok(String::new());
+    };
+    let within = |commit| {
+        let contains = ["merge-base", "--is-ancestor", saved, commit];
+        checkout(db, &task).is_ok_and(|at| crate::slots::line(&at, &contains).is_ok())
+    };
+    Ok(match commit.is_some_and(within) {
+        true => String::new(),
+        false => format!("\n\nThis report does not include saved commit {saved}."),
+    })
 }
 
 #[cfg(test)]

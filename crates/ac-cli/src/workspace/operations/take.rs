@@ -1,4 +1,4 @@
-use crate::journal::Command as JournalCommand;
+use crate::journal::{Command as JournalCommand, types::Task};
 use crate::workspace::{
     Result, board, conversation, threads,
     types::{Command, Request},
@@ -35,7 +35,7 @@ pub(super) fn resume_pickup(
 }
 
 pub(super) fn hold_report(db: &Connection, task: &str) -> Result<()> {
-    let found: Vec<crate::journal::types::Task> =
+    let found: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [task])?;
     match found.first() {
         Some(work) if crate::journal::prerequisites::holds(work).next().is_some() => {
@@ -87,6 +87,11 @@ pub(super) fn take(
     let mut result = run("", claim)?;
     result["handoff"] =
         crate::workspace::report_commit::handoff_branch(&request.actor, task).into();
+    let taken: Task =
+        crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    if let Some(commit) = &taken.continues {
+        result["continues"] = crate::workspace::report_commit::continue_from(commit).into();
+    }
     if route.reroute || route.resume {
         threads::route(db, task, Some(&request.actor))?;
     }

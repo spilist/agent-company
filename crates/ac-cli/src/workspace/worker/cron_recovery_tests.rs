@@ -456,6 +456,7 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
 fn stopped(task: &str, sortie: &str, fresh: bool) -> Stopped {
     Stopped {
         report: None,
+        continues: None,
         task: task.to_owned(),
         sortie: sortie.to_owned(),
         handoff: format!("h-{task}"),

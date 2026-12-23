@@ -1,7 +1,10 @@
 //! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
 //! typed enter line. A local start and a peer start both use it.
 use super::{Result, StartFailure, launch::begin, named, seat};
-use crate::{slots, workspace::delivery::overlord};
+use crate::{
+    slots,
+    workspace::{delivery::overlord, report_commit::continue_from},
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -53,12 +56,7 @@ pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// The lines after the fixed head of a worker prompt, read from the workspace on the controller.
-pub(super) fn prompt_tail(
-    view: &Value,
-    task: &str,
-    slug: &str,
-    checkpoint: Option<(&str, &str)>,
-) -> String {
+pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
     let mut prompt = String::new();
     if slug == "ac" {
         prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
@@ -70,10 +68,11 @@ pub(super) fn prompt_tail(
     } else {
         prompt.push_str("Commit on the handoff branch your take receipt names, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
-    if let Some((report, commit)) = checkpoint {
-        prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
+    let known = named(&view["journal"]["tasks"], "id", &json!(task));
+    if let Some(commit) = known.and_then(|t| t["continues"].as_str()) {
+        prompt.push_str(&format!("{}\n", continue_from(commit)));
     }
-    if let Some(t) = named(&view["journal"]["tasks"], "id", &json!(task))
+    if let Some(t) = known
         && let Some(a) = t["assessments"]
             .as_array()
             .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
@@ -120,7 +119,7 @@ pub(super) enum Window {
 pub(super) fn window(
     [name, task, endpoint, target]: [&str; 4],
     base: &str,
-    (checkout, commit): (&Path, &str),
+    checkout: &Path,
     key: &Path,
     tail: &str,
     mut record: Value,
@@ -131,7 +130,7 @@ pub(super) fn window(
             seat::forget_requested(store, name);
         }
     };
-    let claim = match slots::claim(checkout, name, commit) {
+    let claim = match slots::claim(checkout, name, "HEAD") {
         Ok(claim) => claim,
         Err(error) => {
             forget();
@@ -270,7 +269,7 @@ You may use subagents for independent parts and for read-only review that does n
 
 #[test]
 fn publication_route_comes_only_from_the_controller() {
-    let ac = |seat| prompt_tail(&json!({"seat":seat}), "task", "ac", None);
+    let ac = |seat| prompt_tail(&json!({"seat":seat}), "task", "ac");
     for seat in [
         json!({}),
         json!({"automatic_queue":null}),
@@ -288,12 +287,10 @@ fn publication_route_comes_only_from_the_controller() {
     let manual = ac(json!({"automatic_queue":false}));
     assert!(manual.contains("open its PR"));
     assert!(!manual.contains("automatic queue handoff"));
-    let other = prompt_tail(
-        &json!({"seat":{"automatic_queue":true}}),
-        "task",
-        "other",
-        None,
-    );
+    let other = json!({"seat":{"automatic_queue":true},
+        "journal":{"tasks":[{"id":"task","continues":"c1"}]}});
+    let other = prompt_tail(&other, "task", "other");
+    assert!(other.contains("Continue from c1: git fetch"));
     assert!(other.contains("another machine"));
     assert!(!other.contains("ac:queue"));
 }

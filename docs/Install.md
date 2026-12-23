@@ -349,7 +349,7 @@ Use a user LaunchAgent for that server with its own store.
 Set these in the server's environment:
 
 - `AC_SEAT_KEY` and `AC_WORKER_RESUME_KEY`: the current main's credential path.
-- `AC_SEAT_TARGET` and `AC_WORKER_RESUME_TARGET`: a live local pane. Check them after tmux restarts.
+- `AC_SEAT_TARGET`: a live local pane. Check it after tmux restarts.
 - `AC_SLOT_COUNT`: how many workers the machine may hold.
 
 The commander turns it on in **Settings → Seat loop**.

@@ -202,6 +202,9 @@ pub struct Task {
     pub reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    /// The saved commit the next worker starts from, from the return to ready until a report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
     pub revisions: Vec<TaskRevision>,
     pub sorties: Vec<Sortie>,
     pub reports: Vec<Report>,
@@ -364,6 +367,13 @@ impl Task {
         self.assessments.iter().rfind(|a| a.report == report.id)
     }
 
+    /// The latest commit a wait or report names, unless that report was accepted.
+    pub fn saved_commit(&self) -> Option<&str> {
+        let saved = self.reports.iter().rfind(|r| r.commit.is_some())?;
+        let accepted = |a: &Assessment| a.verdict == Verdict::Accept;
+        (!self.assessment_for(saved).is_some_and(accepted)).then_some(saved.commit.as_deref()?)
+    }
+
     pub fn requirements(&self) -> &TaskRevision {
         self.revisions.last().expect("task has an initial revision")
     }
@@ -404,6 +414,7 @@ impl Task {
             latest_report: None,
             reference,
             repository,
+            continues: None,
             revisions: vec![revision],
             sorties: vec![],
             reports: vec![],

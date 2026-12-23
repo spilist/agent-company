@@ -121,6 +121,7 @@ pub(super) struct Stopped {
     pub(super) fresh: bool,
     pub(super) unread: Vec<String>,
     pub(super) report: Option<String>,
+    pub(super) continues: Option<String>,
 }
 
 const OFFERS: usize = 3;
@@ -220,6 +221,7 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
                 fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
                 unread,
                 report: task["latest_report"].as_str().map(str::to_owned),
+                continues: task["continues"].as_str().map(str::to_owned),
             })
         })
         .collect()
@@ -320,6 +322,7 @@ mod tests {
             fresh: false,
             unread: unread.iter().map(|id| (*id).into()).collect(),
             report: Some("before".into()),
+            continues: None,
         };
         let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).0.len();
         for ended in [Ended::Exit(Some(0)), Ended::Wall, Ended::Stalled] {

@@ -62,6 +62,7 @@ fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
         fresh: false,
         unread: vec![],
         report: None,
+        continues: Some("c1".to_owned()),
     });
     let turn = |stopped| {
         prompt(&Turn {
@@ -77,6 +78,7 @@ fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
     let handed = turn(stopped.first());
     assert!(handed.contains("continue the stopped task a with its existing sortie s-a"));
     assert!(!handed.contains("s-b"));
+    assert!(handed.contains("Continue from c1: git fetch"));
     let none = turn(None);
     assert!(none.contains("Take only a ready task."));
     assert!(!none.contains("continue one that stopped"));

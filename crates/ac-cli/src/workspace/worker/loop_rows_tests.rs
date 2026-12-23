@@ -60,8 +60,7 @@ impl Fixture<'_> {
         std::fs::write(root.join("report-commit-fixture"), []).unwrap();
         let db = crate::storage::database(&root.join("journal.sqlite3")).unwrap();
         let f = Fixture { root, db };
-        let earlier = format!("{}3", resume::prefix(WAITING));
-        for id in ["main-a", "waiter", "reporter", "runner", "holder", &earlier] {
+        for id in ["main-a", "waiter", "reporter", "runner", "holder"] {
             f.apply(id, "commander", json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("p-{id}"),"label":id}));
         }
         for (key, worker) in [
@@ -91,7 +90,7 @@ impl Fixture<'_> {
             f.apply(&format!("{worker}-grant"), "commander", json!({"operation":"grant","session":worker,"scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Fixture"}));
             f.take(worker, task);
         }
-        f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
+        f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"commit":"2".repeat(40)}));
         f.apply("report", "reporter", json!({"operation":"report","task":REPORTED,"expected":f.expected(REPORTED),"sortie":f.sortie(REPORTED),"summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Seen"}]}));
         f
     }
@@ -196,45 +195,16 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
             let asked = tasks.iter().filter_map(|task| {
                 let all = crate::journal::prerequisites::decoded(&tasks);
                 let work = resume::asked(&f.db, task, &all, "main-a").unwrap()?;
-                let sessions = tempfile::tempdir().unwrap();
-                let name = resume::reserve(
-                    sessions.path(),
-                    task["id"].as_str()?,
-                    "r",
-                    "t",
-                    1,
-                    &view["sessions"],
-                );
                 let held = ["waiter", "reporter", "runner"]
                     .map(|who| resume::waiting_owner(&tasks, who, task["id"].as_str().unwrap()));
-                let away = super::resume_unreachable::old_owner(task).map(|old| {
-                    super::resume_unreachable::undeliverable(
-                        view,
-                        &old,
-                        Some(&json!({"delivery":[]})),
-                        None,
-                    )
-                });
-                Some(format!(
-                    "{} {work:?} {name:?} {held:?} {away:?}",
-                    task["id"]
-                ))
+                Some(format!("{} {work:?} {held:?}", task["id"]))
             });
             asked.collect()
         };
         let told = restarts(&whole);
         assert_eq!(told, restarts(&rows));
         assert_eq!(told.len(), 2, "{told:?}");
-        assert!(
-            told.iter()
-                .any(|one| one.contains(&format!("{}4", resume::prefix(WAITING)))),
-            "{told:?}"
-        );
-        assert!(
-            told.iter()
-                .all(|one| one.contains("true") && one.contains("Some(true)")),
-            "{told:?}"
-        );
+        assert!(told.iter().all(|one| one.contains("true")), "{told:?}");
 
         for swept in [&rows, &f.rows(&WorkerRows::Readings)] {
             part_of(&whole, swept);
@@ -397,44 +367,34 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         let (endpoint, asked) = serve(root);
         let key = root.join("main.key");
         std::fs::write(&key, "main-a:secret").unwrap();
-        let tick = |loaded: bool| {
+        let tick = || {
             asked.lock().unwrap().clear();
-            let rest = resume::tick_under(root, &endpoint, &key, "%1", || loaded).unwrap();
+            let rest = resume::tick(root, &endpoint, &key).unwrap();
             (rest.unwrap(), asked.lock().unwrap().clone())
         };
-        let (rest, reads) = tick(false);
+        let (rest, reads) = tick();
         assert_eq!(rest, Duration::from_secs(60), "nothing is asked again");
         assert_eq!(reads.len(), 1, "{reads:?}");
         assert!(reads[0].ends_with(client::RESUME), "{reads:?}");
-        assert_eq!(
-            tick(true).0,
-            Duration::from_secs(2),
-            "load falls without a stored change"
-        );
 
         f.answer();
         let attempts = resume::attempts_db(root).unwrap();
-        let retry = |task: &str, report: &str, trigger: &str, seconds: i64| {
+        let repair = resume::repair_key(REPORTED, "ws-report");
+        for start in [
+            [WAITING, "ws-wait", "reply", "30"],
+            [REPORTED, "ws-report", &repair, "50"],
+        ] {
             let sql = "INSERT INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'')";
-            attempts
-                .execute(sql, rusqlite::params![task, report, trigger, seconds])
-                .unwrap();
-        };
-        retry(WAITING, "ws-wait", "reply", 30);
-        retry(
-            REPORTED,
-            "ws-report",
-            &resume::repair_key(REPORTED, "ws-report"),
-            50,
-        );
-        let rest = tick(false).0.as_secs();
+            attempts.execute(sql, start).unwrap();
+        }
+        let rest = tick().0.as_secs();
         assert!(
             (3..=30).contains(&rest),
             "the nearest retry decides, {rest}"
         );
 
         f.warn();
-        let (rest, reads) = tick(false);
+        let (rest, reads) = tick();
         assert_eq!(
             rest,
             Duration::from_secs(2),

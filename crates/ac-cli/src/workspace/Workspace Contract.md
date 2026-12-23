@@ -505,7 +505,7 @@ A malformed wake record makes the whole selection unreadable.
 Only the server sees all grants and holds, and a later take still has to check current ownership.
 The task and look reads use two bounded attempts of 30 seconds, with a short jittered pause between them, when a read times out or its body cannot be decoded. A successful retry adds `read.attempts` and `read.failures`, and the text look prints the recovered read; an explicit refusal or a response over the size limit is not retried, and two failures name both attempts instead of leaving the worker without an observable failure. `task-sources` carries the same `read` field when its task read recovered.
 `GET /api/state?workers=true` is the read of worker supervision: the resume tick and its sweep, `worker pass`, reclaim, the trust question, worker start, and host registration, trust and finish.
-A loop that repeats asks for its own rows beside `workers=true`: `rows=resume` for [the resume tick](worker/resume.rs) (work that waits or is reported, the work such a wait names, the sessions an automatic start can name or replace, and the readings about workers), `rows=readings` for the sweep, and `worker=NAME&work=ID` for `pass`, reclaim, free-limit recovery and the trust question (that worker's session, grants, conversations, sorties and readings, and the task or conversation asked about). [Each row](store/workers_view.rs) is the whole read's own row, the parts keep their names, and a part no such loop decides on is empty; a server that does not know these names answers with every row.
+A loop that repeats asks for its own rows beside `workers=true`: `rows=resume` for [the resume tick](worker/resume.rs) (work that waits or is reported, the work such a wait names, and the readings about workers), `rows=readings` for the sweep, and `worker=NAME&work=ID` for `pass`, reclaim, free-limit recovery and the trust question (that worker's session, grants, conversations, sorties and readings, and the task or conversation asked about). [Each row](store/workers_view.rs) is the whole read's own row, the parts keep their names, and a part no such loop decides on is empty; a server that does not know these names answers with every row.
 Such an answer is [kept until the store changes](server/share.rs), and at most a minute, because the loops ask every two seconds and only `stale` moves by itself, while no loop trusts a reading past half its time.
 The resume tick itself rests until something it decides on changes, and at most a minute:
 
@@ -513,7 +513,7 @@ The resume tick itself rests until something it decides on changes, and at most 
 | --- | --- |
 | Main, tasks, messages, sessions and readings in the store | the store's data version, looked at every two seconds |
 | Held slots, each worker's record, start attempts and retries, peer reservations, the pickup policy, marks of readings still to be cleared | [their content](worker/holdings.rs), looked at every two seconds; a claim, release or worker start in the server itself is told [at once](../slots/mod.rs) |
-| A retry that waits for its time | that time |
+| Answered tasks whose saved commit is looked for again after 30 seconds | the nearest of those times |
 | Panes, the change in a followed worker's slot, a holder that blocks a restart, a task reserved for a peer, a reading about a worker, load that forbids starts | nothing tells of these, so while one of them matters the tick looks again after two seconds |
 | Main's credential file | a missing one is an error, and an error is tried again after two seconds |
 

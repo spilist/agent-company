@@ -1,10 +1,12 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{
-    Result, StartFailure, client, generated, holdings, pass, resume_unreachable, start, sweep,
+use super::{Result, StartFailure, client, generated, holdings, pass, sweep};
+use crate::{
+    journal::{prerequisites, types::Task},
+    slots, storage,
+    workspace::{authority, landing::share, threads},
 };
-use crate::{journal::prerequisites, slots, storage, workspace::delivery::overlord};
 use rusqlite::{OptionalExtension, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -13,7 +15,7 @@ use std::{
 
 mod asked;
 pub(crate) use asked::valid_trigger;
-pub(super) use asked::{Asked, asked, waiting_owner};
+pub(super) use asked::{asked, sortie_owner, waiting_owner};
 
 pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::slot_holders(&slots::list()?)?
@@ -66,22 +68,8 @@ pub(crate) fn holder<'a>(
 }
 
 pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
-    launch_lock_except(store, task, automatic, &[])
-}
-
-pub(super) fn launch_lock_except(
-    store: &Path,
-    task: &str,
-    automatic: bool,
-    ignore: &[String],
-) -> Result<fs::File> {
     let lock = serialize_launches(store)?;
-    let blocked = held_all(store)?.iter().any(|(owner, held_task)| {
-        !ignore.iter().any(|ignored| ignored == owner)
-            && (owner.starts_with(&prefix(task))
-                || (automatic && held_task.as_deref() == Some(task)))
-    });
-    if blocked {
+    if already_held(&held_all(store)?, task, automatic) {
         return Err(format!("A worker already holds a slot for task {task}").into());
     }
     Ok(lock)
@@ -228,23 +216,7 @@ const TICK: Duration = Duration::from_secs(2);
 const REST: Duration = Duration::from_secs(60);
 
 /// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
-pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Option<Duration>> {
-    tick_under(
-        store,
-        endpoint,
-        key,
-        target,
-        super::machines::overloaded_now,
-    )
-}
-
-pub(super) fn tick_under(
-    store: &Path,
-    endpoint: &str,
-    key: &Path,
-    target: &str,
-    overloaded: impl Fn() -> bool,
-) -> Result<Option<Duration>> {
+pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Duration>> {
     let lock = fs::File::create(store.join("worker-resume.lock"))?;
     if lock.try_lock().is_err() {
         return Ok(Some(TICK));
@@ -294,100 +266,16 @@ pub(super) fn tick_under(
         sweep::sweep_ended(endpoint, &key, store);
         rest = TICK;
     }
-    let allow_starts = !overloaded();
-    if allow_starts {
-        let active = held_all(store)?;
-        let decoded = prerequisites::decoded(tasks);
-        let ledger = attempts_db(store)?;
-        for task in tasks {
-            let Some(id) = task["id"].as_str() else {
-                continue;
-            };
-            let Some(work) = asked(&db, task, &decoded, &main)? else {
-                continue;
-            };
-            let old_owner = resume_unreachable::old_owner(task);
-            let holder = |owner: &str, held_task: &Option<String>| {
-                held_task.as_deref() == Some(id)
-                    || owner.starts_with(&prefix(id))
-                    || old_owner.as_deref() == Some(owner)
-            };
-            let mut ignored: Vec<String> = Vec::new();
-            let mut any_held = active
-                .iter()
-                .any(|(owner, held_task)| holder(owner, held_task));
-            if any_held
-                && let Some(old) = old_owner.as_deref()
-                && active
-                    .iter()
-                    .any(|(owner, held_task)| owner == old && holder(owner, held_task))
-            {
-                let base = super::reclaim::base().ok();
-                let caps = base
-                    .as_ref()
-                    .and_then(|base| overlord::capabilities(base).ok());
-                let panes = base.as_ref().and_then(|base| overlord::sessions(base).ok());
-                if resume_unreachable::undeliverable(&view, old, caps.as_ref(), panes.as_deref()) {
-                    ignored.push(old.to_owned());
-                    any_held = active
-                        .iter()
-                        .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
-                }
-            }
-            if !generated::resume(true, true, any_held, false) {
-                rest = TICK;
-            } else {
-                let Asked {
-                    report,
-                    generation,
-                    commit,
-                    ..
-                } = work;
-                let trigger = work.trigger.as_str();
-                let wait = waiting(&ledger, EVERY_TASK)?;
-                let wait =
-                    wait.map_or_else(|| waiting(&ledger, [id, report, trigger]), |w| Ok(Some(w)))?;
-                if let Some((deadline, _)) = wait {
-                    rest = rest.min(until(deadline));
-                    continue;
-                }
-                rest = TICK;
-                let Some(name) =
-                    reserve(store, id, report, trigger, generation, &view["sessions"])?
-                else {
-                    problems.push(format!(
-                        "{id}: two restart attempts exhausted for this message"
-                    ));
-                    continue;
-                };
-                match start(
-                    store,
-                    endpoint,
-                    [
-                        key.to_str().ok_or("Invalid credential path")?,
-                        &name,
-                        id,
-                        "",
-                        target,
-                    ],
-                    true,
-                    Some((report, trigger, commit)),
-                    &ignored,
-                ) {
-                    Ok(_) => break,
-                    Err(error) => {
-                        if held()?.iter().all(|(owner, _)| owner != &name) {
-                            failed_before_window(store, [id, report, trigger], &name, &error)?;
-                        }
-                        problems.push(format!("{id}: {error}"));
-                    }
-                }
-            }
-        }
-    } else {
-        rest = TICK;
-        if let Err(error) = held_all(store) {
-            problems.push(format!("held workers: {error}"));
+    let active = held_all(store)?;
+    let decoded = prerequisites::decoded(tasks);
+    for task in tasks {
+        let (Some(id), Some(work)) = (task["id"].as_str(), asked(&db, task, &decoded, &main)?)
+        else {
+            continue;
+        };
+        match return_answered((store, &db, &active), endpoint, &key, task, &work) {
+            Ok(next) => rest = rest.min(next),
+            Err(error) => problems.push(format!("{id}: {error}")),
         }
     }
     if !problems.is_empty() {
@@ -397,20 +285,79 @@ pub(super) fn tick_under(
 }
 
 fn until(deadline: i64) -> Duration {
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    Duration::from_secs(u64::try_from(deadline - now).unwrap_or(0)).max(TICK)
+    let left = deadline - time::OffsetDateTime::now_utc().unix_timestamp();
+    Duration::from_secs(u64::try_from(left).unwrap_or(0)).max(TICK)
+}
+
+type Held = [(String, Option<String>)];
+
+/// Why the task stays with its session: a slot still holds it, or that session wakes by itself.
+fn kept(db: &rusqlite::Connection, held: &Held, task: &Value) -> Result<Option<Duration>> {
+    let id = task["id"].as_str().ok_or("Missing task")?;
+    let owner = sortie_owner(task).unwrap_or_default();
+    let any_held = already_held(held, id, true) || held.iter().any(|(o, _)| o == owner);
+    if !generated::resume(true, true, any_held, false) {
+        return Ok(Some(TICK));
+    }
+    let standing = super::selection::company_work(&authority::held_by(db, owner)?, owner);
+    Ok((standing && task["state"]["phase"] == "waiting").then_some(REST))
+}
+
+fn return_answered(
+    (store, db, active): (&Path, &rusqlite::Connection, &Held),
+    endpoint: &str,
+    key: &Path,
+    task: &Value,
+    work: &asked::Asked,
+) -> Result<Duration> {
+    if let Some(rest) = kept(db, active, task)? {
+        return Ok(rest);
+    }
+    let id = task["id"].as_str().ok_or("Missing task")?;
+    let saved: Task = serde_json::from_value(task.clone())?;
+    if let Some(commit) = saved.saved_commit() {
+        let start = [id, work.report, &work.trigger];
+        let ledger = attempts_db(store)?;
+        if let Some((deadline, _)) = waiting(&ledger, start)? {
+            return Ok(until(deadline));
+        }
+        ledger.execute("INSERT OR REPLACE INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'checking the saved commit')", params![start[0],start[1],start[2],RETRY_SECONDS])?;
+        let slug = crate::workspace::landing::supervisor::task_repository(db, task)?;
+        let checkout = crate::workspace::repositories::checkout(&slug)
+            .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
+        if !share::on_origin(&checkout, commit)? {
+            let phase = task["state"]["phase"].as_str().unwrap_or_default();
+            let digest = storage::digest(format!("{}:{commit}", work.report).as_bytes());
+            let body = format!(
+                "This task stays {phase}: its saved commit {commit} is not on origin, so another machine cannot continue it. Push that commit to a worker/ branch and answer again, or revise the task to start over."
+            );
+            let told = json!({"key": format!("unpushed-{}", &digest[..32]), "command": {"operation": "comment", "thread": id, "body": body}});
+            client::json_call(endpoint, key, "commands", Some(&told))?;
+            return Ok(Duration::from_secs(RETRY_SECONDS.unsigned_abs()));
+        }
+    }
+    let _launch = serialize_launches(store)?;
+    if let Some(rest) = kept(db, &held_all(store)?, task)? {
+        return Ok(rest);
+    }
+    let thread = json!(threads::some(db, &[id.to_owned()])?);
+    let thread = thread.get(0).ok_or("Missing task thread")?;
+    let (report, trigger) = (work.report, &work.trigger);
+    let digest = storage::digest(format!("{report}:{trigger}").as_bytes());
+    let request = json!({"key": format!("return-{}", &digest[..32]), "command": {
+        "operation": "assign", "thread": id, "generation": thread["generation"],
+        "expected": thread["basis"]["task"]["expected"], "session": null,
+        "reason": "The wait or repair was answered; returning the task to ready",
+        "resume_report": report, "resume_trigger": trigger}});
+    client::json_call(endpoint, key, "commands", Some(&request))?;
+    Ok(TICK)
 }
 
 pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
     let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
         return Ok(Some(Duration::MAX));
     };
-    let target = std::env::var("AC_WORKER_RESUME_TARGET")
-        .map_err(|_| "Set AC_WORKER_RESUME_TARGET to an overlord pane")?;
-    if target.is_empty() {
-        return Err("AC_WORKER_RESUME_TARGET cannot be empty".into());
-    }
-    tick(store, endpoint, &key, &target)
+    tick(store, endpoint, &key)
 }
 
 #[cfg(test)]

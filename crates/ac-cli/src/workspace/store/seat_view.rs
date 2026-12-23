@@ -89,14 +89,14 @@ fn task_view(task: &journal::types::Task) -> Value {
     let reports: Vec<_> = task
         .reports
         .iter()
-        .map(|r| json!({"id":r.id, "actor":r.actor, "commit":r.commit}))
+        .map(|r| json!({"id":r.id, "actor":r.actor}))
         .collect();
     let revision = task.requirements();
     let mut row = json!({
         "id":task.id, "mission":task.mission, "repository":task.repository, "state":task.state,
         "title":revision.title, "requirements":revision.requirements,
         "current_sortie":task.current_sortie, "latest_report":task.latest_report,
-        "sorties":task.sorties, "reports":reports
+        "continues":task.continues, "sorties":task.sorties, "reports":reports
     });
     // Even a replay after the task moved needs the rejection and its original requirements.
     if let Some(last) = task.assessments.last()
@@ -113,18 +113,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_seat_view_keeps_report_id_and_commit_for_commit_location_placement() {
+    fn the_seat_view_names_the_saved_commit_for_a_worker_on_another_machine() {
         let task: journal::types::Task = serde_json::from_value(json!({
             "id":"ws-task","mission":"m1","state":{"phase":"ready","revision":1,"generation":1},
-            "current_sortie":null,"latest_report":"r1",
+            "current_sortie":null,"latest_report":null,"continues":"c1",
             "revisions":[{"revision":1,"mission_revision":1,"title":"T","requirements":"R","consumer":"c",
                 "authority":"a","reason":"why","actor":"commander","recorded_at":"0"}],
-            "sorties":[],"assessments":[],
-            "reports":[{"id":"r1","actor":"worker","sortie":"s1","basis":{"mission_revision":1,"revision":1,"generation":1},
-                "outcome":"delivered","summary":"done","evidence":[],"commit":"1111111111111111111111111111111111111111","recorded_at":"0"}]
+            "sorties":[],"assessments":[],"reports":[]
         })).unwrap();
-        let row = task_view(&task);
-        assert_eq!(row["reports"][0]["id"], "r1");
-        assert_eq!(row["reports"][0]["commit"], "1".repeat(40));
+        assert_eq!(task_view(&task)["continues"], "c1");
     }
 }

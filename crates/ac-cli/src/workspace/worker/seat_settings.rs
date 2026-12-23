@@ -3,7 +3,7 @@ use crate::workspace::types::{Command, Request};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Settings {
     pub enabled: bool,
     /// The entries as the commander wrote them, `CLI` or `CLI@HOST`. Private, so that every
@@ -132,12 +132,7 @@ fn agents_readable() -> super::Result<()> {
     super::rotation::configured(&path).map(|_| ())
 }
 
-const SEAT_KEYS: [&str; 4] = [
-    "AC_SEAT_KEY",
-    "AC_SEAT_TARGET",
-    "AC_WORKER_RESUME_KEY",
-    "AC_WORKER_RESUME_TARGET",
-];
+const SEAT_KEYS: [&str; 3] = ["AC_SEAT_KEY", "AC_SEAT_TARGET", "AC_WORKER_RESUME_KEY"];
 
 pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -> Vec<String> {
     init_problems_with(file, agents_readable)
