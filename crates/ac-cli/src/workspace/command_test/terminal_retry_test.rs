@@ -42,7 +42,6 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
         std::os::unix::net::UnixDatagram::bind(w.directory.path().join("terminal-admission.sock"))
             .unwrap();
     admission.set_nonblocking(true).unwrap();
-    let started = Instant::now();
     let (status, first, failed) = state(&w, None);
     let mut signal = [0; 128];
     let len = admission
@@ -84,8 +83,7 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
         std::io::ErrorKind::WouldBlock,
         "unexpected earlier retry admission"
     );
-    std::thread::sleep(Duration::from_secs(11));
-    eprintln!("elapsed before retry poll: {:?}", started.elapsed());
+    std::fs::write(w.directory.path().join("terminal-admission.due"), "").unwrap();
     let (status, _, body) = state(&w, Some(&etag));
     assert!(
         status == 200 || status == 304,
@@ -156,7 +154,6 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
         std::os::unix::net::UnixDatagram::bind(w.directory.path().join("terminal-admission.sock"))
             .unwrap();
     admission.set_nonblocking(true).unwrap();
-    let started = Instant::now();
     let (etag, first) = settled(
         &w,
         None,
@@ -191,8 +188,7 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
         std::io::ErrorKind::WouldBlock,
         "unexpected earlier retry admission"
     );
-    std::thread::sleep(Duration::from_secs(11));
-    eprintln!("elapsed before retry poll: {:?}", started.elapsed());
+    std::fs::write(w.directory.path().join("terminal-admission.due"), "").unwrap();
     let (status, _, body) = state(&w, Some(&mid));
     assert!(
         status == 200 || status == 304,

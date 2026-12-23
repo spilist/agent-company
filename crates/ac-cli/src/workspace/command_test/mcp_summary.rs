@@ -1,3 +1,4 @@
+use super::super::super::super::delivery::{Overlord, pane, until};
 use super::*;
 
 #[test]
@@ -144,4 +145,48 @@ fn a_missing_connected_thread_is_named_and_does_not_blame_the_controller() {
         assert!(failed, "{name}: {text}");
         assert_eq!(text, "Connected thread unavailable", "{name}");
     }
+}
+
+#[test]
+fn the_short_status_says_why_a_task_made_here_is_held_or_stopped() {
+    let mut w = Workspace::new();
+    w.stop();
+    let asking = pane(
+        "%1",
+        "codex",
+        "fixture-worker-a",
+        "working",
+        json!({"pending_questions":1}),
+    );
+    let _stand = Overlord::start(&w, vec![asking]);
+    w.start();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let path = w.directory.path().join("stops.token");
+    let server = serve(&w, &path, &main, "read");
+    let token = fs::read_to_string(path).unwrap();
+    let why = |args: Value| {
+        let (failed, body) = call(&server.url, &token, "status", args);
+        assert!(!failed, "{body}");
+        let status: Value = serde_json::from_str(&body).unwrap();
+        let made = status["thread"]["derived"].as_array().unwrap();
+        let row = made.iter().find(|d| d["task"] == task).unwrap();
+        row["why"].clone()
+    };
+    let hold = |seconds: u64, reason: &str| {
+        let hold = json!({"operation":"hold","thread":task,"seconds":seconds,"reason":reason});
+        w.apply(&format!("hold-{seconds}"), "commander", hold);
+    };
+    hold(600, "Wait for the gate");
+    assert_eq!(why(json!({})), "Wait for the gate · commander");
+    assert_eq!(why(json!({"board":"full"})), why(json!({})));
+    hold(0, "Gate passed");
+    let take = json!({"operation":"take","task":task,"expected":w.basis()});
+    w.apply("pick", "worker-a", take);
+    let note = json!({"operation":"comment","thread":task,"body":"How far is it?"});
+    w.apply("note", "commander", note);
+    until("the open question", || {
+        (why(json!({"board":"full"})) == "its terminal has a question open").then_some(())
+    });
+    assert_eq!(why(json!({})), "its terminal has a question open");
 }

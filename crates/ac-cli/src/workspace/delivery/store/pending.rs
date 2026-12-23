@@ -1,7 +1,7 @@
 use super::{Connection, ENGINE, Result, UNREAD, prior, rules, threads};
 use crate::workspace::delivery::{
     generated,
-    types::{Pending, PendingMessage},
+    types::{Pending, PendingMessage, Projection},
 };
 use rusqlite::params;
 use std::collections::HashSet;
@@ -73,6 +73,18 @@ pub(in crate::workspace) fn pending_for<C>(
     crate::workspace::landing::notice::refresh(db, every)?;
     crate::workspace::landing::notice::refresh_assessments(db, every)?;
     crate::workspace::schedule::premortem::refresh(db, every)?;
+    pending_refreshed(db, session, every, only, markers_only, detail, deadline)
+}
+
+fn pending_refreshed<C>(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[crate::workspace::types::Thread<C>],
+    only: Option<Within<'_>>,
+    markers_only: bool,
+    detail: bool,
+    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
+) -> Result<Vec<Pending>> {
     let mut pending = vec![];
     let main = crate::workspace::lifecycle::main_session(db)?;
     let suffix = if markers_only {
@@ -123,4 +135,31 @@ pub(in crate::workspace) fn pending_for<C>(
         }
     }
     Ok(pending)
+}
+
+pub(super) fn due(db: &Connection, thread: &str, session: &str) -> Result<Option<String>> {
+    if threads::held(db, thread)? == 0 {
+        return Ok(None);
+    }
+    Waiting::read(db, thread, session)?.due_at(db)
+}
+
+pub fn stopped_refreshed<C>(
+    db: &Connection,
+    owners: &std::collections::BTreeSet<&str>,
+    every: &[crate::workspace::types::Thread<C>],
+) -> Result<Projection> {
+    let mut found = Projection::default();
+    for owner in owners {
+        let session = Some(*owner);
+        let mut seen = super::receivers_of(db, session)?;
+        seen.retain(|seen| crate::workspace::board::told(seen).is_some());
+        if !seen.is_empty() {
+            let when = |thread: &str, id: &str| due(db, thread, id);
+            let own = pending_refreshed(db, session, every, None, false, false, when)?;
+            found.receivers.extend(seen);
+            found.pending.extend(own);
+        }
+    }
+    Ok(found)
 }
