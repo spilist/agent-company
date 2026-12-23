@@ -76,7 +76,7 @@ Response delay and idle cost still count as costs to reduce.
 
 | Part of the picture | Standing |
 |---|---|
-| Members wake by themselves | Adopted: [timed wakes](<Install.md#start-workers-automatically>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). |
+| Members wake by themselves | Adopted: [timed wakes](<Install.md#start-workers-automatically>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). Real unattended starts on other machines and physical peer operation are unqualified. |
 | A comment or a scheduled notice wakes main | Wanted. Delivery reaches an open, idle main; nothing starts or resumes a closed one. |
 | Goal checks and the daily retro wake main | Wanted. Their results are records and messages, and wait while main is closed. |
 | Goal check results appear on the board | Wanted for all results, not only the latest sample. |
@@ -99,7 +99,7 @@ The [authority rules](<../crates/ac-cli/src/workspace/Workspace Contract.md#dele
 | Main's window is closed | The same holder still has the role and the seat; its input waits. | Reroute its judgments or start a replacement because a reading found the window closed. |
 | The receiver cannot be reached | The operator repairs the named host, pane, question or draft. | Count waiting as delivery, type over a draft or question, or start another worker for the same task. |
 | No main is bound | Only the commander creates a commission; an enrolled session may then bind it. Reports that main must judge stay unjudged. | Let a member answer for main or judge those reports. |
-| Authority is delegated | The member acts inside its recorded capabilities and scope. | Treat a work grant as permission to manage, assess or publish, or any grant as the main role. |
+| Authority is delegated | The member acts inside its recorded capabilities and scope. Assessment also needs the current [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>). | Treat a work grant as permission to manage, assess or publish, or any grant as the main role or as permission to start another member. |
 
 A named consumer that never held main keeps the seat on its own task in every state.
 No step here changes a grant, commission, seat or publication right; a check that would need such a change stops and becomes a decision.
@@ -115,19 +115,23 @@ Go from models and fixtures outward, and never let a fixture stand for an observ
 4. **Handoff, exit and stall.** The seat moves with the role, a former owner's late report is refused, and a stopped member raises one notice.
 5. **Two machines without main.** One member takes a task whose judge is not the closed main, the other reviews it, the first reworks it, and the named consumer accepts.
    The next wake takes at most one further useful task or stops.
+   Record the main, role, receiver and seat facts, commands, receipts and consumer result.
 6. **Grok Bot absent, then connected.** Absent, input stays on the board with its reason and next actor.
-   Connected, one message becomes one task, edits and replies reach the right conversation, and retries wake nobody twice.
+   Connected under the appropriate authorization and safe test conditions, one message becomes one task, edits and replies reach the right conversation, and retries wake nobody twice.
 7. **Screens.** Capture each state at phone and desktop widths from the installed page.
    The words must tell a closed window, an unreachable receiver and a vacant role apart.
 
 Reuse the existing clocks, delivery and relief; this direction adds no scheduler, queue or notification store.
 Record a baseline first, then compare wakes that ended without work, notices for each event, repeated checks, time from ready to report, and cost where it is recorded.
+Do not count a new notice, retry or verification run as a saving.
 
 ## How the unit operates
 
 - **Board and terminal.** Show changes and exceptions first, then goals, conditions, conversations and evidence on demand.
   Reuse Overlord's input and terminal controls inside ac, with a way back.
   Report an emulated phone, desktop WebKit and a physical phone as different evidence.
+  Report headless runs separately from logged-in desktop screens.
+  Measure the first useful action and input delay on the device that will be used.
 - **Independent members.** Each machine weighs its connection, quota, load, free disk, tools and permissions before pulling work.
   A mobile machine on a metered link defers large transfers.
 - **Shared environments.** An authorized member can request a repository, file, browser or release credential from any suitable machine.
@@ -165,7 +169,7 @@ Keep the existing [Lean translator and sample comparison](<design/Proofs Replace
 1. Remove explanatory code comments; the [comment rule](<adr/Issue Admission and Structure.md#comments>) already refuses new ones.
 2. Let a person judge a changed rule from its changed sample rows, in one phone-sized table attached to the installation decision, starting with the judging seat.
 3. Extend proof into how facts are computed, beyond the [delivery receipt](<design/reviews/Delivery Receipt Facts.md>), then apply it to [another product](<Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
-4. Model the order of adapter events, starting with a token checked again after a wait and progress when a machine stops.
+4. Model the order of adapter events, limited to a token checked again after a wait and progress when a machine stops, before considering other models.
 5. Reuse model-check results only when every input, imported modules included, is unchanged, and prove that a wrong reuse is detected.
 6. Move one domain to the [one-way source](<adr/Specification Origin.md#intermediate-language>), judged by handwritten lines, verification time and missed defects.
 
