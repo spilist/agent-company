@@ -38,7 +38,7 @@
   "workspace-first-read": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: first read loading, full-board read error, Request received, Updating while the view is not yet confirmed",
+    "where": "routes/+page.svelte: first read loading, full-board read error, Request received or Answer recorded with its link, Updating while the view is not yet confirmed",
     "disappears": "Cause: the full board loads, the read failure resolves or a current first view arrives"
   },
   "workspace-target-loading": {
@@ -105,7 +105,7 @@
     "role": "alert",
     "lifetime": { "kind": "cause" },
     "where": "Composer.svelte: image upload failure",
-    "disappears": "Cause: a later attach attempt succeeds"
+    "disappears": "Cause: Dismiss is pressed, a later attach attempt succeeds or the words are sent"
   },
   "composer-uploading": {
     "role": "status",
@@ -128,7 +128,7 @@
   "composer-unkept": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Composer.svelte: written, edited, deleted or restored message was not kept",
+    "where": "Composer.svelte: written, edited, deleted or restored message was not kept, also while the input was turned away",
     "disappears": "Cause: a later Write, Save, Delete, Undo or Send keeps its change"
   },
   "composer-removed": {
@@ -146,8 +146,26 @@
   "question-problem": {
     "role": "alert",
     "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: answer, upload or comment problem",
+    "where": "Composer.svelte: a refused answer, or words that go with a choice",
     "disappears": "Cause: a later answer, note or refresh succeeds or the card state changes"
+  },
+  "decision-closed": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: the decision the input answers is no longer open",
+    "disappears": "Cause: the person sends the words as a message, answers the new question or turns the input to the conversation"
+  },
+  "decision-offered": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: a decision waits while the input writes to the conversation, or words are left for another decision or report",
+    "disappears": "Cause: the person turns the input to that decision, or it closes with nothing written for it"
+  },
+  "draft-returned": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: unsent words come back in place of an answer that was just sent",
+    "disappears": "Cause: the person touches the input, attaches an image or turns the input"
   },
   "question-evidence-unavailable": {
     "role": "status",
@@ -167,10 +185,16 @@
     "where": "QuestionCard.svelte: question premise changed",
     "disappears": "Cause: a new question replaces it or the card state changes"
   },
+  "question-early-press": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: beside the choices, empty until one is pressed in the half second after it moved",
+    "disappears": "Cause: a later press counts, or 2.5 seconds pass"
+  },
   "question-saved-answer": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: saved answer waiting in the conversation",
+    "where": "QuestionCard.svelte: saved answer waiting in the conversation, or an image that did not arrive for it",
     "disappears": "Cause: the answer is sent or the card state changes"
   },
   "image-unavailable": {

@@ -109,6 +109,7 @@ pub enum Capability {
     Manage,
     Assess,
     Publish,
+    StandIn,
 }
 
 /// The facts a decision reads, one for each guard.
@@ -725,6 +726,7 @@ impl crate::test_lean::Case for Capability {
             "Manage" => Self::Manage,
             "Assess" => Self::Assess,
             "Publish" => Self::Publish,
+            "StandIn" => Self::StandIn,
             other => panic!("{other}"),
         }
     }
@@ -735,6 +737,7 @@ impl crate::test_lean::Case for Capability {
             Self::Manage => serde_json::json!(["Manage"]),
             Self::Assess => serde_json::json!(["Assess"]),
             Self::Publish => serde_json::json!(["Publish"]),
+            Self::StandIn => serde_json::json!(["StandIn"]),
         }
     }
 }

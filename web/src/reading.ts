@@ -19,9 +19,11 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   let readerTop = 0;
   let lastScroll = box.scrollTop;
   let height = box.clientHeight;
+  let screen = innerHeight;
 
   function remember() {
     height = box.clientHeight;
+    screen = innerHeight;
     lastScroll = box.scrollTop;
     const rect = box.getBoundingClientRect();
     readerTop = rect.top;
@@ -37,6 +39,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function scrolled() {
     if (box.scrollTop === lastScroll) return;
     const atBottom = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    if (screen !== innerHeight && !atBottom) return;
     // A dock can expand and shrink before one resize callback, leaving a clamp above
     // the bottom. A notice moves the pane itself and may coincide with reading up.
     if (height !== box.clientHeight && (atBottom || box.getBoundingClientRect().top === readerTop)) return;

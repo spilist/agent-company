@@ -3,7 +3,7 @@
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
   import { conversation } from './wikiLinks.ts';
-  import { askedOf, placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
+  import { actorName, askedOf, placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
 
   let { data, root, repository, navigate }: {
     data: Workspace; root: string; repository: string;
@@ -41,13 +41,13 @@
   {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, asked, replacement, covered, source } (q.id)}
     <details>
       <summary>
-        <span class="muted">{#if by}Answered by {group === 'Main' ? 'Main · ' : ''}{by === 'commander' ? 'Commander' : by}{:else if q.withdrawal}Withdrawn by {q.withdrawal.actor}{:else}Replaced by {next?.actor ?? 'unknown'}{/if}
+        <span class="muted">{#if by}Answered by {by === 'commander' ? 'Commander' : actorName(data, by)}{:else if q.withdrawal}Withdrawn by {actorName(data, q.withdrawal.actor)}{:else}Replaced by {next ? actorName(data, next.actor) : 'unknown'}{/if}
           · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if !covered}<Rest {data} thread={q.thread} tag="span" />{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
         <span class="excerpt">{asked}</span>
       </summary>
       {#if by}
         {#if q.recognition}
-          <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {q.recognition.actor}</p>
+          <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {actorName(data, q.recognition.actor)}</p>
           {#if q.recognition.rationale}<p class="prose">{q.recognition.rationale}</p>{/if}
         {/if}
         {#if answer}<p class="prose">{answer.body}</p>{:else if covered}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}

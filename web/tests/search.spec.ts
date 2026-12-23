@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { stood } from './comment-fixture.ts';
 import { Fixture, nextPoll, pauseClock, recordState, wake } from './workspace-fixture.ts';
 
 test('search finds an earlier message and still finds boards', async ({ page }) => {
@@ -100,7 +101,7 @@ for (const viewport of sizes) {
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
       await cards.first().getByRole('link', { name: 'Open decision', exact: true }).click();
       if (phone) await cards.first().getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).click();
-      await pane.getByRole('button', { name: 'Keep the first', exact: true }).click();
+      await (await stood(pane.getByRole('button', { name: 'Keep the first', exact: true }))).click();
       const send = pane.getByRole('button', { name: 'Answer', exact: true });
       if (await send.isVisible()) await send.click();
       await expect.poll(async () => (await f.state()).decisions?.length).toBe(0);
@@ -544,6 +545,40 @@ test('an open conversation says when its rest could not be loaded, whatever is b
     read.arrive();
     await expect(body).toContainText('Step 0', { timeout: 20000 });
     for (const words of [loading, failed]) await expect(pane(page).getByText(words)).toHaveCount(0);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('the notice of a missing rest, the last message and the one input stay apart over the phone keyboard', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  const { f, codex, near, at } = await company(), context = await browser.newContext(handset);
+  try {
+    await codex({ operation: 'question', thread: near, basis: (await f.thread(near)).basis, body: 'Which window?', options: ['Left'], respondent: 'commander', affects: [], supersedes: null });
+    const page = await context.newPage(), body = page.locator('.pane-body'), notice = pane(page).locator('.jump');
+    await f.openAuthenticated(page, at);
+    const read = await hold(page, headers => headers['ac-thread'] === near);
+    await page.getByRole('button', { name: /Second Alpha/ }).first().tap();
+    await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
+    const input = pane(page).locator(':scope > form.composer textarea');
+    await expect(input).toHaveCount(1);
+    await input.tap();
+    await input.fill('My reason');
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+    await expect(keyboard).toBeVisible();
+    for (const words of [loading, failed]) {
+      await expect(notice.getByText(words)).toBeInViewport({ ratio: 1, timeout: 20000 });
+      await body.evaluate(el => el.scrollTo(0, el.scrollHeight));
+      const last = await body.locator('article').last().boundingBox(), over = (await notice.boundingBox())!, form = (await pane(page).locator(':scope > form.composer').boundingBox())!, field = (await input.boundingBox())!, keys = (await keyboard.boundingBox())!;
+      expect(last!.y + last!.height, 'the last message ends above the notice').toBeLessThanOrEqual(over.y);
+      expect(over.y + over.height, 'the notice ends above the input').toBeLessThanOrEqual(form.y);
+      expect(field.y + field.height, 'the input ends above the keyboard').toBeLessThanOrEqual(keys.y);
+      await expect(input).toHaveValue('My reason');
+      await page.screenshot({ path: info.outputPath(`rest-keyboard-${words === loading ? 'loading' : 'failed'}.png`) });
+      read.fail();
+    }
+    read.arrive();
+    await expect(notice).toHaveCount(0, { timeout: 20000 });
+    await expect(input).toHaveValue('My reason');
+    await expect(pane(page).locator('.target')).toContainText('Answering Which window?');
   } finally { await context.close(); await f.close(); }
 });
 
