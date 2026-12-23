@@ -3,8 +3,10 @@
   import type { Publication, Workspace } from './workspace.ts';
   import { wikiAddress } from './wikiLinks.ts';
   import { excerpt, publicationLabel } from './publicationReading.ts';
+  import { wantPages } from './wants.svelte.ts';
 
   let { data, root, links }: { data: Workspace; root: string; links: Workspace['links'] } = $props();
+  wantPages(() => data);
   const pages = $derived.by(() => {
     const addresses = new Set(links.map(link => root + link.page));
     return data.wiki.publications.filter(page => addresses.has(wikiAddress(root, page.id)))

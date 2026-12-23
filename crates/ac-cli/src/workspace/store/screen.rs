@@ -60,10 +60,17 @@ pub(in crate::workspace) fn amendment_cursors(
     )
 }
 
-pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) -> Result<Value> {
+pub(in crate::workspace) fn screen_value(
+    shown: View,
+    selected: Option<&str>,
+    scoped: bool,
+) -> Result<Value> {
     let progress = shown.screen_progress.clone();
     let mut value = serde_json::to_value(&shown)?;
     value["screen"] = serde_json::json!(true);
+    if !scoped && value["actor"] == "commander" {
+        value["own_messages"] = json!(true);
+    }
     value["screen_pending"] = serde_json::json!(progress.as_ref().is_some_and(|row| row.pending));
     if let Some(thread) = selected
         && let Some(progress) = progress
@@ -127,6 +134,7 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             .map(|row| row.recent_reports)
             .unwrap_or_default(),
     );
+    narrow_to_open_work(&mut value, selected, scoped);
     Ok(value)
 }
 
@@ -284,16 +292,21 @@ pub(super) fn trim(
         }
     }
     trim_tasks(value, selected, target.as_ref(), &linked, recent);
-    narrow_to_open_work(value, selected);
 }
 
-pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
+pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>, scoped: bool) {
     let finished: std::collections::BTreeSet<String> = value["threads"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|thread| thread["done"] == true && thread["id"].as_str() != selected)
         .filter_map(|thread| thread["id"].as_str().map(str::to_owned))
+        .collect();
+    let rows = |key: &str| value[key].as_array().into_iter().flatten();
+    let answers: std::collections::BTreeSet<String> = rows("questions")
+        .map(|row| &row["answer"])
+        .chain(rows("message_outcomes").map(|row| &row["reference"]))
+        .filter_map(|id| id.as_str().map(str::to_owned))
         .collect();
     if let Some(comments) = value["comments"].as_array_mut() {
         let mut kept = std::collections::BTreeSet::new();
@@ -308,7 +321,11 @@ pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
                     kept.insert(index);
                 }
                 last.insert(thread.to_owned(), index);
-                if comment["actor"] == "commander" {
+                let own = comment["actor"] == "commander";
+                let answer = |id| answers.contains(id);
+                if !scoped && (own || comment["id"].as_str().is_some_and(answer)) {
+                    kept.insert(index);
+                } else if own || !scoped {
                     said.insert(thread.to_owned(), index);
                 }
             }
@@ -349,7 +366,7 @@ mod tests {
             "comments": [
                 message("o1", "open", "w"), message("o2", "open", "w"),
                 landing("l0"), message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
-                message("d3", "done", "w"), message("d4", "done", "w"), landing("l5"),
+                message("d3", "done", "w"), message("d4", "done", "w"), message("d5", "done", "commander"), landing("l5"),
                 message("p1", "picked", "w"), message("p2", "picked", "w"),
             ],
             "wiki": {
@@ -359,7 +376,9 @@ mod tests {
             "delivery": {"attempts": [{"thread": "open"}, {"thread": "done"}, {"thread": "picked"}]},
             "stats": {"tasks": []},
         });
-        narrow_to_open_work(&mut value, Some("picked"));
+        let mut board = value.clone();
+        narrow_to_open_work(&mut board, Some("picked"), true);
+        narrow_to_open_work(&mut value, Some("picked"), false);
         let ids = |rows: &serde_json::Value, key: &str| -> Vec<String> {
             rows.as_array()
                 .unwrap()
@@ -369,7 +388,11 @@ mod tests {
         };
         assert_eq!(
             ids(&value["comments"], "id"),
-            ["o1", "o2", "d0", "d2", "d4", "p1", "p2"]
+            ["o1", "o2", "d0", "d2", "d4", "d5", "p1", "p2"]
+        );
+        assert_eq!(
+            ids(&board["comments"], "id"),
+            ["o1", "o2", "d0", "d5", "p1", "p2"]
         );
         assert_eq!(ids(&value["wiki"]["proposals"], "id"), ["a", "kept"]);
         assert_eq!(

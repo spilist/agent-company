@@ -9,7 +9,7 @@
     data: Workspace; root: string; repository: string;
     navigate: (event: MouseEvent, href: string, question: Question) => void;
   } = $props();
-  let filter = $state('All');
+  let filter = $state('All'), opened = $state<Record<string, boolean>>({});
   const rows = $derived.by(() => {
     const messages = new Map(data.comments.map(c => [c.id, c]));
     const questions = new Map(data.questions.map(q => [q.id, q]));
@@ -39,10 +39,10 @@
   </label>
   {#if selected === 'Main'}<p class="muted">Only answers recorded as main when written. Older records may lack this detail.</p>{/if}
   {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, asked, replacement, covered, source } (q.id)}
-    <details>
+    <details ontoggle={event => { opened[q.id] = event.currentTarget.open; }}>
       <summary>
         <span class="muted">{#if by}Answered by {by === 'commander' ? 'Commander' : actorName(data, by)}{:else if q.withdrawal}Withdrawn by {actorName(data, q.withdrawal.actor)}{:else}Replaced by {next ? actorName(data, next.actor) : 'unknown'}{/if}
-          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if !covered}<Rest {data} thread={q.thread} tag="span" />{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
+          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if !covered}Time not loaded{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
         <span class="excerpt">{asked}</span>
       </summary>
       {#if by}
@@ -52,9 +52,9 @@
         {/if}
         {#if answer}<p class="prose">{answer.body}</p>{:else if covered}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
       {:else if q.withdrawal}<p class="prose">{q.withdrawal.reason}</p>
-      {:else if next}<p class="prose">Replacement question · {replacement}</p>{#if next.thread !== q.thread}<Rest {data} thread={next.thread} />{/if}{/if}
+      {:else if next}<p class="prose">Replacement question · {replacement}</p>{#if opened[q.id] && next.thread !== q.thread}<Rest {data} thread={next.thread} />{/if}{/if}
       {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{/if}
-      <Rest {data} thread={q.thread} />
+      {#if opened[q.id]}<Rest {data} thread={q.thread} />{/if}
       {#if source}<a href={source.href} onclick={event => navigate(event, source.href, q)}>Open in conversation ↗</a>{:else}<Notice id="decision-history-unavailable">Conversation unavailable</Notice>{/if}
     </details>
   {:else}

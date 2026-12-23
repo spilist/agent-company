@@ -1,6 +1,7 @@
 import { codeReference, home, inferPage } from './repository.generated.ts';
 import { excerpt } from './publicationReading.ts';
 import { conversation, mentions, subjects, wikiAddress } from './wikiLinks.ts';
+import type { FoundMessage } from './find.ts';
 import type { Question, Workspace } from './workspace.ts';
 
 export const readThread = (root: string, id: string) => root + '?read=thread&id=' + encodeURIComponent(id);
@@ -225,7 +226,7 @@ export function readerLinks(data: Workspace | null, root: string) {
     if (!articles.has(html)) articles.set(html, render(html));
     return articles.get(html)!;
   }
-  function backlinks(address: string) {
+  function backlinks(address: string, found: FoundMessage[] = []) {
     const incoming = new Map<string, string>();
     for (const page of pages) {
       if (page.html == null || page.observation !== 'matching') continue;
@@ -239,7 +240,7 @@ export function readerLinks(data: Workspace | null, root: string) {
       for (const q of questions.values()) {
         if (decisionLinks(q).some(link => target(link.href) === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
       }
-      for (const message of data.comments) {
+      for (const message of [...data.comments, ...found.map(({ id, thread, text: body }) => ({ id, thread, body }))]) {
         if (questions.has(message.id) || (!message.body.includes(page.title) && !message.body.includes(page.id))) continue;
         const href = readThread(root, message.thread);
         if (incoming.has(href) || !parts(message.body).some(part => part.link && target(part.link.href) === address)) continue;

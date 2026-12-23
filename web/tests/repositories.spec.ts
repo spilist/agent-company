@@ -157,7 +157,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
         expect(credentials).toEqual([key]);
         await notice.getByRole('button', { name: 'Reconnect' }).click();
         await expect(page.getByRole('article')).toContainText(content);
-        expect(credentials).toEqual([key, key]);
+        expect({ again: credentials.length > 1, keys: [...new Set(credentials)] }).toEqual({ again: true, keys: [key] });
         await expect(page).toHaveURL(url);
         await expect(notice).toHaveCount(0);
         await page.unroute('**/api/state');

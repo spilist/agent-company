@@ -7,10 +7,10 @@
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
-  import { recentLacks } from './boardScope.ts';
+  import { findMessages, type FoundMessage } from './find.ts';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
-  let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -20,12 +20,30 @@
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
   const full = $derived(isFirst(data) || data.scope ? undefined : data);
+  const connected = getContext<(() => boolean) | undefined>('connected'), online = $derived(connected?.() ?? true), searchable = $derived(!!full);
+  const heard = $derived(q && full ? full.threads.map(t => `${t.coverage.digest}:${t.latest_sequence}`).join() : '');
+  let answered = $state.raw<{ q: string; heard?: string; rows?: FoundMessage[] }>(), again = $state(0), asked = '';
+  const found = $derived(answered?.q === q ? answered : undefined), complete = $derived(!!found?.rows && found.heard === heard), there = $derived(new Map(found?.rows?.map(row => [row.thread, row.text])));
+  $effect(() => {
+    const text = q, state = heard;
+    void again;
+    if (!text || !searchable || !online) return;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController(), search = () => void findMessages(root, token, text, controller.signal).then(rows => { answered = { q: text, heard: state, rows }; }, () => {
+      if (controller.signal.aborted) return;
+      if (untrack(() => !found?.rows)) answered = { q: text };
+      retry = setTimeout(() => again++, 3000);
+    });
+    const typed = asked === text ? undefined : setTimeout(search, 300);
+    if (!typed) search();
+    asked = text;
+    return () => { clearTimeout(typed); clearTimeout(retry); controller.abort(); };
+  });
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
-    const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
+    const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q)) ?? there.get(thread.id);
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
   }) : []);
-  const connected = getContext<(() => boolean) | undefined>('connected'), online = $derived(connected?.() ?? true);
-  const reading = (loading: string) => online ? loading : 'Not every message is here. The rest could not be loaded.';
+  const reading = (loading: string) => online ? loading : 'Conversations are not loaded yet.';
   const excerpt = (body: string) => {
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
     return `${start ? '…' : ''}${body.slice(start, start + 160)}`;
@@ -39,7 +57,7 @@
   }
   const expanded = $derived(wide ? !collapsed : menu), recent = $derived(expanded && mode === 'boards' && !q && view === 'recent');
   const spans = $derived(!!q || recent);
-  $effect(() => { if (spans) return untrack(() => whole?.()); });
+  $effect(() => { if (spans) untrack(() => whole?.()); });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   let terminalsHeading: HTMLHeadingElement | undefined = $state();
   $effect(() => { if (mode === 'terminals') terminalsHeading?.focus({ preventScroll: true }); });
@@ -63,9 +81,9 @@
       {:else}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
-        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{!full ? reading('Loading conversations…') : full.lacking?.size ? 'No match yet.' : 'Nothing matches.'}</p>{/each}{#if full?.lacking?.size}<p class="muted">{reading('Still reading newer messages…')}</p>{/if}</section>
+        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{!full ? reading('Loading conversations…') : complete ? 'Nothing matches.' : 'No match yet.'}</p>{/each}{#if full && !complete}<p class="muted">{(found && !found.rows) || !online ? 'Only the messages loaded here were searched.' : 'Searching every message…'}</p>{/if}</section>
       {:else if view === 'recent'}
-        {#if full}<Recent data={full} {root} {open} loading={online && recentLacks(full)} />{#if full.lacking?.size && !(online && recentLacks(full))}<p class="muted">{reading('Still reading newer messages…')}</p>{/if}{:else}<p class="muted">{reading('Loading conversations…')}</p>{/if}
+        {#if full}<Recent data={full} {root} {open} />{:else}<p class="muted">{reading('Loading conversations…')}</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

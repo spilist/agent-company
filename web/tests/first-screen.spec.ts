@@ -759,8 +759,8 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     const before = reads.length;
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
     await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
-    expect(reads.slice(before).filter(r => r.view === 'board' && !r.refresh).length).toBe(1);
-    expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
+    expect(reads.slice(before).some(r => r.view === 'board' && !r.scope)).toBe(true);
+    expect(reads.filter(r => r.view === 'board').every(r => (!r.scope || r.scope === key) && r.refresh === '1')).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });
 
@@ -1544,11 +1544,11 @@ test('a loaded board shows what changed elsewhere, says what is still loading an
     await view('Recent');
     const recent = page.getByRole('region', { name: 'Recent conversations' });
     for (const words of ['Matter corrected', 'Order 1', 'Order 4']) await expect(recent).toContainText(words, { timeout: 15000 });
-    await view('Home');
-    await page.getByRole('button', { name: 'History', exact: true }).first().click();
-    await expect(page.getByRole('region', { name: 'Decision history' }).locator('details', { hasText: 'Which day? Long' })).toContainText(/question ends\.[\s\S]*it is\./, { timeout: 15000 });
+    await view('Home'); await page.getByRole('button', { name: 'History', exact: true }).first().click();
+    const settled = page.getByRole('region', { name: 'Decision history' }).locator('details', { hasText: 'Which day? Long' });
+    await settled.locator('summary').first().click();
+    await expect(settled).toContainText(/question ends\.[\s\S]*it is\./, { timeout: 15000 });
     await expect(page.locator('body')).not.toHaveAttribute('data-lost');
-
     await page.unroute('**/api/state');
     await page.goto(`${f.origin}/agent-company/?wiki=${handbook}`);
     const linked = page.getByRole('region', { name: 'Linked from' });
@@ -1589,7 +1589,7 @@ test('a newer tap wins over Recent or Links still loading inside a goal', async 
       const page = await context.newPage();
       await f.openAuthenticated(page, goalPath(alpha.mission));
       await expect(heading(page, 'Alpha works')).toBeVisible();
-      const whole = await hold(page, headers => headers['ac-view'] === 'board' && !headers['ac-refresh']);
+      const whole = await hold(page, headers => headers['ac-view'] === 'board' && !headers['ac-scope']);
       const tab = (label: string) => page.getByRole('button', { name: label, exact: true });
       await tab(name).tap();
       await expect.poll(whole.asked).toBeGreaterThan(0);

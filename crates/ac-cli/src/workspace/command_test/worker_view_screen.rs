@@ -43,7 +43,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
-            "commander",
+            "worker-a",
             json!({"operation":"comment","thread":thread,"body":body}),
         );
     }
@@ -135,7 +135,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     );
     w.apply(
         "record-12",
-        "commander",
+        "worker-a",
         json!({"operation":"comment","thread":thread,"body":format!("record-12 {}", "x".repeat(40_000))}),
     );
     let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);

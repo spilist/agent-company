@@ -1093,10 +1093,10 @@ test.describe('at a desk', () => {
       await expect(retry).toBeVisible();
       await pane(late).getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toBeVisible();
-      await page.route('**/api/state', async route => { const response = await route.fetch(); return route.request().headers()['ac-refresh'] && response.status() === 200 ? route.fulfill({ json: { ...await response.json(), comments: [], message_state: undefined, screen_pending: true } }) : route.fulfill({ response }); });
+      let parts = 2;
+      await page.route('**/api/state', async route => { const response = await route.fetch(); return response.status() === 200 && parts-- > 0 ? route.fulfill({ json: { ...await response.json(), comments: [], message_state: undefined, screen_pending: true } }) : route.fulfill({ response }); });
       await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toHaveCount(0);
-      // The next read settles it in the first tab too, also while its refreshes arrive in parts.
       await expect(retry).toHaveCount(0);
       await expect(answerInput(page)).toHaveValue('');
       await page.unroute('**/api/state');

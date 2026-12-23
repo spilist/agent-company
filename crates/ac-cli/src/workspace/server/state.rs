@@ -34,8 +34,8 @@ impl Selection {
 pub(super) struct ScreenHeaders {
     pub(super) refresh: bool,
     pub(super) selected: Option<String>,
-    after: Option<i64>,
-    amended_after: Option<u64>,
+    pub after: Option<i64>,
+    pub amended_after: Option<u64>,
     pub scope: Option<String>,
     pub brief: bool,
 }
@@ -204,7 +204,7 @@ pub(super) fn build(
     }
     if use_screen {
         let labels = shown.screen_progress.as_mut().map(|row| row.labels.take());
-        let mut value = store::screen_value(shown, selected.as_deref())?;
+        let mut value = store::screen_value(shown, selected.as_deref(), scope.is_some())?;
         if let Some(scope) = scope.as_deref() {
             #[cfg(test)]
             let labels = labels
