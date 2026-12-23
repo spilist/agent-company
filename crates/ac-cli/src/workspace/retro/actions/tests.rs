@@ -55,107 +55,74 @@ fn an_improvement_opens_with_counts_that_show_fewer_occurrences() {
 }
 
 #[test]
-fn a_shortened_row_still_says_why_an_improvement_does_not_count() {
-    use super::layout::{ROW_LIMIT, compact_accepted_row};
-    let mut record = claim(Effect::Improved, Some(1));
-    record.evidence = format!("9/12->1/10 {}", "근거".repeat(100));
-    record.actor = "a".repeat(500);
-    for (evidence, reason) in [
-        ("9 to 1 ".repeat(60), "횟수를 읽지 못함"),
-        (
-            format!("9/10->8/10 {}", "가".repeat(200)),
-            "기회 또는 감소 부족",
-        ),
-    ] {
-        record.evidence = evidence;
-        let id = format!("ws-{}", "k".repeat(96));
-        let line = compact_accepted_row(
-            &id,
-            &"가".repeat(100),
-            Effect::Unobserved,
-            &Some(record.clone()),
-        );
-        assert!(
-            line.contains(&format!("효과 미확인({reason}) · 근거 ")),
-            "{line}"
-        );
-        assert!(line.len() <= ROW_LIMIT, "{}", line.len());
-    }
-}
-
-#[test]
-fn a_long_accepted_row_still_names_the_problem() {
-    use super::layout::{ROW_LIMIT, compact_accepted_row};
+fn a_shortened_row_keeps_the_problem_the_standing_and_why_a_claim_does_not_count() {
+    use super::layout::{ACCEPTED_SLICE, ROW_LIMIT, compact_accepted_row, compact_row};
     let id = format!("ws-{}", "k".repeat(96));
     let title = format!("재촉이 잦다 {}", "가".repeat(100));
-    let mut record = claim(Effect::Recurred, Some(1));
-    record.evidence = "근거".repeat(100);
-    record.actor = "a".repeat(500);
-    for record in [None, Some(record)] {
-        let line = compact_accepted_row(&id, &title, Effect::Recurred, &record);
+    let words = "근거".repeat(100);
+    for (effect, evidence, standing) in [
+        (Effect::Recurred, None, "재발"),
+        (Effect::Recurred, Some(words.clone()), "재발 · 근거 "),
+        (Effect::Stopped, Some(words.clone()), "추적 중단 · 근거 "),
+        (
+            Effect::Improved,
+            Some(format!("9/12->1/10 {words}")),
+            "효과 확인 · 근거 ",
+        ),
+        (
+            Effect::Unobserved,
+            Some("9 to 1 ".repeat(60)),
+            "효과 미확인(횟수를 읽지 못함) · 근거 ",
+        ),
+        (
+            Effect::Unobserved,
+            Some(format!("9/10->8/10 {words}")),
+            "효과 미확인(기회 또는 감소 부족) · 근거 ",
+        ),
+    ] {
+        let record = evidence.map(|evidence| Record {
+            evidence,
+            actor: "a".repeat(500),
+            ..claim(effect, Some(1))
+        });
+        let line = compact_accepted_row(&id, &title, effect, &record);
         assert!(
             line.starts_with(&format!("\n- {id} · 재촉이 잦다 ")),
             "{line}"
         );
-        assert!(line.contains(" · 과제 수락 · 재발"), "{line}");
+        assert!(
+            line.contains(&format!("… · 과제 수락 · {standing}")),
+            "{line}"
+        );
+        assert!(record.is_none() || line.contains("… ("), "{line}");
         assert!(line.len() <= ROW_LIMIT, "{}", line.len());
     }
-}
-
-#[test]
-fn claims_tied_in_the_clock_without_an_exact_order_count_as_none_whatever_their_order() {
-    let all = [
-        claim(Effect::Improved, Some(3)),
-        claim(Effect::Recurred, None),
-        claim(Effect::Improved, Some(5)),
-    ];
-    assert!(latest(&all, |_| true).is_none());
-    let reversed = [all[2].clone(), all[1].clone(), all[0].clone()];
-    assert!(latest(&reversed, |_| true).is_none());
-}
-
-#[test]
-fn exact_sequence_orders_unamended_claims_and_agreeing_ties_stand() {
-    let ordered = [
-        claim(Effect::Recurred, Some(3)),
-        claim(Effect::Improved, Some(5)),
-    ];
-    assert_eq!(latest(&ordered, |_| true).unwrap().effect, Effect::Improved);
-    let agreeing = [claim(Effect::Stopped, None), claim(Effect::Stopped, None)];
-    assert_eq!(latest(&agreeing, |_| true).unwrap().effect, Effect::Stopped);
-}
-
-#[test]
-fn stopped_reads_as_traced_not_confirmed() {
-    use super::effect_label;
-    assert_eq!(effect_label(Effect::Stopped), "추적 중단");
-    assert_eq!(effect_label(Effect::Improved), "효과 확인");
-}
-
-#[test]
-fn compact_rows_bound_maximum_length_inputs_and_fit_two_in_the_slice() {
-    use super::Record;
-    use super::layout::{ACCEPTED_SLICE, ROW_LIMIT, compact_accepted, compact_row};
-    let record = Some(Record {
-        effect: Effect::Improved,
-        evidence: "근거".repeat(100),
-        at: "2026-12-20T00:00:00.000Z".into(),
-        sequence: Some(1),
-        actor: "a".repeat(500),
-        main: false,
-    });
-    let id = format!("ws-{}", "k".repeat(96));
-    let prefix = format!("\n- {id} · 과제 수락 · ");
-    let shown = compact_accepted(Effect::Improved, &record, ROW_LIMIT - prefix.len());
-    let line = format!("{prefix}{shown}");
-    assert!(line.len() <= ROW_LIMIT, "{}", line.len());
-    assert!(line.contains("효과 확인"));
-    assert!(line.contains("근거"));
-    assert!(line.contains('…'));
-    assert!(2 * line.len() <= ACCEPTED_SLICE, "{}", 2 * line.len());
     let open = compact_row(&id, &"가".repeat(500), "진행 중");
+    assert!(open.starts_with(&format!("\n- {id} · ")) && open.ends_with("… · 진행 중"));
     assert!(open.len() <= ROW_LIMIT, "{}", open.len());
-    assert!(open.starts_with(&format!("\n- {id} · ")));
+    const { assert!(2 * ROW_LIMIT <= ACCEPTED_SLICE) };
+}
+
+#[test]
+fn the_latest_claim_stands_unless_equal_times_without_an_order_disagree() {
+    use Effect::{Improved, Recurred, Stopped};
+    for (claims, stands) in [
+        (
+            vec![(Recurred, Some(3)), (Improved, Some(5))],
+            Some(Improved),
+        ),
+        (vec![(Stopped, None), (Stopped, None)], Some(Stopped)),
+        (
+            vec![(Improved, Some(3)), (Recurred, None), (Improved, Some(5))],
+            None,
+        ),
+    ] {
+        let mut all: Vec<_> = claims.into_iter().map(|(e, at)| claim(e, at)).collect();
+        for _ in 0..2 {
+            assert_eq!(latest(&all, |_| true).map(|r| r.effect), stands);
+            all.reverse();
+        }
+    }
 }
 
 #[test]

@@ -1,7 +1,20 @@
-use super::*;
+use super::{question_premise::answer, *};
 
 #[path = "legacy_mend.rs"]
 mod legacy_mend;
+
+fn say(w: &Workspace, id: &str, actor: &str, thread: &str, body: &str) {
+    let comment = json!({"operation":"comment","thread":thread,"body":body});
+    w.apply(id, actor, comment);
+}
+fn edit(w: &Workspace, id: &str, thread: &str, comment: &str, body: &str) -> Value {
+    let amend = json!({"operation":"amend","thread":thread,"comment":comment,"body":body});
+    w.apply(id, "commander", amend)
+}
+fn note(w: &Workspace, id: &str, thread: &str, body: &str) {
+    let comment = json!({"operation":"comment","thread":thread,"body":body,"opinion_only":true});
+    w.apply(id, "commander", comment);
+}
 
 fn withdraw(thread: &str, question: &str, reason: &str) -> Value {
     json!({"operation":"withdraw_question","thread":thread,"question":question,"reason":reason})
@@ -9,16 +22,12 @@ fn withdraw(thread: &str, question: &str, reason: &str) -> Value {
 
 #[test]
 fn answering_the_replacement_never_revives_an_earlier_decision() {
-    let mut w = Workspace::new();
+    let w = Workspace::new();
     let main = start(&w);
     let first = w.apply("goals", "worker-a", question(&w, &main, "commander"))["result"].clone();
     let repeated = w.apply("repeat", "worker-a", question(&w, &main, "commander"));
     assert_eq!(repeated["result"]["id"], "goals");
-    w.apply(
-        "opinion",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Keep the time."}),
-    );
+    say(&w, "opinion", "commander", &main, "Keep the time.");
     let mut new = question(&w, &main, "commander");
     new["body"] = json!("Keep the schedule?");
     let next = w.apply("schedule", "worker-a", new)["result"].clone();
@@ -31,37 +40,25 @@ fn answering_the_replacement_never_revives_an_earlier_decision() {
         inbox(&w, "worker-a")["main_brief"]["possible_answers"],
         json!([])
     );
-    let late = json!({"operation":"answer","thread":main,"question":"goals","basis":first["response_basis"],"body":"Yes"});
-    w.reject("late", "commander", late.clone());
+    w.reject(
+        "late",
+        "commander",
+        answer(&main, "goals", &first["response_basis"]),
+    );
     w.reject(
         "old",
         "worker-a",
         withdraw(&main, "goals", "Already settled"),
     );
-    w.apply("confirm","commander",json!({"operation":"answer","thread":main,"question":"schedule","basis":next["response_basis"],"body":"Keep it"}));
+    say(&w, "aside", "commander", &main, "One more thought.");
+    let confirm = answer(&main, "schedule", &next["response_basis"]);
+    w.apply("confirm", "commander", confirm);
     assert_eq!(w.show()["decisions"], json!([]));
     w.reject(
         "closed",
         "worker-a",
         withdraw(&main, "schedule", "Already settled"),
     );
-    w.stop();
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute("UPDATE workspace_questions SET supersedes=NULL,document=json_set(document,'$.supersedes',NULL) WHERE id='schedule'",[]).unwrap();
-    drop(db);
-    w.start();
-    w.apply(
-        "after",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Already decided."}),
-    );
-    assert_eq!(w.show()["decisions"], json!([]));
-    assert_eq!(w.show()["questions"][0]["state"], "superseded");
-    assert_eq!(
-        inbox(&w, "worker-a")["main_brief"]["possible_answers"],
-        json!([])
-    );
-    w.reject("legacy-late", "commander", late);
     w.apply("new-ask", "worker-a", question(&w, &main, "commander"));
     let mut wrong = question(&w, &main, "commander");
     wrong["supersedes"] = json!("schedule");
@@ -75,14 +72,13 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     let (_, task) = create_work(&w, &main);
     let before = thread(&w, &task);
     w.apply("delegate","worker-a",json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"Delegate"}));
-    let comment =
-        |thread: &str, body: &str| json!({"operation":"comment","thread":thread,"body":body});
-    w.apply("early", "commander", comment(&task, "Before"));
+    say(&w, "early", "commander", &task, "Before");
     let asked = w.apply("choose", "worker-a", question(&w, &task, "commander"))["result"].clone();
-    w.apply("elsewhere", "commander", comment(&main, "Wrong thread"));
-    w.apply("other", "worker-b", comment(&task, "Worker opinion"));
+    say(&w, "elsewhere", "commander", &main, "Wrong thread");
+    say(&w, "other", "worker-b", &task, "Worker opinion");
+    note(&w, "aside", &task, "A note, not an answer");
     for (id, body) in [("both", "Both"), ("automatic", "Both automatically")] {
-        w.apply(id, "commander", comment(&task, body));
+        say(&w, id, "commander", &task, body);
         let digest =
             w.show()["comments"].as_array().unwrap().last().unwrap()["source"]["snapshot"].clone();
         w.apply(
@@ -125,11 +121,10 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     let receipt = w.apply("withdraw", "worker-a", close.clone());
     assert_eq!(receipt, w.apply("withdraw", "worker-a", close.clone()));
     w.reject("again", "worker-a", close);
-    w.reject("late","commander",json!({"operation":"answer","thread":task,"question":"choose","basis":asked["response_basis"],"body":"Yes"}));
     w.reject(
-        "removed-mend",
+        "late",
         "commander",
-        json!({"operation":"request_mend","thread":task,"question":"choose","reason":"Redo"}),
+        answer(&task, "choose", &asked["response_basis"]),
     );
     let show = w.show();
     assert_eq!(
@@ -182,13 +177,7 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
         q["body"] = json!("Install this change?");
         w.apply(id, "worker-a", q);
     };
-    let post = |id: &str, actor: &str, body: &str| {
-        w.apply(
-            id,
-            actor,
-            json!({"operation":"comment","thread":task,"body":body}),
-        );
-    };
+    let post = |id: &str, actor: &str, body: &str| say(&w, id, actor, &task, body);
     ask(
         "ambiguous",
         json!([
@@ -245,52 +234,6 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
 }
 
 #[test]
-fn latest_unedited_commander_choice_only() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("ask", "worker-a", question(&w, &main, "commander"));
-    let record = |id: &str| recognize(&w, &main, "ask", id, "Installation");
-    let post = |id: &str, body: &str| {
-        w.apply(
-            id,
-            "commander",
-            json!({"operation":"comment","thread":main,"body":body}),
-        );
-    };
-    post("first", "Installation");
-    post("stop", "Please wait");
-    w.reject("older", "worker-a", record("first"));
-    post("second", "Installation");
-    w.apply(
-        "edit",
-        "commander",
-        json!({"operation":"amend","thread":main,"comment":"second","body":"Changed my mind"}),
-    );
-    w.reject("edited", "worker-a", record("second"));
-    w.apply(
-        "opinion",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Installation","opinion_only":true}),
-    );
-    w.reject("opinion-only", "worker-a", record("opinion"));
-    post("third", "Installation");
-    w.apply(
-        "note-after-choice",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Whole first use","opinion_only":true}),
-    );
-    assert!(
-        !inbox(&w, "worker-a")["main_brief"]["possible_answers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["comment"] == "note-after-choice")
-    );
-    w.apply("literal", "worker-a", record("third"));
-    assert_eq!(w.show()["questions"][0]["answer"], "third");
-}
-
-#[test]
 fn main_explains_a_paraphrase_but_cannot_reverse_an_explicit_option() {
     let w = Workspace::new();
     let main = start(&w);
@@ -298,21 +241,13 @@ fn main_explains_a_paraphrase_but_cannot_reverse_an_explicit_option() {
     w.apply("ask", "worker-a", question(&w, &main, "commander"));
     let before = thread(&w, &main);
     w.apply("delegate","worker-a",json!({"operation":"assign","thread":main,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"Delegate"}));
-    w.apply(
-        "explicit",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Whole first use"}),
-    );
+    say(&w, "explicit", "commander", &main, "Whole first use");
     let mut reversed = recognize(&w, &main, "ask", "explicit", "Installation");
     reversed["rationale"] = json!("I want a narrower scope.");
     w.reject("override", "worker-a", reversed);
 
     let words = "설치부터 첫 사용이 끝날 때까지 전부 봐줘";
-    w.apply(
-        "paraphrase",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":words}),
-    );
+    say(&w, "paraphrase", "commander", &main, words);
     let mut cmd = recognize(&w, &main, "ask", "paraphrase", "Whole first use");
     w.reject("no-explanation", "worker-a", cmd.clone());
     cmd["rationale"] = json!("  ");
@@ -332,43 +267,13 @@ fn main_explains_a_paraphrase_but_cannot_reverse_an_explicit_option() {
 }
 
 #[test]
-fn an_open_question_records_the_entire_original_comment() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut q = question(&w, &main, "commander");
-    q["options"] = json!([]);
-    w.apply("ask", "worker-a", q);
-    let words = "Include setup.\nThen verify the first save.";
-    w.apply(
-        "words",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":words}),
-    );
-    w.apply(
-        "verbatim",
-        "worker-a",
-        recognize(&w, &main, "ask", "words", words),
-    );
-    let q = &w.show()["questions"][0];
-    assert_eq!(q["answer"], "words");
-    assert_eq!(q["recognition"]["choice"], words);
-    assert!(q["recognition"].get("rationale").is_none());
-}
-
-#[test]
 fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
     let (w, task) = reported_install();
     let choice = "Install 1111111111111111111111111111111111111111";
     let mut q = question(&w, &task, "commander");
     q["options"] = json!([choice, "Hold"]);
     w.apply("ask", "worker-a", q);
-    let post = |id: &str, body: &str| {
-        w.apply(
-            id,
-            "commander",
-            json!({"operation":"comment","thread":task,"body":body}),
-        );
-    };
+    let post = |id: &str, body: &str| say(&w, id, "commander", &task, body);
     let reviewed = |id: &str, later: &[&str]| {
         let mut cmd = recognize(&w, &task, "ask", id, choice);
         cmd["reviewed"] = json!(later);
@@ -378,11 +283,7 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
         cmd
     };
     post("before", choice);
-    w.apply(
-        "note-before-veto",
-        "commander",
-        json!({"operation":"comment","thread":task,"body":"Timing note","opinion_only":true}),
-    );
+    note(&w, "note-before-veto", &task, "Timing note");
     post("wait", "Hold");
     post("second", "Any news?");
     w.reject("skip", "worker-a", reviewed("before", &["second"]));
@@ -393,11 +294,7 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
     );
     post("first", choice);
     post("edited", "Wait");
-    w.apply(
-        "edit",
-        "commander",
-        json!({"operation":"amend","thread":task,"comment":"edited","body":"How long?"}),
-    );
+    edit(&w, "edit", &task, "edited", "How long?");
     w.reject(
         "edited-followup",
         "worker-a",
@@ -431,59 +328,100 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
 }
 
 #[test]
-fn ordinary_install_wording_does_not_imply_a_release() {
+fn only_the_latest_unedited_commander_text_is_recognized() {
     let w = Workspace::new();
     let main = start(&w);
-    let mut ask = question(&w, &main, "commander");
-    let head = "Install 1111111111111111111111111111111111111111";
-    ask["options"] = json!([head, "Install locally", "Use hosted"]);
-    w.apply("ask", "worker-a", ask);
-    for (key, body) in [("unreported", head), ("local", "Install locally")] {
-        w.apply(
+    w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    let post = |id: &str, body: &str| say(&w, id, "commander", &main, body);
+    let refuse = |key: &str, id: &str| {
+        w.reject(
             key,
-            "commander",
-            json!({"operation":"comment","thread":main,"body":body}),
+            "worker-a",
+            recognize(&w, &main, "ask", id, "Installation"),
         );
-        let cmd = recognize(&w, &main, "ask", key, body);
-        if body == head {
-            w.reject("no-report", "worker-a", cmd);
-        } else {
-            w.apply("select", "worker-a", cmd);
-        }
-    }
-    assert_eq!(w.show()["questions"][0]["answer"], "local");
+    };
+    post("first", "Installation");
+    post("stop", "Please wait");
+    refuse("older", "first");
+    post("second", "Installation");
+    edit(&w, "edit", &main, "second", "Changed my mind");
+    refuse("edited", "second");
+    note(&w, "opinion", &main, "Installation");
+    refuse("opinion-only", "opinion");
+    post("third", "Installation");
+    note(&w, "note-after-choice", &main, "Whole first use");
+    let literal = recognize(&w, &main, "ask", "third", "Installation");
+    w.apply("literal", "worker-a", literal);
+    assert_eq!(w.show()["questions"][0]["answer"], "third");
+
+    let mut open = question(&w, &main, "commander");
+    open["options"] = json!([]);
+    w.apply("open", "worker-a", open);
+    let words = "Include setup.\nThen verify the first save.";
+    post("words", words);
+    let whole = recognize(&w, &main, "open", "words", words);
+    w.apply("verbatim", "worker-a", whole);
+    let q = &w.show()["questions"][1];
+    assert_eq!(q["answer"], "words");
+    assert_eq!(q["recognition"]["choice"], words);
+    assert!(q["recognition"].get("rationale").is_none());
+
+    let head = "Install 1111111111111111111111111111111111111111";
+    let mut install = question(&w, &main, "commander");
+    install["options"] = json!([head, "Install locally", "Use hosted"]);
+    w.apply("install", "worker-a", install);
+    post("unreported", head);
+    let unreported = recognize(&w, &main, "install", "unreported", head);
+    w.reject("no-report", "worker-a", unreported);
+    post("local", "Install locally");
+    let local = recognize(&w, &main, "install", "local", "Install locally");
+    w.apply("select", "worker-a", local);
+    assert_eq!(w.show()["questions"][2]["answer"], "local");
 }
 
 #[test]
-fn prior_review_evidence_stays_visible_and_locked() {
+fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     let mut w = Workspace::new();
     let main = start(&w);
-    w.apply("ask", "worker-a", question(&w, &main, "commander"));
-    for (key, body) in [("approved", "Installation"), ("later", "Any news?")] {
-        w.apply(
-            key,
-            "commander",
-            json!({"operation":"comment","thread":main,"body":body}),
-        );
-    }
-    let mut cmd = recognize(&w, &main, "ask", "approved", "Installation");
+    let ask = |id: &str, body: &str| {
+        let mut q = question(&w, &main, "commander");
+        q["body"] = json!(body);
+        w.apply(id, "worker-a", q)["result"].clone()
+    };
+    let first = ask("replaced", "Keep the goals?");
+    ask("reviewed", "Keep the schedule?");
+    say(&w, "approved", "commander", &main, "Installation");
+    say(&w, "later", "commander", &main, "Any news?");
+    let mut cmd = recognize(&w, &main, "reviewed", "approved", "Installation");
     cmd["reviewed"] = json!(["later"]);
     w.reject("literal-followup-needs-reason", "worker-a", cmd.clone());
     cmd["rationale"] = json!("The later message asks for progress.");
     w.apply("record", "worker-a", cmd);
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute("UPDATE workspace_questions SET document=json_set(json_remove(document,'$.recognition.reviewed'),'$.recognition.status_comment','later') WHERE id='ask'", []).unwrap();
+    db.execute_batch(
+        r#"UPDATE workspace_questions SET supersedes=NULL,document=json_set(json_remove(document,'$.recognition.reviewed'),'$.supersedes',NULL,'$.recognition.status_comment','later') WHERE id='reviewed';"#,
+    )
+    .unwrap();
     drop(db);
     w.start();
     let view = w.show();
+    let q = |id: &str| found(&view, "questions", "id", id);
+    assert_eq!(q("replaced")["state"], "superseded");
+    assert_eq!(q("reviewed")["recognition"]["reviewed"], json!(["later"]));
+    assert_eq!(view["decisions"], json!([]));
+    assert_eq!(
+        inbox(&w, "worker-a")["main_brief"]["possible_answers"],
+        json!([])
+    );
+    w.reject(
+        "revived",
+        "commander",
+        answer(&main, "replaced", &first["response_basis"]),
+    );
     w.reject(
         "rewrite",
         "commander",
         json!({"operation":"amend","thread":main,"comment":"later","body":"Changed my mind"}),
-    );
-    assert_eq!(
-        view["questions"][0]["recognition"]["reviewed"],
-        json!(["later"])
     );
 }

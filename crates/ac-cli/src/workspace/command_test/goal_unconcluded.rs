@@ -13,7 +13,7 @@ fn notices(w: &Workspace, mission: &str) -> Vec<String> {
         .collect()
 }
 
-fn registered(w: &Workspace) {
+pub(super) fn registered(w: &Workspace) {
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     until("premortem registration", || {
         db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
