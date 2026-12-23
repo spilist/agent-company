@@ -168,7 +168,7 @@ pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
         ("npm", "npm", &["--version"][..]),
         ("lake", "lake", &["--version"][..]),
         ("bwrap", "bwrap", &["--version"][..]),
-        ("strace", "strace", &["-V"][..]),
+        ("strace", ".tools/bin/strace", &["-V"][..]),
         ("java", "java", &["-version"][..]),
     ] {
         add(name, tool_version(program, args));

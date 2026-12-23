@@ -27,11 +27,8 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field. In Settings and an open message edit an emptied field holds it too, until you save or close.
+Finish or cancel an open message edit first, and save or close any Settings form you are editing.
 The page waits for uploads and writes and checks the version again before reloading.
-While a finger or a mouse button is down, no [answer of the server](src/press.ts) reaches the page until the click has been handled, so a control stays under the finger that presses it. An answer waits for at most a second. A press without a click, such as a scroll or a key of the on-screen keyboard, is over a tenth of a second after it lifts. Only the first finger counts.
-A read that fails under a finger does not stop that press: its words are sent, or stay written until the workspace answers again.
-The [arrival check](tests/send-shift.spec.ts) puts a finger on a control of each kind of screen, on a phone and a desktop, lets an answer in and fails when anything moves or the press is lost.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
 For a screenshot, attach it while viewing the page you want to report.

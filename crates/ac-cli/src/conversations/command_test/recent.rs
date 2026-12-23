@@ -10,6 +10,19 @@ fn command(root: &Path) -> Command {
     cmd
 }
 
+fn hook(root: &Path, cwd: &Path, event: &Value) -> Output {
+    let mut child = command(root)
+        .current_dir(cwd)
+        .args(["context-hook", "codex"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    write!(child.stdin.take().unwrap(), "{event}").unwrap();
+    child.wait_with_output().unwrap()
+}
+
 pub(super) fn read(root: &Path, args: &[&str]) -> Value {
     read_in(root, root, args)
 }
@@ -32,18 +45,8 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
     let nested = other.join("nested");
     fs::create_dir(&nested).unwrap();
     let submit = |cwd: &Path, session: &str, turn: &str, text: &str| {
-        let mut cmd = command(root);
-        let mut child = cmd
-            .current_dir(cwd)
-            .args(["context-hook", "codex"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
         let event = json!({"hook_event_name":"UserPromptSubmit","session_id":session,"turn_id":turn,"prompt":text});
-        write!(child.stdin.take().unwrap(), "{event}").unwrap();
-        assert_eq!(child.wait().unwrap().success(), !text.is_empty());
+        assert_eq!(hook(root, cwd, &event).status.success(), !text.is_empty());
     };
     submit(root, "main", "1", "Check progress");
     submit(root, "side", "2", "Retire a role?");
@@ -63,13 +66,8 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
     let id = recent["entries"][0]["id"].to_string();
     assert_eq!(read(root, &["input", "side", &id])["text"], correction);
     assert_eq!(recent["entries"][1]["repeats"], 1);
-    assert_eq!(
-        read(root, &["inputs", "side"])["entries"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
+    let every = read(root, &["inputs", "side"]);
+    assert_eq!(every["entries"].as_array().unwrap().len(), 3);
     assert_eq!(recent["recent_gaps"][0]["session"], "side");
     assert_eq!(read_in(root, &other, &["recent"])["recent_gaps"], json!([]));
     assert_eq!(recent["authority"], "none");
@@ -122,11 +120,7 @@ pub(super) fn worktree(root: &Path) -> std::path::PathBuf {
 fn recent_reads_earlier_history_without_upgrading_or_claiming_gap_coverage() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let init = Command::new("git")
-        .current_dir(root)
-        .args(["init", "--quiet"])
-        .status();
-    assert!(init.unwrap().success());
+    fs::create_dir(root.join(".git")).unwrap();
     fs::create_dir(root.join("agent-company")).unwrap();
     let db = rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();

@@ -20,7 +20,8 @@ You need:
 - Install the Node version in `.node-version` with a version manager; an isolated invocation such as `n exec auto cargo xtask verify` can use it without changing another project's runtime.
 - tar, gzip and Java 11 or newer.
 - On Linux, `flock`.
-- Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
+- Linux verification needs `/usr/bin/bwrap` and the pinned strace that `cargo xtask archives` builds into `.tools/bin` with a C compiler, make and xz, with permission to create unprivileged user and network namespaces and trace child processes.
+  Releases before strace 7.4 can [end a run early when a traced process is killed](https://github.com/strace/strace/issues/433).
 - Local installation and verification require the approved private Nose at `~/.cargo/bin/nose` and its independently approved SHA-256 alone in `~/.config/agent-company/nose.sha256`. Obtain both independently; never derive the digest from the executable you happen to have.
 
 Then, in the primary checkout:
