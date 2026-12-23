@@ -23,6 +23,7 @@ A reserved name is never a session, even where an older store holds one register
 Session credentials live in `credentials/SESSION.key`; bootstrap creates files without replacement and only reads the session registry, so it can provision credentials while the controller runs.
 Credentials do not appear in request documents, receipts, URLs or server logs.
 The trusted filesystem owner can defeat application isolation; this boundary authenticates delegated clients, not hostile processes owned by the same OS user.
+Every session of that user can read every key, so one misread path is enough to act as another session.
 
 Every journal/workspace database or publication writer acquires the same exclusive `controller.lock` before initialization or migration.
 The controller holds it for its lifetime; `workspace admin-apply` and `journal apply` retain it through their complete mutation and recovery.
@@ -314,7 +315,7 @@ The stored message keeps its original body, source and digest, and each amendmen
 A conversation's coverage digest reads each message's latest text, so an amendment is new input: an earlier interpretation or proposal basis stops being current, while the number of messages and each message's place stay.
 A question's currency skips coverage, so an amendment alone does not stop it being current (see below).
 An acknowledgement records which text its session holds, and `acknowledged_by` names only the sessions that hold the latest; the [delivery contract](<delivery/Delivery Contract.md>) states when a correction is delivered.
-Known limits: a text between the original and the latest cannot be read through `show`, and a message amended after adoption keeps the mark `covered`, since the mark counts places and not texts.
+Known limits: a text between the original and the latest cannot be read through `show`; a message amended after adoption keeps the mark `covered`, since the mark counts places and not texts; amending back to the first text sends a receiver that never got the middle text a correction equal to what it holds; and a correction's hold is counted from the original's time.
 An amendment is refused when its text is blank or the text the message already has, and when the message answers a question, because work may already rest on that answer: its author posts what changed, whoever asked replaces the question with one that names it in `supersedes`, and that question is answered.
 A workspace source names one text: a message as first sent, by its id and digest, or one amendment, by the amendment's id and digest.
 The commander's amendment is a statement by a person, so it is citable wherever a workspace user source is, and an interpretation made after a correction cites the amendment; an agent's amendment is not a user source.
