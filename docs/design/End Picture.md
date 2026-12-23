@@ -17,8 +17,8 @@ He asked for an embed twice more: in comment `15bb4063-8a3f-448f-93eb-1e4132db91
 Main read that as drawing overlord inside the board, and on 2026-12-09 he corrected it in comment `fb12748a-e941-4059-9ee3-2649983791fd`: no overlord screen under a post-it, a link is enough, and ac should still feel like one product with overlord fully integrated; the decisions he has made since the first revision are listed under the recommendation.
 The inventory, estimates and numbered steps below describe that earlier baseline.
 See the [workspace guide](../../web/Workspace.md) for the current product.
-This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board joins overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing, and its [review record](<reviews/End Picture.md>) holds what reshaped it.
-Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; the reviewer confirmed at `c0ddd1c` the overlord facts its record lists, the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
+This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board joins overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing.
+Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; a reviewer confirmed at `c0ddd1c` only the keyboard's reliance on props and `localStorage` alone and its 4,110 lines, the 13 theme tokens, `/design` as an atlas of real components, the composer's Ctrl or Cmd with Enter, the 86 files and 19,864 lines, the absence of a package entry and `X-Frame-Options: DENY`; the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
 
 ## Existing practice
 
@@ -51,14 +51,14 @@ The original inventory uses "O" for overlord and assigns each owner under princi
 | Post-it (S7, S8) | A thread with `comment`, `frame`, `interpret`; 36 threads on 2026-12-10 | An address; selection lives in `localStorage` key `ac.canvas` | ac |
 | Decision (S6) | `question` and `answer` records with options, respondent and `affects`, drawn by `QuestionCard.svelte` inside the thread and listed first on level 0 by `Decisions.svelte` with age, goal and a link to the post-it; one is waiting today | The separate grounds page with pictures that the legacy `DecisionCard` opened | ac |
 | Wiki on completion (S7) | `propose`, `review`, `dispose`, `publish` under the [wiki contract](<../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>); three publications | A decisions section; a proposal asked for when a thread completes | ac |
-| Terminal from a post-it (S8) | O: `POST /api/terminal-create`, `/t/<host>/<pane>`; ac calls the first for [workers](<Worker Sessions.md>) | The button, a session's pane in the snapshot ([adoption](<Overlord Adoption.md#page>), not built), the way back from overlord to the post-it | O acts, ac asks |
+| Terminal from a post-it (S8) | O: `POST /api/terminal-create`, `/t/<host>/<pane>`; ac calls the first for [workers](<Worker Sessions.md>) | The button, a session's pane in the snapshot (not built), the way back from overlord to the post-it | O acts, ac asks |
 | Files, preview, keyboard (S3) | O: `/f/<host>?file=`, linked from stored paths ([guide](<../../web/Workspace.md#open-a-stored-path>)); the explorer inside a pane's page; the keyboard in `VirtualKeyboard.svelte` | Any of them visible on the board | O |
 | Company metaphor, index (S5, S9) | The [vocabulary](<../Company Vocabulary.yaml>) and `web/dist/company.html`, opened in the page; O renders Markdown, so an ADR opens at `/f/` | Links to devices, statistics, retrospectives, prompts | ac |
 | Addresses (S6 to S8) | None below the slug, which `server.rs:116` fixes | Routes, a server fallback for deep paths | ac |
 | Machines, CLIs, accounts (S10, S13) | O: `/api/sessions` names the agent per pane, `/api/quotas` gives windows per hashed account, `/api/peers` the machines | The ordered list `AC_WORKER_AGENTS` (worker step 3); a skip a phone can set; account names, which O hashes | O observes, ac chooses |
 | Level 0 for agents (S10, S5) | `ac workspace show` and `inbox`; the snapshot was 1,048,249 bytes today | A short text of level 0 with the commands that open each part, as the legacy `radiator.txt` | ac |
 | Cron sessions, member skill (S12) | `ac worker start` and `pass` by hand (step 1 merged); skills `relieve`, `critique` and `member` | A session main starts with one line (step 12); the timer (worker step 2) | ac decides, O starts |
-| Mail and phone (S14) | A comment is typed when its receiver is idle; the [hook channel](<Reaching A Busy Receiver.md>) carries the commander's words into a turn; O types keys into a pane | Other hosts (adoption step 5); a record of a phone call | ac records, O types |
+| Mail and phone (S14) | A comment is typed when its receiver is idle; the [hook channel](<Reaching A Busy Receiver.md>) carries the commander's words into a turn; O types keys into a pane | Other hosts, through overlord's `/api/peers` where the connection check is installed; a record of a phone call | ac records, O types |
 | Periodic devices (S15) | Controller, `ac workspace watch` checks with occurrences, [duty run](<Duty Run.md>) step 1; the legacy ran 15 timers and 12 kinds of wake | A list of what runs here; retrospective; pre-mortem | ac; O has none |
 | Statistics (S17) | `occurrences` per week; the [growth gate](<Growth Gate.md>) totals; O: `/api/metrics`, quotas | Wasted sessions from worker records, tokens (the legacy never measured them), CI times | ac for records, O for machines |
 | e2e self-feedback (S9) | Playwright on fixtures in `make web-verify` | A run against the installed build | ac |
@@ -85,11 +85,11 @@ Overlord's frontend is Svelte 5 with Vite and no SvelteKit, 86 files and about 1
 | A same-origin proxy of overlord under ac | One origin and one address bar. Breaks on absolute paths, the Host and Origin allow-lists, absolute peer addresses and the service worker scope, and lets the board's origin send raw keys. | The tailnet login rule holds "only where the origin serves nothing but the workspace". |
 | Overlord's terminal as components or custom elements in ac | A native board terminal. `Detail.svelte` takes about 35 props from its `App`, and its calls would come from ac's origin, which must then be in `allowed_origins` and so may call `/api/keys`. | Overlord has no library entry. |
 
-The link keeps the adoption's "two origins, links only".
+The link keeps two origins, with links only.
 The board's origin can already make an agent act: a comment posted there is typed into the receiver's pane by ac's server, and the page holds the commander's bearer token.
 What it cannot do is send raw keys or reach a shell with no agent in between, because ac's origin is never added to `allowed_origins`, whose members may call `/api/keys` (`routes.rs:131-147`).
 With no frame, overlord keeps `X-Frame-Options: DENY` and its frame rule unchanged, and the frame's one added risk, a compromised board page drawing over the terminal to steer his taps, does not arise.
-A script in the board page could still post as the commander, and after step 4 ask ac's server for a shell that it cannot type into; the page's escaping prevents such a script and its policy does not (`script-src 'self' 'unsafe-inline'`, `server.rs:287`), so removing `'unsafe-inline'` stays worth doing, is not part of step 1 and leaves ac's policy as it is.
+A script in the board page could still post as the commander, and after step 4 ask ac's server for a shell that it cannot type into; the page's escaping prevents such a script, and ac's policy runs an inline script only when its hash is listed (`script-src 'self'` and hashes, `server/headers.rs:54`); step 1 leaves ac's policy as it is.
 The way back is the one new surface: overlord is started with the board's address, a link from the board names the post-it it came from, and overlord's board entry follows that name only when it lies under the configured address with its origin, and otherwise goes to the configured address.
 
 One product is a feeling made of four things, none of which draws overlord inside ac.
@@ -163,7 +163,7 @@ Step 5 takes the 13 variables of `/ext/theme.css`; the keyboard also reads `--ac
 Step 7 puts the quote in the comment's body, so no record changes.
 Step 15 differs from main's proposal of a worker driving the real store: the visual language rules "do not create a new user message merely to inspect the installed real thread", and a check costs no session.
 
-Decided by the commander since the first revision, in comments `2fe22124-73ff-4a1d-b4d5-cb637258f366` and `fb12748a-e941-4059-9ee3-2649983791fd`; the [review record](<reviews/End Picture.md#decisions-since>) keeps the trace.
+Decided by the commander since the first revision, in comments `2fe22124-73ff-4a1d-b4d5-cb637258f366` and `fb12748a-e941-4059-9ee3-2649983791fd`:
 
 - One product: "'제품' = 리포를 뜻했던 것. 지금은 agent-company. (overlord가 해야 하는 영역은 그쪽에 맡김. 우리가 주요 컨트리뷰터이긴 하지만)". The product is this repository and overlord's domain stays overlord's; the question is closed.
 - No frame: "'포스트잇 아래에' 오버로드 화면을 그리는 걸 원치 않음. 그냥 링크로 이동하면 됨. 이것도 레스 벗 베터.", and yet "ac는 오버로드를 완전히 통합한 한 제품처럼 느껴지면 좋겠음. 갑자기 새로 뭔가 뜨는 게 아니라."
