@@ -42,8 +42,6 @@
           <strong>{promise.overdue ? 'Overdue' : 'Due'} <time datetime={promise.deadline}>{new Date(promise.deadline).toLocaleString(undefined, { month: 'short', day: 'numeric' })}</time></strong> · {#if target}<a href={target.href} onclick={e => inside(e, target.run)}>{promise.body} ↗</a>{:else}{promise.body}{/if}
         </p>
       {/each}
-    {:else if false}
-      <p></p>
     {/if}
   </section>
   {#if home.recent}
