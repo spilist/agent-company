@@ -88,6 +88,7 @@ impl Controller<'_> {
         }
         on_roster(&self.view, self.host)?;
         let db = ledger(self.root)?;
+        let starts = resume::attempts_db(self.root)?;
         let peers = open(self.root)?;
         let mine: Vec<_> = peers.iter().filter(|r| r.host == self.host).collect();
         let reserved = mine.iter().find(|r| r.state == "reserved");
@@ -147,11 +148,11 @@ impl Controller<'_> {
                 continue;
             }
             let basis = crate::workspace::worker::seat_policy::attempt_basis(entry);
-            if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
+            if resume::waiting(&starts, [&task, basis, TRIGGER])?.is_some() {
                 backoff = true;
                 continue;
             }
-            let Some((last, _)) = resume::next_attempt(&db, &task, basis, TRIGGER)? else {
+            let Some((last, _)) = resume::next_attempt(&starts, &task, basis, TRIGGER)? else {
                 exhausted = true;
                 continue;
             };

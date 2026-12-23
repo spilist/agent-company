@@ -204,9 +204,9 @@ You may use subagents for independent parts and for read-only review that does n
     let release = |error: String| {
         release_slot()?;
         forget();
-        Err(StartFailure {
-            message: format!("No window was created; the slot is released: {error}"),
-        })
+        Err(StartFailure::pre(format!(
+            "No window was created; the slot is released: {error}"
+        )))
     };
     if let Some(hold) = super::machines::network::before_start(&record)? {
         release_slot()?;
@@ -217,9 +217,9 @@ You may use subagents for independent parts and for read-only review that does n
         Err(overlord::CreateError::Down(error)) => return release(error.to_string()),
         Err(overlord::CreateError::Refused(error)) => return release(error.to_string()),
         Err(overlord::CreateError::Uncertain(error)) => {
-            return Err(StartFailure {
-                message: format!("Window creation is uncertain; the slot stays held: {error}"),
-            });
+            return Err(StartFailure::pre(format!(
+                "Window creation is uncertain; the slot stays held: {error}"
+            )));
         }
     };
     let listed = overlord::sessions(base).map_err(StartFailure::held)?;

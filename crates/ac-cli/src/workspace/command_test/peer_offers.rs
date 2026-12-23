@@ -123,8 +123,8 @@ fn a_retry_deadline_is_visible_on_either_side_of_a_manual_task() {
     for (manual, retry) in [(TASK, SECOND), (SECOND, TASK)] {
         let policy = json!({"sessions":{},"tasks":{(manual):{"expected":w.basis_for(manual),"capabilities":[]}}});
         fs::write(w.store.join("worker-pull.json"),policy.to_string()).unwrap();
-        db.execute("DELETE FROM retry_after",[]).unwrap();
-        db.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,'','peer',unixepoch('now')+120,1)",[retry]).unwrap();
+        db.execute("DELETE FROM start_waits",[]).unwrap();
+        db.execute("INSERT INTO start_waits VALUES(?1,'','peer',unixepoch('now')+120,'')",[retry]).unwrap();
         assert_eq!(list()["reason"],"backoff");
     }
 }
