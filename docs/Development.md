@@ -226,7 +226,7 @@ The [document contract](<../crates/ac-cli/src/docs/Document Contract.md#implemen
 - Whoever delegates reads the result, has it reviewed at a consequential boundary and owns its merge.
 - Finish by removing what the work left: release the slot, delete the merged branch locally and remotely, and purge temporary files. Name anything you keep in the report.
 
-Keep polling in tools, and invoke a model for a changed condition or decision. Do not add a second general scheduler for a single useful result.
+Keep polling in tools, and invoke a model for a changed condition or decision.
 
 ## Disk
 
@@ -259,8 +259,6 @@ Cargo-shear checks dependency declarations without rewriting them; it does not e
 Deferred tools, and when to reconsider each:
 
 - tsrs: on a stable release, after qualifying Svelte integration and diagnostic compatibility on owned files.
-- cargo-nextest: when test isolation, scheduling or latency becomes an actual constraint.
-- sccache and linker changes: if builds become a bottleneck. Compare cold, warm, no-op and small-edit costs on the same revision and host.
 - cargo-gc: optional for disk pressure in long-lived targets. Its eviction saved 27% but made returning to the oldest configuration expensive.
 - Anneal: when a contained run can reuse the Lean specification directly and retire an existing check with equivalent coverage.
 

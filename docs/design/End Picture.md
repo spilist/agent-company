@@ -89,7 +89,7 @@ The link keeps the adoption's "two origins, links only".
 The board's origin can already make an agent act: a comment posted there is typed into the receiver's pane by ac's server, and the page holds the commander's bearer token.
 What it cannot do is send raw keys or reach a shell with no agent in between, because ac's origin is never added to `allowed_origins`, whose members may call `/api/keys` (`routes.rs:131-147`).
 With no frame, overlord keeps `X-Frame-Options: DENY` and its frame rule unchanged, and the frame's one added risk, a compromised board page drawing over the terminal to steer his taps, does not arise.
-A script in the board page could still post as the commander, and after step 4 ask ac's server for a shell that it cannot type into; the page's escaping prevents such a script and its policy does not (`script-src 'self' 'unsafe-inline'`, `server.rs:287`), so removing `'unsafe-inline'` stays worth doing, is not part of step 1 and leaves ac's policy as it is.
+A script in the board page could still post as the commander, and after step 4 ask ac's server for a shell that it cannot type into; the page's escaping prevents such a script, and ac's policy runs an inline script only when its hash is listed (`script-src 'self'` and hashes, `server/headers.rs:54`); step 1 leaves ac's policy as it is.
 The way back is the one new surface: overlord is started with the board's address, a link from the board names the post-it it came from, and overlord's board entry follows that name only when it lies under the configured address with its origin, and otherwise goes to the configured address.
 
 One product is a feeling made of four things, none of which draws overlord inside ac.
