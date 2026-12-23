@@ -374,3 +374,73 @@ test('a read is lost by its silence alone, and a page in the background counts n
     silence.done();
   } finally { mock.timers.reset(); Reflect.deleteProperty(globalThis, 'document'); }
 });
+
+const rows = (page: Page) => page.getByRole('region', { name: 'Recent conversations', exact: true });
+
+async function said(f: Fixture, page: Page) {
+  await f.start(); await f.connect(page);
+  const main = await f.say(page, 'Make first use work.');
+  await f.enroll();
+  const say = (actor: string, thread: string, body: string) => f.apply(actor, { operation: 'comment', thread, body });
+  const talk = async (actor: string, body: string) => (await f.apply(actor, { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
+  await say('fixture-codex', main, 'Reading it now.');
+  const asked = await talk('fixture-codex', 'A worker opened this.');
+  await f.apply('fixture-codex', { operation: 'question', thread: asked, basis: (await f.thread(asked)).basis, body: 'Which day suits you?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: null });
+  const question = (await f.state()).questions[0]!;
+  await f.apply('commander', { operation: 'answer', thread: asked, question: question.id, basis: question.response_basis, body: 'Friday.' });
+  await talk('fixture-codex', 'Nobody answered this one.');
+  await f.frame(main, 'A framed name');
+  return { main, asked };
+}
+
+async function gated(page: Page) {
+  let release = () => {}; const gate = new Promise<void>(done => { release = done; }), bases: string[] = [];
+  await page.route('**/api/state', async route => {
+    const headers = route.request().headers();
+    if (headers['ac-view'] === 'board' && !headers['ac-scope']) { bases.push(headers['ac-base'] ?? ''); await gate; }
+    await route.continue().catch(() => {});
+  });
+  return { release, bases };
+}
+
+test('Recent shows its rows before the rest of the board and they stay as they are', async ({ page, browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    await said(f, page);
+    const phone = await context.newPage(), whole = await gated(phone);
+    await f.openAuthenticated(phone, '/agent-company/');
+    await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
+    await expect(rows(phone).locator('[data-recent]')).toHaveCount(2);
+    const early = await rows(phone).innerText();
+    expect(early).toContain('A framed name'); expect(early).toContain('Decision · Which day suits you?');
+    await phone.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('nobody answered');
+    await expect(phone.getByText('Loading conversations…')).toBeVisible();
+    await expect(phone.getByText('Nothing matches.')).toHaveCount(0);
+    await phone.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('');
+    await expect.poll(() => whole.bases.at(-1) ?? '').toMatch(/^\w{64}$/);
+    expect(whole.bases).toHaveLength(1);
+    const rest = phone.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-base'] === whole.bases[0] && response.status() === 200);
+    whole.release();
+    expect(Object.keys(await (await rest).json())).toEqual(['change']);
+    await phone.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('nobody answered');
+    await expect(phone.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link')).toHaveCount(1);
+    await phone.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('');
+    expect(await rows(phone).innerText()).toBe(early);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a conversation opened from Recent does not wait for the rest of the board', async ({ page, browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { main } = await said(f, page);
+    const phone = await context.newPage(), whole = await gated(phone);
+    await f.openAuthenticated(phone, '/agent-company/');
+    await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
+    await rows(phone).locator(`[data-recent="${main}"] a`).tap();
+    const pane = phone.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane).toContainText('Reading it now.');
+    await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
+    whole.release();
+    await expect(rows(phone).locator('[data-recent]')).toHaveCount(2);
+  } finally { await context.close(); await f.close(); }
+});
