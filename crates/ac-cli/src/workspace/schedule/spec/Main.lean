@@ -28,22 +28,9 @@ def main (args : List String) : IO UInt32 := do
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
-  | ["schedule-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do
-      let now ← item.getObjValAs? Nat "now"
-      let next ← item.getObjValAs? Nat "next"
-      let dangling ← item.getObjValAs? Bool "dangling"
-      return Json.mkObj [("due", toJson (due now next)),
-        ("start", toJson (shouldStart (due now next) dangling)),
-        ("uncertain", toJson (uncertain dangling)),
-        ("next", toJson (nextDue now (← item.getObjValAs? Nat "interval")))])
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("schedule", rules)])).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: schedulespec generate | check-generated | rules | cases | schedule-eval"
+    (← IO.getStderr).putStrLn "usage: schedulespec generate | check-generated | rules | cases"
     return 2
