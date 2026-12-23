@@ -23,7 +23,7 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     await login(page, f);
     await f.whole(page);
     // Written after the phone loaded, so the page holds the conversation only as a preview.
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Keep the installer log?', session: 'fixture-codex' })).result.thread as string;
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Keep the installer log? '.repeat(200), session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the installer log after a successful run?', options: ['Keep for a week', 'Keep the last three'], respondent: 'commander', affects: [], supersedes: null })).key as string;
     await expect(cards(page)).toHaveCount(1);
