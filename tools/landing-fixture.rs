@@ -306,8 +306,9 @@ fn main() {
         }
         "arrival" => landing_cases::arrival(&args),
         "store-user" => landing_screen::store_user(&args),
-        program @ ("cargo" | "npm" | "node")
-            if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
+        program @ ("cargo" | "node")
+            if env::var_os("SERIAL_FIXTURE").is_some()
+                && !args.starts_with(&["xtask", "upgrade"]) =>
         {
             landing_screen::run(
                 Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()),

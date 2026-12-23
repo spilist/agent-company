@@ -15,7 +15,6 @@ pub(super) fn setup(root: &Path, repo: &Path) {
         "builtin-bin/arrival",
         "builtin-bin/gh",
         "builtin-bin/cargo",
-        "builtin-bin/npm",
         "builtin-bin/node",
         "fake-systemd-run",
         "unit-status",

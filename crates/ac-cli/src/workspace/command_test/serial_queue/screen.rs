@@ -302,7 +302,7 @@ pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci
     assert!(!saved.to_string().contains("fixture_private_123"));
     let detail = diagnostic(repo, reason);
     assert!(detail.contains("TOKEN=fixture_private_123"));
-    assert!(detail.contains("fixture build unavailable: missing npm dependency"));
+    assert!(detail.contains("fixture build unavailable: missing web dependency"));
     assert!(!root.join("failed-drivers").exists());
     assert!(!root.join("sent").exists());
     assert!(!repo.join(".git/ac-landing-pending").exists());
@@ -350,7 +350,7 @@ pub(super) fn handoff(
             .contains("raw output stays on this host as host-output-"),
         "{row}"
     );
-    assert!(!row.to_string().contains("missing npm dependency"));
+    assert!(!row.to_string().contains("missing web dependency"));
     assert!(!row.to_string().contains("browser unavailable"));
     let main = w.show()["main_brief"]["main_session"]
         .as_str()
@@ -398,7 +398,7 @@ pub(super) fn handoff(
             .contains("raw output stays on this host as host-output-"),
         "{row}"
     );
-    assert!(!row.to_string().contains("missing npm dependency"));
+    assert!(!row.to_string().contains("missing web dependency"));
     assert!(!row.to_string().contains("browser unavailable"));
 }
 
