@@ -1,5 +1,6 @@
 use super::{Workspace, wait};
 use crate::upgrade_test::upgrade_build;
+use serde_json::json;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 pub(super) fn arm(w: &Workspace) {
@@ -81,6 +82,8 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     });
     let pending = w.store.join("runtime/upgrade-pending");
     assert!(pending.exists());
+    w.reject("cancel-during-install", "commander", json!({"operation":"cancel","task":task,"expected":w.basis_for(task),"reason":"Fixture cancellation"}));
+    w.reject("revoke-main-during-install", "commander", json!({"operation":"revoke_commission","commission":"builtin-commission","reason":"Fixture revocation"}));
     real_failures(w);
     unit(root, 'a');
     fs::write(root.join("unit-status.fixture"), "unit-replay-unit-status").unwrap();

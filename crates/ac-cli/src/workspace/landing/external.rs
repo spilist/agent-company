@@ -220,20 +220,3 @@ pub(in crate::workspace) fn answered(
     let same = text == receipt.request(task, report, since);
     generated::review_answered(&decision.choice(original, same, receipt.internal()))
 }
-
-/// Combine internal (AC_LANDING_REVIEW_CMD) and external verdicts into the single
-/// review slot the Lean shaAction gates on. The verdict is Lean `combineReview`: either
-/// blocker wins, either unknown holds the lane, both pass passes. A blocker's detail names only
-/// the blocking side, so a repair carries the reason that blocked it.
-pub fn combine(internal: (String, String), external: (String, String)) -> (String, String) {
-    let verdict = generated::combine_review(&Some(internal.0.clone()), &Some(external.0.clone()))
-        .unwrap_or_else(|| "unknown".into());
-    let sides = [internal, external];
-    let detail = sides
-        .iter()
-        .filter(|(v, d)| !d.is_empty() && (verdict != "blocker" || v == "blocker"))
-        .map(|(_, d)| d.as_str())
-        .collect::<Vec<_>>()
-        .join(" / ");
-    (verdict, detail)
-}

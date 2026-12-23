@@ -256,7 +256,6 @@ fn main() {
         let dir = path.parent().unwrap();
         return match kind.split_once('-').unwrap().0 {
             "github" => github_cases::run(&kind, dir, &args),
-            "case" => landing_cases::run(&kind, dir),
             "unit" => unit_cases::run(&kind, dir, &args),
             "argv" => record_argc_then_nul_terminated_argv(&args),
             _ => panic!("unknown fixture {kind}"),

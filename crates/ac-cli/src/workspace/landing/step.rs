@@ -4,14 +4,14 @@ use super::repair::{
 };
 use super::{
     Result, Work, checks, serial,
-    supervisor::{builtin_scope, task_repository},
+    supervisor::{queue_scope, task_repository},
 };
 use crate::{
     journal, storage,
     workspace::{credentials, lifecycle},
 };
 use rusqlite::{OptionalExtension, params};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{fs, path::Path};
 
 pub(super) fn merging(root: &Path) -> bool {
@@ -32,11 +32,9 @@ pub(super) fn merging(root: &Path) -> bool {
 
 pub(super) fn step(
     root: &Path,
-    provider: &Path,
     key: &Path,
     actor: &str,
     work: &Work,
-    serial: bool,
     pass: &mut checks::Pass,
 ) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
@@ -50,11 +48,6 @@ pub(super) fn step(
         )?;
         tx.commit()?;
     }
-    let mut observed = if serial {
-        Value::Null
-    } else {
-        super::observe(root, provider, work)?
-    };
     let tx = journal::store::begin(&mut db)?;
     let current: Option<String> = tx
         .query_row(
@@ -77,15 +70,14 @@ pub(super) fn step(
                     })
                 })
         });
-    let scope = builtin_scope(&tx, provider)?;
-    if scope.as_ref().is_some_and(|slug| {
-        current
-            .as_deref()
-            .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
-            .and_then(|task| task_repository(&tx, &task).ok())
-            .as_ref()
-            != Some(slug)
-    }) {
+    let scope = queue_scope(&tx)?;
+    if current
+        .as_deref()
+        .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
+        .and_then(|task| task_repository(&tx, &task).ok())
+        .as_ref()
+        != Some(&scope)
+    {
         tx.commit()?;
         return Ok(());
     }
@@ -105,81 +97,73 @@ pub(super) fn step(
         || !authenticated
         || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
     {
-        if serial {
-            checks::yield_if_unstarted(&tx, work)?;
-        }
+        checks::yield_if_unstarted(&tx, work)?;
         tx.commit()?;
         return Ok(());
     }
-    let mut check_changed = false;
-    let tx = if serial {
-        let check = checks::snapshot(&tx, work)?;
-        let recorded = super::rerun::recorded(&tx, work)?;
-        let owner = match checks::reserve(&tx, work, &check) {
-            Ok(owner) => owner,
-            Err(error) => {
-                checks::yield_if_unstarted(&tx, work)?;
-                tx.commit()?;
-                return Err(error);
-            }
-        };
-        tx.commit()?;
-        if !owner {
-            let parked = match pass.priority(None, root, actor, work, &check) {
-                Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
-                Err(error) => {
-                    release_unstarted(root, work)?;
-                    return Err(error);
-                }
-            };
-            if parked {
-                release_unstarted(root, work)?;
-                pass.reasons.push(format!(
-                    "Queue integration {} held. {}",
-                    check["head"], check["reason"]
-                ));
-                return Ok(());
-            }
-        }
-        // An unknown outcome must resume this publication on the next pass.
-        observed = match serial::advance(
-            root,
-            actor,
-            key,
-            work,
-            &check,
-            recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
-        ) {
-            Ok(value) => value,
-            Err(error) => {
-                let tx = journal::store::begin(&mut db)?;
-                let current = checks::snapshot(&tx, work)?;
-                if current["binding"].is_null() && current["claim_version"] == 1 {
-                    super::block::block(&tx, work, &error.to_string())?;
-                }
-                if !merging(root) {
-                    super::block::release_fence(&tx, work)?;
-                }
-                tx.commit()?;
-                return Err(error);
-            }
-        };
-        if let Some(reason) = observed["hold_reason"].as_str() {
-            pass.reasons.push(reason.to_owned());
-        }
-        let tx = journal::store::begin(&mut db)?;
-        // Preflight has no fence. Discard observations if the report or main changed.
-        if !checks::authorized(&tx, root, actor, key, work)? {
+    let check = checks::snapshot(&tx, work)?;
+    let recorded = super::rerun::recorded(&tx, work)?;
+    let owner = match checks::reserve(&tx, work, &check) {
+        Ok(owner) => owner,
+        Err(error) => {
             checks::yield_if_unstarted(&tx, work)?;
             tx.commit()?;
+            return Err(error);
+        }
+    };
+    tx.commit()?;
+    if !owner {
+        let parked = match pass.priority(None, root, actor, work, &check) {
+            Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
+            Err(error) => {
+                release_unstarted(root, work)?;
+                return Err(error);
+            }
+        };
+        if parked {
+            release_unstarted(root, work)?;
+            pass.reasons.push(format!(
+                "Queue integration {} held. {}",
+                check["head"], check["reason"]
+            ));
             return Ok(());
         }
-        check_changed = observed["check"].is_object() && observed["check"] != check;
-        checks::record(&tx, work, &observed)?;
-        tx
-    } else {
-        tx
+    }
+    // An unknown outcome must resume this publication on the next pass.
+    let observed = match serial::advance(
+        root,
+        actor,
+        key,
+        work,
+        &check,
+        recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            let tx = journal::store::begin(&mut db)?;
+            let current = checks::snapshot(&tx, work)?;
+            if current["binding"].is_null() && current["claim_version"] == 1 {
+                super::block::block(&tx, work, &error.to_string())?;
+            }
+            if !merging(root) {
+                super::block::release_fence(&tx, work)?;
+            }
+            tx.commit()?;
+            return Err(error);
+        }
     };
+    if let Some(reason) = observed["hold_reason"].as_str() {
+        pass.reasons.push(reason.to_owned());
+    }
+    let tx = journal::store::begin(&mut db)?;
+    // Preflight has no fence. Discard observations if the report or main changed.
+    if !checks::authorized(&tx, root, actor, key, work)? {
+        checks::yield_if_unstarted(&tx, work)?;
+        tx.commit()?;
+        return Ok(());
+    }
+    let check_changed = observed["check"].is_object() && observed["check"] != check;
+    checks::record(&tx, work, &observed)?;
     review_comment(&tx, root, actor, work, &observed)?;
     let fenced: Option<String> = tx
         .query_row(
@@ -188,52 +172,22 @@ pub(super) fn step(
             |r| r.get(0),
         )
         .optional()?;
-    let rerun_seen: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM landing_rerun WHERE task=?1 AND report=?2 AND head=?3)",
-        params![work.task, work.report, work.commit],
-        |r| r.get(0),
-    )?;
-    let rerun_attempted = !super::generated::rerun_allowed(u64::from(rerun_seen));
-    let result = if serial {
-        observed.clone()
-    } else {
-        super::pass_observed(
-            root,
-            provider,
-            work,
-            fenced.as_deref(),
-            rerun_attempted,
-            observed.clone(),
-        )?
-    };
-    install_notices(&tx, work, &result)?;
+    install_notices(&tx, work, &observed)?;
     tx.execute(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
-        params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
+        params![observed["review_commit"].as_str(), observed["review_receipt"].as_str(), work.task, work.report],
     )?;
     let mut rerun_after = None;
-    match result["action"].as_str() {
+    match observed["action"].as_str() {
         Some("fence_install") => {
-            let commit = result["merged_commit"]
+            let commit = observed["merged_commit"]
                 .as_str()
                 .filter(|s| super::oid(s))
                 .ok_or("Missing merged revision for install fence")?;
             tx.execute("INSERT INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,merged_commit=excluded.merged_commit", params![work.task, work.report, commit])?;
         }
-        Some("rerun") if serial => {
-            rerun_after = super::rerun::record(&tx, work, &result)?;
-        }
         Some("rerun") => {
-            tx.execute("INSERT INTO landing_rerun(task,report,head) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head", params![work.task, work.report, work.commit])?;
-        }
-        Some("prepare_install") => {
-            let merged = result["merged_commit"]
-                .as_str()
-                .ok_or("Missing merged revision")?
-                .to_owned();
-            tx.commit()?;
-            super::send_prepare(root, provider, work, &merged)?;
-            return Ok(());
+            rerun_after = super::rerun::record(&tx, work, &observed)?;
         }
         Some("done") => {
             tx.execute(
@@ -258,17 +212,13 @@ pub(super) fn step(
                 "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
-            let mut observed = observed.clone();
-            if !serial && rerun_attempted {
-                observed["rerun"] = json!("requested");
-            }
             retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
-            if (!serial || !merging(root))
+            if !merging(root)
                 && super::generated::release_fence(
-                    result["queue"] == true,
-                    result["merged"] == true,
+                    observed["queue"] == true,
+                    observed["merged"] == true,
                     super::generated::Action::Wait,
                 ) =>
         {
@@ -288,19 +238,17 @@ pub(super) fn step(
             work.report
         ));
     }
-    if serial {
-        let done = result["action"] == "done";
-        if done {
-            serial::cleanup(root, work)?;
-        }
-        pass.rescan |= super::generated::serial_rescan(
-            check_changed,
-            result["captured"].is_string(),
-            result["action"] == "fence_install"
-                && result["merged_commit"].as_str() != fenced.as_deref(),
-            done,
-        );
+    let done = observed["action"] == "done";
+    if done {
+        serial::cleanup(root, work)?;
     }
+    pass.rescan |= super::generated::serial_rescan(
+        check_changed,
+        observed["captured"].is_string(),
+        observed["action"] == "fence_install"
+            && observed["merged_commit"].as_str() != fenced.as_deref(),
+        done,
+    );
     Ok(())
 }
 
