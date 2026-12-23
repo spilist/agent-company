@@ -91,7 +91,7 @@ pub fn run(kind: &str, dir: &Path) {
             state = opened.clone();
             state["ci"] = json!("pending");
         }
-        "case-install" | "case-managed" | "case-parallel" | "case-unit" => {}
+        "case-managed" | "case-parallel" | "case-unit" => {}
         _ => panic!("unknown landing case {kind}"),
     }
     match op {

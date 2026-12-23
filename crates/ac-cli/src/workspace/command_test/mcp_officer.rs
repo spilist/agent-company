@@ -1,5 +1,10 @@
 use super::*;
 
+fn vacate(w: &Workspace) {
+    let command = json!({"operation":"revoke_commission","commission":"commission","reason":"Leave the seat empty"});
+    w.apply("vacate", "commander", command);
+}
+
 #[test]
 fn a_dedicated_chat_reads_only_its_own_words_in_the_officer_seat() {
     let w = Workspace::new();
@@ -10,18 +15,18 @@ fn a_dedicated_chat_reads_only_its_own_words_in_the_officer_seat() {
     other.env("AC_MCP_CONVERSATION", "example/other");
     let other = launch(other);
     let key = fs::read_to_string(path).unwrap();
-    let latest = |args: Value| {
-        let (failed, body) = call(&server.url, &token, "status", args);
-        assert!(!failed, "{body}");
-        let status: Value = serde_json::from_str(&body).unwrap();
-        (body, status["officer"]["latest"].clone())
+    let latest = || {
+        [json!({}), json!({"board":"full"})].map(|args| {
+            let (failed, body) = call(&server.url, &token, "status", args);
+            assert!(!failed, "{body}");
+            let officer = serde_json::from_str::<Value>(&body).unwrap()["officer"].clone();
+            assert!(!officer.to_string().contains("digest"), "{officer}");
+            (body, officer["latest"].clone())
+        })
     };
     let hidden = |words: &str| {
-        for args in [json!({}), json!({"board":"full"})] {
-            let (body, seen) = latest(args);
+        for (body, seen) in latest() {
             assert!(!body.contains(words), "{body}");
-            let status: Value = serde_json::from_str(&body).unwrap();
-            assert!(!status["officer"].to_string().contains("digest"));
             assert!(seen["comment"].is_string() && seen.get("body").is_none());
         }
         for name in ["evidence", "decisions"] {
@@ -36,34 +41,21 @@ fn a_dedicated_chat_reads_only_its_own_words_in_the_officer_seat() {
     hidden("Words of the other chat");
     let (failed, refusal) = call(&server.url, &token, "record_statement", foreign);
     assert!(failed && !refusal.contains("Words of the other chat"));
-    assert!(
-        !call(
-            &other.url,
-            &key,
-            "propose_goal",
-            json!({"key":"g","title":"Title of the other chat","intent":"Private"})
-        )
-        .0
-    );
+    let goal = json!({"key":"g","title":"Title of the other chat","intent":"Private"});
+    assert!(!call(&other.url, &key, "propose_goal", goal).0);
     hidden("Title of the other chat");
     let mut own = say("own", None, "Words of this chat");
     own["event"] = json!("own-item");
     assert!(!call(&server.url, &token, "record_statement", own).0);
-    for args in [json!({}), json!({"board":"full"})] {
-        let (_, seen) = latest(args);
+    for (_, seen) in latest() {
         assert!(
             seen["body"]
                 .as_str()
                 .unwrap()
                 .ends_with("Words of this chat")
         );
-        assert!(seen.get("digest").is_none());
     }
-    w.apply(
-        "vacate",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"commission","reason":"Leave the seat empty"}),
-    );
+    vacate(&w);
     let (impostor, theirs) = relay(&w, &thread, "worker-a");
     let mut claimed = say("claimed", None, "Another session naming this chat");
     claimed["event"] = json!("claimed-item");
@@ -106,11 +98,7 @@ fn a_request_left_while_no_main_is_bound_waits_for_the_next_one() {
     let w = Workspace::new();
     let thread = start(&w);
     let (server, token) = relay(&w, &thread, "worker-b");
-    w.apply(
-        "vacate",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"commission","reason":"Leave the seat empty"}),
-    );
+    vacate(&w);
     let post = |args| call(&server.url, &token, "record_statement", args);
     let statement = say("first", None, "Nobody is seated");
     let receipt = post(statement.clone());
@@ -150,22 +138,11 @@ fn a_request_left_while_no_main_is_bound_waits_for_the_next_one() {
         w.apply(key, "worker-a", json!({"operation":"comment","thread":thread,"body":"Taken up","in_reply_to":debt["comment"],"reply_digest":debt["digest"]}));
     }
     assert_eq!(left(), ["commander"]);
-    let route = w.apply(
-        "elsewhere",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"For one worker","session":"worker-a"}),
-    )["result"]["thread"]
-        .clone();
-    let refused = w
-        .command(
-            "not-main",
-            "worker-b",
-            json!({"operation":"comment","thread":route,"body":"Please answer","request_reply":true}),
-        )
-        .output()
-        .unwrap();
-    assert!(
-        !refused.status.success(),
-        "only a main route takes requests"
+    let elsewhere = json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"For one worker","session":"worker-a"});
+    let route = w.apply("elsewhere", "commander", elsewhere)["result"]["thread"].clone();
+    w.reject(
+        "not-main",
+        "worker-b",
+        json!({"operation":"comment","thread":route,"body":"Please answer","request_reply":true}),
     );
 }
