@@ -459,7 +459,7 @@ fn peer_failure_survives_a_successful_poll_until_the_refusal_expires() {
     host::note(root, "peer", "request", None, None);
     assert_eq!(read(now()), Some("peer refused · HTTP 403"));
     assert_eq!(read(now() + 121_000), None);
-    let reason = rules::peer_idle(true, false, true, false, false, true, false);
+    let reason = rules::peer_idle(true, false, true, false, true, false);
     host::note(
         root,
         "peer",

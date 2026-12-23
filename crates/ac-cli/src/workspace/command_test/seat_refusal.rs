@@ -7,7 +7,7 @@ use std::process::Command;
 
 const TASK: &str = "ws-request-task";
 #[test]
-fn a_refused_window_refunds_and_retries_with_backoff() {
+fn a_refused_window_refunds_and_rests_every_task() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
@@ -39,17 +39,20 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
         )
         .ok()
     });
-    assert!(
-        [TASK, "ws-second-task"]
-            .iter()
-            .all(|task| first.contains(task)),
-        "a refused task does not hold back the next one: {first}"
+    let tried = [TASK, "ws-second-task"]
+        .into_iter()
+        .filter(|task| first.contains(task))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tried.len(),
+        1,
+        "a refused window is not asked for the next task: {first}"
     );
     let refused = until("a refused start refunds with a wait", || {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
         db.query_row(
-            "SELECT a.last, w.cause FROM attempts a JOIN start_waits w ON w.task=a.task WHERE a.task=?1 AND a.count=0",
-            [TASK],
+            "SELECT a.last, w.cause FROM attempts a, start_waits w WHERE a.task=?1 AND a.count=0 AND w.trigger='machine'",
+            [tried[0]],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )
         .ok()
@@ -75,11 +78,17 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
     );
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     let last: String = db
-        .query_row("SELECT last FROM attempts WHERE task=?1", [TASK], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT group_concat(task||':'||last) FROM attempts",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    assert_eq!(last, refused.0, "the task waits before it is tried again");
+    assert_eq!(
+        last,
+        format!("{}:{}", tried[0], refused.0),
+        "every task waits before the next request"
+    );
     let confirmed: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM seat_starts WHERE state='confirmed'",

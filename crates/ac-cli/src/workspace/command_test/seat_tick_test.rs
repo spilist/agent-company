@@ -411,7 +411,14 @@ fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
     };
     check(&a, "Restart limit A", "restart limit reached · ");
     check(&b, "Restart limit B", "restart limit reached · ");
+    db.execute(
+        "INSERT INTO start_waits VALUES('every task','','machine',4102444800,'')",
+        [],
+    )
+    .unwrap();
+    check(&a, "Restart limit A", "restart limit reached · ");
     let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("DELETE FROM start_waits;").unwrap();
     tx.execute_batch("DELETE FROM attempts;").unwrap();
     for (id, deadline) in [(&a, 4102444800_i64), (&b, 4102444860)] {
         tx.execute(

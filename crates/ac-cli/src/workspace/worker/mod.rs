@@ -140,7 +140,7 @@ fn start(
         .map_or((requested, None), |(a, m)| (a, Some(m)));
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (
-            Some(rotation::select(&store, &base).map_err(StartFailure::no_cli)?),
+            Some(rotation::select(&store, &base).map_err(StartFailure::every_task)?),
             None,
         )
     } else {

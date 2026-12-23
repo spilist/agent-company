@@ -128,7 +128,7 @@ impl Controller<'_> {
         let held = resume::held_all(self.root)?;
         let mut offers = Vec::new();
         let pulled = policy(self.root)?;
-        let (mut backoff, mut exhausted, mut manual) = (false, false, false);
+        let (mut exhausted, mut manual) = (false, false);
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
                 continue;
@@ -145,10 +145,6 @@ impl Controller<'_> {
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
             let basis = crate::workspace::worker::seat_policy::attempt_basis(entry);
-            if resume::waiting(&starts, [&task, basis, TRIGGER])?.is_some() {
-                backoff = true;
-                continue;
-            }
             let Some((last, _)) = resume::next_attempt(&starts, &task, basis, TRIGGER)? else {
                 exhausted = true;
                 continue;
@@ -223,7 +219,6 @@ impl Controller<'_> {
                 self.settings.enabled,
                 landing,
                 free > 0,
-                backoff,
                 !holdings.is_empty(),
                 exhausted,
                 manual,

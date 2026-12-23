@@ -149,14 +149,17 @@ fn blocker(
 ) -> Result<Option<String>> {
     let basis = super::seat_policy::attempt_basis_task(task);
     let trigger = super::seat::TRIGGER;
+    if db.table_exists(None, "attempts")?
+        && resume::next_attempt(db, &task.id, basis, trigger)?.is_none()
+    {
+        return Ok(Some(format!("restart limit reached · {}", task.id)));
+    }
     for start in [resume::EVERY_TASK, [&task.id, basis, trigger]] {
         if let Some((_, reason)) = resume::waiting(db, start)? {
             return Ok(Some(reason));
         }
     }
-    let limited = db.table_exists(None, "attempts")?
-        && resume::next_attempt(db, &task.id, basis, trigger)?.is_none();
-    Ok(limited.then(|| format!("restart limit reached · {}", task.id)))
+    Ok(None)
 }
 
 /// Why each ready task is not offered, read once for a board from the slot record as last

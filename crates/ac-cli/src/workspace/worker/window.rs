@@ -204,7 +204,7 @@ You may use subagents for independent parts and for read-only review that does n
     let release = |error: String| {
         release_slot()?;
         forget();
-        Err(StartFailure::pre(format!(
+        Err(StartFailure::every_task(format!(
             "No window was created; the slot is released: {error}"
         )))
     };

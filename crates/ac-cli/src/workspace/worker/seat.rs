@@ -445,7 +445,7 @@ fn tick(
                     resume::failed_before_window(store, [task_id, &basis, TRIGGER], &name, &error)?;
                 }
                 problems.push(format!("{task_id}: {error}"));
-                if error.no_cli {
+                if error.every_task {
                     break;
                 }
             }

@@ -179,7 +179,7 @@ pub(crate) fn failed_before_window(
     if tx.execute("UPDATE attempts SET count=count-1 WHERE task=?1 AND report=?2 AND trigger=?3 AND last=?4 AND count>0", params![start[0],start[1],start[2],suffix])? != 1 {
         return Err("Restart reservation changed before failure was recorded".into());
     }
-    let [task, report, trigger] = if error.no_cli { EVERY_TASK } else { start };
+    let [task, report, trigger] = if error.every_task { EVERY_TASK } else { start };
     let line = error.message.lines().next().unwrap_or_default();
     let cause: String = line.chars().take(200).collect();
     tx.execute("INSERT OR REPLACE INTO start_waits(task,report,trigger,deadline,cause) VALUES(?1,?2,?3,unixepoch('now')+?4,?5)", params![task,report,trigger,RETRY_SECONDS,cause])?;
@@ -460,12 +460,13 @@ mod tests {
         );
         let others = [
             [task, "report", "message"],
+            [task, "new-report", "new-message"],
             ["other", "", "seat"],
             EVERY_TASK,
         ];
         assert_eq!(
             others.map(wait),
-            [None, None, None],
+            [None, None, None, None],
             "only that start waits"
         );
 
@@ -473,7 +474,7 @@ mod tests {
         let name = reserve(dir.path(), "other", "", "seat", 1, &sessions)
             .unwrap()
             .unwrap();
-        let shared = StartFailure::no_cli("No CLI".into());
+        let shared = StartFailure::every_task("No CLI");
         failed_before_window(dir.path(), start, &name, &shared).unwrap();
         assert_eq!((wait(start), wait(EVERY_TASK).is_some()), (None, true));
         assert_eq!(until_text(0), "1970-01-01 00:00:00");

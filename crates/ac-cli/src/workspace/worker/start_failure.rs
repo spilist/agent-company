@@ -1,21 +1,22 @@
 #[derive(Debug)]
 pub(crate) struct StartFailure {
     pub message: String,
-    pub no_cli: bool,
+    /// The cause is this machine's, so no other task can start either.
+    pub every_task: bool,
 }
 
 impl StartFailure {
     pub(super) fn pre(message: String) -> Self {
         Self {
             message,
-            no_cli: false,
+            every_task: false,
         }
     }
 
-    pub(super) fn no_cli(error: Box<dyn std::error::Error>) -> Self {
+    pub(super) fn every_task<E: std::fmt::Display>(error: E) -> Self {
         Self {
             message: error.to_string(),
-            no_cli: true,
+            every_task: true,
         }
     }
 
