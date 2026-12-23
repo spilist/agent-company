@@ -233,7 +233,7 @@ pub(super) fn init_problems_with(
     }
     if let Err(error) = agents_readable() {
         problems.push(format!(
-            "UNREADABLE worker-agents.json for rotation: {error}. Fix the optional allowlist or remove its override to use automatic discovery, see Install.md."
+            "UNREADABLE worker-agents.json for rotation: {error}. Fix the optional allowlist or remove its override to use automatic discovery, see Worker Contract.md."
         ));
     }
     problems

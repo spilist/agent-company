@@ -74,7 +74,7 @@ Install and sign in to the CLIs the machine should use, put them on the workspac
 On a new machine ac needs no per-CLI configuration.
 Use the company settings seat switch to turn on pickup and its **Skip CLIs** field to exclude names.
 The skip list applies to every unnamed selection.
-Codex and Claude may still require [slot trust](../../../../../docs/Install.md).
+Codex and Claude may still require [slot trust](../../../../../docs/Install.md#folder-trust).
 Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling pickup.
 Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), its `delivery` path (`true`, `false` or null when the daemon does not report one; OpenCode is true only when its automatic database login uses the standalone prompt channel), and any automatic model override or error.
 A recognized row also prints `account`, the ID an allowlist entry on this host names, and `route` when a [CLI profile](#cli-profile) is set.

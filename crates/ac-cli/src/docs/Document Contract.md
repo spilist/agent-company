@@ -57,6 +57,25 @@ The generated function's formatting annotation preserves exact regeneration.
 The checker validates metadata shape and declared relations, not calendar correctness, source truth, alternative quality, or runtime adoption authority.
 Source-link existence and document structure are checked by awiki under the [documentation rules](../../../../docs/Documentation.md).
 
+## Implementation language
+
+`ac docs sources` enforces the [language decision](../../../../docs/Decisions.md#implementation-language) by counting violations in each path.
+A count may not exceed the lower of its counts at `HEAD` and at the base, so a removed violation cannot return.
+The base is the pull request base or push predecessor in CI, and locally the merge base with `origin/main`, or the first parent on main.
+Missing history fails the check.
+
+The [scanner](sources.rs) reads tracked and nonignored untracked files, vendored Overlord included.
+It counts whole scripts, Make files and SQL files, workflow steps, package scripts, hook and unit commands, literal interpreter calls and scripts embedded in Rust.
+
+These are not violations:
+
+- Formal specifications and their checked outputs.
+- Svelte components with the TypeScript, route and build entry points they need, and `web/render.ts` while it starts no process.
+- The root `install.sh`.
+- Workflow steps that call `cargo xtask` directly. Only the [CI planning commands](../../../../tools/xtask/meta_command.rs#MetaCommand) may use `cargo xtask-meta`.
+
+A computed command, a dynamic import and hooks outside the checkout are left to review.
+
 ## Public repository
 
 [Worker publication](../../../../docs/Landing.md#worker-publication), the pre-push hook and the built-in GitHub provider for this repository use the [same check](public/mod.rs) on full commit IDs.
