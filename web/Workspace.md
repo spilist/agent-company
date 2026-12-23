@@ -529,10 +529,10 @@ It then removes every release except the new one and the one it replaced, and ev
 A page that was already open reads the previous snapshot shape and must be reloaded after an upgrade that changes it, as the revision that replaced `task_labels` with each goal's `work` did.
 To roll back a published upgrade, stop the units and keep the live store, which holds everything people wrote since.
 Point `runtime/current` at the release named in the backup's `previous-release`.
-Restore the backup's `workspace.env` to the original settings path so both asset settings match the release.
+In the current settings file set only `ASSETS` and `AC_ASSETS` back to their values in the backup's `workspace.env`. Keep every other line, so that a paused queue stays paused and a changed `AC_LANDING_KEY` stays changed.
 If present, atomically restore `path-ac` at the path recorded in `path-ac-location`, preserving its executable mode.
 Restart the previously active units and check the served revision.
-Only if the previous release refuses the live store, stop the units again, keep a complete copy of the live store and then restore the backup's store entries. Reconcile every later write, including people's messages and decisions, before admitting new work.
+Only if the previous release refuses the live store, stop the units again, keep a complete copy of the live store, move its `journal.sqlite3`, `journal.sqlite3-wal` and `journal.sqlite3-shm` aside without deleting them, and then restore the backup's store entries. Reconcile every later write, including people's messages and decisions, before admitting new work.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 

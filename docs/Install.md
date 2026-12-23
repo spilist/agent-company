@@ -352,8 +352,8 @@ Set these in the server's environment:
 The commander turns it on in **Settings → Seat loop**.
 Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
 
-To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/` and reload systemd.
-Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, remove the old single `agent-company-member.timer` when switching, and then reload systemd.
 Then enable one instance per work slot, for example with `AC_SLOT_COUNT=16`:
 
 ```sh

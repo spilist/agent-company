@@ -302,7 +302,7 @@ Leave an uncertain merge with main even if a later review blocks it.
 - A failure of the candidate stays recorded until a good capture of the same merge clears it.
 - At most four comparisons run at once. The hold names the unfinished directories.
 - An interrupted run can leave its builds in `.git/ac-screen-work`. Confirm that no Cargo, npm or browser process still runs under that directory before you remove it. Do not remove published evidence from `.git/ac-screens`.
-- An interrupted run also leaves an unfinished directory in `.git/ac-screens`: any name but a bare merge ID, or no `screens.json`. Once no such process belongs to it, move it out of that folder.
+- An interrupted run also leaves an unfinished directory in `.git/ac-screens`: any name but a bare merge ID, or no `screens.json`. Every comparison works under `.git/ac-screen-work`, so move the directory out only once no Cargo, npm or browser process runs there and no `ac worker screens` is running.
 - Pause the queue before running `ac worker screens` by hand on the exact trusted merge.
 
 ### A publication is uncertain
@@ -592,7 +592,8 @@ The **Workspace upgrade** condition follows `runtime/upgrade-pending` until an u
 1. Preserve the hold.
 2. If the controller itself is down, inspect `$STORE/runtime/upgrade-pending` locally.
    - Absent: no upgrade failed, so do not roll back. Read `journalctl --user -u agent-company-workspace.service -n 100 --no-pager`, fix the cause and run `systemctl --user restart agent-company-workspace.service`.
-   - Present: restore service with the rollback below, or with the install block when a merge is held and `runtime/upgrade-units` names the service.
+   - Present: an upgrade failed or is still running. Run `flock -n "$STORE/runtime/upgrade.lock" true || echo "upgrade running"`; without `flock`, look for a running `install.sh` or `ac workspace upgrade` process. While one runs, wait and touch nothing.
+   - Present and none runs: restore service with the rollback below, or with the install block when a merge is held and `runtime/upgrade-units` names the service.
 3. Resolve missing units or dependencies. The installer refuses to switch unless `agent-company-workspace.service` is active or in its saved list `runtime/upgrade-units`.
 4. Repeat the block for the held merge. Leave the primary checkout on that merge.
 
