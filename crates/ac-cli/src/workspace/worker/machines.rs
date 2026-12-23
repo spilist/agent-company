@@ -56,7 +56,7 @@ impl Survey {
         WORKERS
             .iter()
             .filter(|w| match self.agents.get(w.name) {
-                Some(reading) => !reading.routable(w.name, self.checked_at),
+                Some(reading) => !reading.routable(w.name),
                 None => !rules::route_ready(routed(w.name), false),
             })
             .map(|w| w.name.to_owned())
@@ -101,8 +101,6 @@ struct Reading {
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     free: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,11 +166,6 @@ fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>
             .map(|b| b.account());
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
-        let free_exhausted = spec.name == "opencode"
-            && binding
-                .as_ref()
-                .ok()
-                .is_some_and(|b| b.free_exhausted_today(checked_at));
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
             if rotation::enabled_entry_names(entries, spec.name, account));
         let configured = config
@@ -219,7 +212,6 @@ fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>
                 quota,
                 missing_cli_at,
                 free,
-                free_exhausted,
                 route,
                 credits,
             },

@@ -77,7 +77,8 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     // Changing only the tailnet input makes every derived value stale; --check
     // must name each one with where it is written and the exact fix.
     let changed = written.replace("TAILNET=tailaaa.ts.net", "TAILNET=tailbbb.ts.net");
-    std::fs::write(&file, &changed).unwrap();
+    let seat = "\nAC_SEAT_KEY=seat1\nAC_SEAT_TARGET=%1\n";
+    std::fs::write(&file, changed + seat).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(!ok, "drift fails the check: {stdout}");
     for key in ["AC_ORIGIN", "ENDPOINT", "PEER_ORIGIN"] {
@@ -95,6 +96,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     let (ok, stdout) = run(&["workspace", "init", &file]);
     assert!(ok, "init repairs the file: {stdout}");
     let repaired = std::fs::read_to_string(&file).unwrap();
+    assert!(repaired.contains(seat));
     assert!(repaired.contains("ENDPOINT=https://main.tailbbb.ts.net/agent-company"));
     assert!(repaired.contains("AC_ORIGIN=https://vinc.tailbbb.ts.net"));
 
@@ -104,6 +106,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     let installed = directory.path().join("workspace.env");
     let installed = installed.to_str().unwrap().to_owned();
     let original = "# keep me\nAC_STORE=/home/operator/.local/share/agent-company\nAC_BIND=127.0.0.1:4817\nAC_ORIGIN=https://host1.tail1234.ts.net\nAC_COMMANDER_LOGIN=operator@example.com\nAC_OVERLORD=http://127.0.0.1:7378\nAC_OVERLORD_PAGE=https://host1.tail1234.ts.net:7377\nAC_REPOSITORY=/home/operator/codes/agent-company\nAC_SEAT_KEY=seat1\nAC_ASSETS=/custom/assets\n";
+    let original = &original.replace("AC_SEAT_KEY=seat1\n", seat)[..];
     std::fs::write(&installed, original).unwrap();
     std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o600)).unwrap();
     let (ok, stdout) = run(&[
@@ -126,7 +129,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     assert!(ok, "init keeps unknown lines: {stdout}");
     let kept = std::fs::read_to_string(&installed).unwrap();
     assert!(kept.contains("AC_REPOSITORY=/home/operator/codes/agent-company"));
-    assert!(kept.contains("AC_SEAT_KEY=seat1"));
+    assert!(kept.contains(seat));
     assert!(kept.contains("AC_ASSETS=/custom/assets"));
     assert!(kept.contains("\nASSETS=/custom/assets\n"));
     assert!(kept.starts_with("# keep me\n"));
@@ -207,74 +210,4 @@ fn init_check_ignores_a_machine_without_the_seat_loop() {
     ] {
         assert!(stdout.contains(key), "check names {key}: {stdout}");
     }
-}
-
-#[test]
-fn init_preserves_handwritten_values_across_rewrites() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("workspace.env");
-    let file = file.to_str().unwrap().to_owned();
-    let (ok, _) = run(&[
-        "workspace",
-        "init",
-        &file,
-        "--machine",
-        "vinc",
-        "--tailnet",
-        "tailaaa.ts.net",
-        "--login",
-        "a@x",
-        "--main",
-        "main",
-        "--store",
-        directory.path().join("store").to_str().unwrap(),
-        "--assets",
-        directory.path().join("assets").to_str().unwrap(),
-        "--bind",
-        "127.0.0.1:4817",
-        "--overlord",
-        "http://127.0.0.1:9",
-        "--cli",
-        "codex",
-        "--account",
-        "codex2",
-    ]);
-    assert!(ok);
-    std::fs::write(
-        &file,
-        format!(
-            "{}\nAC_SEAT_KEY=/tmp/seat.key\nAC_SEAT_TARGET=%1\n",
-            std::fs::read_to_string(&file).unwrap()
-        ),
-    )
-    .unwrap();
-    let (ok, _) = run(&[
-        "workspace",
-        "init",
-        &file,
-        "--machine",
-        "vinc",
-        "--tailnet",
-        "tailccc.ts.net",
-        "--login",
-        "a@x",
-        "--main",
-        "main",
-        "--store",
-        directory.path().join("store").to_str().unwrap(),
-        "--assets",
-        directory.path().join("assets").to_str().unwrap(),
-        "--bind",
-        "127.0.0.1:4817",
-        "--overlord",
-        "http://127.0.0.1:9",
-        "--cli",
-        "codex",
-        "--account",
-        "codex2",
-    ]);
-    assert!(ok);
-    let written = std::fs::read_to_string(&file).unwrap();
-    assert!(written.contains("AC_SEAT_KEY=/tmp/seat.key"), "{written}");
-    assert!(written.contains("AC_SEAT_TARGET=%1"), "{written}");
 }

@@ -137,6 +137,17 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     // The other promise bound elsewhere stays open and uncheckable.
     assert_eq!(other["status"], "open");
     assert_eq!(other["checkable"], false);
+    w.apply("rebind-other", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
+    assert_eq!(bound_promise(&w.show(), "promise-other")["status"], "open");
+    w.apply(
+        "next-write",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"One more note."}),
+    );
+    let view = w.show();
+    let other = bound_promise(&view, "promise-other");
+    assert_eq!(other["status"], "fulfilled");
+    assert_eq!(other["evidence"], "intent");
     // An already closed promise cannot be resolved again.
     w.reject("resolve-after-close", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
 }
