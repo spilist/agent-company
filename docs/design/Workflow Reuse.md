@@ -38,7 +38,7 @@ No test cases were removed; the reduction is duplicated transport and freshness 
 The installed workspace records one report and one accepted technical assessment for `ws-principles-reuse-work`; actual HTTPS readback showed both at desktop/mobile widths and preserved every pre-existing task object.
 The implementer and technical consumer were both `main-codex`, explicitly disclosed; the installed runtime remained `a4b1eb8`.
 Current-main self-development cannot establish interrupted-session readiness, successor takeover, lower aggregate coordination cost, human acceptance or a productivity multiplier.
-The [operating coverage map](<../Operating Coverage.md>) continues to own those unmigrated responsibilities.
+The [operating coverage map](<../Operating Coverage.md>) lists the responsibilities that are still missing.
 
 ## Review and correction
 

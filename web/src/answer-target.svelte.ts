@@ -25,7 +25,7 @@ export class AnswerTarget {
   private readonly source: () => Source;
   constructor(source: () => Source, asked?: string) {
     this.source = source;
-    this.id = [asked, chosen(source().thread)].find(id => id && (this.asked.some(q => q.id === id && q.state === 'yours') || this.reported(id) || this.left(id))) ?? '';
+    this.id = [this.asked.some(q => q.id === asked) ? asked : '', chosen(source().thread)].find(id => id && (this.asked.some(q => q.id === id && q.state === 'yours') || this.reported(id) || this.left(id))) ?? '';
     if (this.id || chosen(source().thread) === null) this.remember();
     this.settle();
   }
