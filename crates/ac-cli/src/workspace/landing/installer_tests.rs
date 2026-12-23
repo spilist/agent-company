@@ -194,34 +194,20 @@ fn a_failure_without_an_invocation_is_held_without_a_rerun() {
 }
 
 #[test]
-fn private_install_slot_detaches_only_the_worker_links() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join(".tools");
-    let main = temp.path().join("main");
-    fs::create_dir_all(root.join("lib")).unwrap();
-    fs::create_dir(&main).unwrap();
-    fs::write(main.join("bin"), "kept").unwrap();
-    symlink(main.join("bin"), root.join("bin")).unwrap();
-    private_tools(temp.path()).unwrap();
-    assert!(!root.join("bin").is_symlink());
-    assert!(root.join("lib").is_dir());
-    assert_eq!(fs::read_to_string(main.join("bin")).unwrap(), "kept");
-}
-
-#[test]
 fn timed_out_unit_command_keeps_the_reservation_and_returns() {
     let temp = tempfile::tempdir().unwrap();
     let runner = temp.path().join("slow-systemd");
     fixture(&runner);
     let start = std::time::Instant::now();
     assert!(
-        launch(
+        launch_reviewed(
             temp.path(),
             "slow",
             temp.path(),
             &"1".repeat(40),
             Path::new("/fake/ac"),
-            &runner
+            &runner,
+            None
         )
         .is_err()
     );
@@ -284,13 +270,14 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
     let fake = temp.path().join("systemd-run");
     let args = temp.path().join("args");
     fixture(&fake);
-    let unit = launch(
+    let unit = launch_reviewed(
         temp.path(),
         "report",
         &repo,
         &rev,
         Path::new("/fake/ac"),
         &fake,
+        None,
     )
     .unwrap();
     let recorded = fs::read_to_string(args).unwrap();
@@ -299,13 +286,14 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
     );
     assert!(!unit.starts_with("agent-company-"));
     assert!(
-        launch(
+        launch_reviewed(
             temp.path(),
             "report",
             &repo,
             &rev,
             Path::new("/fake/ac"),
-            &fake
+            &fake,
+            None
         )
         .is_err()
     );

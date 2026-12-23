@@ -3,8 +3,6 @@ crates/ac-cli/src/docs/command_test.rs	email	5e5f4bed0da08d515a439c3ae4d678ee00f
 crates/ac-cli/src/slots/command_test.rs	email	d56390832d9e1a82802a5dcce540ecd20fa4fd9b7954e0f3c1954513b1c62598	main
 crates/ac-cli/src/workspace/command_test/go_profiles.rs	machine	3c1ea40205c15b8b8388597e0c8e2770e7e95df80c14e8a59a8b9314f4e97bb6	main
 crates/ac-cli/src/workspace/command_test/go_profiles.rs	machine	969cf11b7bc537d5d7a47b33a858bbe0763e088e286633178df8c1f914dd2f26	main
-crates/ac-cli/src/workspace/command_test/landing.rs	email	07562d408f1d175ce2515ff51c93e3970593b7440380b2e7248ef33d565f8873	main
-crates/ac-cli/src/workspace/command_test/landing.rs	email	07562d408f1d175ce2515ff51c93e3970593b7440380b2e7248ef33d565f8873	main
 crates/ac-cli/src/workspace/command_test/promise_tests.rs	email	1ba17500045a675c94e3cc43fc62126f48772a432f0fa619f39279285a6c7824	main
 crates/ac-cli/src/workspace/command_test/serve.rs	email	c0188d07fc01d1da7240325f75b48d8038aa9271b15fc5ce17e755390d5bdfb3	main
 crates/ac-cli/src/workspace/command_test/settings.rs	email	7549b4b46aacbf49b53b14f0a78f4d7145354e8185355da4185bd87ff9bf7281	main

@@ -308,6 +308,31 @@ fn archive_order_and_its_end_follow_the_instant_and_then_the_import() {
 }
 
 #[test]
+fn a_message_names_each_log_that_holds_it_once_however_often_it_was_imported() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("store");
+    let row = |id: &str, second| shape("typed", id, second, id);
+    let mut answer = row("answer", 2);
+    answer["type"] = json!("assistant");
+    answer["message"] = json!({"role": "assistant", "content": "answer"});
+    let rows = [row("both", 1), answer, row("one", 3)];
+    let [main, fork] = ["main", "fork"].map(|name| root.path().join(name));
+    import_rows(&store, &main, &rows[..2]);
+    import_rows(&store, &main, &rows);
+    import_rows(&store, &fork, &rows[..1]);
+    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
+    let held = found.archived_users.into_iter().map(|user| {
+        let mut logs = user.sources;
+        logs.sort();
+        (user.event, logs)
+    });
+    let log = |path: &Path| ("claude".to_owned(), path.to_str().unwrap().to_owned());
+    let both = vec![log(&fork), log(&main)];
+    let expected = [("both".into(), both), ("one".into(), vec![log(&main)])];
+    assert_eq!(held.collect::<Vec<_>>(), expected);
+}
+
+#[test]
 fn a_row_is_read_only_by_the_adapter_that_owns_it_and_that_its_snapshot_records() {
     let root = tempfile::tempdir().unwrap();
     let (store, log) = (root.path().join("store"), root.path().join("log"));

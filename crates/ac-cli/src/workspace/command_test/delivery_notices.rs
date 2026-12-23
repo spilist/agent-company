@@ -162,7 +162,7 @@ pub(crate) fn install(w: &mut Workspace, task: &str, report: &str, extra: Option
     assert!(init.unwrap().success());
     let repositories = json!({"ac":repo}).to_string();
     std::fs::write(root.join("repositories.json"), repositories).unwrap();
-    for file in ["serial-queue", "builtin-landing"].into_iter().chain(extra) {
+    for file in ["builtin-landing"].into_iter().chain(extra) {
         std::fs::write(root.join(file), "").unwrap();
     }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -290,9 +290,7 @@ fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main() {
 fn queue_pass_declared_outside_report_reaches_the_current_main() {
     let (mut w, stand, thread, sortie) = taken_by_b();
     w.stop();
-    for marker in ["serial-queue", "builtin-landing"] {
-        std::fs::write(w.directory.path().join(marker), "").unwrap();
-    }
+    std::fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
     w.start();
     let command = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Result","commit":"b".repeat(40),"evidence":[{"reference":"test","observation":"Pass"},{"reference":"ac:outside-queue","observation":"manual PR"}],"gate":{"status":"pass","observation":"verified"}});
     w.apply("report-old", "worker-b", command.clone());

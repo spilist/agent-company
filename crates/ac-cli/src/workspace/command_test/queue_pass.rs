@@ -9,13 +9,11 @@ struct Case {
 }
 fn queue(w: &mut Workspace, on: bool) {
     w.stop();
-    for file in ["builtin-landing", "serial-queue"] {
-        let path = w.directory.path().join(file);
-        if on {
-            fs::write(path, "").unwrap();
-        } else {
-            let _ = fs::remove_file(path);
-        }
+    let path = w.directory.path().join("builtin-landing");
+    if on {
+        fs::write(path, "").unwrap();
+    } else {
+        let _ = fs::remove_file(path);
     }
     w.start();
 }

@@ -1,12 +1,5 @@
-//! Landing provider cases exercised through the workspace server clock.
-use serde_json::{Value, json};
-use std::{
-    fs,
-    io::{self, Write},
-    path::Path,
-    thread::sleep,
-    time::Duration,
-};
+use serde_json::json;
+use std::{fs, io::Write, path::Path, thread::sleep, time::Duration};
 
 /// Only dispatch belongs to the launcher's deadline. The unit has its own lifetime.
 pub fn launch(dir: &Path, args: &[&str]) {
@@ -20,123 +13,23 @@ pub fn launch(dir: &Path, args: &[&str]) {
             .split_once('=')
             .unwrap();
         names.push(name);
+        assert!(name != "AC_SETTINGS" || value.ends_with("/builtin-landing"));
         job.env(name, value);
     }
     names.sort_unstable();
     assert_eq!(names, ["AC_SETTINGS", "AC_STORE", "PATH"]);
-    let store = dir.join("store");
-    let launches = dir.join("launches");
-    let gate = store.join("serial");
-    let previous =
-        (gate.is_file() && launches.exists()).then(|| fs::read_to_string(&launches).unwrap());
-    // Record attempts before rejecting an overlap. The caller may recover and retry.
-    writeln!(super::append(&launches), "{}", args.last().unwrap()).unwrap();
-    if let Some(previous) = previous {
-        let receipt: Value =
-            serde_json::from_slice(&fs::read(store.join("landing-github-installed.json")).unwrap())
-                .unwrap();
-        assert_eq!(receipt["report"], fs::read_to_string(gate).unwrap());
-        assert_eq!(receipt["commit"], previous.trim());
-        assert!(!store.join("runtime/upgrade-pending").exists());
-    }
+    writeln!(
+        super::append(&dir.join("launches")),
+        "{}",
+        args.last().unwrap()
+    )
+    .unwrap();
     #[expect(clippy::zombie_processes, reason = "emulate detached systemd launch")]
     job.args(&args[7..])
         .process_group(0)
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
-}
-
-pub fn run(kind: &str, dir: &Path) {
-    let r: Value = serde_json::from_reader(io::stdin()).unwrap();
-    let op = r["operation"].as_str().unwrap();
-    let task = r["work"]["task"].as_str().unwrap();
-    let base = "2".repeat(40);
-    let (head, merged): (String, String) = if kind == "case-managed" {
-        serde_json::from_slice(&fs::read(dir.join("revisions")).unwrap()).unwrap()
-    } else {
-        ("1".repeat(40), "3".repeat(40))
-    };
-    let opened = json!({
-        "mode":"sha", "review":"pass", "main_ci":"success", "exists":true, "conflict":false, "head":head, "base":base,
-        "tested_head":head, "tested_base":base, "tested_merge":merged, "ci":"success"
-    });
-    let path = dir.join(match kind {
-        "case-parallel" => {
-            assert!(matches!(task, "ws-request-task" | "ws-next-task"));
-            task
-        }
-        _ => "landing-state",
-    });
-    let mut state = if path.exists() {
-        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap()
-    } else {
-        json!({"mode":"sha","exists":false,"conflict":false})
-    };
-    match kind {
-        "case-stale" => {
-            if op == "observe" {
-                let running = fs::File::create(dir.join("observer")).unwrap();
-                running.lock().unwrap();
-                fs::write(dir.join("observing"), "").unwrap();
-                while !dir.join("release").exists() && dir.exists() {
-                    sleep(Duration::from_millis(50));
-                }
-            } else {
-                fs::write(dir.join("effect"), "").unwrap();
-            }
-        }
-        "case-cancel" => {
-            fs::write(dir.join("seen"), task).unwrap();
-            state = opened.clone();
-            state["ci"] = json!("pending");
-        }
-        "case-managed" | "case-parallel" | "case-unit" => {}
-        _ => panic!("unknown landing case {kind}"),
-    }
-    match op {
-        "observe" => {
-            println!("{state}");
-            return;
-        }
-        "open" => state = opened,
-        "rerun" if kind == "case-unit" => write!(super::append(&dir.join("reruns")), "1").unwrap(),
-        "merge" => {
-            if kind == "case-unit" && dir.join("move-base").exists() {
-                state["base"] = json!("4".repeat(40));
-                fs::write(&path, state.to_string()).unwrap();
-            }
-            assert_eq!(r["expected_head"], state["head"]);
-            assert_eq!(r["expected_base"], state["base"]);
-            assert_eq!(r["tested_merge"], state["tested_merge"]);
-            assert_eq!(state["ci"], "success");
-            state["merged_commit"] = state["tested_merge"].clone();
-        }
-        "prepare_install" => {
-            assert_eq!(kind, "case-managed");
-            assert_eq!(r["merged_commit"], state["merged_commit"]);
-            state["checkout"] = json!(dir.join("checkout"));
-        }
-        "install" | "confirm_install" => {
-            assert_eq!(op == "confirm_install", kind == "case-managed");
-            assert_eq!(r["merged_commit"], state["merged_commit"]);
-            if kind == "case-parallel" {
-                while !dir.join("install-gate").exists() {
-                    sleep(Duration::from_millis(50));
-                }
-            }
-            state["installed_commit"] = state["merged_commit"].clone();
-        }
-        _ => panic!("unexpected provider operation {op}"),
-    }
-    fs::write(path, state.to_string()).unwrap();
-    if kind == "case-unit" && op == "merge" && dir.join("lose-response").exists() {
-        std::process::exit(1);
-    }
-    if kind == "case-parallel" {
-        writeln!(super::append(&dir.join("parallel-log")), "{op} {task}").unwrap();
-    }
-    println!(r#"{{"ok":true}}"#);
 }
 
 pub fn arrival(args: &[&str]) {
