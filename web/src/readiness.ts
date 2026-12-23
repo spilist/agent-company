@@ -51,6 +51,7 @@ export function load(m: Machine): number | undefined {
 }
 
 export function overloaded(data: Listing, m: Machine): boolean {
+  if (m.local && data.seat?.enabled && data.seat.reason?.startsWith('overloaded')) return true;
   return !!data.home?.machines?.some(line => {
     const [host, ...parts] = line.split(' · ');
     return host === m.host && parts.includes('overloaded');

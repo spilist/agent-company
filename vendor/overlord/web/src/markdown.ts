@@ -30,14 +30,14 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(?:\s+(.*)|\s*)$/;
 const QUOTE = /^ {0,3}>\s?/;
 const TYPED_RULE = /^ {0,3}([-*])(?:\s*\1){2,}\s*$/;
-const TYPED_ITEM = /^(\s*)([-*](?!\s+[-+]?[\d.,]+\s*\S{0,3}\s*$)|(?:0|[1-9]\d?)\.(?!\s+\d{1,4}[.)](?:\s|$)))\s+(\S.*)$/;
+const TYPED_ITEM = /^(\s*)([-*](?!\s+[-+]?[$₩€£¥]?[\d.,]+\s*\S{0,3}\s*$)|(?:0|[1-9]\d?)\.(?!\s+\d{1,4}[.)](?:\s|$)))\s+(\S.*)$/;
 const TYPED_QUOTE = /^ {0,3}>(?:\s|$)/;
 const TYPED_SURE_QUOTE = /^ {0,3}>\s+(?![-+~=≈<>$₩€£]*\s*[.,]?\d)\S/;
 const TYPED_HEADING = /^ {0,3}(#{1,6})\s+(\S.*)$/;
 const itemOf = (line: string, typed: boolean): RegExpExecArray | null => (typed ? TYPED_ITEM : ITEM).exec(line);
 const isQuote = (line: string, typed: boolean): boolean => (typed ? TYPED_QUOTE : QUOTE).test(line);
 const startsQuote = (line: string, next: string, typed: boolean): boolean =>
-  isQuote(line, typed) && (!typed || TYPED_SURE_QUOTE.test(line) || TYPED_SURE_QUOTE.test(next));
+  isQuote(line, typed) && (!typed || TYPED_SURE_QUOTE.test(line) || (!line.replace(QUOTE, '').trim() && TYPED_SURE_QUOTE.test(next)));
 const isRule = (line: string, typed: boolean): boolean => (typed ? TYPED_RULE : RULE).test(line);
 const headingOf = (line: string, typed: boolean): RegExpExecArray | null =>
   (typed ? TYPED_HEADING : HEADING).exec(line);

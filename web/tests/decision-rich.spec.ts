@@ -268,7 +268,7 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 2]] as const
 test('a message keeps what a person typed and reads only clear marks', () => {
   const literal = ['#123 확인', 'spawn_slot_child 와 __init__.py, _private_', 'src/*.ts, lib/*.ts', 'crates/**/*.rs 와 web/**', '*.rs, *.ts', 'f(*args, **kwargs)', '2*3*4 = 24', '$HOME 과 $PATH', 'C:\\_work\\new',
     '2026. 12. 24. 회의', '2026. 계획', '1) 첫째', '+ cargo build', '제목\n=====', 'arr[0](x)', '[x](javascript:alert(1))', '![그림](shot.png)', '[[ -f a ]]', '>>> print(1)', '  들여쓴 줄\n    더 들여쓴 줄\n끝', '<script>alert(1)</script> <b>굵게</b>',
-    'C:\\src\\*.ts', 'C:\\*.ts 와 D:\\*.ts', '\\*별표\\*', '[](https://example.org)', '[x](https://example.org "제목")', '> 90%', '> -3.5', '- 5°C', '01. 서울', '1000 USD\n- 100 USD\n= 900 USD', "find . -name '*test*'", 'grep "*foo*"', '2**10 ' + '긴 글 '.repeat(30) + '끝', '****1234****'];
+    'C:\\src\\*.ts', 'C:\\*.ts 와 D:\\*.ts', '\\*별표\\*', '[](https://example.org)', '[x](https://example.org "제목")', '> 90%', '> -3.5', '- 5°C', '01. 서울', '1000 USD\n- 100 USD\n= 900 USD', '$1000\n- $100\n= $900', "find . -name '*test*'", 'grep "*foo*"', '2**10 ' + '긴 글 '.repeat(30) + '끝', '****1234****'];
   for (const text of literal) {
     expect(readMessage(text), text).toEqual([{ t: 'p', c: [{ t: 'text', v: text }] }]);
     expect(oneLine(text), text).toBe(text.trim().replace(/\s+/g, ' '));
@@ -283,6 +283,8 @@ test('a message keeps what a person typed and reads only clear marks', () => {
   expect(readMessage('3. 셋\n5. 다섯')).toMatchObject([{ t: 'list', items: [{ n: 3 }, { n: 5 }] }]);
   expect(readMessage('표:\n| a | b |\n|---|---|\n| 1 | 2 | 3 |').map(b => b.t)).toEqual(['p', 'table']);
   expect(readMessage('| a | b |\n|---|---|\n| 1 | 2 |\ngit log | head')).toMatchObject([{ t: 'table' }, { t: 'p', c: [{ t: 'text', v: 'git log | head' }] }]);
+  expect(readMessage('> 90%\n> 기준')).toMatchObject([{ t: 'p', c: [{ t: 'text', v: '> 90%' }] }, { t: 'quote' }]);
+  expect(readMessage('>\n> 인용').map(b => b.t)).toEqual(['quote']);
   expect(oneLine('## 순서\n[설명서](https://example.com) 와 `a_b`')).toBe('순서 설명서 와 a_b');
   const heavy = '**`['.repeat(16_000);
   expect(readMessage(heavy)).toEqual([{ t: 'p', c: [{ t: 'text', v: heavy }] }]);

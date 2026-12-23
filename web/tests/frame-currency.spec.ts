@@ -591,6 +591,11 @@ test('running work, load and unreachable machines are told apart', async ({ page
   await expect(row('gone')).toHaveText(/gone\s*Unavailable · last checked 4d ago/);
   await expect(row('gone').getByRole('img')).toHaveCount(0);
 
+  data.seat!.enabled = true;
+  data.seat!.reason = 'overloaded (at 2026-12-24 00:00:00 UTC)';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(row('machine')).toContainText('Overloaded, so nothing starts by itself');
+  data.seat!.reason = null;
   for (const m of data.seat!.machines!) m.agents[0]!.availability = 'Skipped';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('.verdict')).toHaveText('Nothing can start automatically: every CLI is skipped in Settings');
