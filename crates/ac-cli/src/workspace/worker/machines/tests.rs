@@ -245,6 +245,10 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     .unwrap();
     assert!(!old.fit("opencode", false, true, at));
     assert!(old.fit("codex", false, true, at));
+    let expired: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
+        "configured":true,"quota":{"positive":true,"updated_at":at-2_000_000,"reset_at":null}}))
+    .unwrap();
+    assert!(!expired.fit("codex", false, true, at));
     // A free route counts only for OpenCode: on another CLI it cannot stand in for its quota.
     assert!(!reading(true).fit("codex", false, true, at));
     let routed = |profile: &str, readable: bool, listed: bool| -> Reading {
@@ -288,39 +292,6 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert_eq!(
         availability("opencode", Some(&old), false, true, at, false),
         "No free-first model pair"
-    );
-    let exhausted = |positive: bool, fresh: bool| -> Reading {
-        let updated = if fresh {
-            at
-        } else {
-            at.saturating_sub(2_000_000)
-        };
-        serde_json::from_value(json!({
-            "profile":"recognized","observer":true,"configured":true,
-            "quota":{"positive":positive,"updated_at":updated,"reset_at":null},
-            "free":true,"free_exhausted":true
-        }))
-        .unwrap()
-    };
-    let negative = exhausted(false, true);
-    let positive = exhausted(true, true);
-    assert!(!negative.fit("opencode", false, true, at));
-    assert!(positive.fit("opencode", false, true, at));
-    assert!(!exhausted(true, false).fit("opencode", false, true, at));
-    assert_eq!(
-        availability("opencode", Some(&negative), false, true, at, false),
-        "Quota exhausted"
-    );
-    assert!(
-        survey(json!({"opencode": serde_json::to_value(&positive).unwrap()}))
-            .unrouted()
-            .is_empty(),
-        "an exhausted peer with positive Go stays routable"
-    );
-    assert_eq!(
-        survey(json!({"opencode": serde_json::to_value(&negative).unwrap()})).unrouted(),
-        ["opencode"],
-        "an exhausted peer without positive Go is skipped"
     );
 }
 

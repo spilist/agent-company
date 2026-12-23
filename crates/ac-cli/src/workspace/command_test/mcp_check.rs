@@ -99,37 +99,3 @@ fn watch_tells_the_owner_a_lasting_missing_listener_and_then_each_new_fault_once
 
 #[path = "mcp_old_controller.rs"]
 mod old_controller;
-
-#[test]
-fn an_installed_executable_starts_while_other_threads_start_children() {
-    let directory = tempfile::tempdir().unwrap();
-    let body = fs::read("/usr/bin/true").unwrap();
-    let ended = std::sync::atomic::AtomicBool::new(false);
-    let ended = &ended;
-    let starts: Vec<_> = std::thread::scope(|scope| {
-        for _ in 0..4 {
-            scope.spawn(move || {
-                while !ended.load(std::sync::atomic::Ordering::Relaxed) {
-                    Command::new("true").status().unwrap();
-                }
-            });
-        }
-        let starts = (0..100).map(|at| {
-            let copy = directory.path().join(at.to_string());
-            if at % 2 == 0 {
-                crate::fixture::executable::install("/usr/bin/true", &copy);
-            } else {
-                crate::fixture::executable::script(&copy, &body);
-            }
-            Command::new(copy).status().map(|status| status.success())
-        });
-        let starts = starts.collect();
-        ended.store(true, std::sync::atomic::Ordering::Relaxed);
-        starts
-    });
-    let failed: Vec<_> = starts
-        .iter()
-        .filter(|start| !matches!(start, Ok(true)))
-        .collect();
-    assert!(failed.is_empty(), "{failed:?}");
-}

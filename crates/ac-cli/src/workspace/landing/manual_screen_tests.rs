@@ -136,37 +136,6 @@ fn identical_release_reload_captures_land_once_and_bind_the_recovered_tree() {
 }
 
 #[test]
-fn unavailable_capture_is_bound_recorded_and_does_not_block_a_routine_change() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    files(dir, &["web/src/reading.ts"]);
-    let pair = screens::Pair {
-        base: BASE,
-        head: HEAD,
-        merge: TRIAL,
-        tree: TREE,
-    };
-    let evidence =
-        screens::unavailable_for(dir, &pair, "Screen browser failed. Missing Playwright").unwrap();
-    assert_eq!(evidence["outcome"], "capture unavailable");
-    assert_eq!(
-        evidence["reason"],
-        "Screen browser failed. Missing Playwright"
-    );
-    let blocked = run(dir, &workspace()).unwrap_err().to_string();
-    assert!(blocked.contains("decision clear=false"), "{blocked}");
-    assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
-    let mut view = workspace();
-    approve(&mut view);
-    let result = run(dir, &view).unwrap();
-    assert_eq!(result["merged"], MERGED);
-    assert_eq!(result["screens"], evidence);
-    let saved: Value = serde_json::from_slice(&fs::read(dir.join("hold")).unwrap()).unwrap();
-    assert_eq!(saved["screens"], evidence);
-}
-
-#[test]
 fn unavailable_capture_requires_its_reason_and_exact_integration() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -270,6 +239,19 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
             .to_string()
             .contains("does not match")
     );
+    fs::remove_dir_all(root.join("before")).unwrap();
+    let error = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(error.contains("photographs are missing"), "{error}");
+    fs::remove_dir_all(&root).unwrap();
+    let evidence = screens::unavailable_for(dir, &pair, "browser unavailable").unwrap();
+    let error = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(error.contains("decision clear=false"), "{error}");
+    assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
+    let mut view = workspace();
+    approve(&mut view);
+    assert_eq!(run(dir, &view).unwrap()["screens"], evidence);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("hold")).unwrap()).unwrap();
+    assert_eq!(saved["screens"], evidence);
 }
 
 #[test]
@@ -408,59 +390,49 @@ fn one_pixel_requires_the_difference_on_the_latest_approval() {
         run(dir, &view).unwrap()["screens"]["outcome"],
         "visible change"
     );
-}
-
-#[test]
-fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    files(dir, &["web/src/reading.ts"]);
-    let evidence = photos(dir, true);
-    let work = crate::workspace::landing::Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: TRIAL.into(),
-    };
+    for file in ["hold", "sent"] {
+        fs::remove_file(dir.join(file)).unwrap();
+    }
     let candidate = Integration {
         final_check: true,
         resumed: false,
-        work: &work,
+        work: &crate::workspace::landing::Work {
+            task: "task".into(),
+            report: "report".into(),
+            commit: TRIAL.into(),
+        },
         head: HEAD,
         base: BASE,
         tree: TREE,
     };
-    let hold = dir.join("hold");
     let submit_view = |view: &Value| {
         submit(
             &github(&dir.join("gh")),
-            &hold,
+            &dir.join("hold"),
             "task",
             7,
             false,
             Source::Queue(&candidate),
             || Ok(view.clone()),
         )
+        .unwrap()
     };
     let blocked = |view: &Value| {
-        let checked = submit_view(view).unwrap();
-        let error = checked["reason"].as_str().unwrap();
+        let held = submit_view(view);
+        let error = held["reason"].as_str().unwrap();
         assert!(error.contains("decision clear=false"), "{error}");
-        assert!(!hold.exists() && !dir.join("sent").exists());
+        assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
     };
     let mut view = workspace();
     view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
     blocked(&view);
     approve(&mut view);
-    // Use the same measured evidence for the missing attachment at the JSON boundary.
-    // changed_pixels_need_a_choice covers the no-choice cases for both submit paths.
-    let current = report(&view, "task").unwrap();
-    assert!(!decision_for(&view, "task", current, &evidence, false, HEAD).unwrap());
-    view["questions"][0]["images"] = json!([evidence["images"][0]["id"]]);
+    blocked(&view);
+    view["questions"][0]["images"] = json!([id]);
     view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
     blocked(&view);
     view["comments"][0]["body"] = json!(format!("Install {HEAD}"));
-    let result = submit_view(&view).unwrap();
+    let result = submit_view(&view);
     assert_eq!(result["merged"], MERGED);
     assert_eq!(result["screens"], evidence);
 }
@@ -471,8 +443,13 @@ fn stale_and_incomplete_evidence_never_clear_a_web_change() {
     let dir = tmp.path();
     fake(dir);
     files(dir, &["web/src/reading.ts"]);
-    let mut evidence = photos(dir, false);
+    let reserved = photos(dir, true);
+    screens::validate_reserved(dir, &reserved).unwrap();
     let root = dir.join("ac-screens").join(TRIAL);
+    fs::remove_file(root.join("before/level0-390x844-touch.png")).unwrap();
+    assert!(screens::validate_reserved(dir, &reserved).is_err());
+    fs::remove_dir_all(&root).unwrap();
+    let mut evidence = photos(dir, false);
     evidence["base"] = json!(MERGED);
     store(&root, "screens.json", evidence.clone());
     let error = run(dir, &workspace()).unwrap_err().to_string();

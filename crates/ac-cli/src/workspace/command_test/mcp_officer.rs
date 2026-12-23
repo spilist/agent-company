@@ -48,6 +48,7 @@ fn a_dedicated_chat_reads_only_its_own_words_in_the_officer_seat() {
     own["event"] = json!("own-item");
     assert!(!call(&server.url, &token, "record_statement", own).0);
     for (_, seen) in latest() {
+        assert_eq!(seen["origin"], "unverified_quote");
         assert!(
             seen["body"]
                 .as_str()

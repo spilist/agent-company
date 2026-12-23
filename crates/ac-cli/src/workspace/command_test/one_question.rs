@@ -135,6 +135,13 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     assert_eq!(show["goals"][0]["work"][0]["undecided"], false);
     assert_eq!(show["decisions"], json!([]));
     assert_eq!(offers(), json!([]));
+    let key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
+    let context = ureq::get(format!("{}/api/question-context?thread={task}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call();
+    let context: Value = context.unwrap().body_mut().read_json().unwrap();
+    assert_eq!(context["id"], "choose");
+    assert_eq!(context["state"], "withdrawn");
     w.apply("later", "worker-a", question(&w, &task, "commander"));
     assert_eq!(w.show()["questions"][0]["state"], "withdrawn");
     assert_eq!(w.show()["questions"][1]["supersedes"], Value::Null);
@@ -389,6 +396,12 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
         w.apply(id, "worker-a", q)["result"].clone()
     };
     let first = ask("replaced", "Keep the goals?");
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let context = ureq::get(format!("{}/api/question-context?thread={main}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call();
+    let context: Value = context.unwrap().body_mut().read_json().unwrap();
+    assert_eq!(context["state"], "yours", "{context}");
     ask("reviewed", "Keep the schedule?");
     say(&w, "approved", "commander", &main, "Installation");
     say(&w, "later", "commander", &main, "Any news?");
@@ -400,7 +413,8 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(
-        r#"UPDATE workspace_questions SET supersedes=NULL,document=json_set(json_remove(document,'$.recognition.reviewed'),'$.supersedes',NULL,'$.recognition.status_comment','later') WHERE id='reviewed';"#,
+        r#"UPDATE workspace_questions SET document=json_set(document,'$.mending',json('true'),'$.mend_reason','Wording is unclear.');
+        UPDATE workspace_questions SET supersedes=NULL,document=json_set(json_remove(document,'$.recognition.reviewed'),'$.supersedes',NULL,'$.recognition.status_comment','later') WHERE id='reviewed';"#,
     )
     .unwrap();
     drop(db);

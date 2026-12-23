@@ -180,7 +180,10 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
 
     let (home, files) = (slot(5), format!("{}/tree/.worker/.ac", slot(5)));
     stand.set(vec![shell(&home, json!({}))]);
-    let lost = begin(&w, "w5", "codex", "lost").output().unwrap();
+    let mut lost = begin(&w, "w5", "codex", "lost");
+    let own = ["MANAGED_INSTALL=1", "PROVIDER=builtin:github", "GITHUB_REPO=spilist/agent-company", "GITHUB_SLUG=ac"];
+    lost.envs(own.map(|v| format!("AC_LANDING_{v}")).iter().filter_map(|v| v.split_once('=')));
+    let lost = lost.output().unwrap();
     assert!(lost.status.success(), "a create asked again names its pane");
     let line = stand.post(200, 0);
     // An agent saved its workspace snapshot under this ordinary name while still running.

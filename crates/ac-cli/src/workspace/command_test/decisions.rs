@@ -11,6 +11,12 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     let (mission, task) = create_work(&w, &main);
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     assert_eq!(decisions(&w), json!([]));
+    let mut routed = work(&w, &main, &mission);
+    routed["session"] = json!("worker-b");
+    let routed = w.apply("routed", "worker-a", routed)["result"]["object"].clone();
+    let asked = question(&w, routed.as_str().unwrap(), "worker-b");
+    w.apply("asked", "worker-a", asked);
+    assert_eq!(inbox(&w, "worker-a")["goals"][0]["untouched"], false);
     w.apply("first", "worker-a", question(&w, &task, "commander"));
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
     let second = w.apply("second", "worker-a", question(&w, &main, "commander"))["result"].clone();
@@ -192,6 +198,14 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
     assert_eq!(list[1]["readings"], json!([]));
 }
 
+fn work_with_worker_grant(w: &Workspace) -> String {
+    let main = start(w);
+    let (_, task) = create_work(w, &main);
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("worker-b-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}));
+    task
+}
+
 #[test]
 fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently() {
     let w = Workspace::new();
@@ -238,14 +252,6 @@ fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently()
         answer(&task, "before-handoff", &basis),
     );
     assert_eq!(owed("worker-b"), before + 1);
-}
-
-fn work_with_worker_grant(w: &Workspace) -> String {
-    let main = start(w);
-    let (_, task) = create_work(w, &main);
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("worker-b-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}));
-    task
 }
 
 #[test]
