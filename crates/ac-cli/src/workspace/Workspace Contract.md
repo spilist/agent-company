@@ -258,6 +258,8 @@ Journal generation and sortie checks still fence competing or stale owners.
 Management authority permits revision, cancellation, context changes and routing within scope.
 Assessment requires both an assessment grant and the current task's judging seat.
 The [journal acceptance rule](<../journal/Journal Contract.md#consumer-assessment>) checks the consumer's evidence against the current numbered counterexamples.
+Accepting the latest report is refused when a linked message was corrected after it.
+That check covers only messages whose recorded work outcome is this task; a correction in an unrelated or unlinked source is not inferred.
 The receipt records the specific authority and authenticated actor; task requirements and assessments retain consumer provenance.
 A technical consumer may assess its own implementation when explicitly authorized, while independent critique remains a different context claim.
 
@@ -670,6 +672,8 @@ Only environment variable names and readiness flags belong in `settings`.
 The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
 At `ac vault set`, wait for the prompt before typing the next value.
 If the receipt of a named save is lost, run `ac vault list` for that scope before trying again.
+An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
+`import` and `rotate` also fail when only their receipt could not be written, and all three when a storage step after the replacement fails.
 On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
 To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
 The CLI streams one complete JSON document up to 128 MiB including formatting and rejects trailing data other than whitespace.

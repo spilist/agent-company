@@ -120,6 +120,9 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
   Use its authenticated state read for setup and assertions; keep the CLI or login flow only where that interface is the behavior under test.
 - Tests use temporary directories that are removed when they end.
   Use free ports and the checkout's binary.
+- A link that a test runs keeps the utility's basename, because the uutils of hosted Ubuntu 26.04 rejects a mismatched invoked name.
+  Use `/usr/bin/true` and `/usr/bin/false`, because macOS lacks them in `/bin`.
+- A fixture server with a nonblocking listener should not assume that accepted streams are blocking on macOS.
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 
 The [launcher](../tools/isolated.rs) gives each suite on Linux private processes, network, home and temporary files, and a read-only checkout.

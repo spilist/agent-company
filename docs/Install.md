@@ -343,6 +343,7 @@ Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and re
 The service reads it from `~/.config/agent-company/member.env`.
 The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
+Known limitation: each cron turn leaves a `turn-*.log` in `~/.local/state/agent-company/member`, and nothing removes it.
 
 ## When something stops
 

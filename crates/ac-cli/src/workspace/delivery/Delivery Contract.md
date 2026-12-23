@@ -93,6 +93,7 @@ The stamp only decides when to look. The claim selects again inside its own tran
 Whatever the stamp says, the selection is taken again after 60 seconds, and a patrol that reuses one rests only for the time left on it. A change the stamp cannot see, a held reply route or an unreadable installation base waits at most that long.
 Both use the same transactional claim and recheck the bound main on each pass.
 The interval starts after each pass finishes, so host reads, a busy receiver, an earlier unobserved attempt or a queue can still increase latency.
+Peers are read one after another with no limit on their number, so each silent peer adds up to two seconds to a pass; add a bound before the peer list grows large.
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.
 A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
