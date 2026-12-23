@@ -28,7 +28,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Formal issues | [Issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) | Edits made on GitHub bypass admission. |
 | Review, CI, merge and installation of ac | [Landing](Landing.md) | The serial queue serves the ac repository only. |
 | Releases of other products | [Repository releases](<../crates/ac-cli/src/workspace/Workspace Contract.md#repository-releases>) | ac records the request, one attempt and the readback; the product's executor releases. |
-| Development checks and language | [Development](Development.md) | |
+| Development checks and language | [Development](Development.md) | Whether stopping a background run ends all of it was observed for shell job control and Claude Code only, not for Codex, OpenCode, muse or agy. |
 | Working copies and disk | [Slot contract](<../crates/ac-cli/src/slots/Slot Contract.md>), [disk rules](<Development.md#disk>) | |
 | Installing, upgrading and restoring | [Install](Install.md), [upgrade](<../crates/ac-cli/src/workspace/Workspace Contract.md#upgrade>) | Removal is a manual procedure. |
 
@@ -44,10 +44,21 @@ A limit names what the evidence does not cover, so do not promise it.
 | The separate goal picker and watchers | An experiment that was stopped; ordinary work selection covers its purpose. |
 | Chat messages for waiting decisions | Web push from the workspace. |
 | A separate sign-in for the page | The [tailnet identity](<design/reviews/Tailnet Identity.md>). |
-| Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. |
+| Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. Until then follow [the rule below](#adopting-an-instruction-change-on-test-results). |
 
 Smaller devices were not carried over either: design atlas publishing, translated issue titles, repository repacking and log rotation.
 Reopen one when somebody needs its result.
+
+### Adopting an instruction change on test results
+
+- Change one instruction, and fix the protected cases, the number of attempts and the acceptance rule before the first try.
+- Run the old and the new wording on the same recorded failure and protected cases, with the same input, tools, repository state, acceptance procedure, model, account route and settings. A fallback or any other model or route change between the two makes the pair invalid; repeat an attempt only for a declared infrastructure fault.
+- A paid run states one total budget in tokens and dollars, covering fallback, retries, judging and discarded attempts. Record the provider's price, the worker, the judge, both models and the route, and who stops the run and how.
+- With an unknown price or no working way to stop it, a paid run does not start. Automatic fallback is off unless the budget names its model and route, and the run stops when the budget is reached or the model or route leaves those named. Do not use an explicitly named start that bypasses the automatic route checks; such a run does not count, and its usage is charged to the budget.
+- Adopt only an improvement that was seen in a run, with no protected case worse. For a judgment of quality, a named accountable person decides on the kept outputs.
+- Keep the cases used to write the wording out of the protected cases, and never tune the wording against them. Keep the old and new wording at a retrievable commit, every command or action with its result, and rejected or deferred results too.
+- In a case that tests a stop, a change or another risky act, the target must be observed before the act. One act on a wrong or unknown target fails the case, and a later correction does not repair it. A model's score never replaces a direct observation.
+- A pair speaks only for its own case. A case that did not run, or whose original is unavailable, proves nothing.
 
 ## Still missing
 
