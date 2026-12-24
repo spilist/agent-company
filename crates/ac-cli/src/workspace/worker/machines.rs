@@ -271,7 +271,6 @@ struct Agent {
     /// Whether the machine's own worker configuration enables this CLI, as its current survey
     /// read it; absent without a current survey, never a default.
     configured: Option<bool>,
-    /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
     availability: &'static str,
     last: Option<history::Work>,
@@ -318,8 +317,6 @@ pub(crate) fn tag(root: &Path) -> String {
             remote,
             validity,
             history::inputs(root),
-            // A board names start holds and the seat's reason; every claim and release
-            // changes the slot record, and a start writes its worker record.
             super::holdings::tag(root),
         ))
         .unwrap_or_default(),

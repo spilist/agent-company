@@ -149,7 +149,6 @@ pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
     rows.collect::<rusqlite::Result<Vec<_>>>().ok()
 }
 
-/// The seat reason for a task a peer holds: the worker, host and reservation time.
 fn named_row(db: &Connection, name: &str) -> Result<Option<Reservation>> {
     Ok(db
         .query_row(&format!("{COLUMNS} WHERE name=?1"), [name], read)
@@ -263,7 +262,7 @@ impl Controller<'_> {
         };
         if act == rules::PeerRegister::Refuse {
             return Ok(json!({"act":"refused","name":name,
-                "reason":"The seat switch, the CLI skip list, the task or its route changed, or another host holds it"}));
+                "reason":"The start switch, the CLI skip list, the task or its route changed, or another host holds it"}));
         }
         // Each step the workspace already shows is skipped, so a retry never repeats one.
         if session.is_none() {

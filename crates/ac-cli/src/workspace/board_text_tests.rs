@@ -33,8 +33,7 @@ fn fixture() -> Value {
         "sessions": [],
         "push_devices": 0,
         "push_decisions": 0,
-        "push_delivery": {"retrying":1,"uncertain":2,"rejected":3},
-        "panes": {"a": {}, "b": {}}
+        "push_delivery": {"retrying":1,"uncertain":2,"rejected":3}
     })
 }
 
@@ -61,10 +60,7 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     assert!(
         all.contains("active workers 1 threads 1 sessions, main 1 threads 1 sessions registered 0")
     );
-    assert!(all.contains("sessions unclosed 0 threads 0 sessions pane 0"));
-    assert!(all.contains("sessions unknown 0 threads"));
     assert!(!all.contains("unknown task"));
-    assert!(all.contains("panes 0 live (2 thread keys)"));
     assert!(lines.last().unwrap().starts_with("omitted:"));
     // Header prints the full show command once.
     assert!(lines[0].starts_with("situation board viewer"));
@@ -117,18 +113,10 @@ fn missing_optional_fields_print_as_unknown() {
     view["push_devices"] = Value::Null;
     view["push_decisions"] = Value::Null;
     view["push_delivery"] = Value::Null;
-    view["panes"] = Value::Null;
     view["sessions"] = Value::Null;
     let lines = board_lines(&view, "E", "K");
     let all = lines.join("\n");
     assert!(all.contains("push devices 기록 없음 decision-enabled 기록 없음 retrying 기록 없음"));
-    assert!(all.contains("sessions unclosed 기록 없음 (panes not observed)"));
-    assert!(
-        all.contains(
-            "sessions unknown 0 threads (terminal task, pane not observed, main excluded)"
-        )
-    );
-    assert!(all.contains("panes 기록 없음"));
     assert!(all.contains("registered 기록 없음"));
 }
 
@@ -139,17 +127,6 @@ fn null_main_session_fails_closed_not_zero() {
     view["threads"][2] = json!({"id":"t3","session":"s2","target":{"kind":"task","id":"task2"}});
     let all = board_lines(&view, "E", "K").join("\n");
     assert!(all.contains("active 3 threads 2 sessions (main unknown)"));
-    assert!(all.contains("sessions unclosed 기록 없음 (main unknown)"));
-    assert!(all.contains("sessions unknown 기록 없음 (main unknown)"));
-}
-
-#[test]
-fn empty_panes_object_is_a_claim_of_zero() {
-    let mut view = fixture();
-    view["panes"] = json!({});
-    let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("sessions unclosed 0 threads 0 sessions pane 0"));
-    assert!(all.contains("panes 0 live (0 thread keys)"));
 }
 
 #[test]
@@ -161,36 +138,7 @@ fn accepted_threads_are_not_active_sessions() {
     let all = board_lines(&view, "E", "K").join("\n");
     // Only t1 (main, waiting task1) stays active.
     assert!(all.contains("active workers 0 threads 0 sessions, main 1 threads 1 sessions"));
-    // No pane key for t2: terminal and bound but not shown, never "closed".
-    // t2 is worker s2, so it lands in unknown (one count line, no item lines).
-    assert!(all.contains("sessions unclosed 0 threads"));
-    assert!(all.contains("sessions unknown 1 threads"));
     assert!(!all.contains("unknown task2 session s2 t2"));
-}
-
-#[test]
-fn only_a_finished_worker_with_a_visible_pane_is_unclosed() {
-    let mut view = fixture();
-    view["journal"]["tasks"][0]["state"]["phase"] = json!("accepted");
-    view["journal"]["tasks"][1]["state"]["phase"] = json!("accepted");
-    view["journal"]["tasks"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":"task3","state":{"phase":"cancelled"}}));
-    view["threads"][2] = json!({"id":"t3","session":"s2","target":{"kind":"task","id":"task3"}});
-    view["threads"][1]["target"]["id"] = json!("task2");
-    view["panes"] = json!({
-        "t1": {"host": "h", "pane": "%87"},
-        "t2": {"host": "h", "pane": "%9"},
-        "t3": {"host": "h", "pane": "%9"},
-        "tx": {"host": "h", "pane": "%7"}
-    });
-    let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("sessions unclosed 2 threads 1 sessions pane 1"));
-    assert!(all.contains("unclosed task2 session s2 t2 %9"));
-    assert!(all.contains("unclosed task3 session s2 t3 %9"));
-    assert!(!all.contains("unclosed task1 session s1 t1"));
-    assert!(all.contains("sessions unknown 0 threads"));
 }
 
 #[test]

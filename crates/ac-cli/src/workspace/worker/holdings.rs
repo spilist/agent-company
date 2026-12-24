@@ -1,6 +1,3 @@
-//! Which start holds ready work: the local slots and open peer reservations every starter
-//! checks (`resume::already_held`), read once so the seat loop, the goal rows and the idle offer
-//! give the same holder, grounds and next action.
 use super::machines::host::{Reservation, open};
 use super::{Result, cron_recovery, resume, window};
 use crate::journal::{Journal, generated::Phase, prerequisites};
@@ -169,8 +166,6 @@ impl Holdings {
             .collect()
     }
 
-    /// The holder `resume::already_held` finds for an automatic start of `task`, with the
-    /// grounds the seat loop records and the board shows, and who can move it next.
     pub(crate) fn of(&self, task: &str) -> Option<StartHold> {
         let owner = resume::holder(&self.held, task, true)?;
         let since = |at: Option<i64>| {

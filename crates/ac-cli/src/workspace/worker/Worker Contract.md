@@ -75,7 +75,7 @@ The shortcut sends no draft, appends no submission and makes no automatic retry.
 
 Install and sign in to the CLIs the machine should use, put them on the workspace service's PATH and make sure Overlord can observe their sessions.
 On a new machine ac needs no per-CLI configuration.
-Use the company settings seat switch to turn automatic starts on or off and its **Skip CLIs** field to exclude names.
+Use the company settings **Automatic starts** switch to turn automatic starts on or off and each CLI switch there to exclude it.
 The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md#folder-trust).
 Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling automatic starts.
@@ -516,7 +516,7 @@ The API's `availability` names each of these states instead of one `Unavailable`
 **Limit reached** means a current quota check found no allowance left.
 A machine without a current check shows no CLI states, only when it was last checked.
 The roster alone cannot establish which CLIs are installed; the panel says **Unavailable** when Overlord cannot read that machine's sessions either, which does not show that it is off.
-The seat switch stays in Settings.
+The **Automatic starts** switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
 
 Recognition requires an executable and a verifiable profile in the survey environment.
@@ -608,7 +608,7 @@ ac types only into a pane it opened in that same call ([window.rs](window.rs)), 
 The reading types nothing, and main does not call Overlord's `keys` or `terminal-create` by hand.
 Nothing in Overlord enforces that last sentence: it rests on this instruction and on the switch below removing the reason to enter a peer.
 
-A skip entry is `CLI` for every machine or `CLI@HOST` for the machine with that Overlord roster name, in the commander's seat switch in Settings; main reads it and asks the commander to change it.
+A skip entry is `CLI` for every machine or `CLI@HOST` for the machine with that Overlord roster name, in the commander's **Automatic starts** switch in Settings; main reads it and asks the commander to change it.
 [Rotation.lean](../../journal/spec/Rotation.lean) `skipCovers` decides which machine an entry reaches, and every reader asks [seat_settings.rs](seat_settings.rs) for the CLIs skipped on one named machine, so no reader compares the stored text.
 A peer receives its own skips as plain CLI names, which a peer of any version applies.
 An older controller reads `CLI@HOST` as no CLI at all, so remove scoped entries or make them unscoped before downgrading the controller.
@@ -676,7 +676,7 @@ A separate loop on another store would have independent reservations.
 ### Peer starts
 
 An enrolled peer starts its own worker for ready work, with no session opened by hand.
-The controller keeps the journal, the main key and the seat switch; the peer keeps its slots, Overlord, CLIs and logins.
+The controller keeps the journal, the main key and the start switch; the peer keeps its slots, Overlord, CLIs and logins.
 The peer never holds a main or administration key or another machine's login: it receives one key per started worker, granted work on one task.
 
 Enroll a peer once:
@@ -699,7 +699,7 @@ An installation may instead run the tick from the controller, which opens the SS
 Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository, so the next main cannot find them here: the relay takes the main key from the workspace settings (`AC_LANDING_KEY`) instead of naming a credential file, and the relieve skill (`.agents/skills/relieve/SKILL.md`) has the incoming main list these files at handover.
 A relay that passes a former main's key shows as that machine's `peer_request` problem in the [reading](#every-machine-in-one-reading), and a peer executable too old for this controller as its `peer_refusal`.
 
-After enrollment the commander's seat switch, skip list and the landing backlog are the only controls.
+After enrollment the commander's **Automatic starts** switch, skip list and the landing backlog are the only controls.
 The switch for one peer is a skip entry `CLI@HOST`, which reaches that peer as the plain CLI name in its next reservation reply, so no file on the peer is edited; see [every machine in one reading](#every-machine-in-one-reading).
 The peer has no workspace server, so its timer does not compete with the controller's `every` clock and reads the central settings on each request.
 
@@ -749,7 +749,7 @@ A tick follows every worker the peer started, then reserves:
   So a host runs at most one working worker, plus retiring ones within the slots the peer reports free.
   Deploy the controller before updating peer timers. A legacy undirected reserve and discovery on an old controller both fail closed. Registration and finish keep their existing requests.
   The controller rebuilds the nominated row under the same locks, rejecting changes, exhausted attempts or intervening starts without substituting another task.
-  Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
+  Under the controller's reservation and launch locks, `reserve` applies the start switch, the landing backlog and the candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
 - When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
   Each step the workspace already shows is skipped, and a complete registration is replayed before any gate, even after the switch turned off; a partial one passes every gate again, including the conversation's generation recorded at reservation, so a conversation main moved meanwhile, even back to itself, is never taken back.
