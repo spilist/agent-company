@@ -38,7 +38,7 @@ ac journal apply "$STORE" mission.json
 ```
 
 A mission stores interpretation separately from the exact user event and up to two preceding and following preserved events from that same immutable snapshot.
-An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event; the journal reads it only through the archive's [one reader](<../conversations/Conversation Contract.md#stored-sources>), from a container or from an original file.
+An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event; the journal reads it only through the archive's [one reader](<../conversations/Conversation Contract.md#stored-sources>).
 Workspace sources instead identify a native user event and digest stored atomically in the same database; this does not fabricate a provider log.
 Adoption does not select or change the provider's conversation head; an intentionally adopted historical request remains identifiable as that version.
 
