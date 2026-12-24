@@ -148,12 +148,12 @@ pub(super) fn verify_docs(hosted: bool) -> Result {
 }
 
 pub(super) fn verify_local() -> Result {
-    phase("Isolation", || isolation(false))?;
     let slot = super::slot()?;
     if slot {
         prepare::own_tools()?;
         prepare::tools_share()?;
     }
+    phase("Isolation", || isolation(false))?;
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     if slot {
