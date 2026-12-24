@@ -165,13 +165,10 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .map(|b| b.account());
-        let automatic = super::launch::automatic(spec);
-        let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+        let free = spec.name == "opencode";
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
             if rotation::names_account(entries, spec.name, account));
-        let configured = config
-            .as_ref()
-            .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
+        let configured = config.as_ref().map(|entries| entries.is_none() || listed);
         let route = binding
             .as_ref()
             .ok()
@@ -198,7 +195,12 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
         let quota = local
             .filter(|_| profile == Profile::Recognized)
-            .and_then(|a| rotation::observed(a, checked_at));
+            .and_then(|a| {
+                [Some("other"), None]
+                    .into_iter()
+                    .filter_map(|model| rotation::model_quota(a, model, checked_at))
+                    .max_by_key(|quota| quota.positive)
+            });
         // A failed refresh can retain older windows and their timestamp.
         let missing_cli_at = local
             .filter(|a| a["error"] == missing)
@@ -339,7 +341,11 @@ pub(crate) fn project(
     std::iter::once((here, local))
         .chain(remote)
         .enumerate()
-        .map(|(i, (host, survey))| {
+        .map(|(i, (host, mut survey))| {
+            if let Some(read) = survey.as_mut().and_then(|s| s.agents.get_mut("opencode")) {
+                read.free &=
+                    super::launch::pair("opencode", status.seat.models_for("opencode")).is_ok();
+            }
             let local = i == 0;
             let checked_at = survey.as_ref().map(|s| s.checked_at);
             let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, time, None));

@@ -119,8 +119,10 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
 fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
     use super::rotation_generated::{Allowance, Switch};
     for turn in ac_agents::worker::TURNS {
-        let admitted = super::admission::admit(turn.name, Switch::On, Allowance::Left).unwrap();
-        let argv = argv(&admitted, Some("m"), "LINE").unwrap();
+        let admitted =
+            super::admission::admit(turn.name, Switch::On, &["m".into()], &[Allowance::Left])
+                .unwrap();
+        let argv = argv(&admitted, "LINE").unwrap();
         assert_eq!(argv[0], turn.name);
         match turn.prompt_flag {
             Some(flag) => assert_eq!(&argv[1..3], [flag, "LINE"]),
@@ -128,8 +130,10 @@ fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
         }
         assert!(argv.windows(2).any(|pair| pair == ["--model", "m"]));
     }
-    let unsupported = super::admission::admit("unsupported", Switch::On, Allowance::Left).unwrap();
-    assert!(super::argv(&unsupported, None, "LINE").is_none());
+    let unsupported =
+        super::admission::admit("unsupported", Switch::On, &["m".into()], &[Allowance::Left])
+            .unwrap();
+    assert!(super::argv(&unsupported, "LINE").is_none());
 }
 
 #[test]

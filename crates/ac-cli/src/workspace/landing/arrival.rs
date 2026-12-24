@@ -259,6 +259,7 @@ fn run_adapter(
         .arg(prompt)
         .arg(head)
         .arg(admitted.cli())
+        .arg(admitted.model().unwrap_or_default())
         .env_clear();
     for name in ["HOME", "PATH", "LANG"] {
         if let Some(v) = env::var_os(name) {
@@ -316,7 +317,7 @@ fn review(
             credits: credits.as_ref(),
             automatic: false,
         };
-        let admitted = match facts.admit(provider, None, false) {
+        let admitted = match facts.admit(provider, None) {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 attempts.push(json!({"provider":provider,"route":cmd,"result":"refused","reason":refusal.reason}));
@@ -336,9 +337,10 @@ Merged diff:
             .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
             .unwrap_or_default();
         let accepted = row["provider"] == provider && valid(&row, head, author);
-        attempts.push(json!({"provider":provider,"route":cmd,"elapsed_ms":start.elapsed().as_millis(),
+        attempts.push(json!({"provider":provider,"route":cmd,"model":admitted.model(),"elapsed_ms":start.elapsed().as_millis(),
             "result":if accepted {row["verdict"].as_str().unwrap()} else if result.is_err() {"unavailable"} else {"defer or invalid"}}));
         if accepted {
+            row["model"] = json!(admitted.model());
             row["attempts"] = json!(attempts);
             return Ok(row);
         }

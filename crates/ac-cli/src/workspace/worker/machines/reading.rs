@@ -17,7 +17,9 @@ impl Reading {
             rules::Allowance::Uncounted
         } else {
             let quota = if agent == "pi" {
-                self.credits.as_ref().and_then(|c| c.has_balance(time))
+                self.credits
+                    .as_ref()
+                    .and_then(|c| c.has_balance(None, time))
             } else {
                 self.quota
                     .as_ref()

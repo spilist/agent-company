@@ -13,12 +13,17 @@ use std::{
 #[derive(Debug, Clone)]
 pub(in crate::workspace) struct Admitted {
     cli: String,
+    model: Option<String>,
     _sealed: (),
 }
 
 impl Admitted {
     pub(in crate::workspace) fn cli(&self) -> &str {
         &self.cli
+    }
+
+    pub(in crate::workspace) fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 }
 
@@ -62,7 +67,6 @@ impl Facts<'_> {
         &self,
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
-        opencode_pair: bool,
     ) -> std::result::Result<Admitted, CliRefusal> {
         let (state, skip, switch_err) = switch_state(self.settings, self.automatic, self.base);
         let switch = if state == Switch::On && skip.iter().any(|name| name == cli) {
@@ -70,16 +74,17 @@ impl Facts<'_> {
         } else {
             state
         };
-        let (allowance, _) = decide(
+        let models = self.settings.map_or(&[][..], |s| s.models_for(cli));
+        let (allowances, _) = decide(
             cli,
             binding,
             super::seat::agents_path().ok().as_deref(),
             rotation::accounts(self.quotas),
             self.credits,
             now_ms(),
-            opencode_pair,
+            models,
         )?;
-        admit(cli, switch, allowance).map_err(|r| r.with_detail(switch_err))
+        admit(cli, switch, models, &allowances).map_err(|r| r.with_detail(switch_err))
     }
 }
 
@@ -90,8 +95,8 @@ pub(super) fn decide(
     accounts: &[Value],
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
-    opencode_pair: bool,
-) -> std::result::Result<(Allowance, Allowance), CliRefusal> {
+    models: &[String],
+) -> std::result::Result<(Vec<Allowance>, Allowance), CliRefusal> {
     let found = binding
         .is_none()
         .then(|| rotation::discovered_binding(cli).ok())
@@ -123,18 +128,18 @@ pub(super) fn decide(
             reason,
         });
     }
-    let reading = read_allowance(cli, account, accounts, credits, now_ms);
+    let read = |model| read_allowance(cli, model, account, accounts, credits, now_ms);
+    let reading = read(None);
     let free = cli == "opencode"
-        && (binding.is_none()
-            || opencode_pair
-            || ac_agents::worker::worker(cli).is_some_and(|spec| {
-                super::launch::automatic(spec).is_ok_and(|(_, pair)| pair.is_some())
-            }));
-    let allowance = match free || (unreadable && listed) {
-        true => Allowance::Uncounted,
-        false => reading,
+        && (binding.is_none() || models.first().is_some_and(|m| m.starts_with("opencode/")));
+    let allowances = if free || (unreadable && listed) {
+        vec![Allowance::Uncounted]
+    } else if models.is_empty() {
+        vec![reading]
+    } else {
+        models.iter().map(|model| read(Some(model))).collect()
     };
-    Ok((allowance, reading))
+    Ok((allowances, reading))
 }
 
 pub(in crate::workspace) fn verdict_reason(verdict: CliVerdict, cli: Option<&str>) -> String {
@@ -158,12 +163,18 @@ pub(in crate::workspace) fn verdict_reason(verdict: CliVerdict, cli: Option<&str
 pub(in crate::workspace) fn admit(
     cli: &str,
     switch: Switch,
-    allowance: Allowance,
+    models: &[String],
+    allowances: &[Allowance],
 ) -> std::result::Result<Admitted, CliRefusal> {
-    let verdict = rules::admit_cli(switch, allowance);
+    let first = rules::first_model(allowances).map(|i| i as usize);
+    let verdict = rules::admit_cli(
+        switch,
+        first.map_or(Allowance::Exhausted, |i| allowances[i]),
+    );
     if verdict == CliVerdict::Allow {
         Ok(Admitted {
             cli: cli.to_owned(),
+            model: first.and_then(|i| models.get(i)).cloned(),
             _sealed: (),
         })
     } else {
@@ -215,17 +226,18 @@ pub(in crate::workspace) fn uses_credits(cli: &str) -> bool {
 
 pub(in crate::workspace) fn read_allowance(
     cli: &str,
+    model: Option<&str>,
     account: Option<&str>,
     accounts: &[Value],
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
 ) -> Allowance {
     let positive = if uses_credits(cli) {
-        credits.and_then(|reading| reading.has_balance(now_ms))
+        credits.and_then(|reading| reading.has_balance(model, now_ms))
     } else {
         ac_agents::worker::worker(cli).and_then(|spec| {
             rotation::matching_account(accounts, account?, spec.provider)
-                .and_then(|row| rotation::observed(row, now_ms))
+                .and_then(|row| rotation::model_quota(row, model, now_ms))
                 .map(|quota| quota.positive)
         })
     };

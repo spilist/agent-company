@@ -1,7 +1,7 @@
 # Managed Pi worker assets
 
-These files are installed by `ac worker install-pi` for Pi 1.10.0. The model
-manifest follows the opengateway Pi guide and is pinned to the Eco model. The
+These files are installed by `ac worker install-pi` for Pi 1.10.0. The policy
+extension registers opengateway with the model Settings chose for the start. The
 subagent extension and four agents come from Pi 1.10.0's MIT-licensed examples;
 `agents.ts` is changed to ignore project agents, so a checkout cannot replace a
 worker agent or its model. `extensions/ac-policy.ts` is ac's request lease and

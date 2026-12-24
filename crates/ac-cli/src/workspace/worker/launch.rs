@@ -64,8 +64,10 @@ pub(super) fn configure_pi_environment(
     limit: Option<&str>,
     root: &Path,
     overlord_socket: Option<&std::ffi::OsStr>,
+    model: &str,
 ) {
     command.env("AC_WORKER_PI", "1");
+    command.env("AC_PI_MODEL", model);
     command.env("PI_HARDWARE_CURSOR", "1");
     command.env(
         "NODE_OPTIONS",
@@ -160,46 +162,12 @@ pub(super) fn configure_pi_credential(
     })
 }
 
-/// The paid Go model of the installation's OpenCode pair.
-const GO_MODEL: &str = "AC_WORKER_MODEL_OPENCODE";
-/// The free model of the same pair, tried first.
-const FREE_MODEL: &str = "AC_WORKER_FREE_MODEL_OPENCODE";
-const PI_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
-
-fn setting(key: &str) -> Result<Option<String>> {
-    std::env::var_os(key)
-        .map(|s| s.into_string().map_err(|_| format!("{key} must be UTF-8")))
-        .transpose()
-        .map_err(Into::into)
-}
-
-fn plain(value: &str) -> bool {
+pub(super) fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.trim() == value
         && !value.starts_with('-')
         && !value.chars().any(char::is_control)
         && value.len() <= 256
-}
-
-/// The model a start passes to the CLI: the explicit `AGENT:MODEL`, else the
-/// installation's `AC_WORKER_MODEL_AGENT`, else the CLI's own default.
-pub(super) fn model(
-    worker: &ac_agents::worker::Worker,
-    explicit: Option<&str>,
-) -> Result<Option<String>> {
-    let key = format!("AC_WORKER_MODEL_{}", worker.name.to_ascii_uppercase());
-    let value = match explicit {
-        Some(value) => Some(value.to_string()),
-        None => setting(&key)?,
-    };
-    match value {
-        Some(value) if worker.name == "pi" && value != PI_MODEL => {
-            Err(format!("Pi is pinned to {PI_MODEL}; refusing model {value}").into())
-        }
-        None if worker.name == "pi" => Ok(Some(PI_MODEL.into())),
-        Some(value) if !plain(&value) => Err(format!("Invalid model for {}", worker.name).into()),
-        value => Ok(value),
-    }
 }
 
 /// The installation's free-first OpenCode pair: `opencode/NAME-free` and `opencode-go/NAME`.
@@ -214,14 +182,9 @@ impl Pair {
         let name = go
             .strip_prefix("opencode-go/")
             .filter(|n| plain(n) && !n.contains(['/', '#']) && !n.contains(char::is_whitespace))
-            .ok_or(format!(
-                "{GO_MODEL} must name one opencode-go/NAME model without a variant"
-            ))?;
+            .ok_or("OpenCode model pair must name one opencode-go/NAME model without a variant")?;
         if free != format!("opencode/{name}-free") {
-            return Err(format!(
-                "{FREE_MODEL} must be opencode/{name}-free, the free form of {go}"
-            )
-            .into());
+            return Err(format!("OpenCode pair must name opencode/{name}-free beside {go}").into());
         }
         Ok(Self {
             free: free.into(),
@@ -377,19 +340,14 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
     overlord::quotas(record["quota_base"].as_str()?).ok()
 }
 
-/// What an automatic start of WORKER uses. OpenCode needs the installation's pair and has no
-/// built-in default; the other CLIs follow their setting or the CLI default.
-pub(super) fn automatic(
-    worker: &ac_agents::worker::Worker,
-) -> Result<(Option<String>, Option<Pair>)> {
-    if worker.name != "opencode" {
-        return Ok((model(worker, None)?, None));
+pub(super) fn pair(cli: &str, models: &[String]) -> Result<Option<Pair>> {
+    match models {
+        _ if cli != "opencode" => Ok(None),
+        [free, go] => Pair::parse(free, go).map(Some),
+        _ => {
+            Err("Automatic OpenCode needs opencode/NAME-free, opencode-go/NAME in Settings".into())
+        }
     }
-    let (Some(free), Some(go)) = (setting(FREE_MODEL)?, setting(GO_MODEL)?) else {
-        return Err(format!("Automatic OpenCode needs {FREE_MODEL} and {GO_MODEL}").into());
-    };
-    let pair = Pair::parse(&free, &go)?;
-    Ok((Some(pair.free.clone()), Some(pair)))
 }
 
 pub(super) fn entry_config(
@@ -422,13 +380,10 @@ pub(super) fn begin(
     record: &Value,
     tree: &Path,
     files: &Path,
+    admitted: &super::admission::Admitted,
 ) -> Result<(ac_agents::Start, Option<Pair>)> {
-    let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
-        .ok_or("AGENT is not a known agent")?;
-    let model = record["model"].as_str();
-    if worker.name == "pi" && model != Some(PI_MODEL) {
-        return Err(format!("Pi starts only the recorded {PI_MODEL} model").into());
-    }
+    let worker = ac_agents::worker::worker(admitted.cli()).ok_or("AGENT is not a known agent")?;
+    let model = admitted.model();
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {
@@ -469,7 +424,14 @@ pub(super) fn prepare_turn(
     super::pi_setup::add_extensions(argv, &root);
     let limit = pi_concurrency()?;
     let overlord_socket = std::env::var_os("OVERLORD_SOCK");
-    configure_pi_environment(command, limit.as_deref(), &root, overlord_socket.as_deref());
+    let model = admitted.model().ok_or("Pi needs a model in Settings")?;
+    configure_pi_environment(
+        command,
+        limit.as_deref(),
+        &root,
+        overlord_socket.as_deref(),
+        model,
+    );
     let (variable, value) = secret.ok_or("Pi start requires its verified provider key")?;
     if variable != "OPENGATEWAY_API_KEY" {
         return Err(format!("Pi start requires OPENGATEWAY_API_KEY, not {variable}").into());

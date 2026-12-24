@@ -434,6 +434,12 @@ pub fn admit_cli(switch: Switch, allowance: Allowance) -> CliVerdict {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn first_model(allowances: &[Allowance]) -> Option<u64> {
+    allowances.iter().position(|&a| !(a == Allowance::Exhausted)).map(|index| index as u64)
+}
+
 /// The paid Go model of the pair opens as the free model's fallback only with a known
 /// positive Go balance; exhausted or unknown keeps the worker on the free model alone.
 #[rustfmt::skip]
@@ -800,6 +806,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
         "admit_cli" => admit_cli(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "first_model" => first_model(&<Vec<Allowance>>::read(&args[0])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "free_limit_fallback" => free_limit_fallback(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

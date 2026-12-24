@@ -63,8 +63,9 @@ fn exact_units_applicable_credits_spending_and_no_raw_fields() {
     assert_eq!(reading.balance_micros, 12_340_000);
     assert_eq!(reading.credit_limit_micros, Some(0));
     assert_eq!(reading.available_balance_micros, 12_340_000);
-    assert_eq!(reading.model_credits.len(), 1);
+    assert_eq!(reading.model_credits.len(), 2);
     assert_eq!(reading.model_credits[0].remaining_micros, 5_000_000);
+    assert_eq!(reading.model_credits[1].models, vec!["other/*".to_owned()]);
     assert_eq!(reading.model_credits[0].expires_at, 1_798_675_200_000);
     assert_eq!(reading.key_status, KeyStatus::Active);
     let limit = reading.spending_limit.as_ref().unwrap();
@@ -74,7 +75,7 @@ fn exact_units_applicable_credits_spending_and_no_raw_fields() {
     assert_eq!(limit.weekly, None);
     let serialized = serde_json::to_string(&reading).unwrap();
     assert!(!serialized.contains("private-canary"));
-    assert!(!serialized.contains("other/*"));
+    assert!(!serialized.contains("extra"));
 }
 
 #[test]
@@ -319,17 +320,18 @@ fn freshness_uses_twenty_minutes_and_two_minutes_without_reset() {
 }
 
 #[test]
-fn irrelevant_malformed_model_credits_are_ignored_and_exact_patterns_match() {
+fn model_credit_patterns_are_kept_and_malformed_entries_reject_the_reading() {
     let mut value: Value = serde_json::from_str(&body()).unwrap();
     value["model_credits"] = json!([
-        {"models":["other/*"]},
+        {"models":["other/*"],"remaining":2.0,"expires_at":"2026-12-31T00:00:00Z"},
         {"models":[]},
         {"models":["deepseek/deepseek-v4.1-flash-eco"],"remaining":1.25,"expires_at":"2026-12-31T00:00:00Z"},
         {"models":["deepseek*"],"remaining":9.0,"expires_at":"2026-12-31T00:00:00Z"}
     ]);
     let parsed = parse_snapshot(value.to_string().as_bytes()).unwrap();
-    assert_eq!(parsed.model_credits.len(), 1);
-    assert_eq!(parsed.model_credits[0].remaining_micros, 1_250_000);
+    assert_eq!(parsed.model_credits.len(), 3);
+    assert_eq!(parsed.model_credits[0].models, vec!["other/*".to_owned()]);
+    assert_eq!(parsed.model_credits[1].remaining_micros, 1_250_000);
     let mut broken = value.clone();
     broken["model_credits"][2]["remaining"] = json!(null);
     assert!(parse_snapshot(broken.to_string().as_bytes()).is_none());
@@ -362,11 +364,12 @@ fn non_object_model_credit_entries_are_invalid_not_no_credit() {
     let mut value: Value = serde_json::from_str(&body()).unwrap();
     value["model_credits"] =
         json!([{"models":["other/*"],"remaining":1.0,"expires_at":"2026-12-31T00:00:00Z"}]);
-    assert!(
+    assert_eq!(
         parse_snapshot(value.to_string().as_bytes())
             .unwrap()
-            .model_credits
-            .is_empty()
+            .model_credits[0]
+            .models,
+        vec!["other/*".to_owned()]
     );
 }
 

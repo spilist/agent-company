@@ -169,6 +169,8 @@ struct SharedAccount {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     gemini: bool,
     windows: Vec<SharedWindow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    other_windows: Vec<SharedWindow>,
     banked: Option<u64>,
     #[serde(default, alias = "bankedExpiresAt")]
     banked_expires_at: Option<u64>,
