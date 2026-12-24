@@ -97,11 +97,6 @@ theorem person_agrees_with_the_source_rule (person marked : Bool) (claim : Claim
       permitsHumanSource person (marked || !(claim == .none)) = true := by
   cases person <;> cases marked <;> cases claim <;> decide
 
-
-
-
-
-
 theorem claimed_needs_a_recorded_delivery_of_the_same_session
     (tableRead recorded sameSession : Bool) :
     standing tableRead recorded sameSession = .claimed ↔
@@ -110,7 +105,6 @@ theorem claimed_needs_a_recorded_delivery_of_the_same_session
 theorem a_foreign_uncertain_or_repeated_mention_is_doubtful (standing : Standing) (seen : Bool)
     (h : standing = .foreign ∨ standing = .uncertain ∨ (standing = .claimed ∧ seen = true)) :
     mentionClaim standing seen = .doubtful := by grind [AcSourceOrigin.mentionClaim]
-
 
 theorem merge_keeps_doubt_right (claim : Claim) : merge claim .doubtful = .doubtful := by
   cases claim <;> rfl
@@ -193,8 +187,6 @@ theorem sent_by_ac_needs_an_unmarked_row_and_a_sent_claim (person marked : Bool)
 theorem automated_needs_a_mark_and_no_recorded_person (person marked : Bool) (claim : Claim) :
     senderOf person marked claim = .automated ↔ (person = false ∧ marked = true) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
-
-
 theorem only_an_unrecorded_mention_claims_nothing (standing : Standing) (seen : Bool) :
     mentionClaim standing seen = .none ↔ standing = .unrecorded := by
   cases standing <;> cases seen <;> decide
@@ -256,7 +248,6 @@ a verified scope without one is distinct from a scope nobody can establish. An a
 is no input, so it can never stand in for the request. -/
 def originWords (linked verified : Bool) (commander : Nat) : OriginWords :=
   if linked && verified then (if commander == 0 then .noneInScope else .verified) else .unknown
-
 
 theorem unverified_origin_is_unknown (linked : Bool) (commander : Nat) :
     originWords linked false commander = .unknown := by simp [originWords]

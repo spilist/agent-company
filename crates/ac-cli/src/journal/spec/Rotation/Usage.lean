@@ -9,7 +9,6 @@ def skipCovers (scope : Option String) (host : String) : Bool := scope == none |
 theorem an_unscoped_skip_covers_every_host (host : String) : skipCovers none host = true := by
   simp [skipCovers]
 
-
 theorem a_scoped_skip_covers_only_its_host (named host : String) :
     skipCovers (some named) host = true ↔ named = host := by simp [skipCovers]
 
@@ -22,7 +21,6 @@ def usageRole (child main work : Bool) : UsageRole :=
 
 theorem registered_child_counted_once (main work : Bool) :
     usageRole true main work = .subagent := by simp [usageRole]
-
 
 /-- A registered descendant cannot supply its own authority to its starter. -/
 def usageOwner (child resolved main work starterMain starterWork : Bool) : UsageRole :=
@@ -37,8 +35,6 @@ theorem child_owner_ignores_direct_grants (main work sm sw : Bool) :
 theorem unresolved_owner (child main work sm sw : Bool) :
     usageOwner child false main work sm sw = .unknown := by
   simp [usageOwner]
-
-
 
 /-- A main tenure or work grant covers an observation from its start up to,
 but not at, its end. Enrollment without a tenure covers nothing. -/
@@ -83,7 +79,6 @@ def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
 theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
     comparableCounter previous sample false present = false := by simp [comparableCounter]
 
-
 /-- A verified delivered change needs a known product, independent acceptance, linked landing, review and gate
 evidence, consumer confirmation with a nonblank observation, and a single delivery key. The
 consumer's product marker is not required; it only names the product outcome in `namedChange`. -/
@@ -99,8 +94,6 @@ def namedChange (verified named : Bool) : Bool := verified && named
 
 theorem named_change_requires_verified (verified named : Bool) :
     namedChange verified named = true ↔ verified = true ∧ named = true := by simp [AcRotation.namedChange]
-
-
 
 def readingFresh (atMs nowMs : Nat) (reset : Option Nat) : Bool :=
   nowMs - atMs ≤ 1200000 && atMs - nowMs ≤ 120000 && !reset.any (· ≤ nowMs)

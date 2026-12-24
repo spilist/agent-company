@@ -134,7 +134,6 @@ theorem claim_progress (revision generation : Nat) (facts : Guard → Bool)
     step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩ =
       some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, room]
 
-
 theorem a_held_wait_cannot_report (s : State) (facts : Guard → Bool) (held : facts .unheld = false) :
     step s ⟨.report, s.revision, s.generation, facts⟩ = none := by simp [step, allowed, Action.rule, held]
 
@@ -151,7 +150,6 @@ theorem resume_progress (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
     step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ =
       some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, released, room]
-
 
 theorem revision_reopens (s : State) (facts : Guard → Bool) (mission : facts .mission = true)
     (room : s.revision < limit) :

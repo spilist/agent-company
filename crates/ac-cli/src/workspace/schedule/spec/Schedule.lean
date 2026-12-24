@@ -14,15 +14,11 @@ theorem a_future_due_is_not_due (now nextDue : Nat) (future : now < nextDue) :
 /-- A run starts only when its due time arrived and no run for the device is dangling. -/
 def shouldStart (isDue dangling : Bool) : Bool := isDue && !dangling
 
-
 theorem a_dangling_run_blocks_a_second_start (isDue : Bool) :
     shouldStart isDue true = false := by cases isDue <;> rfl
 
-
 /-- A started-but-unfinished run is uncertain. -/
 def uncertain (dangling : Bool) : Bool := dangling
-
-
 
 def maximumTime : Nat := 18446744073709551615
 
@@ -60,7 +56,6 @@ def act (isDue dangling : Bool) : Action :=
 
 theorem a_due_run_starts (dangling : Bool) : act true dangling = if dangling then .wait else .start := by
   cases dangling <;> rfl
-
 
 /-- The record of one device: whether a run is dangling, how many runs started and
 finished, and the current next due. -/
@@ -159,6 +154,8 @@ def followUp (paused ready running : Bool) (step : String) : String :=
   else if step == "" then "Main checks the installed result and judges it"
   else step
 
+theorem waits_override_queue (ready running : Bool) (step : String) :
+    followUp true ready running step = followUp true false false "" := by rfl
 
 theorem unpaused_report_or_pickup_keeps_board_step (ready : Bool) (step : String) (present : step ≠ "") :
     followUp false ready false step = step := by simp [followUp, present]

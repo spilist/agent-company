@@ -20,9 +20,6 @@ theorem a_changed_decision_never_replays (question : Bool) (request command : Li
     (field : String) (changed : field ∈ command) (decided : field ≠ "basis" ∧ field ≠ "supersedes") :
     replays question request command = false := by grind [AcWorkspace.replays]
 
-
-
-
 /-- A partial removal does not advance the report. Only removal of this subject
     invalidates a single-subject edit. Other subjects come from the writer's transaction. -/
 def editReading (sameReporter : Bool) (seen current : Option Nat) (listed present : Bool) : Bool :=

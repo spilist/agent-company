@@ -78,7 +78,6 @@ theorem an_unqualified_candidate_has_a_slot (held : List Bool) :
     vacancyNote (some (vacancies held)) = "" ↔ choose held ≠ none := by
   simp [vacancyNote, no_choice_iff_no_vacancy]
 
-
 theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index : Nat) :
     choose held = some index ↔
       ∃ bound : index < held.length, step held[index] false .claim = some true ∧

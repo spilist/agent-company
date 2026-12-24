@@ -50,7 +50,6 @@ theorem decision_check_needs_matching_base (a e d p r c b : Bool)
     (h : queueStep a e d p r c b = some "Check review and installation decision") :
     c = true ∧ b = false := by grind [AcBoard.queueStep]
 
-
 /-- The person who can move work on the first screen. A pending decision
 already has a row of its own. -/
 inductive WaitRole where
@@ -118,7 +117,8 @@ def turnNext (held queued : Bool) : Turn → Phase → Next
 theorem only_unheld_pickup_calls_for_a_take (held queued : Bool) (p : Phase) :
     turnNext held queued .pickup p = .take ↔ held = false := by simp [AcBoard.turnNext]
 
-
+theorem a_judge_waits_for_a_hold_then_the_queue (q : Bool) (p : Phase) :
+    turnNext true q .judge p = .hold ∧ turnNext false true .judge p = .queue := by simp [turnNext]
 
 /-- The record that dates when a turn began: the latest report for a judge or a wait, the take of
 the current sortie for running work, and for work waiting for pickup the later of its latest
@@ -158,7 +158,6 @@ def pulseBefore : Option Nat → Option Nat → Bool
 theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefore none b = false := by
   cases b <;> rfl
 
-
 /-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
 the waiting list), and nobody for work ready to be picked up. -/
 def turnWho (turn : Turn) (judge : String) (session : Option String) : Option String :=
@@ -186,7 +185,6 @@ def acceptedBefore : Option Nat → Option Nat → Bool
   | none, _ => false
 
 theorem a_dated_acceptance_comes_before_an_undated_one (a : Nat) : acceptedBefore (some a) none = true := rfl
-
 
 /-- An undated acceptance could be newer than the first dated one. -/
 def latestKnown (dated accepted : Nat) : Bool := dated == accepted
@@ -268,7 +266,6 @@ theorem the_four_overview_counts_cover_each_task_once (work : List Phase) :
 /-- A goal leaves the goal overview only when it is closed and none of its work is undecided: a
 question settles apart from the phase, so a closed goal with undecided work still awaits a decision. -/
 def settled (closed asked : Bool) : Bool := closed && !asked
-
 
 theorem a_goal_is_settled_exactly_when_closed_with_nothing_undecided (closed asked : Bool) :
     settled closed asked = true ↔ closed = true ∧ asked = false := by simp [AcBoard.settled]

@@ -38,7 +38,6 @@ def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
 theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
     due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
 
-
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
 def runs (provider session : String) : Bool := session == provider
@@ -225,7 +224,6 @@ theorem a_message_joins_exactly_while_room_and_bytes_last (sizes : List Nat) :
       | succ index => simp [batch, fits, ih]; omega
     · have none : batch left room (size :: rest) = 0 := by simp [batch]; omega
       simp [none]; omega
-
 
 /-- A hook moment carries input only when no subagent raised it. -/
 def momentary (subagent : Bool) : Bool := !subagent

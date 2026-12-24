@@ -45,7 +45,6 @@ theorem an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_
   cases frame <;>
     simp [frameCurrent, List.all_eq_true, an_entry_is_earlier_exactly_when_its_time_is_read_and_precedes]
 
-
 /-- A journal task and the mission it belongs to, by id. -/
 structure Work where
   task : String
@@ -82,9 +81,6 @@ theorem what_an_interpretation_concerns (names : List String) (journal : List Wo
     object ∈ concerned names journal ↔
       object ∈ names ∨ ∃ work ∈ journal, (work.task ∈ names ∨ work.mission ∈ names) ∧
         (object = work.task ∨ object = work.mission) := by simp [concerned, touches, and_assoc]
-
-
-
 
 /-- The goal a question belongs to: the mission its conversation is about, or the mission of the
 task it is about. -/
@@ -338,8 +334,6 @@ theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
 theorem a_named_report_binds_exactly_with_an_existing_same_work_report
     (found sameWork : Bool) :
     reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
-
-
 
 /-- Which takeable work goes first: work the commander spoke about after its latest report and the
 latest change of its requirements or consumer, then work returning from a report or rejection, then

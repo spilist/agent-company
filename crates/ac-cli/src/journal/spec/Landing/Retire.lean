@@ -1,12 +1,8 @@
 namespace AcLanding
 
-
-
-
 inductive Retirement where
   | close | queued | kept | left | unknown
   deriving DecidableEq, Repr
-
 
 def retirement (identified : Bool) (onMain : Option Bool) (held current finished : Bool) : Retirement :=
   if !identified then .unknown
@@ -21,14 +17,11 @@ theorem retirement_closes_exactly (identified : Bool) (onMain : Option Bool) (he
   cases identified <;> rcases onMain with _ | on <;> try cases on
   all_goals cases held <;> cases current <;> cases finished <;> simp [retirement]
 
-
 theorem left_needs_a_finished_task (identified : Bool) (onMain : Option Bool) (held current finished : Bool) :
     retirement identified onMain held current finished = .left ↔
       identified = true ∧ onMain = some false ∧ current = false ∧ finished = true := by
   cases identified <;> rcases onMain with _ | on <;> try cases on
   all_goals cases held <;> cases current <;> cases finished <;> simp [retirement]
-
-
 
 def retirementDue (changed hold installing red : Bool) : Bool := changed && !hold && !installing && !red
 

@@ -205,7 +205,6 @@ theorem failure_iff (rules : List Rule) (doc : Json) (rule : Rule) :
 theorem accepts_iff (rules : List Rule) (doc : Json) :
     accepts rules doc = true ↔ ∀ rule ∈ rules, rule.holds doc = true := by simp [AcDocs.accepts, AcDocs.failures]
 
-
 def Shape.requirement : Shape → String
   | .object => "must be a YAML mapping."
   | .array => "must be a YAML list."

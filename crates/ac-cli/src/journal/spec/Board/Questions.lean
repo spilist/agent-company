@@ -85,7 +85,6 @@ def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase)
 def possibleAnswer (commander comment sameThread later : Bool) : Bool :=
   commander && comment && sameThread && later
 
-
 /-- Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
 about that work or names the work among what it affects. The work's phase plays no part, so a
 question on accepted work still shows. -/

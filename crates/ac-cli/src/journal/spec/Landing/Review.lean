@@ -34,7 +34,6 @@ theorem alternative_review_requires_empty_wait (sameRevision allEmpty : Bool) (e
     (h : alternativeReview sameRevision allEmpty elapsedMillis = true) :
     sameRevision = true ∧ allEmpty = true ∧ elapsedMillis >= 1200000 := by simp_all [AcLanding.alternativeReview]
 
-
 /-- A new check, screen receipt, installation fence or completed cleanup can unblock work.
     The next pass must still select and authorize its own report. -/
 def serialRescan (checkChanged captured fenceChanged cleaned : Bool) : Bool :=

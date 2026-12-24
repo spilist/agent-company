@@ -27,7 +27,6 @@ theorem accepted_decision_has_sources (doc : Json)
   have checked := (accepts_iff rules doc).1 accepted acceptedSources (by simp [rules])
   simpa [Rule.holds, Rule.active, acceptedSources, acceptedOnly, status] using checked
 
-
 def commonRules : List Rule := [
   ⟨"document.mapping", [], .object, [], "Use named YAML properties when metadata is present."⟩
 ] ++ Relations.containerRules
@@ -74,8 +73,6 @@ def Profile.failures (profile : Profile) (metadata : Option Json) : List Rule :=
   | none => profile.required.toList
   | some doc => AcDocs.failures profile.checks doc ++ Relations.nestedFailures doc
 
-
-
 theorem adr_strengthens_common (metadata : Option Json)
     (accepted : adrProfile.failures metadata = []) :
     metadataProfile.failures metadata = [] := by
@@ -86,6 +83,5 @@ theorem adr_strengthens_common (metadata : Option Json)
     simp only [failures, List.filter_append, List.append_eq_nil_iff] at both
     show failures commonRules doc ++ Relations.nestedFailures doc = []
     simp only [failures, both.1.1, both.2, List.nil_append]
-
 
 end AcDocs

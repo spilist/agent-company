@@ -21,9 +21,6 @@ theorem a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text
     correction held latest = true ↔ ∃ had, held = some had ∧ had < latest := by
   cases held <;> simp [correction]
 
-
-
-
 /-- What a receiver holds after it acknowledges by hand that it read the text numbered `read`:
 that text, unless it already holds a later one. An acknowledgement names the text that was read,
 so a receiver that read only an earlier text is still owed the correction. -/
@@ -136,6 +133,5 @@ theorem every_text_read_by_hand_stays_held (events : List Event) :
     split
     · exact ih _ (an_event_keeps_every_text_read_by_hand s event keeps (by assumption))
     · exact ih _ keeps
-
 
 end AcDelivery

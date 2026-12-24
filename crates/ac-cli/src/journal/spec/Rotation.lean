@@ -64,8 +64,6 @@ theorem a_battery_server_still_moves (chassis : Mobility) :
 theorem an_unknown_chassis_without_a_battery_stays_unknown :
     observedMobility false .unknown = .unknown := rfl
 
-
-
 /-- Seconds until this machine reads itself again: a portable one within a minute, because it may
 have moved or changed power since; any other with the survey. The peer's network verdict joins
 these inputs when its path is connected. -/
@@ -73,7 +71,6 @@ def observeAfter (m : Mobility) : Nat :=
   match m with
   | .portable => 60
   | _ => 300
-
 
 theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
     refreshDue (observeAfter m) = true := by
@@ -99,7 +96,6 @@ theorem a_cli_without_its_route_is_never_ready (configured : Bool) :
 theorem a_cli_without_a_route_requirement_is_unchanged (freeRoute : Bool) :
     routeReady false freeRoute = true := rfl
 
-
 /-- One traversal keeps the first eligible candidate and the first after the cursor. -/
 structure Walk where
   passed : Bool
@@ -119,8 +115,6 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
       first := if candidate.enabled && candidate.available && state.first == none then some candidate.id else state.first
       after := if state.passed && candidate.enabled && candidate.available && state.after == none then some candidate.id else state.after })
     { passed := false, first := none, after := none })
-
-
 
 theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
     (unavailable : c.available = false) (offCursor : some c.id ≠ last) :
@@ -176,8 +170,6 @@ theorem local_delivery_never_uses_peer_evidence (peerRegistered : Bool) :
 
 theorem peer_delivery_needs_peer_registration (confirmed : Bool) :
     automaticDelivery false confirmed false = false := by simp [automaticDelivery]
-
-
 
 /-- Peer offers are point-in-time observations, never a lease on assigned work. -/
 def offerCurrent (ageMs aheadMs : Nat) : Bool :=
@@ -243,13 +235,11 @@ def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
 theorem discovery_recovers_a_reserved_row :
     peerReserve true false false = .replay := rfl
 
-
 theorem a_nomination_never_replays (reserved occupied : Bool) :
     peerReserve reserved occupied true ≠ .replay := by grind [AcRotation.peerReserve]
 
 theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
     peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by grind [AcRotation.peerReserve]
-
 
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
 def peerPhase (reported taken reserved confirmed : Bool) : String :=
@@ -287,7 +277,6 @@ theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
 theorem pick_requires_local_fit (mapped held priorHold : Bool) :
     peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by grind [AcRotation.peerPick]
 
-
 /-- Refusal tells even older peers to close the window. A changed provider
 or missing registration reply gives no evidence that the window is safe to close. -/
 def peerHold (owned cancelled revoked : Bool) : Bool :=
@@ -295,7 +284,6 @@ def peerHold (owned cancelled revoked : Bool) : Bool :=
 
 theorem cancelled_registration_holds (revoked : Bool) :
     peerHold true true revoked = true := by simp [peerHold]
-
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened replays before switch and CLI checks unless peerHold protects the live pane. -/
@@ -317,8 +305,6 @@ theorem replay_precedes_the_switch (skipped basisSame : Bool) :
     peerRegister true true false skipped basisSame = .replay := by
   simp [peerRegister]
 
-
-
 theorem off_or_skipped_never_registers (registered enabled skipped basisSame : Bool)
     (gate : enabled = false ∨ skipped = true) :
     peerRegister true registered enabled skipped basisSame = .register → False := by grind [AcRotation.peerRegister]
@@ -327,7 +313,6 @@ theorem off_or_skipped_never_registers (registered enabled skipped basisSame : B
 def peerFinish (owned gone : Bool) : Bool := owned && gone
 
 theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = false := by simp [peerFinish]
-
 
 /-- Each automatic start boundary takes a new reading. Portable peers and macOS require positive clearance. -/
 inductive PeerNetwork where

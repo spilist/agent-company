@@ -21,7 +21,6 @@ theorem interpretation_needs_explanation (options : List String) (body choice : 
     (reviewed : Bool) (different : body ≠ choice) :
     recognizes options body choice reviewed false = false := by simp [recognizes, different]
 
-
 theorem cannot_reverse_a_literal_option (options : List String) (body choice : String)
     (reviewed explained : Bool) (literal : body ∈ options) (different : body ≠ choice) :
     recognizes options body choice reviewed explained = false := by simp [recognizes, different, literal]

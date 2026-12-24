@@ -53,7 +53,6 @@ theorem fewer_exactly_when_three_fewer_and_at_most_half_over_enough_chances
         (after + 3) * beforeChances ≤ before * afterChances ∧
         2 * (after * beforeChances) ≤ before * afterChances := by grind [AcBoard.fewer]
 
-
 /-- How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
 effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
 the claim (`compared`), else it reads as no chance yet. -/
@@ -87,7 +86,5 @@ theorem retro_action_exactly_when_open_or_accepted_without_a_closed_effect
       (phase = .accepted ∧ (fresh = true ∨ effect = .unobserved ∨ effect = .recurred ∨
         effect = .notYet)) := by
   cases phase <;> cases fresh <;> cases effect <;> decide
-
-
 
 end AcBoard
