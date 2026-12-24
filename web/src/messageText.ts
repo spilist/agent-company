@@ -1,10 +1,11 @@
-import { parseMarkdown, type Block, type Inline } from '../../vendor/overlord/web/src/markdown';
+import { parseMarkdown, type Block, type Inline, type Item } from '../../vendor/overlord/web/src/markdown';
 
 export type Link = { href: string; title: string };
 type Parts = (text: string) => { title: string; link?: Link }[];
 
 const documented = /^\?|\.(?:md|markdown|ya?ml)(?:[?#]|$)/i;
 const words = (nodes: Inline[]): string => nodes.map(n => n.t === 'file' && n.raw && !documented.test(n.target ?? n.path) ? n.raw : 'c' in n ? words(n.c) : 'v' in n ? n.v : '').join('');
+const markOf = ({ mark, checked }: Item) => mark + (checked === null ? ' ' : checked ? ' ☑ ' : ' ☐ ');
 
 export const readMessage = (text: string) => parseMarkdown(text, true);
 
@@ -16,7 +17,7 @@ function lines(blocks: Block[]): string[] {
       case 'quote': return lines(b.c);
       case 'list': return b.items.flatMap(item => {
         const [first = '', ...rest] = lines(item.c);
-        return [`${item.n === undefined ? '-' : `${item.n}.`} ${item.checked === null ? '' : item.checked ? '☑ ' : '☐ '}${first}`, ...rest];
+        return [markOf(item) + first, ...rest];
       });
       case 'table': return [b.head, ...b.rows].map(row => row.map(words).join(' · '));
       default: return [];
@@ -56,9 +57,7 @@ export function drawMessage(blocks: Block[], parts: Parts, resolve: (target: str
       case 'code': return [element('pre', [element('code', said(b.v, false))], { 'data-lang': b.lang })];
       case 'quote': return [element('blockquote', b.c.flatMap(block))];
       case 'hr': return [element('hr')];
-      case 'list': return [element(b.ordered ? 'ol' : 'ul', b.items.map(item => element('li', [
-        ...item.checked === null ? [] : [element('span', [item.checked ? '☑' : '☐'], { class: 'check', role: 'img', 'aria-label': item.checked ? 'Done' : 'Not done' })],
-        ...item.c.flatMap(block)], { value: item.n?.toString(), class: item.checked === null ? undefined : 'task' })))];
+      case 'list': return [element(b.ordered ? 'ol' : 'ul', b.items.map(item => element('li', [element('span', [markOf(item)], { class: 'mark' }), ...item.c.flatMap(block)])), { role: 'list' })];
       case 'table': {
         const row = (tag: string, cells: Inline[][]) => element('tr', cells.map((cell, i) => element(tag, inlines(cell), { class: b.align[i] || undefined })));
         return [element('div', [element('table', [element('thead', [row('th', b.head)]), element('tbody', b.rows.map(cells => row('td', cells)))])], { class: 'table' })];

@@ -60,7 +60,7 @@ test('goals show marks and counts with no tap and list work on one tap; decision
       expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
-      await expect(detail.locator('.prose li')).toHaveText(['Review the installation log', 'Check the path', 'Keep evidence', 'Contact the owner']);
+      await expect(detail.locator('.prose li')).toHaveText(['- Review the installation log', '- Check the path', '- Keep evidence', '- Contact the owner']);
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByLabel('Your answer', { exact: true })).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
