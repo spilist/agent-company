@@ -291,7 +291,6 @@ fn until(deadline: i64) -> Duration {
 
 type Held = [(String, Option<String>)];
 
-/// Why the task stays with its session: a slot still holds it, or that session wakes by itself.
 fn kept(db: &rusqlite::Connection, held: &Held, task: &Value) -> Result<Option<Duration>> {
     let id = task["id"].as_str().ok_or("Missing task")?;
     let owner = sortie_owner(task).unwrap_or_default();

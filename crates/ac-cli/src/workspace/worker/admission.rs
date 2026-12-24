@@ -42,7 +42,6 @@ pub(super) fn here(settings: Result<Settings>) -> Admission {
     )
 }
 
-/// Also what this machine's worker-agents.json enables, as window rotation reads it.
 pub(super) fn wake(settings: Result<Settings>) -> Admission {
     let mut admission = here(settings);
     if admission.stop.is_none() {

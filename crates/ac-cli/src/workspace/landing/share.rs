@@ -27,7 +27,6 @@ pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
     Ok(())
 }
 
-/// Whether any machine can fetch the commit: a branch that origin keeps holds it.
 pub(crate) fn on_origin(repo: &Path, commit: &str) -> Result<bool> {
     fetch_worker_refs(repo, Duration::from_secs(60))?;
     let kept = ["worker", "main", "HEAD"].map(|name| format!("refs/remotes/origin/{name}"));

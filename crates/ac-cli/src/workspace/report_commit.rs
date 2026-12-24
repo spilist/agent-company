@@ -142,7 +142,6 @@ pub(crate) fn continue_from(commit: &str) -> String {
     format!("Continue from {commit}: git fetch, then check it out before working.")
 }
 
-/// What main reads when a report leaves out the saved commit its task was to continue from.
 pub(super) fn left_out(db: &Connection, task: &str, commit: Option<&str>) -> Result<String> {
     let task: Value = load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
     let Some(saved) = task["continues"].as_str() else {
