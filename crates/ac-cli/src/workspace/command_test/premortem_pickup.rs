@@ -24,7 +24,7 @@ fn premortem_checks_unclaimed_work_once_and_retires_it_on_take() {
     let second = sample(&mut w, 2);
     let checks = second["checks"].as_object().unwrap();
     let (key, check) = checks.iter().next().expect("unclaimed work");
-    assert!(check["next"].as_str().unwrap().contains("pickup"));
+    assert!(check["next"].as_str().unwrap().contains("picked it up"));
     assert_eq!(main_pending(&w), before + 1);
     // A thread hold keeps the work out of the pool, so its pickup check pauses until release.
     let hold = |seconds| json!({"operation":"hold","thread":task,"seconds":seconds,"reason":"Wait for the gate"});

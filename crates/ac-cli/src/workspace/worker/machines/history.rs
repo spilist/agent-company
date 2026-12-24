@@ -87,11 +87,6 @@ fn confirmed(root: &Path) -> Option<HashSet<(String, String)>> {
 }
 
 pub(super) fn inputs(root: &Path) -> impl Serialize {
-    // Registrations, confirmed starts and registered peer starts only accumulate.
-    // Only a requested start can be deleted, and a peer reservation moves only from
-    // reserved to registered to finished, so these counts never repeat an earlier
-    // ledger. Count them without decoding every row or invalidating the page on
-    // unrelated seat heartbeat writes.
     let registrations = storage::read_database(&root.join(DB)).ok().and_then(|db| {
         db.query_row("SELECT count(*) FROM worker_runs", [], |r| {
             r.get::<_, i64>(0)

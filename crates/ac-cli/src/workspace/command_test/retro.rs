@@ -7,7 +7,7 @@ mod effect;
 mod slice;
 #[path = "retro/support.rs"]
 mod support;
-use support::{first_retro, follow_up, next_retro, retro_body, review};
+use support::{exchange, first_retro, follow_up, next_retro, retro_body};
 
 #[test]
 fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
@@ -71,11 +71,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     assert!(!body.contains("rebase"), "{body}");
     assert!(!body.contains("private-sentinel"), "{body}");
-    // No daily mutation run reported a test review or an exchange, so each says it was not observed.
     assert!(
-        body.contains(
-            "일일 테스트 검토\n- 관측되지 않았습니다\nOverlord 양방향 점검\n- 관측되지 않았습니다\n"
-        ),
+        body.contains("Overlord 양방향 점검\n- 관측되지 않았습니다\n"),
         "{body}"
     );
     assert_eq!(view["questions"], json!([]));
@@ -136,9 +133,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     )
     .unwrap();
     drop(db);
-    // A reported test review is repeated as read, not as "not observed".
-    let reviewed = "Test review: 1 test file changed since the reviewed commit";
-    review(&w, "review-read", 86400, reviewed);
+    exchange(&w, "review-read", 86400, "upstream unavailable");
     let second = next_retro(&mut w);
     assert!(
         second.contains("마지막 보고 ws-trial-result (worker-a) · 반려 ws-retry-trial"),
@@ -154,13 +149,11 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let route = super::conversation::thread(&w, &open);
     w.apply("reroute","commander",json!({"operation":"assign","thread":open,"generation":route["generation"],"expected":route["basis"]["task"]["expected"],"session":"worker-b","reason":"Transfer comparison"}));
     deliver(&w, "comparison");
-    assert!(second.contains("- attention ("), "{second}");
     assert!(
         second.contains("Overlord 양방향 점검\n- unknown (")
             && second.contains("upstream unavailable"),
         "{second}"
     );
-    assert!(second.contains(reviewed), "{second}");
     assert!(
         second.contains("rebase · 누적 2건 · ws-manual-task/old, ws-queued-task/same-second"),
         "{second}"
@@ -171,12 +164,11 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{second}"
     );
     w.apply("again-gap","worker-a",json!({"operation":"comment","thread":"ws-smooth-task","body":"ac:friction:delay on repair"}));
-    // A daily reading left unrefreshed past its validity reads expired rather than current.
-    let expired = "Test review: reading left to expire";
-    review(&w, "review-expired", 86400, expired);
+    let expired = "Upstream reading left to expire";
+    exchange(&w, "review-expired", 86400, expired);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
-        "UPDATE workspace_readings SET observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days') WHERE subject='mutation test review'",
+        "UPDATE workspace_readings SET observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days') WHERE subject='Overlord exchange'",
         [],
     )
     .unwrap();

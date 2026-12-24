@@ -3,14 +3,11 @@ use serde_json::{Value, json};
 
 pub(super) struct Item(pub String, pub Value);
 
-/// The daily mutation run's test review as last reported, so that main reads it once a day;
-/// a missing or expired reading says so instead of passing for "nothing to judge".
-pub(super) fn test_review(db: &Connection) -> Result<String> {
-    // Freshness is the board's own rule, so the retro and the board never disagree.
+pub(super) fn exchange(db: &Connection) -> Result<String> {
     let readings = super::super::readings::all(db)?;
-    let line = |subject: &str| match readings
+    let line = match readings
         .iter()
-        .filter(|c| c.subject == subject)
+        .filter(|c| c.subject == "Overlord exchange")
         .max_by_key(|c| &c.observed_at)
     {
         None => "관측되지 않았습니다".to_owned(),
@@ -18,9 +15,8 @@ pub(super) fn test_review(db: &Connection) -> Result<String> {
         Some(c) => format!("{} ({}): {}", c.reported.name(), c.observed_at, c.summary),
     };
     Ok(format!(
-        "일일 테스트 검토\n- {}\nOverlord 양방향 점검\n- {}\n메인은 새 변경과 열린 PR을 대조하고 도입·독립 기여·보류 근거를 남기세요. 미관측이면 양쪽을 직접 확인하세요.",
-        line("mutation test review"),
-        line("Overlord exchange")
+        "Overlord 양방향 점검\n- {}\n메인은 새 변경과 열린 PR을 대조하고 도입·독립 기여·보류 근거를 남기세요. 미관측이면 양쪽을 직접 확인하세요.",
+        line
     ))
 }
 

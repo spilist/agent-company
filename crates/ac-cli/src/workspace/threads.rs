@@ -391,8 +391,6 @@ pub fn hold(
     Ok(record)
 }
 
-/// The task whose own conversation this is. A thread hold there keeps ready work out of pickup
-/// for the pool, the seat, the goal rows and the three-hour check alike.
 pub fn own_task<C>(thread: &Thread<C>) -> Option<&str> {
     match &thread.target {
         Target::Task { id } if *id == thread.id => Some(id),

@@ -25,7 +25,6 @@ pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
 pub use overlord::host;
 pub(super) use panes::facts;
-pub use panes::{Watch, chosen};
 pub(super) use store::{Backlog, check_report, hosts::reach::reach, main_history};
 pub use store::{Only, held, of_session, project, started, stopped_refreshed, tick};
 pub(super) use store::{Within, pending_for};

@@ -537,10 +537,7 @@ With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, **Terminals** in the rail lists e
 A copy command appears below its conversation header; a stored path opens in the same tab with `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item returning to `from`, and on phones back returns in one press.
 
-The controller asks Overlord for panes every two seconds while a page requested state within the last ten, never inside a request.
-State carries choice as `overlord` and `panes`.
-Its tag changes only when a conversation's chosen pane does, and `show` counts them.
-Every identity that can read state sees Overlord's page address and the host and pane of every conversation receiver in it.
+State carries Overlord's page address as `overlord`, and every identity that can read state sees it.
 `AC_OVERLORD_PAGE` must be an exact origin like the browser origin, or the server does not start.
 
 While open and visible, the browser asks authenticated `/api/sidebar` once, then again five seconds after each answer, whatever host count.
