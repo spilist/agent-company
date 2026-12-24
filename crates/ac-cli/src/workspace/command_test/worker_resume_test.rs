@@ -365,7 +365,8 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
 
 #[test]
 fn resume_tick_follows_a_new_main_without_a_restart() {
-    let (w, _stand, root) = fixture();
+    let (mut w, _stand, root) = fixture();
+    resume_ticks(&mut w, &root);
     let project = project(&root, "First");
     let picked = prepare(&w, &root, &project, "Resume");
     w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
