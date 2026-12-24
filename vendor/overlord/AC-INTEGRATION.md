@@ -42,7 +42,7 @@ The design page's sample agents live in `web/src/design-agents.ts`, so the works
 
 ## Daily exchange
 
-Reviewed upstream `2fa0178e503b54798b8bbcfcbde553bf7317e287` on 2026-12-21 for native state, quota retries, terminal control and HTTP delivery.
+Reviewed upstream `6a6b33e22f164b19d336afc031a23121ec0769ef` on 2026-12-25 for compressed answers, three page faults and the installed daemon's name.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -51,6 +51,20 @@ Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
 After an import, run the package, terminal authorization and phone keyboard checks, and keep the prior revision for rollback.
+
+### Changes since 2fa0178e
+
+The review covers 28 commits.
+
+| Upstream | Result |
+| --- | --- |
+| fabc3bd, d2e09e4 | Our merged pull requests 41 and 42. The local copies now match upstream. |
+| 357a356 | Take gzip for text, JSON and live terminals. The daemon compresses scripts and styles when asked instead of at build time. The split icon font is left out because the board reads these font files by address. |
+| 5183810, 54e82fd | Take the keyboard, focus and file search corrections. Leave out the keyboard for every field, the merged menu and the file browser's memory. |
+| 1259152 | Take the installer's `--name`. ac does not use the deploy script. |
+| cf874e0 | Left out. It reports a Claude Code session as working while only its subagents work, and [delivery](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) types only to an idle session, so messages would wait for the subagents. |
+| b9ee0ea, 8cb09df, 745a0d8, 4811e2d | Left out. We do not load Markdown images, and hidden comments and a wider rule in file previews are cosmetic. |
+| f4cdc05, bab6677, 6a6b33e, a1424da, 5aac001 and the remaining design, test and CI commits | New features or upstream's own structure. Nobody asked for them here. |
 
 ### Changes since d126b98c
 
@@ -77,7 +91,6 @@ The reverse comparison covers 18 paths since the previous marker.
 Keep process discovery, channel publication and prompt recovery together in the local daemon, process adapters and OpenCode observer.
 Revisit independent request observation after [PR 36](https://github.com/corca-ai/overlord/pull/36) and Pi input detection after the input guards in [PR 16](https://github.com/corca-ai/overlord/pull/16) and [PR 20](https://github.com/corca-ai/overlord/pull/20) settle.
 Retain local account matching, quota labels and telemetry fixtures until upstream uses the same account groups.
-[PR 41](https://github.com/corca-ai/overlord/pull/41) offers the established socket filter and [PR 42](https://github.com/corca-ai/overlord/pull/42) offers the pane cycling correction independently.
 
 ### Previous review
 
