@@ -33,10 +33,11 @@ pub fn launch(dir: &Path, args: &[&str]) {
 }
 
 pub fn arrival(args: &[&str]) {
-    let [prompt, head, provider] = args else {
+    let [prompt, head, provider, model] = args else {
         panic!()
     };
     assert!(matches!(*provider, "claude" | "opencode"));
+    assert!(!model.is_empty());
     let text = fs::read_to_string(prompt).unwrap();
     assert!(text.contains("Land the change") && text.contains("diff --git"));
     if Path::new("defer-arrival").exists() {

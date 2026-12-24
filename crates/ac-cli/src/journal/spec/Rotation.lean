@@ -411,6 +411,12 @@ rust_module rules where
   emit_type Switch "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Allowance "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type CliVerdict "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Pick
+  emit_fn pickModel
+  emit_fn pickedAllowance
+  emit_fn cliVerdict
+  emit_type Admission "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn admissionOf
   emit_fn admitCli
   emit_fn goFallback
   emit_fn routeReady

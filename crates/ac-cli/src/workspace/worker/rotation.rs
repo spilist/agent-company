@@ -1,7 +1,7 @@
 use super::Result;
 use super::{launch, overlord, pi_setup, rotation_generated, seat, seat_settings};
 use ac_agents::{
-    account::{Binding, GO_METERS},
+    account::Binding,
     worker::{WORKERS, worker},
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -16,6 +16,9 @@ use std::{
 
 #[path = "rotation_blockers.rs"]
 mod rotation_blockers;
+#[path = "rotation_quota.rs"]
+mod rotation_quota;
+pub(super) use rotation_quota::{observed, observed_group, observed_model, windows_positive};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,24 +91,55 @@ pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool
 }
 
 pub(super) fn inventory() -> Value {
-    let caps = super::base()
-        .ok()
-        .and_then(|base| overlord::capabilities(&base).ok());
+    let base = super::base().ok();
+    let caps = base
+        .as_deref()
+        .and_then(|base| overlord::capabilities(base).ok());
+    let quotas = base
+        .as_deref()
+        .map(|base| overlord::quotas(base).unwrap_or_default())
+        .unwrap_or_default();
+    let store = std::env::var_os("AC_STORE")
+        .or_else(|| std::env::var_os("STORE"))
+        .map(std::path::PathBuf::from);
+    let settings = store.as_ref().and_then(|root| {
+        crate::storage::read_database(&root.join("journal.sqlite3"))
+            .ok()
+            .and_then(|db| seat_settings::settings(&db).ok())
+            .map(|settings| (root.clone(), settings))
+    });
     Value::Array(
         WORKERS
             .iter()
             .map(|worker| {
                 let profile = discovered_binding(worker.name);
-                let model = launch::automatic(worker);
                 let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
-                let model_name = match &model {
-                    Ok((Some(model), _)) => Some(model.as_str()),
-                    Ok((None, _)) => None,
-                    Err(_) => Some("unavailable"),
+                let models = settings
+                    .as_ref()
+                    .map(|(_, s)| s.models_for(worker.name))
+                    .unwrap_or_default();
+                let pair = launch::pair(&models).ok().flatten();
+                let (model, model_error) = if profile.is_err() {
+                    (None, profile.as_ref().err().map(ToString::to_string))
+                } else if let Some((root, setting)) = &settings {
+                    let credits = super::admission::read_credits(Some(root), worker.name);
+                    let facts = super::admission::Facts {
+                        settings: Ok(setting),
+                        base: base.as_deref(),
+                        quotas: &quotas,
+                        credits: credits.as_ref(),
+                        automatic: false,
+                    };
+                    match facts.admit(worker.name, profile.as_ref().ok(), pair.is_some()) {
+                        Ok(admitted) => (admitted.model().map(str::to_owned), None),
+                        Err(refusal) => (None, Some(refusal.reason)),
+                    }
+                } else {
+                    (None, Some("Set AC_STORE to read the model record".to_owned()))
                 };
                 let supported = worker.delivery_supported(
                     profile.as_ref().ok().map(|binding| binding.opencode_db()),
-                    model_name,
+                    model.as_deref(),
                 );
                 let delivery = delivery.map(|advertised| advertised && supported);
                 serde_json::json!({
@@ -117,9 +151,9 @@ pub(super) fn inventory() -> Value {
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
                     "observer": caps.as_ref().map(|c| observable(c, worker)),
-                    "model": model.as_ref().ok().and_then(|(m, _)| m.as_deref()),
-                    "go_model": model.as_ref().ok().and_then(|(_, p)| p.as_ref()).map(|p| p.go.as_str()),
-                    "model_error": model.err().map(|e|e.to_string())
+                    "model": model,
+                    "go_model": pair.as_ref().map(|p| p.go.as_str()),
+                    "model_error": model_error,
                 })
             })
             .collect(),
@@ -135,22 +169,24 @@ pub(super) struct Selected {
     pub agent: String,
     pub admitted: super::admission::Admitted,
     pub binding: Binding,
-    model: Option<String>,
     pair: Option<launch::Pair>,
     fallback: bool,
 }
 
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-    select_with(store, base, &|| {
+    let models = seat_settings::settings(&db)
+        .map(|settings| settings.models)
+        .unwrap_or_default();
+    select_with(store, base, &models, &|| {
         super::admission::selection(seat_settings::settings(&db))
     })
 }
 
-/// Selects with the skip list the caller reads: the local switch, or the controller's for a peer.
 pub(super) fn select_with(
     store: &Path,
     base: &str,
+    models: &std::collections::BTreeMap<String, Vec<String>>,
     skips: &dyn Fn() -> Result<Vec<String>>,
 ) -> Result<Selected> {
     let path = seat::agents_path()?;
@@ -187,9 +223,10 @@ pub(super) fn select_with(
             }
             continue;
         }
-        match launch::automatic(spec) {
-            Ok(automatic) => {
-                bindings.insert(spec.name, (binding, automatic));
+        let cli_models = models.get(spec.name).cloned().unwrap_or_default();
+        match launch::pair(&cli_models) {
+            Ok(pair) => {
+                bindings.insert(spec.name, (binding, pair));
                 if spec.name == "opencode" {
                     opencode_reason = None;
                 }
@@ -241,6 +278,7 @@ pub(super) fn select_with(
                     free_blocked: &blocked,
                     account: &account,
                     credits: &credits,
+                    models,
                 },
             )
         };
@@ -251,7 +289,7 @@ pub(super) fn select_with(
                 None => e.to_string(),
             })?;
         let checked = match bindings.get(choice.as_str()) {
-            Some((binding, (_, Some(pair)))) if failed.is_none() => {
+            Some((binding, Some(pair))) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);
                 super::free_check::check(binding, pair, fallback)
             }
@@ -262,7 +300,7 @@ pub(super) fn select_with(
             Err(reason) => failed = Some((choice, reason)),
         }
     };
-    let (binding, (model, pair)) = bindings
+    let (binding, pair) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
@@ -270,7 +308,6 @@ pub(super) fn select_with(
         agent: choice,
         admitted,
         binding,
-        model,
         pair,
         fallback,
     })
@@ -307,55 +344,13 @@ pub(super) fn matching_account<'a>(
     (matching.next().is_none() && account["provider"].as_str() == Some(provider)).then_some(account)
 }
 
-pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
-    if !account["error"].is_null() {
-        return None;
-    }
-    let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
-    let provider = account["provider"].as_str();
-    let required: &[&str] = match provider {
-        Some("google") if account["gemini"] == true => &["7d", "5h"],
-        Some("muse") if windows.len() == 2 => &["window", "weekly"],
-        Some("go") if windows.len() == GO_METERS.len() => &GO_METERS.map(|(_, label)| label),
-        Some("google" | "muse" | "go") => return None,
-        _ => &[],
-    };
-    for label in required {
-        let mut same = windows.iter().filter(|w| w["label"] == *label);
-        let first = same.next()?;
-        if same.next().is_some() || (provider != Some("go") && first["resets_at"].as_u64()? == 0) {
-            return None;
-        }
-    }
-    let mut positive = true;
-    let mut reset_at = None;
-    for window in windows {
-        if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {
-            let seconds = reset.as_u64()?;
-            if seconds != 0 {
-                let at = seconds.checked_mul(1000)?;
-                reset_at = Some(reset_at.map_or(at, |old: u64| old.min(at)));
-            }
-        }
-        let remaining = window["remaining"]
-            .as_f64()
-            .filter(|n| (0.0..=100.0).contains(n))?;
-        positive &= remaining > 0.0;
-    }
-    let q = Quota {
-        positive,
-        updated_at: account["updated_at"].as_u64()?,
-        reset_at,
-    };
-    q.fresh(now).then_some(q)
-}
-
 struct Probe<'a> {
     available: &'a mut dyn FnMut(&Entry) -> bool,
     binding: &'a dyn Fn(&str) -> Option<&'a Binding>,
     free_blocked: &'a dyn Fn(&str) -> Option<String>,
     account: &'a dyn Fn(&str) -> Option<String>,
     credits: &'a dyn Fn(&str) -> Option<super::machines::credit::Reading>,
+    models: &'a std::collections::BTreeMap<String, Vec<String>>,
 }
 
 fn choose_with(
@@ -395,6 +390,9 @@ fn choose_with(
         .map(|entry| {
             use rotation_generated::{Allowance, Switch};
             let switch = super::admission::peer_switch(&skip, &entry.agent);
+            let cli_models = probe.models.get(&entry.agent).cloned().unwrap_or_default();
+            let opencode_pair =
+                entry.agent == "opencode" && launch::pair(&cli_models).ok().flatten().is_some();
             let gate = super::admission::decide(
                 &entry.agent,
                 (probe.binding)(&entry.agent),
@@ -402,9 +400,10 @@ fn choose_with(
                 accounts,
                 (probe.credits)(&entry.agent).as_ref(),
                 now,
-                false,
+                opencode_pair,
+                &cli_models,
             );
-            let (allowance, reading) = match gate {
+            let (allowances, reading) = match gate {
                 Ok(reading) => reading,
                 Err(refusal) => {
                     if switch == Switch::On {
@@ -423,7 +422,7 @@ fn choose_with(
             if reading == Allowance::Left {
                 positive.insert(entry.agent.clone());
             }
-            let admitted = super::admission::admit(&entry.agent, switch, allowance);
+            let admitted = super::admission::admit(&entry.agent, switch, &cli_models, &allowances);
             let admits = admitted.is_ok();
             if switch == Switch::On && !admits {
                 match reading {

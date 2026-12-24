@@ -1,6 +1,6 @@
 use super::now;
 use crate::workspace::worker::rotation_generated as rules;
-use ac_agents::account::{CREDITS_URL, MODEL};
+use ac_agents::account::CREDITS_URL;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
@@ -19,6 +19,7 @@ pub(in crate::workspace::worker) enum Error {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::workspace::worker) struct ModelCredit {
+    pub models: Vec<String>,
     pub remaining_micros: i64,
     pub expires_at: u64,
 }
@@ -89,23 +90,31 @@ impl Reading {
         rules::reading_fresh(self.observed_at, now, None)
     }
 
-    pub(in crate::workspace::worker) fn has_balance(&self, now: u64) -> Option<bool> {
+    fn usable_snapshot(&self, now: u64) -> Option<&Snapshot> {
         if self.error.is_some() || !self.fresh(now) {
             return None;
         }
         let snapshot = self.snapshot.as_ref()?;
-        if snapshot.key_status != KeyStatus::Active {
+        Some(snapshot).filter(|s| {
+            s.key_status == KeyStatus::Active
+                && !s.spending_limit.as_ref().is_some_and(|limit| {
+                    limit.enforcement == Enforcement::Hard
+                        && [&limit.daily, &limit.weekly, &limit.monthly]
+                            .into_iter()
+                            .flatten()
+                            .any(|w| w.remaining_micros <= 0)
+                })
+        })
+    }
+
+    pub(in crate::workspace::worker) fn has_balance(&self, now: u64) -> Option<bool> {
+        if self.error.is_some() || !self.fresh(now) {
+            return None;
+        }
+        if self.usable_snapshot(now).is_none() {
             return Some(false);
         }
-        if let Some(limit) = &snapshot.spending_limit
-            && limit.enforcement == Enforcement::Hard
-            && [&limit.daily, &limit.weekly, &limit.monthly]
-                .into_iter()
-                .flatten()
-                .any(|w| w.remaining_micros <= 0)
-        {
-            return Some(false);
-        }
+        let snapshot = self.snapshot.as_ref()?;
         Some(
             snapshot.available_balance_micros > 0
                 || snapshot
@@ -113,6 +122,18 @@ impl Reading {
                     .iter()
                     .any(|c| c.remaining_micros > 0 && c.expires_at > now),
         )
+    }
+
+    pub(in crate::workspace::worker) fn allows_model(&self, model: &str, now: u64) -> Option<bool> {
+        let snapshot = self.usable_snapshot(now)?;
+        if snapshot.available_balance_micros > 0 {
+            return Some(true);
+        }
+        Some(snapshot.model_credits.iter().any(|credit| {
+            credit.remaining_micros > 0
+                && credit.expires_at > now
+                && credit.models.iter().any(|pattern| applies(pattern, model))
+        }))
     }
 
     fn failed(observed_at: u64, error: Error) -> Self {
@@ -214,17 +235,14 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
         if patterns.len() > 16 {
             return None;
         }
-        let mut applicable = false;
+        let mut models = Vec::new();
         for pattern in patterns {
             match pattern.as_str() {
                 Some(pattern) if !pattern.is_empty() && pattern.len() <= 128 => {
-                    applicable |= applies(pattern, MODEL);
+                    models.push(pattern.to_owned());
                 }
                 _ => return None,
             }
-        }
-        if !applicable {
-            continue;
         }
         let remaining_micros = micros(credit.get("remaining")?)?;
         if remaining_micros < 0 {
@@ -232,6 +250,7 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
         }
         let expires_at = iso_ms(credit.get("expires_at")?.as_str()?)?;
         model_credits.push(ModelCredit {
+            models,
             remaining_micros,
             expires_at,
         });

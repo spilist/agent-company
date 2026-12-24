@@ -133,6 +133,9 @@ pub(super) fn window(
         s.name, s.task, s.endpoint, s.target, s.base, s.checkout, s.key, s.tail, s.store,
     );
     record["agent"] = json!(admitted.cli());
+    if let Some(model) = admitted.model() {
+        record["model"] = json!(model);
+    }
     if let Some(store) = store {
         record["store"] = json!(store);
     }
@@ -178,7 +181,7 @@ You may use subagents for independent parts and for read-only review that does n
             json!(super::launch::pi_concurrency()?.unwrap_or_else(|| "1".into()));
     }
     record["quota_base"] = json!(base);
-    let (begun, _) = begin(&record, &tree, &files)?;
+    let (begun, _) = begin(&record, &tree, &files, admitted)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| {
         let saved = write(token, files.join("worker.json"), record.to_string());

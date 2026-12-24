@@ -15,10 +15,6 @@ const LOCK: &str = ".ac-pi-install.lock";
 static TEMP: AtomicU64 = AtomicU64::new(0);
 const FILES: &[(&str, &str)] = &[
     (
-        "models.json",
-        include_str!("../../../assets/pi/models.json"),
-    ),
-    (
         "extensions/subagent/agents.ts",
         include_str!("../../../assets/pi/extensions/subagent/agents.txt"),
     ),
@@ -57,10 +53,6 @@ const FILES: &[(&str, &str)] = &[
 ];
 
 const LEGACY: &[(&str, &str)] = &[
-    (
-        "models.json",
-        "1393132f2852733bf42d209edabd03158a68946502036a50a1cdc5ff11d35be4",
-    ),
     (
         "extensions/subagent/index.ts",
         "530aeb84f0d5de60716c50b267bbe53a3b28824fab9534964f339b19b74ecfa0",

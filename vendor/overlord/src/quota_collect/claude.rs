@@ -5,26 +5,49 @@ use serde_json::{Value, json};
 use super::transport::{RpcStep, curl_json, rpc};
 use super::{Env, load_json, new_account, window};
 
+fn window_from(usage: &Value, key: &str, label: &str, now_ms: u64) -> Option<Value> {
+    let item = &usage[key];
+    if !item.is_object() {
+        return None;
+    }
+    let used = item["used_percentage"]
+        .as_f64()
+        .or_else(|| item["utilization"].as_f64());
+    let found = window(label, used, &item["resets_at"])?;
+    let fresh = found["resets_at"]
+        .as_u64()
+        .is_none_or(|s| s.saturating_mul(1000) > now_ms);
+    fresh.then_some(found)
+}
+
 fn claude_windows(usage: &Value, now_ms: u64) -> Vec<Value> {
-    let mut out = Vec::new();
-    for (key, label) in [("five_hour", "5h"), ("seven_day", "7d")] {
-        let item = &usage[key];
-        if !item.is_object() {
-            continue;
-        }
-        let used = item["used_percentage"]
-            .as_f64()
-            .or_else(|| item["utilization"].as_f64());
-        if let Some(found) = window(label, used, &item["resets_at"]) {
-            let fresh = found["resets_at"]
-                .as_u64()
-                .is_none_or(|s| s.saturating_mul(1000) > now_ms);
-            if fresh {
-                out.push(found);
+    ["5h", "7d"]
+        .into_iter()
+        .filter_map(|label| {
+            let key = if label == "5h" { "five_hour" } else { "seven_day" };
+            window_from(usage, key, label, now_ms)
+        })
+        .collect()
+}
+
+fn claude_model_windows(usage: &Value, now_ms: u64) -> Value {
+    let mut out = serde_json::Map::new();
+    if let Some(keys) = usage.as_object() {
+        for key in keys.keys() {
+            let Some(model) = key.strip_prefix("seven_day_") else {
+                continue;
+            };
+            if model.is_empty()
+                || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            {
+                continue;
+            }
+            if let Some(found) = window_from(usage, key, "7d", now_ms) {
+                out.insert(model.to_owned(), Value::Array(vec![found]));
             }
         }
     }
-    out
+    Value::Object(out)
 }
 
 fn claude_captured_usage(env: &Env, native_id: Option<&str>) -> Option<(Value, u64)> {
@@ -123,6 +146,10 @@ where
         out["error"] = json!("usage unavailable");
     }
     out["windows"] = Value::Array(windows);
+    out["model_windows"] = usage
+        .as_ref()
+        .map(|u| claude_model_windows(u, env.now_ms))
+        .unwrap_or_else(|| json!({}));
     Some(out)
 }
 

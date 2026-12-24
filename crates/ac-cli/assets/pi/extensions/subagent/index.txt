@@ -37,8 +37,6 @@ import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
 
-const WORKER_PROVIDER = "opengateway";
-const WORKER_MODEL = "deepseek/deepseek-v4.1-flash-eco";
 
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
@@ -775,12 +773,7 @@ export default function (pi: ExtensionAPI) {
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
 			const agentScope: AgentScope = params.agentScope ?? "user";
 			const dispatchDefaults: DispatchDefaults = {
-				model:
-					process.env.AC_WORKER_PI === "1"
-						? `${WORKER_PROVIDER}/${WORKER_MODEL}`
-						: ctx.model
-							? `${ctx.model.provider}/${ctx.model.id}`
-							: undefined,
+				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
 			};
 			const discovery = discoverAgents(ctx.cwd, agentScope);

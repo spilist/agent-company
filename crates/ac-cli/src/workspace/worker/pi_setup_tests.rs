@@ -29,7 +29,6 @@ fn foreign_file_is_preserved() {
         fs::read_to_string(root.path().join("agents/worker.md")).unwrap(),
         "mine"
     );
-    assert!(!root.path().join("models.json").exists());
     assert!(!root.path().join(MANIFEST).exists());
 }
 

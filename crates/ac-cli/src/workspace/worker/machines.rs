@@ -7,6 +7,7 @@ use super::{
 use crate::{journal::Journal, storage, workspace::types::Session};
 use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -105,6 +106,10 @@ struct Reading {
     route: Option<Lane>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credits: Option<credit::Reading>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    groups: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model_windows: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -165,13 +170,10 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .map(|b| b.account());
-        let automatic = super::launch::automatic(spec);
-        let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+        let free = spec.name == "opencode";
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
             if rotation::names_account(entries, spec.name, account));
-        let configured = config
-            .as_ref()
-            .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
+        let configured = config.as_ref().map(|entries| entries.is_none() || listed);
         let route = binding
             .as_ref()
             .ok()
@@ -199,6 +201,8 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
         let quota = local
             .filter(|_| profile == Profile::Recognized)
             .and_then(|a| rotation::observed(a, checked_at));
+        let groups = local.and_then(|a| a.get("groups").cloned());
+        let model_windows = local.and_then(|a| a.get("model_windows").cloned());
         // A failed refresh can retain older windows and their timestamp.
         let missing_cli_at = local
             .filter(|a| a["error"] == missing)
@@ -214,6 +218,8 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
                 free,
                 route,
                 credits,
+                groups,
+                model_windows,
             },
         );
     }
@@ -273,6 +279,8 @@ struct Agent {
     configured: Option<bool>,
     /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
+    model: Option<String>,
+    model_note: Option<String>,
     availability: &'static str,
     last: Option<history::Work>,
     test: Option<history::Work>,
@@ -372,6 +380,10 @@ pub(crate) fn project(
                         .cloned()
                         .unwrap_or_default();
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
+                    let (model, model_note) = read
+                        .filter(|_| fresh)
+                        .map(|r| r.models_state(name, &status.seat.models_for(name), time))
+                        .unwrap_or((None, Some("Not read yet".to_owned())));
                     Agent {
                         running: records.running,
                         unmatched: records.unmatched,
@@ -381,6 +393,8 @@ pub(crate) fn project(
                         route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
+                        model,
+                        model_note,
                         availability: availability(name, read, skipped, fresh, time, fit),
                         last: records.last,
                         test: records.test,

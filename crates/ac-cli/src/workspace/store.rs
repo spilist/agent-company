@@ -131,6 +131,7 @@ pub fn initialize(root: &Path) -> Result<()> {
         "UPDATE workspace_settings SET value=CAST(strftime('%s','now') AS INTEGER) WHERE key='retro_install_unix' AND value=0",
         [],
     )?;
+    super::worker::seat_settings::seed(&tx)?;
     tx.commit()?;
     Ok(())
 }

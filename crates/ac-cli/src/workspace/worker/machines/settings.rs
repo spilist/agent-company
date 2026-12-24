@@ -57,6 +57,7 @@ pub(crate) fn seat(
         machines: super::project(root, journal, sessions, &status),
         enabled: status.enabled,
         skip: status.seat.entries().to_vec(),
+        models: status.seat.models.clone(),
         unknown_skip: unknown_skip(root, &status.seat),
         version: status.version,
     }

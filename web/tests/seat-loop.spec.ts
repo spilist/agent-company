@@ -647,3 +647,58 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }
 });
+
+
+test('each CLI row shows its model and one tap edits the ordered list', async ({ browser }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const at = Date.now();
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: at, reset_at: null } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'local', checked_at: at, agents: { claude: ready, agy: ready } }, []]));
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], models: {
+      claude: ['sonnet'], agy: ['claude-sonnet-5-6', 'gemini-helium-high'],
+      pi: ['deepseek/deepseek-v4.1-flash-santa', 'deepseek/deepseek-v4.1-flash-eco'],
+      opencode: ['opencode/custom-free', 'opencode-go/custom'],
+    }, reason: 'Models', expected: 0 });
+    for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+      const page = await context.newPage();
+      try {
+        await f.openAuthenticated(page);
+        const gear = page.getByRole('button', { name: 'Settings', exact: true });
+        if (touch) await gear.tap(); else await gear.click();
+        const modal = dialog(page);
+        await expect(modal).toBeVisible();
+        if (!await modal.getByRole('button', { name: 'Models for Claude' }).first().isVisible()) {
+          await modal.locator('summary').filter({ hasText: 'Every machine' }).click();
+        }
+        const model = modal.getByRole('button', { name: 'Models for Claude' }).first();
+        await expect(model).toContainText('sonnet');
+        await model.click();
+        await expect(modal.getByRole('textbox', { name: 'Model 1 for Claude' }).first()).toHaveValue('sonnet');
+        await shot(page, info, `models-${width}`);
+        if (touch) {
+          const small = await modal.locator('.models-editor').evaluate(el => Array.from(el.querySelectorAll('button,input')).filter(c => { const r = c.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map(c => c.outerHTML.slice(0, 90)));
+          expect(small).toEqual([]);
+          const input = modal.getByRole('textbox', { name: 'Model 1 for Claude' }).first();
+          expect(await input.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
+          const box = await modal.locator('.models-editor').boundingBox();
+          await input.fill('sonnet-very-long-model-name');
+          expect(await modal.locator('.models-editor').boundingBox()).toEqual(box);
+        }
+        if (!touch) {
+          const sent = commands(page);
+          await modal.getByRole('textbox', { name: 'Model 1 for Claude' }).first().fill('sonnet-2');
+          await modal.getByRole('button', { name: 'Save models' }).first().click();
+          await expect.poll(() => sent.at(-1)).toEqual({ operation: 'seat_loop', enabled: true, skip: [], models: {
+            claude: ['sonnet-2'], agy: ['claude-sonnet-5-6', 'gemini-helium-high'],
+            pi: ['deepseek/deepseek-v4.1-flash-santa', 'deepseek/deepseek-v4.1-flash-eco'],
+            opencode: ['opencode/custom-free', 'opencode-go/custom'],
+          }, reason: 'Settings: claude models', expected: 1 });
+          await expect.poll(async () => (await f.state()).seat?.models?.claude).toEqual(['sonnet-2']);
+        }
+      } finally { await context.close(); }
+    }
+  } finally { await f.close(); }
+});

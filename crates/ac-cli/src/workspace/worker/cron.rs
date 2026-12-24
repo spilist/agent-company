@@ -11,11 +11,7 @@ pub(super) struct Limits {
     pub stall: Duration,
 }
 
-pub(super) fn argv(
-    admitted: &super::admission::Admitted,
-    model: Option<&str>,
-    prompt: &str,
-) -> Option<Vec<String>> {
+pub(super) fn argv(admitted: &super::admission::Admitted, prompt: &str) -> Option<Vec<String>> {
     let spec = ac_agents::worker::turn(admitted.cli())?;
     let mut argv = vec![spec.argv[0].to_owned()];
     if let Some(flag) = spec.prompt_flag {
@@ -23,7 +19,7 @@ pub(super) fn argv(
         argv.push(prompt.to_owned());
     }
     argv.extend(spec.argv[1..].iter().map(|word| (*word).to_owned()));
-    if let Some(model) = model {
+    if let Some(model) = admitted.model() {
         argv.push("--model".to_owned());
         argv.push(model.to_owned());
     }
@@ -213,8 +209,7 @@ pub(super) fn tick(
     let snap = super::admission::quotas(base_url.as_deref());
     let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());
-        let spec = ac_agents::worker::worker(cli).ok_or("unsupported CLI")?;
-        let model = super::launch::model(spec, None)?;
+        ac_agents::worker::worker(cli).ok_or("unsupported CLI")?;
         let account = super::rotation::discovered_binding(cli)?;
         let secret = account.verified_provider_key(super::rotation::PROVIDER_KEYS)?;
         let credits = super::admission::uses_credits(cli)
@@ -227,7 +222,7 @@ pub(super) fn tick(
             automatic: true,
         };
         let admitted = facts.admit(cli, Some(&account), false)?;
-        Ok((admitted, model, account, secret))
+        Ok((admitted, account, secret))
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
     let usable = |cli: &str| {
@@ -302,7 +297,7 @@ pub(super) fn tick(
         let fresh = super::admission::quotas(base_url.as_deref());
         gate(now.as_ref().map_err(|e| e.to_string().into()), cli, &fresh)
     });
-    let (admitted, model, account, secret) = match admitted {
+    let (admitted, account, secret) = match admitted {
         Some(Ok(ready)) => ready,
         Some(Err(refusal)) => {
             slots::release(&token, false)?;
@@ -335,7 +330,7 @@ pub(super) fn tick(
         tasks: &tasks,
         not_now: &not_now,
     });
-    let mut os_argv: Vec<std::ffi::OsString> = argv(&admitted, model.as_deref(), &prompt)
+    let mut os_argv: Vec<std::ffi::OsString> = argv(&admitted, &prompt)
         .ok_or("unsupported CLI")?
         .into_iter()
         .map(Into::into)

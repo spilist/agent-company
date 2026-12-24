@@ -135,8 +135,6 @@ impl Workspace {
         server.env("CODEX_HOME", root.join("codex-home"));
         if root.join("discovery").exists() {
             server.env_remove("AC_WORKER_AGENTS");
-            server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
-            server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
             fixture_bin = Some(root.join("bin"));
         } else if root.join("agents.json").exists() {
             server.env("AC_WORKER_AGENTS", root.join("agents.json"));
@@ -212,6 +210,25 @@ impl Workspace {
             };
             self.endpoint = format!("http://127.0.0.1:{port}/agent-company");
             self.server = Some(child);
+            let db = rusqlite::Connection::open(self.store.join("journal.sqlite3")).unwrap();
+            let mut models: std::collections::BTreeMap<String, Vec<String>> = db
+                .query_row(
+                    "SELECT document FROM workspace_models WHERE key='seat_loop_models'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default();
+            models.insert(
+                "opencode".into(),
+                vec!["opencode/custom-free".into(), "opencode-go/custom".into()],
+            );
+            db.execute(
+                "INSERT INTO workspace_models(key,document) VALUES('seat_loop_models',?1) ON CONFLICT(key) DO UPDATE SET document=excluded.document",
+                [serde_json::to_string(&models).unwrap()],
+            )
+            .unwrap();
             return;
         }
         let _ = child.kill();

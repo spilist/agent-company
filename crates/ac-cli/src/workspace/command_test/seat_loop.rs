@@ -85,6 +85,24 @@ fn setting(w: &Workspace, key: &str) -> i64 {
 fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     let w = Workspace::new();
     assert_eq!(setting(&w, "seat_loop_enabled"), 0);
+    let seeded = w.show()["seat"]["models"].clone();
+    assert_eq!(seeded["claude"], json!(["sonnet"]));
+    assert_eq!(
+        seeded["agy"],
+        json!(["claude-sonnet-5-6", "gemini-helium-high"])
+    );
+    assert_eq!(
+        seeded["pi"],
+        json!([
+            "deepseek/deepseek-v4.1-flash-santa",
+            "deepseek/deepseek-v4.1-flash-eco"
+        ])
+    );
+    w.reject(
+        "seat-bad-models",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"models":{"agy":["neon"]},"reason":"Bad model","expected":0}),
+    );
 
     w.reject(
         "seat-not-commander",
@@ -128,10 +146,14 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     w.apply(
         "seat-on",
         "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":["muse","codex@peer-1"],"reason":"Turn it on and skip Muse","expected":0}),
+        json!({"operation":"seat_loop","enabled":true,"skip":["muse","codex@peer-1"],"models":{"claude":["opus","sonnet"],"agy":["gemini-helium-high"],"pi":["deepseek/test"]},"reason":"Turn it on and skip Muse","expected":0}),
     );
     assert_eq!(setting(&w, "seat_loop_skip_codex@peer-1"), 1);
     assert_eq!(w.show()["seat"]["skip"], json!(["codex@peer-1", "muse"]));
+    assert_eq!(
+        w.show()["seat"]["models"],
+        json!({"claude":["opus","sonnet"],"agy":["gemini-helium-high"],"pi":["deepseek/test"]})
+    );
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_opencode"), 0);
@@ -144,6 +166,10 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     );
     assert_eq!(setting(&w, "seat_loop_enabled"), 0);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 1);
+    assert_eq!(
+        w.show()["seat"]["models"]["claude"],
+        json!(["opus", "sonnet"])
+    );
     w.apply(
         "seat-unskip",
         "commander",
@@ -161,6 +187,26 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 0);
     assert_eq!(setting(&w, "seat_loop_version"), 3);
+}
+
+#[test]
+fn opening_an_old_store_without_models_seeds_the_choice_once_and_keeps_a_later_one() {
+    let mut w = Workspace::new();
+    assert_eq!(
+        w.show()["seat"]["models"]["pi"],
+        json!([
+            "deepseek/deepseek-v4.1-flash-santa",
+            "deepseek/deepseek-v4.1-flash-eco"
+        ])
+    );
+    w.apply(
+        "models",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":[],"models":{"claude":["sonnet"],"agy":["gemini-helium-high"],"pi":["deepseek/kept"]},"reason":"Choose models","expected":0}),
+    );
+    w.stop();
+    w.start();
+    assert_eq!(w.show()["seat"]["models"]["pi"], json!(["deepseek/kept"]));
 }
 
 #[path = "machine_facts.rs"]

@@ -75,7 +75,7 @@ export interface MachineWork { task: string; report: string; reported_at: string
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null; load_per_mille?: number; cpus?: number } | null;
-  agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; skipped?: boolean; last: MachineWork | null; test: MachineWork | null }[];
+  agents: { name: string; label: string; model?: string | null; model_note?: string | null; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; skipped?: boolean; last: MachineWork | null; test: MachineWork | null }[];
   members?: MachineMember[];
 }
 export interface MachineMember {
@@ -129,7 +129,7 @@ export interface Workspace {
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
-  seat?: { machines?: Machine[]; enabled: boolean; skip: string[]; unknown_skip?: string[]; version: number };
+  seat?: { machines?: Machine[]; enabled: boolean; skip: string[]; models?: Record<string, string[]>; unknown_skip?: string[]; version: number };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[] }[]; main_receiver?: { session: string; receiver: string; label: string; detail: string; action: string; blocked: boolean; observed_at: string } | null; waiting_tasks: string[] };
 }

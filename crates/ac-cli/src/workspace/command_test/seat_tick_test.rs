@@ -49,10 +49,7 @@ fn worker_start(root: &Path, w: &Workspace, args: &[&str], discover: bool) -> Co
         )
         .env("AC_SECRET", "hidden");
     if discover {
-        command
-            .env_remove("AC_WORKER_AGENTS")
-            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
+        command.env_remove("AC_WORKER_AGENTS");
     } else {
         command.env("AC_WORKER_AGENTS", root.join("agents.json"));
     }

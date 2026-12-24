@@ -435,7 +435,6 @@ fn worker_list_reads_agy_status_without_leaking_token_or_cli_output() {
             .env_clear()
             .env("HOME", root)
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .env("AC_WORKER_MODEL_AGY", "gemini-helium-high")
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -458,7 +457,8 @@ fn worker_list_reads_agy_status_without_leaking_token_or_cli_output() {
     assert_eq!(signed["recognized"], true);
     assert_eq!(signed["account"], "google:1a40d318853e04e906f7");
     assert_eq!(signed["problem"], Value::Null);
-    assert_eq!(signed["model"], "gemini-helium-high");
+    assert_eq!(signed["model"], Value::Null);
+    assert!(signed["model_error"].is_string());
 }
 
 #[path = "machine_credits.rs"]

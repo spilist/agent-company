@@ -24,7 +24,7 @@ pub const WORKERS: &[Worker] = &[
         name: "pi",
         label: "Pi",
         provider: "opengateway",
-        profile: ".pi/agent/models.json",
+        profile: ".pi/agent",
         identity: "",
         profile_arg: None,
         args: &[

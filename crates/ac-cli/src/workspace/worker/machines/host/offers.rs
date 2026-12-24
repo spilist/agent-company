@@ -22,7 +22,7 @@ impl Controller<'_> {
         }
         Ok(
             json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug)}),
+            "skip":skip,"models":self.settings.models,"tail":prompt_tail(&self.view, &row.task, &slug)}),
         )
     }
 

@@ -6,7 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const PROVIDER = "opengateway";
-const MODEL = "deepseek/deepseek-v4.1-flash-eco";
 const KEY_SLOT = Symbol.for("ac.pi.opengatewayKey");
 const FALLBACK_COOLDOWN_MS = 5000;
 
@@ -59,8 +58,25 @@ export default function (pi: ExtensionAPI) {
 	if (process.env.AC_WORKER_PI !== "1") return;
 	const key = (globalThis as typeof globalThis & { [KEY_SLOT]?: string })[KEY_SLOT];
 	if (typeof key !== "string") fail("the credential preload did not establish the provider credential");
+	const model = process.env.AC_PI_MODEL;
+	if (!model) fail("the start model was not provided");
 	try {
-		pi.registerProvider(PROVIDER, { apiKey: key });
+		pi.registerProvider(PROVIDER, {
+			api: "openai-completions",
+			baseUrl: "https://apis.opengateway.ai/v1",
+			apiKey: key,
+			models: [
+				{
+					id: model,
+					name: model,
+					reasoning: false,
+					input: ["text", "image"],
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+					contextWindow: 1000000,
+					maxTokens: 16384,
+				},
+			],
+		});
 	} catch {
 		fail("cannot confine the provider credential");
 	}
@@ -162,8 +178,8 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.on("before_provider_request", async (_event, ctx) => {
-		if (ctx.model.provider !== PROVIDER || ctx.model.id !== MODEL) {
-			fail(`Pi worker is pinned to ${PROVIDER}/${MODEL}`);
+		if (ctx.model.provider !== PROVIDER || ctx.model.id !== model) {
+			fail(`Pi worker is pinned to ${PROVIDER}/${model}`);
 		}
 		const retry = (pi.getSettings() as { retry?: { provider?: { maxRetries?: number } } }).retry;
 		if ((retry?.provider?.maxRetries ?? 0) !== 0) {

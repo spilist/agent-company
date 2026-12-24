@@ -137,9 +137,18 @@ fn finish(
             json!({"id":"go:pi","provider":"go","updated_at":now,"windows":[{"remaining":0}]}),
         );
     }
-    accounts.push(
-        json!({"id":id,"provider":provider,"updated_at":now,"windows":windows,"gemini":cli=="agy"}),
-    );
+    let mut card =
+        json!({"id":id,"provider":provider,"updated_at":now,"windows":windows,"gemini":cli=="agy"});
+    if cli == "agy" {
+        card["groups"] = json!({
+            "Claude and GPT models": [
+                {"label":"7d","remaining":0,"resets_at":now / 1000 + 600},
+                {"label":"5h","remaining":0,"resets_at":now / 1000 + 600}
+            ],
+            "Gemini Models": windows.clone()
+        });
+    }
+    accounts.push(card);
     stand.quotas(json!({"accounts":accounts}));
 }
 
@@ -154,8 +163,6 @@ fn try_enter(root: &Path, name: &str) -> std::process::Output {
         .env("HOME", root.join("wrong"))
         .env("PATH", "/usr/bin:/bin")
         .env("TMUX_PANE", "%5")
-        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
-        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/changed-free")
         .output()
         .unwrap()
 }
@@ -208,7 +215,7 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
         assert_eq!(config, expected);
     }
     let flags = match cli {
-        "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
+        "agy" => "--model\ngemini-helium-high\n--dangerously-skip-permissions\n-i".to_owned(),
         "opencode" if store.exists() => "--auto\n--standalone\n--prompt".to_owned(),
         "opencode" => format!("--model\n{FREE}\n--auto\n--prompt"),
         "muse" => {
@@ -251,7 +258,6 @@ fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
                 "AC_OVERLORD",
                 fs::read_to_string(root.join("overlord")).unwrap(),
             )
-            .env("AC_WORKER_MODEL_OPENCODE", "wrong/model")
             .output()
             .unwrap();
         assert!(output.status.success());
@@ -274,63 +280,6 @@ fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
 }
 
 #[test]
-fn invalid_automatic_model_is_excluded_before_cursor_commit() {
-    pickup_with("opencode", true, |w, stand| {
-        let root = w.directory.path();
-        let attempt = || {
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["worker", "start"])
-                .arg(&w.store)
-                .arg(&w.endpoint)
-                .arg(w.credential(STARTER))
-                .args(["probe", TASK, "%1"])
-                .env_clear()
-                .env(
-                    "AC_OVERLORD",
-                    fs::read_to_string(root.join("overlord")).unwrap(),
-                )
-                .env("AC_WORKER_MODEL_OPENCODE", "other-provider/chat")
-                .env("AC_WORKER_FREE_MODEL_OPENCODE", "other-provider/chat-free")
-                .env("AC_SLOTS", root.join("slots"))
-                .env("HOME", root)
-                .env("PATH", root.join("bin"))
-                .env("CODEX_HOME", root.join("codex-home"))
-                .output()
-                .unwrap()
-        };
-        let refused = attempt();
-        assert!(String::from_utf8_lossy(&refused.stderr).contains("No enabled worker CLI"));
-        let cursor = w.store.join("worker-rotation.sqlite");
-        let exists = || {
-            let conn = rusqlite::Connection::open(&cursor).unwrap();
-            conn.query_row("SELECT agent FROM cursor", [], |row| {
-                row.get::<_, String>(0)
-            })
-            .ok()
-        };
-        assert_eq!(exists(), None);
-        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-        let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
-        stand.extensions(vec![caps("opencode"), caps("codex")]);
-        // Codex has a valid login but cannot use the free route on a dropped connection.
-        stand.quota_feed(|| None);
-        let disconnected = attempt();
-        assert!(String::from_utf8_lossy(&disconnected.stderr).contains("No enabled worker CLI"));
-        assert_eq!(exists(), None);
-        let quota = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":10}]});
-        let mut go = quota("go");
-        go["windows"] = go_windows();
-        stand.quotas(json!({"accounts":[go,quota("codex")]}));
-        // The probe has no checkout mapping. Stop after selection and before a slot.
-        let selected = attempt();
-        assert!(String::from_utf8_lossy(&selected.stderr).contains("no checkout"));
-        assert_eq!(exists().as_deref(), Some("codex"));
-        assert!(stand.posts(201).is_empty());
-        stand.extensions(vec![caps("opencode")]);
-    });
-}
-
-#[test]
 fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
     pickup_with("opencode", true, |w, stand| {
         let root = w.directory.path();
@@ -346,8 +295,6 @@ fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
                     "AC_OVERLORD",
                     fs::read_to_string(root.join("overlord")).unwrap(),
                 )
-                .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-                .env("AC_WORKER_FREE_MODEL_OPENCODE", FREE)
                 .env("AC_SLOTS", root.join("slots"))
                 .env("HOME", root)
                 .env("PATH", root.join("bin"))

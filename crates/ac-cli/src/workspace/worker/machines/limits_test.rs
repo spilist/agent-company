@@ -121,7 +121,7 @@ fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
         "snapshot": {
             "currency":"USD","balance_micros":12340000,"credit_limit_micros":null,
             "available_balance_micros":12340000,
-            "model_credits":[{"remaining_micros":5000000,"expires_at":at + 60000}],
+            "model_credits":[{"models":["deepseek/*"],"remaining_micros":5000000,"expires_at":at + 60000}],
             "key_status":"active","suspension_reason":null,"spending_limit":null
         }
     });
