@@ -142,6 +142,10 @@ pub(crate) fn blockers(
         .collect()
 }
 
+pub(crate) fn shared(reason: &str) -> bool {
+    reason.contains(&format!(" · {} after: ", resume::EVERY_TASK[0]))
+}
+
 fn blocker(
     db: &rusqlite::Connection,
     task: &crate::journal::types::Task,

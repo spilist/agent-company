@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
+import { rowsOf, tallyOf } from '../src/goals.ts';
 import { carry } from '../src/boardScope.ts';
 import type { First, HomeBlock, Workspace } from '../src/workspace.ts';
 import { execFileSync } from 'node:child_process';
@@ -87,6 +88,12 @@ function rows(mission: string, count: number): HomeBlock[] {
   }));
 }
 
+function stop(state: Workspace, blocked: NonNullable<Workspace['home']>['blocked']) {
+  if (state.home) state.home.blocked = blocked;
+  const card = state.goals[0];
+  if (card?.work) card.work = [...blocked, ...rows(card.mission, 2).map(row => ({ ...row, task: `${row.task}-running`, state: 'running' }))].map(row => ({ task: row.task, title: row.title, repository: 'ac', judge: 'main', phase: row.state === 'running' ? 'running' : row.state === 'waiting' ? 'waiting' : 'ready', label: '', standing: '', undecided: false, conditions: [], why: row.reason })) as unknown as typeof card.work;
+}
+
 async function goal(f: Fixture, page: Page) {
   await f.connect(page);
   const thread = await f.say(page, 'Show me why work does not move.');
@@ -125,39 +132,28 @@ test('stopped work takes the same few lines however much there is, on the phone 
     for (const viewport of [PHONE, DESK]) {
       const tops: number[] = [];
       for (const count of [0, 3, 25]) {
-        const { page, close } = await patched(browser, f, viewport, state => { if (state.home) state.home.blocked = rows(mission, count); });
+        const { page, close } = await patched(browser, f, viewport, state => { stop(state, rows(mission, count)); });
         const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
         await expect(goals).toBeVisible();
-        const blocked = page.getByRole('region', { name: 'Blocked and waiting', exact: true });
-        await expect(blocked).toHaveCount(count ? 1 : 0);
-        tops.push(await top(page, '[data-destination="goals"]'));
+        const card = goals.locator(`[data-goal="${mission}"]`), lines = card.locator('[data-turn]');
+        await expect(lines).toHaveCount(viewport === PHONE ? Math.min(count, 2) : 2);
+        tops.push(await top(page, '[data-destination="goals"]'), (await card.boundingBox())!.height);
         if (count === 25) {
-          const lines = blocked.locator('.blocked-row');
-          await expect(lines).toHaveCount(3);
-          await expect(lines.nth(0)).toContainText('4 tasks');
-          await expect(lines.nth(0)).toContainText('restart limit reached');
-          await expect(lines.nth(1)).toContainText('Unknown');
-          await expect(lines.nth(2)).toContainText('0 main repairs');
-          for (const line of await lines.all()) expect((await line.boundingBox())!.height).toBeLessThan(30);
-          const why = await lines.nth(2).locator('.why').evaluate(el => ({ cut: el.scrollWidth > el.clientWidth, mark: getComputedStyle(el).textOverflow, width: el.clientWidth }));
-          expect(why).toMatchObject({ cut: true, mark: 'ellipsis' });
-          expect(why.width).toBeGreaterThan(100);
-          await blocked.getByRole('button', { name: 'Show all 25', exact: true }).click();
-          await expect(blocked.locator('[data-blocked]')).toHaveCount(25);
-          const last = blocked.locator('[data-blocked="ws-row-24-task"] .why');
-          await expect(last).toContainText(LONG);
-          expect(await last.evaluate(el => el.scrollWidth <= el.clientWidth || getComputedStyle(el).overflow === 'visible')).toBe(true);
+          await expect(lines.nth(0)).toContainText(/^Stopped.*restart limit reached/);
+          await expect(lines.nth(1)).toContainText(/^Stopped.*restart limit reached/);
+          const why = lines.filter({ hasText: LONG }).first().locator('.why');
+          await card.locator('button.counts').click();
+          await expect(lines).toHaveCount(viewport === PHONE ? 25 : 27);
+          await expect(card.locator('[data-state="stopped"]')).toHaveCount(5);
+          await expect(card.locator('[data-count="stopped"]')).toContainText('5');
+          await expect(why).toContainText(LONG);
+          expect(await why.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-          await blocked.getByRole('button', { name: 'Show less', exact: true }).click();
-          if (viewport === DESK) {
-            await expect(page.locator(`main [data-goal="${mission}"]`)).toBeInViewport({ ratio: 1 });
-            expect(await top(page, '[aria-label="Decisions waiting for you"]')).toBeLessThan(await top(page, '[data-work-summary]'));
-          }
         }
         await close();
       }
-      expect(tops[2], `${viewport.width}: ${tops}`).toBe(tops[1]);
-      expect(tops[2]! - tops[0]!, `${viewport.width}: ${tops}`).toBeLessThanOrEqual(viewport.height * 0.3);
+      expect(tops.slice(4), `${viewport.width}: ${tops}`).toEqual(tops.slice(2, 4));
+      expect(tops[4]).toBe(tops[0]);
     }
   } finally { await setup.close(); await f.close(); }
 });
@@ -168,26 +164,34 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
   const setup = await browser.newContext({ viewport: DESK });
   try {
     await f.start();
-    const mission = await goal(f, await setup.newPage());
+    await goal(f, await setup.newPage());
     let seat = { enabled: true, skip: [], version: 1, reason: 'authenticate main: invalid seat key (at 2026-12-22 07:00:00 UTC)', failing: true };
-    const change = (state: Workspace) => { if (state.home) { state.home.blocked = rows(mission, 5); state.home.goals[0]!.ready = 3; } state.seat = { ...state.seat, ...seat }; };
+    const change = (state: Workspace) => { if (state.home) { state.home.goals[0]!.ready = 3; } state.seat = { ...state.seat, ...seat }; };
     for (const viewport of [PHONE, DESK]) {
       const { page, close } = await patched(browser, f, viewport, change);
       const summary = page.locator('main [data-workers] summary');
-      await expect(summary).toHaveText('Automatic pickup is failing: authenticate main: invalid seat key · 3 ready tasks wait');
+      await expect(summary).toHaveText(/^New work is not starting · 3 ready tasks\s*authenticate main: invalid seat key \(at 2026-12-22 07:00:00 UTC\)$/);
       await expect(summary).toBeInViewport();
       if (viewport === PHONE) {
         await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-        await expect(summary).toContainText('Automatic pickup is failing');
-        await expect(page.locator('main [data-blocked]').first()).toBeVisible();
+        await expect(summary).toContainText('New work is not starting');
       }
       await close();
     }
     seat = { ...seat, reason: 'landing (at 2026-12-22 07:00:00 UTC)', failing: false };
     const { page, close } = await patched(browser, f, PHONE, change);
-    await expect(page.locator('main [data-workers] summary')).toHaveText('Automatic pickup on · new work waits for finished reports to land · 3 ready tasks wait');
+    await expect(page.locator('main [data-workers] summary')).toHaveText(/^New work is paused · 3 ready tasks\s*finished reports land first\.$/);
     await close();
+    const agent = { name: 'codex', label: 'Codex', profile: 'recognized', pickup: 'off', last: null, test: null };
+    const choice = 'No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown', key = 'key_mismatch: mint with ac workspace key STORE main and restart the service';
+    for (const [availability, profile, reason, said] of [['Skipped', 'recognized', choice, /^Every worker CLI is skipped on this machine in Settings$/], ['Login required', 'login_required', choice, /^Sign in to Codex on here\.$/], ['Quota exhausted', 'recognized', choice, /reached its limit/], ['Fit', 'recognized', choice, choice], ['Skipped', 'recognized', key, key], ['Login required', 'login_required', key, key]] as const) {
+      const { page, close } = await patched(browser, f, PHONE, state => { change(state); state.seat = { ...state.seat!, failing: true, reason, machines: [{ host: 'here', local: true, checked_at: 1, fresh: true, agents: [{ ...agent, availability, profile }] }] } as Workspace['seat']; });
+      await expect(page.locator('main [data-workers]').locator('b + span')).toHaveText(said);
+      await expect(page.locator('main [data-workers] .board-alert')).toHaveCount(profile === 'login_required' || said === reason ? 1 : 0);
+      if (availability === 'Skipped' && said !== reason) { await page.locator('main [data-workers] button').click(); await expect(page.getByRole('heading', { name: 'Seat loop', exact: true })).toBeVisible(); }
+      await close();
+    }
   } finally { await setup.close(); await f.close(); }
 });
 
@@ -196,9 +200,9 @@ test('a waiting row on the board gives the reason it waits', async ({ browser })
   const setup = await browser.newContext({ viewport: DESK });
   try {
     await f.start();
-    const mission = await goal(f, await setup.newPage());
+    await goal(f, await setup.newPage());
     const { page, close } = await patched(browser, f, DESK, state => {
-      state.waiting = [{ kind: 'work', thread: null, session: null, mission, task: 'ws-waits-task', title: 'Waits for main', phase: 'waiting', standing: 'Waiting', since: null, why: 'main releases the slot', pulsed: false }];
+      state.waiting = [{ kind: 'work', thread: null, session: null, mission: 'ws-elsewhere', task: 'ws-waits-task', title: 'Waits for main', phase: 'waiting', standing: 'Waiting', since: null, why: 'main releases the slot', pulsed: false }];
     });
     await expect(page.getByRole('region', { name: 'Waiting', exact: true }).locator('[data-kind="work"]')).toContainText('main releases the slot');
     await close();
@@ -207,23 +211,26 @@ test('a waiting row on the board gives the reason it waits', async ({ browser })
 
 test('the performance panel withdraws its verdict when a reading fails or grows old', async ({ page }) => {
   const f = new Fixture();
-  let answers = true;
+  let answers = false;
   await page.route('**/api/response-performance', route => answers ? route.fulfill({ json: { level: 'ok', stale: false } }) : route.fulfill({ status: 500, body: 'no' }));
   try {
     await f.start();
     await page.clock.install();
     await f.connect(page);
-    const summary = page.locator('.performance summary');
-    await expect(summary).toHaveText('Board performance · Within budget');
-    answers = false;
-    await page.clock.fastForward(30000);
-    await expect(summary).toHaveText('Board performance · Not confirmed · the last reading failed, before that within budget');
+    const summary = page.locator('summary', { hasText: 'Board speed' });
+    await expect(summary).toContainText('The last reading failed');
     answers = true;
     await page.clock.fastForward(30000);
-    await expect(summary).toHaveText('Board performance · Within budget');
+    await expect(summary).toHaveCount(0);
+    answers = false;
+    await page.clock.fastForward(30000);
+    await expect(summary).toContainText('The last reading failed');
+    answers = true;
+    await page.clock.fastForward(30000);
+    await expect(summary).toHaveCount(0);
     await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
     for (let n = 0; n < 4; n++) await page.clock.fastForward(30000);
-    await expect(summary).toHaveText('Board performance · Not confirmed · the last reading is old, before that within budget');
+    await expect(summary).toContainText('The last reading is old');
   } finally { await f.close(); }
 });
 
@@ -232,4 +239,41 @@ test('a phone that read one board shows the pickup state of that read on its hom
   const empty = { actor: 'commander', boards: { list: [] }, questions: [], threads: [], goals: [], sessions: [], frames: [], comments: [], journal: { tasks: [], missions: [] }, wiki: { publications: [] } };
   const first = { ...empty, view: 'first', written: 0, seat: seat(false) } as unknown as First;
   expect(carry(first, { ...empty, scope: 'other', seat: seat(true) } as unknown as Workspace, '').seat?.failing).toBe(true);
+});
+
+test('each task gets one state, reason and holder from the records the server sent', () => {
+  type Records = { phase: string; undecided?: boolean; block?: string; turn?: string; wait?: string; why?: string };
+  const long = 'w'.repeat(200), cut = `${long.slice(0, 180)}…`;
+  const table: [Records, string, string][] = [
+    [{ phase: 'ready', block: 'stopped' }, 'stopped Stopped', 'why'],
+    [{ phase: 'reported', block: 'verify_failed', wait: 'judge' }, 'stopped Check failed Judge', 'why'],
+    [{ phase: 'reported', block: 'queue_blocked', wait: 'judge' }, 'stopped Not queued Judge', 'why'],
+    [{ phase: 'running', block: 'unknown' }, 'stopped Unknown', 'why'],
+    [{ phase: 'ready', undecided: true }, 'undecided Undecided You', 'Which way?'],
+    [{ phase: 'reported', undecided: true, turn: 'assess' }, 'undecided Undecided You', 'Which way?'],
+    [{ phase: 'waiting', block: 'waiting', why: long }, 'waiting Waiting', long],
+    [{ phase: 'ready', block: 'on_hold' }, 'waiting On hold', 'why'],
+    [{ phase: 'reported', block: 'queued', wait: 'judge' }, 'waiting In queue Judge', 'why'],
+    [{ phase: 'reported', wait: 'judge' }, 'progress Checking Judge', ''],
+    [{ phase: 'running' }, 'progress Working main', ''],
+    [{ phase: 'waiting' }, 'ready Ready', ''],
+    [{ phase: 'ready', block: 'paused' }, 'ready Ready', 'New work is not starting'],
+  ];
+  const each = <T>(make: (r: Records, task: string) => T | null) => table.flatMap(([r], n) => make(r, `t${n}`) ?? []);
+  const who = (r: Records) => ({ who: r.wait ?? null, main: false, former: false }), at = (task: string) => new Date(Number(task.slice(1)) * 1000).toISOString();
+  const blocked = each((r, task) => r.block ? { ...who(r), mission: 'm', task, title: task, state: r.block, reason: r.why ? cut : 'why', since: at(task) } : null);
+  const count = (...phases: string[]) => table.filter(([r]) => !r.undecided && !r.block && phases.includes(r.phase)).length;
+  const home = { blocked, goals: [{ mission: 'm', met: 2, open: table.length, ready: count('ready', 'waiting') + 1, undecided: 2, working: 2, reported: 5, waiting: 1, held: 1, queued: 1 }] };
+  const shared = { home, sessions: [{ id: 'judge', label: 'Judge' }, { id: 'worker', label: 'Worker' }], commissions: [{ role: 'main', session: 'worker', revoked_at: null }], goals: [], waiting: each((r, task) => r.wait ? { kind: 'work', task, session: r.wait } : null),
+    threads: each((_, task) => ({ id: task, target: { kind: 'task', id: task }, session: 'worker' })), questions: each((r, task) => r.undecided ? { thread: task, affects: [], current: true, answer: null, respondent: 'commander', body: 'Which way?' } : null), journal: { tasks: [], missions: [] } } as unknown as Workspace;
+  const card = { mission: 'm', repository: 'ac', met: 2, work: each((r, task) => ({ task, title: task, repository: 'ac', phase: r.phase, undecided: !!r.undecided, standing: 'said', why: r.why, since: at(task) })) } as unknown as Workspace['goals'][number];
+  const rows = rowsOf(shared, card);
+  for (const [n, [, state, reason]] of table.entries()) { const row = rows.find(r => r.task === `t${n}`)!; expect([`${row.state} ${row.word} ${row.who}`.trim(), row.reason]).toEqual([state, reason]); }
+  expect(rows.map(r => r.task)).toEqual(table.map((_, n) => `t${n}`));
+  const counts = { accepted: 2, left: 13, stopped: 4, undecided: 2, waiting: 3, progress: 2, ready: 2 }, first = { mission: 'm', repository: 'ac' } as unknown as Workspace['goals'][number];
+  expect(tallyOf(shared, card)).toEqual(counts);
+  expect(tallyOf(shared, first)).toEqual(counts);
+  const old = structuredClone(shared), before = old.home!.goals[0]!;
+  delete before.undecided; before.ready = 13;
+  expect(tallyOf(old, first)).toEqual({ ...counts, undecided: 0, progress: 0, ready: 6 });
 });

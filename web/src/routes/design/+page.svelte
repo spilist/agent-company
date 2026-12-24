@@ -7,6 +7,9 @@
   import Decisions from '../../Decisions.svelte';
   import Goals from '../../Goals.svelte';
   import Waiting from '../../Waiting.svelte';
+  import WorkSummary from '../../WorkSummary.svelte';
+  import Products from '../../Products.svelte';
+  import Records from '../../Records.svelte';
   import Conditions from '../../Conditions.svelte';
   import Conversation from '../../Conversation.svelte';
   import Capacity from '../../Capacity.svelte';
@@ -70,8 +73,11 @@
     {#if visible('stack')}<section class="atlas-section full" data-area="stack">{@render head('stack', 'First screen')}
       <div class="board-stack">
         <Decisions data={ATLAS_STACK} root={resolve('/')} open={noop} visit={noop} at={ATLAS_NOW} />
+        <WorkSummary data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} settings={noop} />
         <Goals data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
         <Waiting data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} />
+        <Products data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
+        <Records data={ATLAS_STACK} open={noop} />
         <Composer grouped context="atlas.request" thread={null} target={{ kind: 'main' }} outbox={none} {upload} {loadImage} label="New request" placeholder="Request…" />
       </div>
     </section>{/if}

@@ -45,6 +45,27 @@ The structure view takes the same tokens through `web/render.ts`.
 
 The page was compared with overlord's `/design` at 390 by 664 and 1280 by 800 by the author only, in both modes; the commander has not yet judged it on a phone.
 
+## First screen grammar
+
+On 2026-12-24 the commander said that the first screen had no consistency and that he could not tell which shape meant what.
+Each shape, colour, weight and container there has one meaning:
+
+| Sign | Meaning |
+| --- | --- |
+| Red, always with ▲ or a card's bar | Only the reader can move this |
+| A card | A decision that waits for the reader; nothing else on the first screen is boxed |
+| ■ blue | An accepted task |
+| □ | A task that is left |
+| ▸ | Opens here |
+| Underline | Goes to another place |
+| Bold | The name of a thing |
+| Grey | A fact about that thing |
+| Hairline | The next row |
+
+The column headings of [Goals](../../web/src/Goals.svelte) carry the marks, so the table is its own legend.
+The marks show how much is done and left at the same size in every goal; the three numbers beside them say what state the rest is in.
+Boxes stay the sign of a whiteboard and its post-its inside a repository or a board.
+
 ## Shared edges and surfaces
 
 On 2026-12-12 the commander asked why the new request sat on a coloured band and Decisions left a gap on the right.

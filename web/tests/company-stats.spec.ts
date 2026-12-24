@@ -701,23 +701,23 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
   await page.route('**/api/response-performance', route => { reads.push('status'); return route.fulfill({ json: { level, stale: false } }); });
   await page.route('**/api/response-performance/trend', route => { reads.push('trend'); return route.fulfill({ json: {
     level, stale: false,
-    trend: [{ at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
+    trend: [{ at: 1797672600, view: 'board', encoding: 'identity', build_ms: 900, first_ms: 900, raw_bytes: 9000000, encoded_bytes: 9000000 }, { at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
   } }); });
   try {
     await page.clock.install();
     await f.connect(page);
-    const summary = page.getByText('Board performance · Over budget', { exact: true });
-    await expect(summary).toBeVisible();
+    const summary = page.locator('summary', { hasText: 'Board speed' });
+    await expect(summary).toContainText('Over its limit');
     expect(reads).not.toContain('trend');
     await summary.click();
-    await expect(page.getByText(/420 ms server headers ready · 400 ms waited in the server/)).toBeVisible();
+    await expect(page.getByRole('row', { name: /Phone 420 ms 400 ms 1\.10 MB$/ })).toBeVisible();
     expect(reads.filter(read => read === 'trend')).toHaveLength(1);
     expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    level = 'unknown';
-    await page.clock.fastForward(30000);
-    await expect(page.getByText('Board performance · Not yet confirmed', { exact: true })).toBeVisible();
-    level = 'ok';
-    await page.clock.fastForward(30000);
-    await expect(page.getByText('Board performance · Within budget', { exact: true })).toBeVisible();
+    await expect(page.locator('td.over')).toHaveText(['420 ms', '1.10 MB']);
+    for (const [next, said] of [['unknown', 'Not measured enough yet'], ['ok', '']]) {
+      level = next!;
+      await page.clock.fastForward(30000);
+      if (said) await expect(summary).toContainText(said); else await expect(summary).toHaveCount(0);
+    }
   } finally { await context.close(); await f.close(); }
 });

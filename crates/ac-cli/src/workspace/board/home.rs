@@ -52,6 +52,7 @@ pub struct HomeGoal {
     pub waiting: u64,
     pub held: u64,
     pub queued: u64,
+    pub undecided: u64,
     pub more: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<crate::workspace::schedule::GoalCheck>,
@@ -206,12 +207,19 @@ pub fn home(
             .collect();
         let (mut open, mut working, mut ready, mut reported, mut waiting, mut held, mut queued) =
             (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+        let mut undecided = 0u64;
         for work in &goal.work {
             if matches!(work.phase, Phase::Accepted | Phase::Cancelled) {
                 continue;
             }
             open += 1;
-            if work.held {
+            let shared = work
+                .why
+                .as_deref()
+                .is_some_and(crate::workspace::worker::holdings::shared);
+            if work.undecided {
+                undecided += 1;
+            } else if work.held || (work.phase == Phase::Ready && work.start.is_some()) {
                 held += 1;
             } else if work.queued {
                 queued += 1;
@@ -224,7 +232,8 @@ pub fn home(
                     }
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
-                    Phase::Ready => ready += 1,
+                    Phase::Ready if work.why.is_none() || shared => ready += 1,
+                    Phase::Ready => {}
                     _ => working += 1,
                 }
             }
@@ -254,6 +263,8 @@ pub fn home(
             } else if let Some(unread) = reason.strip_prefix(super::stops::UNKNOWN) {
                 reason = unread;
                 "unknown"
+            } else if shared {
+                "paused"
             } else if work.why.is_some() {
                 "stopped"
             } else {
@@ -320,6 +331,7 @@ pub fn home(
             waiting,
             held,
             queued,
+            undecided,
             more: goal.pulse.more,
             check: None,
         });

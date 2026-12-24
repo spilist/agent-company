@@ -177,7 +177,7 @@ test('opening the page through a recognised tailnet identity never draws the acc
     await page.exposeFunction('formDrawn', (seen: boolean) => drawn.push(seen));
     await page.addInitScript(() => { new MutationObserver(() => (window as unknown as { formDrawn: (seen: boolean) => void }).formDrawn(!!document.querySelector('.welcome'))).observe(document, { childList: true, subtree: true }); });
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.locator('.plot').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-board]').first()).toBeVisible({ timeout: 15000 });
     expect(drawn.some(Boolean), 'the key form was drawn while the identity was being read').toBe(false);
     const keyless = await browser.newContext(); const other = await keyless.newPage();
     await other.goto(`${f.origin}/agent-company/`);

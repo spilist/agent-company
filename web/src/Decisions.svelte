@@ -79,14 +79,13 @@
   {/each}
   {#each proposals as proposal (proposal.id)}
     {@const thread = proposal.thread}
-    <article class="decision board-card" data-goal-proposal={proposal.id}>
-      <p class="owner">Main decision · {actorName(data, proposal.owner)}</p>
-      <p class="ask"><strong>{proposal.title}</strong><br />{proposal.intent}</p>
-      <a class="grounds" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>Open goal proposal ↗</a>
+    <article class="proposal" data-goal-proposal={proposal.id}>
+      <a href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{proposal.title}</a>
+      <span>New goal proposed · {actorName(data, proposal.owner)} decides · {proposal.intent}</span>
     </article>
   {/each}
   {#each also as thread (thread.id)}
-    <a class="also" data-also={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)} ↗</span></a>
+    <a class="board-alert" data-also={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{thread.status.label}</b><span>{threadTitle(data, thread)}</span></a>
   {/each}
 </section>
 
@@ -96,8 +95,8 @@
   .none { color: var(--dim); }
   @media (max-width: 500px) { .none { order: 1; flex-basis: 100%; } }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
-  [data-goal-proposal] { border-left-color: var(--line-strong); }
-  .owner { margin: 0; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .proposal, .board-alert { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g4); padding: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .proposal span { color: var(--dim); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
@@ -106,9 +105,7 @@
   .grounds:focus-visible { background: var(--fg); color: var(--bg); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
   .facts a { overflow-wrap: anywhere; }
-  time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
-  .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
-  .also b { color: var(--need); font-weight: 600; }
+  time { white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
   @media (max-width: 650px), (pointer: coarse) {
     .facts { display: grid; grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr); }
     .facts:has(.name + .name) { grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
@@ -120,7 +117,7 @@
     .facts .product { display: flex; flex-wrap: wrap; align-content: center; min-height: var(--tap); line-height: calc(var(--tap) / 2); }
     .product span { overflow: hidden; text-overflow: ellipsis; }
     .product span + span { direction: rtl; }
-    .also { padding-top: var(--g6); padding-bottom: var(--g6); }
+    .proposal, .board-alert { min-height: var(--tap); align-content: center; }
   }
   @media (max-width: 375px) {
     .facts:has(.name + .name) { column-gap: var(--g1); grid-template-columns: max-content minmax(0, 2fr) minmax(var(--tap), 1fr); }

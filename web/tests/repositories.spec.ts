@@ -33,7 +33,7 @@ test('a goal names other repositories and can return from their work', async ({ 
     // The goal pulse names the repository of work that runs outside the goal's own, with no tap.
     await expect(goal.locator(`[data-turn="${task}"]`)).toContainText('in\u00a0overlord');
     await expect(goal.locator(`[data-turn="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\bin\s(?:ac|overlord)\b/);
-    await goal.getByRole('link', { name: title, exact: true }).click();
+    await goal.locator('.title').click();
     const row = page.locator('.work').filter({ hasText: 'Open the terminal' });
     await expect(row).toContainText('overlord');
     await expect(row).toBeInViewport();
@@ -528,24 +528,33 @@ test('the company shows each product with its decisions, owners, linked work and
       const page = await context.newPage();
       await f.connect(page);
       const overlord = region(page, 'overlord repository'), ac = region(page, 'ac repository'), kit = region(page, 'terminal-kit repository'), blog = region(page, 'blog repository');
-      // Decisions come first, then goals with their pulse, then products.
       const top = async (name: string) => (await page.locator('main').getByRole('region', { name, exact: true }).boundingBox())!.y;
       expect(await top('Decisions waiting for you')).toBeLessThan(await top('Goals'));
       expect(await top('Goals')).toBeLessThan(await top('ac repository'));
-      // Linked work that its goal's pulse draws above is not listed again on the product.
-      const pulsed = new Set(view.goals.flatMap(g => g.pulse?.turns.map(turn => turn.task) ?? []));
-      const linked = products(view).find(p => p.slug === 'overlord')!.running.filter(r => r.place === 'linked' && !pulsed.has(r.work.task));
-      // overlord has no goal of its own, yet shows its decision, its judge and the work it ran for ac.
+      const linked = products(view).find(p => p.slug === 'overlord')!.running.filter(r => r.place === 'linked');
+      await expect(overlord).toContainText('3 tasks here for other repositories');
+      await expect(ac).toContainText('1 open goal · 1 closed with open questions');
+      await expect(kit).toContainText(/Accepted .*: Kit (colours|fonts)/);
+      await expect(blog).toContainText('No open goal');
+      const lag = page.locator(`.goals [data-turn="${t.lag}"]`);
+      await page.locator('.goals button.counts').last().click();
+      await expect(lag).toHaveCount(1);
+      await expect(lag).toContainText(/^Checking.*Claude worker/);
+      const other = region(page, 'Everything else whiteboard'), fold = other.locator('details');
+      const [label, count] = await fold.evaluate(el => [el.querySelector('summary span')?.textContent, el.querySelectorAll('.notes a').length] as const);
+      expect(label).toBe(`${count} conversations`);
+      await fold.locator('summary span').click();
+      for (let i = 1; i <= 6; i++) await expect(fold.getByRole('link', { name: new RegExp(`^Retro ${i}\\b`) })).toBeVisible();
+      const visit = async (slug: string) => { await page.goto(`${f.origin}/agent-company/`); await f.whole(page); await region(page, `${slug} repository`).getByRole('link', { name: slug, exact: true }).click(); await expect(page).toHaveURL(`${f.origin}/agent-company/${slug}`); };
+      let listed = 0;
+      await visit('overlord');
       await expect(overlord).toContainText('0 open goals · 5 conversations');
       await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3 · Claude worker 1');
       await expect(overlord.locator('[data-linked] li')).toHaveCount(linked.length);
-      expect(pulsed.has(t.lag)).toBe(true);
-      await expect(page.locator(`main [data-task="${t.lag}"], main [data-turn="${t.lag}"]`)).toHaveCount(1);
-      await expect(page.locator(`.goals [data-turn="${t.lag}"]`)).toHaveAttribute('data-who', 'fixture-claude');
-      await expect(page.locator(`.goals [data-turn="${t.lag}"]`)).toContainText('to assess the report');
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
+      listed += 2;
       await expect(overlord.locator(`[data-accepted] [data-task="${t.contrast}"]`)).toContainText(/accepted .* by You · for Find my turn on the phone in ac/);
-      // ac counts its goals, the closed one still awaiting a decision, and its own acceptances only.
+      await visit('ac');
       await expect(ac).toContainText('1 open goal · 1 closed with open questions');
       // ac's own open goal is drawn above with its pulse (Lean `productDetail`): no waits line and no accepted rows until asked.
       await expect(ac.locator('[data-next]')).toHaveCount(0);
@@ -553,34 +562,13 @@ test('the company shows each product with its decisions, owners, linked work and
       await ac.getByRole('button', { name: '4 accepted here ▸', exact: true }).click();
       await expect(ac).toContainText('4 accepted here');
       await expect(ac.locator('[data-accepted] li')).toHaveCount(3);
-      await page.locator('.products').screenshot({ path: info.outputPath(`products-default-${width}.png`) });
       await expect(ac.locator(`[data-task="${t.contrast}"]`)).toHaveCount(0);
       await ac.getByRole('button', { name: 'Show 1 more', exact: true }).click();
       await expect(ac.locator('[data-accepted] li')).toHaveCount(4);
-      // A product with only accepted work for another product's goal is one line that still opens all of it.
-      await expect(kit).toContainText(/No open goal or work · Accepted Kit (colours|fonts) .* · for Find my turn on the phone in ac/);
-      await expect(kit).toHaveClass(/quiet/);
-      await kit.screenshot({ path: info.outputPath(`kit-default-${width}.png`) });
-      await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
+      await visit('terminal-kit');
       await expect(kit.locator('[data-accepted] li')).toHaveCount(2);
-      // Every accepted task is listed once across the products: as many as the goals have met.
-      expect(await page.locator('.products [data-accepted] li').count()).toBe(view.goals.reduce((n, g) => n + g.met, 0));
-      // A product with nothing is one line.
-      await expect(blog).toContainText('No open goal or work');
-      expect((await blog.boundingBox())!.height).toBeLessThan(100);
-      // Conversations outside the products are folded.
-      const other = region(page, 'Everything else whiteboard');
-      const fold = other.locator('details');
-      // A scheduled retro can arrive during this test. Read the label and its rows together.
-      const [label, count] = await fold.evaluate(el => [el.querySelector('summary')?.textContent, el.querySelectorAll('a').length] as const);
-      expect(label).toBe(`${count} conversations`);
-      await page.locator('.products').screenshot({ path: info.outputPath(`products-${width}.png`) });
-      await other.screenshot({ path: info.outputPath(`other-${width}.png`) });
-      await fold.locator('summary').click();
-      for (let i = 1; i <= 6; i++) await expect(fold.getByRole('link', { name: new RegExp(`^Retro ${i}\\b`) })).toBeVisible();
-      // The open-goal count goes to that product's goals in Goals.
-      await ac.getByRole('button', { name: /^1 open goal/ }).click();
-      await expect(page.locator(`.goals [data-goal="${view.goals.find(g => !g.closed)!.mission}"]`)).toBeInViewport();
+      expect(listed + 2 + 4).toBe(view.goals.reduce((n, g) => n + g.met, 0));
+      await visit('overlord');
       // A linked row opens the original conversation of its work, with the report and its acceptance.
       await overlord.locator(`[data-accepted] [data-task="${t.contrast}"] a`).click();
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
@@ -608,18 +596,19 @@ test('the company shows each product with its decisions, owners, linked work and
         for (const work of goal.work) if (work.task === t.lag) Object.assign(work, { queued: true, standing: step });
         for (const turn of goal.pulse?.turns ?? []) if (turn.task === t.lag) Object.assign(turn, { next: 'queue', step });
       }
-      await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals, waiting } }));
+      const home = structuredClone(view.home!), queued = view.goals.flatMap(g => g.work).find(w => w.task === t.lag)!;
+      home.blocked.push({ mission: view.goals.find(g => g.work.includes(queued))!.mission, goal_title: '', task: t.lag, title: queued.title, thread: t.lag, state: 'queued', reason: step, who: 'fixture-claude', main: false, former: false, since: null });
+      await page.route('**/api/state', route => route.fulfill({ json: { ...view, home, goals, waiting } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
-      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3');
+      await page.locator('.goals button.counts').first().click();
+      await expect(lag).toContainText(/^In queueMeasure overlord input lag.*Check publicationClaude worker/);
+      await expect(kit).toContainText(new RegExp(`Accepted .*: ${earlier.work.title}`));
+      await expect(kit.getByRole('link', { name: earlier.work.title })).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
+      await visit('overlord');
+      await expect(overlord.locator('[data-next]').first()).toHaveText('Waiting on You 3');
       await expect(overlord).toContainText('In queue 1');
-      await expect(page.locator(`main [data-turn="${t.lag}"]`)).toContainText('Claude worker · in the publication queue · Measure overlord input lag');
-      await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
-      await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
-      await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
-      await expect(page.locator('.products')).not.toContainText('Latest');
-      await kit.screenshot({ path: info.outputPath(`mixed-${width}.png`) });
-      await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
+      await visit('terminal-kit');
       for (const item of [earlier, later]) await expect(kit.locator(`[data-accepted] [data-task="${item.work.task}"] a`)).toHaveAttribute('href', new RegExp(`/${item.work.task}$`));
       await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"] time`)).toHaveAttribute('datetime', earlier.accepted!.at);
       await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"]`)).toContainText(/accepted .* by You/);
@@ -633,11 +622,11 @@ test('the company shows each product with its decisions, owners, linked work and
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals: undate(() => true) } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
-      await expect(kit.locator('.state')).toContainText(/Kit (colours|fonts) · acceptance time not recorded/);
+      await expect(kit).toContainText(/Accepted: Kit (colours|fonts)/);
+      await visit('overlord');
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
       await expect(overlord.locator('[data-accepted]')).toContainText('acceptance time not recorded');
       await expect(page.locator('.products')).not.toContainText('Latest accepted');
-      await kit.screenshot({ path: info.outputPath(`undated-${width}.png`) });
       await context.close();
     }
   } finally { await f.close(); }
@@ -1030,19 +1019,20 @@ test('cancelled work stays with its product when the company and product exchang
     await page.setViewportSize({ width: 390, height: 844 });
     await f.connect(page);
     const malformed = page.getByRole('region', { name: 'overlord repository' });
+    await malformed.getByRole('link', { name: 'overlord', exact: true }).click();
     await expect(malformed).toContainText('Areas unknown');
     await malformed.locator('summary').click();
     await expect(malformed.locator('[data-history]')).toContainText('Stopped · Areas unknown · 0 accepted · 1 cancelled');
+    await page.getByRole('link', { name: 'Company', exact: true }).click();
     const slides = page.getByRole('region', { name: 'slides repository' });
+    await slides.getByRole('link', { name: 'slides', exact: true }).click();
     await expect(slides).toContainText('Areas unknown');
     await expect(slides.locator('summary')).toContainText('1 closed goal');
-    await slides.getByRole('link', { name: 'slides', exact: true }).click();
     await slides.locator('summary').click();
     const history = slides.locator(`[data-history="${mission}"]`);
     await expect(history).toContainText('Stopped · Areas unknown · 0 accepted · 1 cancelled');
     await expect(page.locator('[data-goal]')).toHaveCount(0);
     await page.getByRole('link', { name: 'Company', exact: true }).click();
     await expect(page.locator('[data-goal]')).toHaveCount(1);
-    await expect(page.locator('[data-history]')).toHaveCount(2);
   } finally { await f.close(); }
 });

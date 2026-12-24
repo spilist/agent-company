@@ -161,7 +161,7 @@ test('landing review records fold apart from replies and say nothing in previews
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   const checkTitles = async () => {
     for (const [i, title] of [...titles, 'Main role'].entries()) {
-      await expect(page.locator(`[data-also="main-${i}"] span`)).toHaveText(`${title} ↗`);
+      await expect(page.locator(`[data-also="main-${i}"] span`)).toHaveText(title);
     }
   };
   await checkTitles();

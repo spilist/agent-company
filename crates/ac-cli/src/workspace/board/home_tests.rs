@@ -261,6 +261,55 @@ fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
 }
 
 #[test]
+fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
+    let every = "backoff until 2100-01-01 00:00:00 UTC · every task after: no CLI";
+    let named = |task: &str, phase, why: Option<&str>| {
+        let mut row = work(task, task, "judge-a", phase, false, false);
+        row.why = why.map(str::to_owned);
+        row
+    };
+    let mut undecided = named("undecided", Phase::Ready, None);
+    undecided.undecided = true;
+    let mut held = named("held", Phase::Ready, None);
+    held.start = Some(super::super::StartHold::unread("busy"));
+    let mut goal = accepted("goal", "Goal", false, "Result", "2026-12-19T01:00:00Z");
+    goal.work = vec![
+        undecided,
+        held,
+        named("paused", Phase::Ready, Some(every)),
+        named("stopped", Phase::Ready, Some("restart limit reached")),
+        named("ready", Phase::Ready, None),
+    ];
+    let (boards, brief, wip) = context();
+    let main = brief.main_session.as_deref();
+    let view = home(
+        &[goal],
+        &[],
+        &[],
+        &[],
+        &boards,
+        main,
+        &wip,
+        None,
+        &reviewers(),
+    );
+    let row = &view.goals[0];
+    let counts = (row.open, row.undecided, row.held, row.ready);
+    assert_eq!(counts, (5, 1, 1, 2));
+    let states: Vec<_> = view
+        .blocked
+        .iter()
+        .map(|b| (b.task.as_str(), b.state))
+        .collect();
+    let expected = [
+        ("held", "on_hold"),
+        ("paused", "paused"),
+        ("stopped", "stopped"),
+    ];
+    assert_eq!(states, expected);
+}
+
+#[test]
 fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
     let condition = |subject: &str, level| Condition {
         session: "watch".into(),
