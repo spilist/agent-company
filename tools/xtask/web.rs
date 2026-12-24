@@ -20,6 +20,7 @@ pub(super) fn pnpm(dir: &str, args: &[&str]) -> Result<Command> {
 }
 
 fn script(name: &str) -> Result {
+    prepare::own(&["web/node_modules"])?;
     run(&mut pnpm("web", &["run", name])?)
 }
 
@@ -39,6 +40,7 @@ pub fn company() -> Result {
 fn company_from(binary: &str) -> Result {
     let source =
         env::var("COMPANY_SOURCE").unwrap_or_else(|_| "docs/Company Vocabulary.yaml".into());
+    prepare::own(&["web/node_modules"])?;
     fs::create_dir_all("web/build")?;
     let temp = "web/build/company.json.new";
     run(command(binary)

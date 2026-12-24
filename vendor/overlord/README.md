@@ -16,7 +16,7 @@ Requires **macOS** or **Linux**, **tmux 3.2+**, and **Tailscale** (`tailscale se
 
 ```sh
 # Install LaunchAgent (macOS) or systemd user unit (Linux) + Tailscale HTTPS
-git clone https://github.com/corca-ai/overlord.git && cd overlord
+git clone https://github.com/spilist/agent-company.git && cd agent-company/vendor/overlord
 scripts/install.sh
 ```
 

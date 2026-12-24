@@ -121,7 +121,8 @@ The run summary shows each phase's time; overlapping rows must not be added toge
 `prepare::packages` installs the named projects of the pnpm workspace; an Overlord build names only its own.
 
 - It runs pnpm inside the target folder, because Corepack reads the pinned version from the working directory and ignores `--dir`.
-- It replaces a tree that npm left, which pnpm would keep, and one that an older slot linked to the main checkout, which pnpm would write through. It fetches every package first, so a missing pnpm or registry removes nothing. Delete that step once no checkout switches to a revision that used npm.
+- It refuses to start when the root `node_modules` or a project folder is reached through a link, because it would write to or delete from another checkout. The web builds, lint and check refuse a linked `web/node_modules` for the same reason.
+- It replaces a tree that npm left, which pnpm would keep, and one with absolute links, which an older slot made to the main checkout and pnpm would write through. It fetches every package first, so a missing pnpm or registry removes nothing. Delete that step once no checkout switches to a revision that used npm.
 - Before installing, it makes the root `node_modules` ignore itself. Revisions before pnpm do not ignore that folder, and installing one of them needs a clean checkout.
 
 ## Isolation

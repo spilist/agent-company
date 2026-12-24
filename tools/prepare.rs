@@ -173,17 +173,44 @@ pub fn tools_share() -> Result {
 
 const INSTALL: [&str; 2] = ["install", "--frozen-lockfile"];
 
+pub fn own(paths: &[&str]) -> Result {
+    let root = env::current_dir()?.canonicalize()?;
+    for path in paths.iter().map(Path::new) {
+        let linked = match path.canonicalize() {
+            Ok(real) => real != root.join(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => path.is_symlink(),
+            Err(e) => return Err(e.into()),
+        };
+        if linked {
+            return Err(format!(
+                "{} is reached through a link. Replace the link with this checkout's own directory.",
+                path.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn foreign(modules: &Path) -> bool {
+    modules.is_symlink()
+        || modules.join(".package-lock.json").exists()
+        || fs::read_dir(modules).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| fs::read_link(entry.path()).is_ok_and(|target| target.is_absolute()))
+        })
+}
+
 pub fn packages(projects: &[&str]) -> Result {
+    own(&["node_modules", "node_modules/.pnpm"])?;
+    own(projects)?;
     fs::create_dir_all("node_modules")?;
     fs::write("node_modules/.gitignore", "*\n")?;
     let foreign: Vec<_> = projects
         .iter()
         .map(|project| Path::new(project).join("node_modules"))
-        .filter(|dir| {
-            dir.is_symlink()
-                || dir.join(".bin").is_symlink()
-                || dir.join(".package-lock.json").exists()
-        })
+        .filter(|dir| foreign(dir))
         .collect();
     if !foreign.is_empty() {
         crate::run(&mut pnpm(".", &["fetch"])?)?;

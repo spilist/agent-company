@@ -23,4 +23,4 @@ Overlord enforces strict static limits across Rust, TypeScript, Svelte, CSS, and
 
 - All scripts in `scripts/*.sh` and `.githooks/*` must pass `shellcheck` with zero warnings.
 - Markdown documentation follows [Documentation guide.md](<Documentation guide.md>) and is linted with `awiki lint -root docs/`.
-- Staged changes and commit history are scanned with `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)). See [Testing.md](Testing.md) for how hooks and CI run these gates, and [Architecture.md](Architecture.md) for system structure.
+- Staged changes and commit history are scanned with `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)). See [Testing.md](Testing.md) for how the hooks run these gates, and [Architecture.md](Architecture.md) for system structure.

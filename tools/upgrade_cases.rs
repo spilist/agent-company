@@ -87,8 +87,19 @@ pub(super) fn build(program: &str, args: &[&str]) {
             ] {
                 assert!(Path::new(project).is_file(), "{project}");
             }
+            if filters.is_empty() {
+                let stage = env::current_dir().unwrap();
+                assert!(stage.ends_with(".tools/upgrade-stage"), "{stage:?}");
+                fs::create_dir("node_modules").unwrap();
+            }
             fs::create_dir_all("node_modules/.pnpm").unwrap();
             fs::copy("pnpm-lock.yaml", "node_modules/.pnpm/lock.yaml").unwrap();
+            for filter in filters {
+                let project = Path::new(filter.strip_prefix("--filter=").unwrap());
+                let bin = project.join("node_modules/.bin");
+                fs::create_dir_all(&bin).unwrap();
+                fs::copy("pnpm-lock.yaml", bin.join("lock")).unwrap();
+            }
             if !filters.is_empty() {
                 writeln!(append(&store.join("calls")), "{}", filters.join(" ")).unwrap();
                 return;
