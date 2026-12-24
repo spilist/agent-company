@@ -202,7 +202,7 @@ pub struct Task {
     pub reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub continues: Option<String>,
     pub revisions: Vec<TaskRevision>,
     pub sorties: Vec<Sortie>,

@@ -1,9 +1,9 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
 use super::{Result, StartFailure, client, generated, holdings, pass, sweep};
 use crate::{
-    journal::{prerequisites, types::Task},
+    journal::prerequisites,
     slots, storage,
-    workspace::{authority, landing::share, threads},
+    workspace::{authority, threads},
 };
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
@@ -266,6 +266,7 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
         sweep::sweep_ended(endpoint, &key, store);
         rest = TICK;
     }
+    let _launch = serialize_launches(store)?;
     let active = held_all(store)?;
     let decoded = prerequisites::decoded(tasks);
     for task in tasks {
@@ -273,9 +274,17 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
         else {
             continue;
         };
-        match return_answered((store, &db, &active), endpoint, &key, task, &work) {
-            Ok(next) => rest = rest.min(next),
-            Err(error) => problems.push(format!("{id}: {error}")),
+        let owner = sortie_owner(task).unwrap_or_default();
+        let standing = super::selection::company_work(&authority::held_by(&db, owner)?, owner);
+        if standing && task["state"]["phase"] == "waiting" {
+            continue;
+        }
+        rest = TICK;
+        let any_held = already_held(&active, id, true) || active.iter().any(|(o, _)| o == owner);
+        if generated::resume(true, true, any_held, false)
+            && let Err(error) = return_answered(&db, endpoint, &key, id, &work)
+        {
+            problems.push(format!("{id}: {error}"));
         }
     }
     if !problems.is_empty() {
@@ -284,72 +293,22 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
     Ok(Some(rest))
 }
 
-fn until(deadline: i64) -> Duration {
-    let left = deadline - time::OffsetDateTime::now_utc().unix_timestamp();
-    Duration::from_secs(u64::try_from(left).unwrap_or(0)).max(TICK)
-}
-
-type Held = [(String, Option<String>)];
-
-fn kept(db: &rusqlite::Connection, held: &Held, task: &Value) -> Result<Option<Duration>> {
-    let id = task["id"].as_str().ok_or("Missing task")?;
-    let owner = sortie_owner(task).unwrap_or_default();
-    let any_held = already_held(held, id, true) || held.iter().any(|(o, _)| o == owner);
-    if !generated::resume(true, true, any_held, false) {
-        return Ok(Some(TICK));
-    }
-    let standing = super::selection::company_work(&authority::held_by(db, owner)?, owner);
-    Ok((standing && task["state"]["phase"] == "waiting").then_some(REST))
-}
-
 fn return_answered(
-    (store, db, active): (&Path, &rusqlite::Connection, &Held),
+    db: &rusqlite::Connection,
     endpoint: &str,
     key: &Path,
-    task: &Value,
-    work: &asked::Asked,
-) -> Result<Duration> {
-    if let Some(rest) = kept(db, active, task)? {
-        return Ok(rest);
-    }
-    let id = task["id"].as_str().ok_or("Missing task")?;
-    let saved: Task = serde_json::from_value(task.clone())?;
-    if let Some(commit) = saved.saved_commit() {
-        let start = [id, work.report, &work.trigger];
-        let ledger = attempts_db(store)?;
-        if let Some((deadline, _)) = waiting(&ledger, start)? {
-            return Ok(until(deadline));
-        }
-        ledger.execute("INSERT OR REPLACE INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'checking the saved commit')", params![start[0],start[1],start[2],RETRY_SECONDS])?;
-        let slug = crate::workspace::landing::supervisor::task_repository(db, task)?;
-        let checkout = crate::workspace::repositories::checkout(&slug)
-            .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
-        if !share::on_origin(&checkout, commit)? {
-            let phase = task["state"]["phase"].as_str().unwrap_or_default();
-            let digest = storage::digest(format!("{}:{commit}", work.report).as_bytes());
-            let body = format!(
-                "This task stays {phase}: its saved commit {commit} is not on origin, so another machine cannot continue it. Push that commit to a worker/ branch and answer again, or revise the task to say that it starts over."
-            );
-            let told = json!({"key": format!("unpushed-{}", &digest[..32]), "command": {"operation": "comment", "thread": id, "body": body}});
-            client::json_call(endpoint, key, "commands", Some(&told))?;
-            return Ok(Duration::from_secs(RETRY_SECONDS.unsigned_abs()));
-        }
-    }
-    let _launch = serialize_launches(store)?;
-    if let Some(rest) = kept(db, &held_all(store)?, task)? {
-        return Ok(rest);
-    }
-    let thread = json!(threads::some(db, &[id.to_owned()])?);
-    let thread = thread.get(0).ok_or("Missing task thread")?;
-    let (report, trigger) = (work.report, &work.trigger);
+    id: &str,
+    asked::Asked { report, trigger }: &asked::Asked,
+) -> Result<()> {
+    let thread = json!(threads::some(db, &[id.to_owned()])?)[0].take();
     let digest = storage::digest(format!("{report}:{trigger}").as_bytes());
     let request = json!({"key": format!("return-{}", &digest[..32]), "command": {
-        "operation": "assign", "thread": id, "generation": thread["generation"],
+        "operation": "assign", "thread": thread["id"], "generation": thread["generation"],
         "expected": thread["basis"]["task"]["expected"], "session": null,
         "reason": "The wait or repair was answered; returning the task to ready",
         "resume_report": report, "resume_trigger": trigger}});
     client::json_call(endpoint, key, "commands", Some(&request))?;
-    Ok(TICK)
+    Ok(())
 }
 
 pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {

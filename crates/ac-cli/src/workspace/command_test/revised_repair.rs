@@ -38,12 +38,6 @@ enum Repair {
     Unreferenced,
 }
 
-fn out(root: &Path, args: &[&str]) -> String {
-    let output = Command::new("git").arg("-C").arg(root).args(args).output().unwrap();
-    assert!(output.status.success());
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn rejected_repair(case: Repair) {
     use crate::delegation::administration::administer;
     use std::fs;
@@ -53,11 +47,11 @@ fn rejected_repair(case: Repair) {
         // A reported commit that no branch contains.
         git(&project, &["checkout", "--quiet", "--detach"]);
         git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Loose"]);
-        let loose = out(&project, &["rev-parse", "HEAD"]);
+        let loose = head(&project);
         git(&project, &["checkout", "--quiet", "-"]);
         loose
     } else {
-        out(&project, &["rev-parse", "HEAD"])
+        head(&project)
     };
     git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Newer main"]);
     let picked = prepare(&w, &root, &project, "Repair");
@@ -90,7 +84,7 @@ fn rejected_repair(case: Repair) {
     let (_, record) = super::super::super::worker_helpers::worker_record(&stand, TASK);
     let name = name.as_str();
     let tree = cwd.join("tree");
-    assert_eq!(out(&tree, &["rev-parse", "HEAD"]), commit);
+    assert_eq!(head(&tree), commit);
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
     // Replay a Claude registration from its native working directory. Codex starts one level up.
     let (engine, cwd) = if matches!(case, Repair::Accepted) {

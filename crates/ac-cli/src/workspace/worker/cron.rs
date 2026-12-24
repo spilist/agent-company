@@ -149,11 +149,13 @@ pub(super) fn prompt(turn: &Turn) -> String {
         }) => (
             LINE.to_owned(),
             format!(
-                "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again.{}",
-                continues.as_ref().map_or_else(String::new, |commit| format!(
-                    " While origin has no such branch: {}",
-                    crate::workspace::report_commit::continue_from(commit)
-                ))
+                "First continue the stopped task {task} with its existing sortie {sortie} {}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again.",
+                continues.as_ref().map_or_else(
+                    || format!("from the saved commits of its handoff branch {branch}"),
+                    |saved| format!(
+                        "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}"
+                    )
+                )
             ),
         ),
         None => (
@@ -221,7 +223,7 @@ pub(super) fn tick(
     let admission = judged(Ok(current));
     let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
-    let (stopped, spent) = super::cron_work::unoffered(state, continuable(&recovery, &board));
+    let (mut stopped, spent) = super::cron_work::unoffered(state, continuable(&recovery, &board));
     let spent: Vec<_> = (spent.iter())
         .map(|s| format!("{}: {}", s.task, s.unread.join(", ")))
         .collect();
@@ -259,16 +261,16 @@ pub(super) fn tick(
     let usable = |cli: &str| {
         admission.admits(cli) && on_path(cli) && !super::cron_limit::limited(state, cli, now)
     };
-    let refused = |admission: &super::admission::Admission| {
+    let refused = |admission: &super::admission::Admission, none: &'static str| {
         json!({
-            "act": admission.stop.as_ref().map_or("no_cli", Stop::act),
+            "act": admission.stop.as_ref().map_or(none, Stop::act),
             "reason": admission.stop.as_ref().map(Stop::says), "skipped": admission.skipped,
             "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
             "route_return": early, "opened": opened,
         })
     };
     let Some((index, cli)) = choose(clis, cursor, &usable) else {
-        return Ok(refused(&admission));
+        return Ok(refused(&admission, "no_cli"));
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
@@ -303,9 +305,15 @@ pub(super) fn tick(
     let token = field("token")?;
     let now = crate::workspace::next_work::cron_call(endpoint, &key);
     let admission = judged(now.as_ref().map_err(|error| error.to_string().into()));
-    if !admission.admits(cli) {
+    let live = now
+        .as_ref()
+        .map(super::cron_work::stopped)
+        .unwrap_or_default();
+    stopped.retain(|s| live.iter().any(|now| now.sortie == s.sortie));
+    let work = !stopped.is_empty() || !tasks.is_empty();
+    if !work || !admission.admits(cli) {
         slots::release(&token, false)?;
-        return Ok(refused(&admission));
+        return Ok(refused(&admission, if work { "no_cli" } else { "idle" }));
     }
     let (tree, scratch) = (field("tree")?, field("scratch")?);
     let handed = next_stopped(

@@ -36,8 +36,7 @@ fn every_way_to_take_a_task_again_names_its_saved_commit_until_acceptance() {
             let opened = w.apply(&format!("{name}{n}"), "commander", json!({"operation":"open","title":name,"body":"Do it","requirements":"1. Check it","session":null,"consumer":"commander"}));
             opened["result"]["object"].as_str().unwrap().to_owned()
         };
-        let (task, first) = (open("task"), open("first"));
-        let (task, first) = (task.as_str(), first.as_str());
+        let (task, first) = (&*open("task"), &*open("first"));
         let source = w.show()["comments"][0]["source"].clone();
         w.apply(&format!("grant{n}"), "commander", json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"This task"}));
         let assign = |to: &str| json!({"operation":"assign","thread":task,"generation":thread(&w, task)["generation"],"expected":expected(&w, task),"session":to,"reason":"Fixture"});
@@ -63,17 +62,9 @@ fn every_way_to_take_a_task_again_names_its_saved_commit_until_acceptance() {
                     last = format!("ws-{key}");
                 }
                 "release" => {
-                    w.apply(&format!("{key}-first"), "worker-a", take(first, expected(&w, first)));
-                    w.apply(&format!("{key}-again"), "worker-a", json!({"operation":"assign","thread":first,"generation":thread(&w, first)["generation"],"expected":expected(&w, first),"session":"worker-a","reason":"The same member starts again"}));
-                    let waits = at > 0;
-                    if waits {
-                        assert_eq!(standing(&w, task), format!("Waits for {first} · Ready"));
-                        w.reject(&format!("{key}-early"), "worker-b", take(task, expected(&w, task)));
-                    }
                     let done = w.apply(&format!("{key}-take"), "worker-a", take(first, expected(&w, first)));
                     w.apply(&format!("{key}-report"), "worker-a", report(&w, first, &done["result"]["key"]));
                     w.apply(&key, "commander", judge(first, "accept", &format!("ws-{key}-report")));
-                    assert!(!waits || standing(&w, task) == "Prerequisites accepted · any member resumes it");
                 }
                 "answer" | "repair" => {
                     let digest = Sha256::digest(format!("{task}:{last}"));
@@ -112,14 +103,18 @@ fn every_way_to_take_a_task_again_names_its_saved_commit_until_acceptance() {
                 }
             }
         }
-        if steps.contains("release") {
-            owner = "worker-b";
-        }
+        let owner = if steps.contains("release") { "worker-b" } else { owner };
+        let view = w.show();
+        let row = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == task).unwrap();
+        assert_eq!(row["continues"].as_str().unwrap_or_default(), if saved.is_empty() { String::new() } else { commit(saved) }, "{steps}");
         let taken = w.apply(&format!("again{n}"), owner, take(task, expected(&w, task)));
         let says = taken["result"]["continues"].as_str().unwrap_or_default();
         let wanted = if saved.is_empty() { String::new() } else { format!("Continue from {}:", commit(saved)) };
         assert!(says.starts_with(&wanted) && says.is_empty() == saved.is_empty(), "{steps}: {taken}");
     }
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let stored = "SELECT count(*) FROM tasks WHERE json_type(document,'$.continues') IS NOT NULL";
+    assert_eq!(db.query_row(stored, [], |r| r.get::<_, i64>(0)).unwrap(), 0, "an older record reads the same");
     let said = w.show()["comments"].to_string();
     assert!(said.contains(&format!("nobody checked that it includes saved commit {}", commit("c"))));
 }

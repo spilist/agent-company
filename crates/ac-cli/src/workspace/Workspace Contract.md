@@ -513,8 +513,7 @@ The resume tick itself rests until something it decides on changes, and at most 
 | --- | --- |
 | Main, tasks, messages, sessions and readings in the store | the store's data version, looked at every two seconds |
 | Held slots, each worker's record, start attempts and retries, peer reservations, the pickup policy, marks of readings still to be cleared | [their content](worker/holdings.rs), looked at every two seconds; a claim, release or worker start in the server itself is told [at once](../slots/mod.rs) |
-| Answered tasks whose saved commit is looked for again after 30 seconds | the nearest of those times |
-| Panes, the change in a followed worker's slot, a holder that blocks a restart, a task reserved for a peer, a reading about a worker, load that forbids starts | nothing tells of these, so while one of them matters the tick looks again after two seconds |
+| Panes, the change in a followed worker's slot, a holder that blocks a restart, a task reserved for a peer, a reading about a worker | nothing tells of these, so while one of them matters the tick looks again after two seconds |
 | Main's credential file | a missing one is an error, and an error is tried again after two seconds |
 
 These are read before each pass, so a change during one is looked at again.

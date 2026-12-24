@@ -54,10 +54,8 @@ pub(super) fn here(settings: Result<Settings>) -> Admission {
         Err(error) => (Vec::new(), Some(Stop::Unreadable(error.to_string()))),
         Ok(None) => (Vec::new(), Some(Stop::Off)),
         Ok(Some(skipped)) => {
-            let every = ac_agents::worker::WORKERS;
-            let none = every
-                .iter()
-                .all(|cli| skipped.iter().any(|s| s == cli.name));
+            let mut every = ac_agents::worker::WORKERS.iter();
+            let none = every.all(|cli| skipped.iter().any(|s| s == cli.name));
             let stop = none.then_some(Stop::Skipped);
             (skipped, stop.or(overloaded.then_some(Stop::Overloaded)))
         }

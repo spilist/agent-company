@@ -156,7 +156,7 @@ fn company(w: &Workspace, key: &str, session: &str) {
 
 #[test]
 fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
-    let mut w = Workspace::new();
+    let w = Workspace::new();
     crate::seat_loop::enable(&w);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
@@ -217,9 +217,6 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
             .success()
     );
     w.apply("draft-only-c","commander",json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{draft}")},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Approved for this one task."}));
-    w.stop();
-    w.start();
-    assert_eq!(wake(&w, "worker-b")["ready"], 0, "nothing is accepted yet");
     let held = expected(&w, draft);
     refuse(
         &w,
@@ -330,12 +327,6 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     w.reject("resume-a", "worker-a", take(draft, held.clone()));
     assert_eq!(w.apply("resume-b", "worker-b", take(draft, held)), won);
     assert_eq!(thread(&w, draft)["session"], "worker-b");
-    assert_eq!(wake(&w, "worker-a")["ready"], 0);
-    let view = w.show();
-    let tasks = view["journal"]["tasks"].as_array().unwrap();
-    let task = tasks.iter().find(|t| t["id"] == draft).unwrap();
-    assert_eq!(task["sorties"].as_array().unwrap().len(), 2);
-    assert_eq!(task["state"]["phase"], "running");
     let resumed = expected(&w, draft);
     assert_eq!(resumed["generation"], 2);
     w.reject(
@@ -348,6 +339,35 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         "worker-b",
         report(&w, draft, &won["result"]["key"]),
     );
+}
+
+#[test]
+fn a_prerequisite_only_reassigned_after_the_wait_still_releases_it() {
+    let w = Workspace::new();
+    let p = pair(&w);
+    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
+    w.apply(
+        "draft-wait",
+        "worker-a",
+        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
+    );
+    company(&w, "standing-b", "worker-b");
+    w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":expected(&w,composer),"session":"worker-a","reason":"The same member starts again"}));
+    assert_eq!(expected(&w, composer)["revision"], 2);
+    assert_eq!(standing(&w, draft), format!("Waits for {composer} · Ready"));
+    let retaken = w.apply(
+        "retake-composer",
+        "worker-a",
+        take(composer, expected(&w, composer)),
+    )["result"]["key"]
+        .clone();
+    w.reject("early-take", "worker-b", take(draft, expected(&w, draft)));
+    accept(&w, composer, &retaken, "composer-again");
+    assert_eq!(
+        standing(&w, draft),
+        "Prerequisites accepted · any member resumes it"
+    );
+    w.apply("resume-b", "worker-b", take(draft, expected(&w, draft)));
 }
 
 #[test]
@@ -418,4 +438,57 @@ fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
         report(&w, draft, &p.draft_sortie),
         "holds its sortie until",
     );
+}
+
+#[test]
+fn restart_and_acceptance_in_either_order_resume_the_wait_once() {
+    for accepted_first in [false, true] {
+        let mut w = Workspace::new();
+        crate::seat_loop::enable(&w);
+        let p = pair(&w);
+        let (composer, draft) = (p.composer.clone(), p.draft.clone());
+        company(&w, "standing-b", "worker-b");
+        if accepted_first {
+            accept(&w, &composer, &p.composer_sortie, "composer-done");
+        }
+        w.apply(
+            "draft-wait",
+            "worker-a",
+            wait(&w, &draft, &p.draft_sortie, json!([composer]), false),
+        );
+        w.stop();
+        w.start();
+        if !accepted_first {
+            w.reject(
+                "before-acceptance",
+                "worker-b",
+                take(&draft, expected(&w, &draft)),
+            );
+            assert_eq!(wake(&w, "worker-b")["ready"], 0);
+            accept(&w, &composer, &p.composer_sortie, "composer-done");
+        }
+        let found = wake(&w, "worker-b");
+        assert_eq!(
+            (found["act"].as_str(), found["ready"].as_u64()),
+            (Some("no_cli"), Some(1)),
+            "{found}"
+        );
+        let basis = expected(&w, &draft);
+        w.apply("first", "worker-b", take(&draft, basis.clone()));
+        w.reject("second", "worker-a", take(&draft, basis));
+        assert_eq!(wake(&w, "worker-a")["ready"], 0);
+        let task = w.show()["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == draft)
+            .unwrap()
+            .clone();
+        assert_eq!(
+            task["sorties"].as_array().unwrap().len(),
+            2,
+            "accepted_first={accepted_first}"
+        );
+        assert_eq!(task["state"]["phase"], "running");
+    }
 }

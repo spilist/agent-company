@@ -181,6 +181,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let mut noted: Request = serde_json::from_str(&encoded)?;
     if let Command::Report { summary: said, .. } | Command::Wait { reason: said, .. } =
         &mut noted.command
+        && !said.trim().is_empty()
     {
         said.push_str(&left_out);
     }

@@ -68,6 +68,19 @@ pub(super) fn note(request: &Value) -> Result<()> {
     Ok(())
 }
 
+fn record(tree: &Path) -> Value {
+    let bytes = marker(tree).and_then(|path| Ok(fs::read(path)?));
+    serde_json::from_slice(&bytes.unwrap_or_default()).unwrap_or_default()
+}
+
+pub(super) fn named(tree: &Path) -> BTreeSet<String> {
+    let handed = record(tree)["handed"].as_str().map(str::to_owned);
+    let noted = tasks_file(tree).and_then(|path| Ok(fs::read_to_string(path)?));
+    let noted = noted.unwrap_or_default();
+    let noted = noted.lines().filter_map(|line| line.strip_prefix('-'));
+    handed.into_iter().chain(noted.map(str::to_owned)).collect()
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Cover {
     pub unknown: bool,
@@ -92,11 +105,7 @@ impl Cover {
 
     fn read(tree: &Path) -> Self {
         let mut cover = Cover::default();
-        let record = marker(tree)
-            .ok()
-            .and_then(|path| fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .unwrap_or_default();
+        let record = record(tree);
         let Some(before) = record["before"].as_array() else {
             return cover;
         };
@@ -109,15 +118,9 @@ impl Cover {
             .iter()
             .filter_map(|sortie| sortie.as_str().map(str::to_owned))
             .collect();
-        cover
-            .named
-            .extend(record["handed"].as_str().map(str::to_owned));
-        if let Ok(written) = tasks_file(tree).and_then(|path| Ok(fs::read_to_string(path)?)) {
-            for task in written.lines().filter_map(|line| line.strip_prefix('-')) {
-                cover.recording = true;
-                cover.named.insert(task.to_owned());
-            }
-        }
+        let noted = tasks_file(tree).and_then(|path| Ok(fs::metadata(path)?.len()));
+        cover.recording = noted.is_ok_and(|bytes| bytes > 0);
+        cover.named = named(tree);
         cover
     }
 }

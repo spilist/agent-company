@@ -90,7 +90,7 @@ impl Fixture<'_> {
             f.apply(&format!("{worker}-grant"), "commander", json!({"operation":"grant","session":worker,"scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Fixture"}));
             f.take(worker, task);
         }
-        f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"commit":"2".repeat(40)}));
+        f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
         f.apply("report", "reporter", json!({"operation":"report","task":REPORTED,"expected":f.expected(REPORTED),"sortie":f.sortie(REPORTED),"summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Seen"}]}));
         f
     }
@@ -376,22 +376,6 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         assert_eq!(rest, Duration::from_secs(60), "nothing is asked again");
         assert_eq!(reads.len(), 1, "{reads:?}");
         assert!(reads[0].ends_with(client::RESUME), "{reads:?}");
-
-        f.answer();
-        let attempts = resume::attempts_db(root).unwrap();
-        let repair = resume::repair_key(REPORTED, "ws-report");
-        for start in [
-            [WAITING, "ws-wait", "reply", "20"],
-            [REPORTED, "ws-report", &repair, "50"],
-        ] {
-            let sql = "INSERT INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'')";
-            attempts.execute(sql, start).unwrap();
-        }
-        let rest = tick().0.as_secs();
-        assert!(
-            (3..=20).contains(&rest),
-            "the nearest retry decides, {rest}"
-        );
 
         f.warn();
         let (rest, reads) = tick();
