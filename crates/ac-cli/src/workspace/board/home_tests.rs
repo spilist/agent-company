@@ -213,6 +213,8 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     undecided.undecided = true;
     let mut held = named("held", Phase::Ready, None);
     held.start = Some(super::super::StartHold::unread("busy"));
+    let mut kept = named("kept", Phase::Ready, None);
+    kept.held = true;
     let mut queued = named("queued", Phase::Reported, None);
     queued.queued = true;
     let mut held_report = named("held-report", Phase::Reported, None);
@@ -221,6 +223,7 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     goal.work = vec![
         undecided,
         held,
+        kept,
         named("paused", Phase::Ready, Some(every)),
         named("stopped", Phase::Ready, Some("restart limit reached")),
         named("ready", Phase::Ready, None),
@@ -242,7 +245,7 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     );
     let row = &view.goals[0];
     let counts = (row.open, row.undecided, row.held, row.ready);
-    assert_eq!(counts, (7, 1, 2, 2));
+    assert_eq!(counts, (8, 1, 3, 2));
     let states: Vec<_> = view
         .blocked
         .iter()
@@ -250,6 +253,7 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
         .collect();
     let expected = [
         ("held", "on_hold", None),
+        ("kept", "on_hold", None),
         ("paused", "paused", None),
         ("stopped", "stopped", None),
         ("queued", "queued", Some("judge-a")),

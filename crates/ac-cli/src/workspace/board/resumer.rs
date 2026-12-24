@@ -50,8 +50,8 @@ pub(super) fn resolve<C>(
     (asked, threads): (&[super::QuestionView], &[Thread<C>]),
     reviewers: &HashMap<String, String>,
     live: &Option<String>,
-) {
-    let deciders = &deciders(goals, asked, threads);
+) -> HashMap<String, String> {
+    let deciders = deciders(goals, asked, threads);
     let sessions = &threads
         .iter()
         .filter_map(|t| Some((own_task(t)?, t.session.clone())))
@@ -65,9 +65,10 @@ pub(super) fn resolve<C>(
         work.resumer = work.resumes_by.as_ref().map(|by| match by {
             By::Member => None,
             By::Main => live.clone(),
-            By::Task(id) => actor(id, &turns, sessions, (reviewers, deciders), live),
+            By::Task(id) => actor(id, &turns, sessions, (reviewers, &deciders), live),
         });
     }
+    deciders
 }
 
 fn deciders<C>(

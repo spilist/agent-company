@@ -71,13 +71,13 @@
       {#each ['wide', 'phone'] as size (size)}<div class="capacity-frame {size}"><Capacity data={ATLAS_MACHINES} limits={limits(ATLAS_LIMITS)} sessions={hosts} now={ATLAS_NOW} open={noop} /></div>{/each}
     </section>{/if}
     {#if visible('stack')}<section class="atlas-section full" data-area="stack">{@render head('stack', 'First screen')}
-      <div class="board-stack">
+      <div class="board-stack" style:container="stage / inline-size">
         <Decisions data={ATLAS_STACK} root={resolve('/')} open={noop} visit={noop} at={ATLAS_NOW} />
         <WorkSummary data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} settings={noop} />
         <Goals data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
         <Waiting data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} />
         <Products data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
-        <Records data={ATLAS_STACK} open={noop} />
+        <Records data={ATLAS_STACK} root={resolve('/')} open={noop} />
         <Composer grouped context="atlas.request" thread={null} target={{ kind: 'main' }} outbox={none} {upload} {loadImage} label="New request" placeholder="Request…" />
       </div>
     </section>{/if}

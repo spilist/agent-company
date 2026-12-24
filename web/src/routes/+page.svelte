@@ -462,7 +462,7 @@
     <div class="board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}><main class="workspace stage">
       {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => { lost = false; if (scope) company(); }}>Go to the boards</button></Notice>{/if}
       {#if !data || !home}{#if first}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span class="receipt"><span>{receipt.said}</span> <button type="button" onclick={() => openThere(receipt!.thread)}>Open it ↗</button></span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button>{#if unsure && clockNow - unsure >= 1000 && !asked}<span class="updating" aria-live="off">Updating…</span>{/if}</Notice>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><WorkSummary data={first} {root} open={openThere} zoom={zoomThere} settings={gate(() => showCompany = true)} /><Goals data={first} {root} open={openThere} zoom={zoomThere} enter={gate(enter)} /><Records data={first} open={openThere} />{/if}
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><WorkSummary data={first} {root} open={openThere} zoom={zoomThere} settings={gate(() => showCompany = true)} /><Goals data={first} {root} open={openThere} zoom={zoomThere} enter={gate(enter)} /><Records data={first} {root} open={openThere} />{/if}
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else if scope && zoomed !== scope}<h1>{zoomedBoard?.title}</h1><p class="muted">Loading this board…</p>{:else}
@@ -474,7 +474,7 @@
           <Waiting {data} {root} {open} zoom={zoomTo} {repo} />
           {#if !repo || repository}<Products {repo} {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
-          <Records {data} {open} />
+          <Records {data} {root} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {repo} />
         {:else if !covered || drawn === zoomed}
           <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />

@@ -316,7 +316,7 @@ pub fn pulse<C>(
             .and_then(timestamp)
             .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
     };
-    super::resumer::resolve(goals, (asked, threads), reviewers, live);
+    let deciders = super::resumer::resolve(goals, (asked, threads), reviewers, live);
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
         let mut last: Option<PulseResult> = None;
@@ -392,9 +392,6 @@ pub fn pulse<C>(
                 work.phase,
             );
             let prose = work.explain_wait(next, record.copied(), &records);
-            if turn == Turn::None {
-                continue;
-            }
             let who =
                 generated::turn_who(turn, &work.judge, &thread.and_then(|t| t.session.clone()))
                     .filter(|w| {
@@ -402,6 +399,7 @@ pub fn pulse<C>(
                             || generated::former_main(mains.held(w), live.as_ref() == Some(w))
                     });
             let who = work.resumer.clone().unwrap_or(who);
+            let who = deciders.get(&work.task).cloned().or(who);
             let is_live = who.is_some() && live == &who;
             let was_main = who.as_ref().is_some_and(|w| mains.held(w));
             let holder = Holder {
@@ -410,6 +408,9 @@ pub fn pulse<C>(
                 who,
             };
             work.holder = holder.who.is_some().then(|| holder.clone());
+            if turn == Turn::None {
+                continue;
+            }
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),

@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { pickup, rowsOf, tallyOf } from '../src/goals.ts';
+import { pickup, rowsOf, tallyOf, week } from '../src/goals.ts';
 import { carry } from '../src/boardScope.ts';
 import type { First, HomeBlock, Workspace } from '../src/workspace.ts';
 import { execFileSync } from 'node:child_process';
@@ -82,14 +82,14 @@ const LONG = 'main repairs the shared build and names the commit that this task 
 function rows(mission: string, count: number): HomeBlock[] {
   return Array.from({ length: count }, (_, n) => ({
     mission, goal_title: 'Goal', task: `ws-row-${n}-task`, title: `Task ${n} with a title that is too long for one line on a phone`, thread: null,
-    state: n >= 4 && n < 8 ? 'stopped' : n === 9 ? 'unknown' : 'waiting',
-    reason: n >= 4 && n < 8 ? `restart limit reached · ws-row-${n}-task` : n === 9 ? 'Overlord did not answer' : `${n} ${LONG}`,
+    state: n >= 4 && n < 8 ? 'stopped' : n === 2 ? 'unknown' : 'waiting',
+    reason: n >= 4 && n < 8 ? `restart limit reached · ws-row-${n}-task` : n === 2 ? 'Overlord did not answer' : `${n} ${LONG}`,
     who: null, main: false, former: false, since: '2026-12-20T00:00:00Z',
   }));
 }
 
 function stop(state: Workspace, blocked: NonNullable<Workspace['home']>['blocked']) {
-  if (state.home) { state.home.blocked = blocked; Object.assign(state.home.goals[0]!, { open: blocked.length + 2, ready: 0, undecided: 0, check: undefined }); }
+  if (state.home) { state.home.blocked = blocked; Object.assign(state.home.goals[0]!, { open: blocked.length + 2, ready: 0, undecided: 0, check: undefined }); state.home.stalled.wip_full = true; }
   const card = state.goals[0];
   if (card?.work) card.work = [...blocked, ...rows(card.mission, 2).map(row => ({ ...row, task: `${row.task}-running`, state: 'running' }))].map(row => ({ task: row.task, title: row.title, repository: 'ac', judge: 'main', phase: row.state === 'running' || row.state === 'unknown' ? 'running' : row.state === 'waiting' ? 'waiting' : 'ready', label: '', standing: '', undecided: false, conditions: [], why: row.reason })) as unknown as typeof card.work;
 }
@@ -142,17 +142,26 @@ test('stopped work takes the same few lines however much there is, on the phone 
           const why = await lines.first().locator('.why').evaluate(el => ({ cut: el.scrollWidth > el.clientWidth, mark: getComputedStyle(el).textOverflow, width: el.clientWidth }));
           expect(why).toMatchObject({ cut: true, mark: 'ellipsis' });
           expect(why.width).toBeGreaterThan(100);
+        }
+        if (count) {
+          await expect(card.locator('[data-unknown]')).toHaveText('1 task in an unknown state');
+          await expect(card.locator('[data-unknown]')).toBeVisible();
+          for (const line of await lines.all()) expect((await line.boundingBox())!.height).toBeLessThan(viewport === PHONE ? 60 : 30);
           if (viewport === DESK) await expect(card).toBeInViewport({ ratio: 1 });
+          expect(await top(page, '[aria-label="Decisions waiting for you"]')).toBeLessThan(await top(page, '[data-work-summary]'));
+          expect(await top(page, '[data-work-summary]')).toBeLessThan(await top(page, '[data-destination="goals"]'));
         }
         if (count === 25) {
+          for (const line of await lines.all()) await expect(line).toBeVisible();
           await expect(lines.nth(0)).toContainText(/^Stopped.*restart limit reached/);
           await expect(lines.nth(1)).toContainText(/^Stopped.*restart limit reached/);
           await card.locator('button.counts').click();
           await expect(lines).toHaveCount(viewport === PHONE ? 25 : 27);
           await expect(card.locator('[data-state="stopped"]')).toHaveCount(4);
-          await expect(card.locator('[data-count="stopped"]')).toContainText('4');
-          await expect(card.locator('[data-turn="ws-row-9-task"][data-state="progress"]')).toContainText(/^UnknownTask 9 .*Overlord did not answer/);
-          await expect(card.locator('[data-count="progress"]')).toContainText('3');
+          await expect(card.locator('[data-count="stopped"]')).toHaveText('4stopped');
+          await expect(card.locator('[data-turn="ws-row-2-task"][data-state="progress"]')).toContainText(/^UnknownTask 2 .*Overlord did not answer/);
+          await expect(card.locator('[data-count="progress"]')).toHaveText('3in progress');
+          await expect(card.locator('[data-unknown]')).toHaveCount(0);
           const last = card.locator('[data-turn="ws-row-24-task"] .why');
           await expect(last).toHaveText(`24 ${LONG}`);
           expect(await last.evaluate(el => el.scrollWidth <= el.clientWidth && getComputedStyle(el).whiteSpace)).toBe('normal');
@@ -186,7 +195,9 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
         await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
         await expect(summary).toContainText('New work is not starting');
+        await expect(summary).toBeVisible();
         await expect(page.locator('main [data-turn][data-state="stopped"]').first()).toContainText('restart limit reached');
+        await expect(page.locator('main [data-turn][data-state="stopped"]').first()).toBeVisible();
       }
       await close();
     }
@@ -198,6 +209,7 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
     const skipped = await patched(browser, f, PHONE, state => { change(state); state.seat!.machines = [machine('here', true, true)]; state.home!.machines = ['here · 0 working']; });
     const workers = skipped.page.locator('main [data-workers]');
     await expect(workers.locator('b + span')).toHaveText(`Every worker CLI is skipped on this machine in Settings. ${SLOT}`);
+    await expect(workers.locator('b + span')).toBeVisible();
     await expect(workers.locator('.board-alert')).toHaveCount(0);
     await workers.locator('b').click();
     await expect(workers.locator('p')).toHaveText([`Last attempt: ${seat.reason}`, 'here · 0 working']);
@@ -214,10 +226,12 @@ test('the start line speaks only for this machine and keeps every recorded failu
   const plain = 'No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', choice = `backoff until 2026-12-22 07:04:00 UTC · every task after: ${plain}`, key = 'key_mismatch: mint a key';
   const login = machine('peer', false, false, { fresh: true, agents: [{ ...machine('', false, false).agents[0], profile: 'login_required', availability: 'Login required' }] });
   const skip = 'Every worker CLI is skipped on this machine in Settings', full = 'slots_full (at 2026-12-22 07:00:00 UTC)';
-  const table: [string | null, boolean, ReturnType<typeof machine>[], string | null, boolean?][] = [
+  const table: [string | null, boolean, ReturnType<typeof machine>[], string | null, boolean?, string?][] = [
     [choice, true, [machine('here', true, true), login], skip],
     [choice, true, [machine('here', true, false), machine('peer', false, true)], plain, true],
-    [choice, true, [machine('here', true, true, { checked_at: null })], plain, true],
+    [choice, true, [machine('here', true, true, { checked_at: null })], skip, false, 'codex'],
+    [choice, true, [machine('here', true, true, { checked_at: null })], plain, true, 'codex@peer'],
+    ['ready_blocked: 1 ready, none startable here (at 2026-12-22 07:00:00 UTC)', false, [], '1 ready, none startable here (at 2026-12-22 07:00:00 UTC)'],
     [choice, true, [], plain, true],
     [key, true, [machine('here', true, true)], key, true],
     [`${skip} (at 2026-12-22 07:00:00 UTC)`, false, [], skip],
@@ -227,8 +241,8 @@ test('the start line speaks only for this machine and keeps every recorded failu
     ['no_work (at 2026-12-22 07:00:00 UTC)', false, [], null],
     [null, true, [], 'No reason was recorded.', true],
   ];
-  for (const [reason, failing, machines, said, act = false] of table) {
-    const line = pickup({ enabled: true, skip: [], version: 1, reason, failing, machines }, 1);
+  for (const [reason, failing, machines, said, act = false, skipping] of table) {
+    const line = pickup({ enabled: true, skip: skipping ? [skipping] : [], version: 1, reason, failing, machines }, 1);
     expect(line && [`${line.why}${line.settings === undefined ? '' : ' Settings'}`, line.act], reason ?? '').toEqual(said && [said, act]);
   }
   expect(pickup({ enabled: false, skip: [], version: 1, reason: SLOT }, 0)).toMatchObject({ act: false, settings: SLOT });
@@ -258,19 +272,21 @@ test('the performance panel withdraws its verdict when a reading fails or grows 
     await page.clock.install();
     await f.connect(page);
     const summary = page.locator('summary', { hasText: 'Board speed' });
-    await expect(summary).toContainText('The last reading failed');
+    await expect(summary).toHaveText(/The last reading failed$/);
     answers = true;
     await page.clock.fastForward(30000);
     await expect(summary).toHaveCount(0);
     answers = false;
     await page.clock.fastForward(30000);
-    await expect(summary).toContainText('The last reading failed');
+    await expect(summary).toHaveText(/The last reading failed, before that within its limit$/);
+    await expect(summary).toBeVisible();
     answers = true;
     await page.clock.fastForward(30000);
     await expect(summary).toHaveCount(0);
     await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }));
     for (let n = 0; n < 4; n++) await page.clock.fastForward(30000);
-    await expect(summary).toContainText('The last reading is old');
+    await expect(summary).toHaveText(/The last reading is old, before that within its limit$/);
+    await expect(summary).toBeVisible();
   } finally { await f.close(); }
 });
 
@@ -282,32 +298,32 @@ test('a phone that read one board shows the pickup state of that read on its hom
 });
 
 test('each task gets one state, reason and holder from the records the server sent', () => {
-  type Records = { phase: string; undecided?: boolean; block?: string; turn?: string; wait?: string; why?: string };
+  type Records = { phase: string; member?: boolean; undecided?: boolean; block?: string; turn?: string; wait?: string; why?: string };
   const long = 'w'.repeat(200), cut = `${long.slice(0, 180)}…`;
   const table: [Records, string, string][] = [
     [{ phase: 'ready', block: 'stopped' }, 'stopped Stopped', 'why'],
     [{ phase: 'reported', block: 'verify_failed', wait: 'judge' }, 'stopped Check failed Judge', 'why'],
     [{ phase: 'reported', block: 'queue_blocked', wait: 'judge' }, 'stopped Not queued Judge', 'why'],
-    [{ phase: 'ready', undecided: true }, 'undecided Undecided You', 'Which way?'],
-    [{ phase: 'reported', undecided: true, turn: 'assess' }, 'undecided Undecided You', 'Which way?'],
+    [{ phase: 'ready', undecided: true, wait: 'commander' }, 'undecided Undecided You', 'Asked under Decisions'],
+    [{ phase: 'reported', undecided: true, turn: 'assess', wait: 'judge' }, 'undecided Undecided Judge (former main)', 'Waits for an answer'],
     [{ phase: 'waiting', block: 'waiting', why: long }, 'waiting Waiting', long],
     [{ phase: 'ready', block: 'on_hold' }, 'waiting On hold', 'why'],
     [{ phase: 'reported', block: 'queued', wait: 'judge' }, 'waiting In queue Judge', 'why'],
     [{ phase: 'running', block: 'unknown' }, 'progress Unknown', 'why'],
     [{ phase: 'reported', wait: 'judge' }, 'progress Checking Judge (former main)', ''],
     [{ phase: 'running' }, 'progress Working main', ''],
-    [{ phase: 'waiting' }, 'ready Ready', ''],
+    [{ phase: 'waiting', member: true, why: 'Prerequisites accepted' }, 'ready Ready Any member', 'Prerequisites accepted'],
     [{ phase: 'ready', block: 'paused' }, 'ready Ready', 'New work is not starting'],
   ];
   const each = <T>(make: (r: Records, task: string) => T | null) => table.flatMap(([r], n) => make(r, `t${n}`) ?? []);
-  const who = (r: Records) => ({ who: r.wait ?? null, main: false, former: !!r.wait && !r.block }), at = (task: string) => new Date(Number(task.slice(1)) * 1000).toISOString();
+  const who = (r: Records) => ({ who: r.wait ?? null, main: false, former: r.wait === 'judge' && !r.block }), at = (task: string) => new Date(Number(task.slice(1)) * 1000).toISOString();
   const blocked = each((r, task) => r.block ? { ...who(r), mission: 'm', task, title: task, state: r.block, reason: r.why ? cut : 'why', since: at(task) } : null);
   const count = (...phases: string[]) => table.filter(([r]) => !r.undecided && !r.block && phases.includes(r.phase)).length;
   const home = { blocked, goals: [{ mission: 'm', met: 2, open: table.length, ready: count('ready', 'waiting') + 1, undecided: 2, working: 2, reported: 5, waiting: 1, held: 1, queued: 1 }] };
   const shared = { home, sessions: [{ id: 'judge', label: 'Judge' }, { id: 'worker', label: 'Worker' }], goals: [],
-    threads: each((_, task) => ({ id: task, target: { kind: 'task', id: task }, session: 'worker' })), questions: each((r, task) => r.undecided ? { thread: task === 't3' ? 'side' : task, affects: [], current: true, answer: null, respondent: 'commander', body: 'Which way?' } : null), journal: { tasks: [], missions: [] } } as unknown as Workspace;
+    threads: each((_, task) => ({ id: task, target: { kind: 'task', id: task }, session: 'worker' })), actor: 'commander', questions: [], journal: { tasks: [], missions: [] } } as unknown as Workspace;
   shared.threads.unshift({ id: 'side', target: { kind: 'task', id: 't3' }, session: 'judge' } as unknown as Workspace['threads'][number]);
-  const card = { mission: 'm', repository: 'ac', met: 2, work: each((r, task) => ({ task, title: task, repository: 'ac', phase: r.phase, undecided: !!r.undecided, standing: 'said', why: r.why, since: at(task), holder: r.wait ? who(r) : r.phase === 'running' ? { who: 'worker', main: true, former: false } : undefined })) } as unknown as Workspace['goals'][number];
+  const card = { mission: 'm', repository: 'ac', met: 2, work: each((r, task) => ({ task, title: task, repository: 'ac', phase: r.phase, undecided: !!r.undecided, standing: 'said', why: r.why, since: at(task), resumes_by: r.member ? { kind: 'member' } : undefined, holder: r.wait ? who(r) : r.phase === 'running' ? { who: 'worker', main: true, former: false } : undefined })) } as unknown as Workspace['goals'][number];
   const rows = rowsOf(shared, card);
   for (const [n, [, state, reason]] of table.entries()) { const row = rows.find(r => r.task === `t${n}`)!; expect([`${row.state} ${row.word} ${row.who}`.trim(), row.reason]).toEqual([state, reason]); }
   expect(rows.map(r => r.task)).toEqual(table.map((_, n) => `t${n}`));
@@ -319,4 +335,16 @@ test('each task gets one state, reason and holder from the records the server se
   const old = structuredClone(shared), before = old.home!.goals[0]!;
   delete before.undecided; before.ready = 13;
   expect(tallyOf(old, first)).toEqual({ ...counts, undecided: 0, progress: 0, ready: 7 });
+});
+
+test('accepted work counts on its local calendar day, across midnight and a clock change', () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute).toISOString(), now = new Date(2026, 10, 3, 9).getTime();
+    const days = (...when: string[]) => week({ work: when.map(at => ({ accepted: { at, by: 'main' } })) } as unknown as Workspace['goals'][number], now);
+    expect(days(at(34, 0), at(33, 23, 59))).toEqual([0, 0, 0, 0, 0, 1, 1]);
+    expect(days(at(28, 0), at(27, 23, 59))).toEqual([1, 0, 0, 0, 0, 0, 0]);
+    expect(days(at(31, 23, 59), at(32, 0), at(32, 23, 59))).toEqual([0, 0, 0, 1, 2, 0, 0]);
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });

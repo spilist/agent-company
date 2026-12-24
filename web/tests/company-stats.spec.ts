@@ -707,7 +707,8 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
     await page.clock.install();
     await f.connect(page);
     const summary = page.locator('summary', { hasText: 'Board speed' });
-    await expect(summary).toContainText('Over its limit');
+    await expect(summary).toHaveText(/Over its limit$/);
+    await expect(summary).toBeVisible();
     expect(reads).not.toContain('trend');
     await summary.click();
     await expect(page.getByRole('row', { name: /Phone 420 ms 400 ms 1\.10 MB$/ })).toBeVisible();
@@ -717,7 +718,7 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
     for (const [next, said] of [['unknown', 'Not measured enough yet'], ['ok', '']]) {
       level = next!;
       await page.clock.fastForward(30000);
-      if (said) await expect(summary).toContainText(said); else await expect(summary).toHaveCount(0);
+      if (said) { await expect(summary).toHaveText(new RegExp(`${said}$`)); await expect(summary).toBeVisible(); } else await expect(summary).toHaveCount(0);
     }
   } finally { await context.close(); await f.close(); }
 });

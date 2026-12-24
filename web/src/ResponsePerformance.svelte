@@ -10,7 +10,8 @@
   let readAt = $state(0), clock = $state(Date.now()), failed = $state(false);
   const EVERY = 30000, WAIT = 300, SIZE = 1_000_000;
   const LEVELS = { ok: '', unknown: 'Not measured enough yet', warning: 'Close to its limit', attention: 'Over its limit' };
-  const said = $derived(failed ? 'The last reading failed' : !report ? '' : report.stale || clock - readAt > 3 * EVERY ? 'The last reading is old' : LEVELS[report.level]);
+  const before = $derived(!report || report.level === 'unknown' ? '' : `, before that ${(LEVELS[report.level] || 'Within its limit').toLowerCase()}`);
+  const said = $derived(failed ? `The last reading failed${before}` : !report ? '' : report.stale || clock - readAt > 3 * EVERY ? `The last reading is old${before}` : LEVELS[report.level]);
   const timed = (s: Sample) => s.view === 'first' && s.encoding !== 'building', sized = (s: Sample) => ['gzip', 'zstd'].includes(s.encoding);
   const slowest = $derived(Math.max(WAIT, ...(trend ?? []).map(s => s.first_ms))), largest = $derived(Math.max(SIZE, ...(trend ?? []).map(s => s.encoded_bytes)));
   const clockOf = (sample: Sample) => stamped(new Date(sample.at * 1000).toISOString());
@@ -61,5 +62,5 @@
   rect.over { fill: var(--fg); }
   path { stroke: var(--fg); }
   td { white-space: nowrap; }
-  @media (max-width: 650px) { table { display: block; overflow-x: auto; } .bar svg { display: none; } .bar { padding: 0; } th, td { padding-right: var(--g3); } }
+  @container stage (max-width: 700px) { table { display: block; overflow-x: auto; } .bar svg { display: none; } .bar { padding: 0; } th, td { padding-right: var(--g3); } }
 </style>

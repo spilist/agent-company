@@ -26,19 +26,23 @@ test('goals show marks and counts with no tap and list work on one tap; decision
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals).toContainText('First use works');
-    await expect(goals.getByRole('img', { name: '0 accepted, 1 left', exact: true }).last()).toBeVisible();
+    await expect(goals.locator('[data-goal]').getByRole('img', { name: '0 accepted, 1 left', exact: true })).toBeVisible();
+    await expect(goals.locator('[data-turn]', { hasText: 'Observe the journey' })).toBeVisible();
     await expect(goals.locator('[data-turn]', { hasText: 'Observe the journey' })).toHaveAttribute('data-state', 'ready');
+    await expect(goals.locator('[data-turn]', { hasText: 'Observe the journey' })).not.toHaveAttribute('data-who');
     const ready = (await f.state()).goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.title === 'Observe the journey')!.task;
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 60, reason: 'Wait for the gate' });
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`${f.origin}/agent-company/`);
       const row = goals.locator(`[data-turn="${ready}"]`);
-      await expect(row).toContainText('On hold');
-      await expect(row).toContainText('Wait for the gate');
+      await expect(row).toHaveText(/^On hold\s*Observe the journey\s*Wait for the gate · fixture-codex\s*\d+m$/);
+      await expect(row).not.toHaveAttribute('data-who');
+      await expect(row).toBeVisible();
       await goals.locator('button.counts').first().click();
       await expect(goals.locator('[data-check]')).toHaveAttribute('data-check', 'unobserved');
       await expect(goals.locator('[data-check]')).toHaveText('Not checked yet');
+      await expect(goals.locator('[data-check]')).toBeVisible();
     }
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
     await page.goto(`${f.origin}/agent-company/`);
@@ -84,7 +88,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
     const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
     await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
-    await f.apply('fixture-codex', { operation: 'take', task: fifth, expected: (await f.thread(fifth)).basis.task!.expected });
+    const takeFifth = await f.apply('fixture-codex', { operation: 'take', task: fifth, expected: (await f.thread(fifth)).basis.task!.expected });
     await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: fifth }, body: 'Discuss the fifth task elsewhere.', session: 'fixture-claude' });
     expect((await f.state()).goals.flatMap(g => g.pulse?.turns.map(t => t.task) ?? [])).not.toContain(fifth);
     await page.goto(`${f.origin}/agent-company/`);
@@ -93,7 +97,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     const turn = (task: string) => goals.locator(`[data-turn="${task}"]`);
     await goals.locator('button.counts').first().click();
     await expect(turn(running)).toContainText(/^WorkingRunning repair task.*main\d+m$/);
-    for (const [task, who] of [[running, 'fixture-codex'], [reported, 'fixture-claude'], [waiting, 'fixture-codex'], [fifth, 'fixture-codex']] as const) await expect(turn(task)).toHaveAttribute('data-who', who);
+    for (const [task, who] of [[running, 'fixture-codex'], [reported, 'fixture-claude'], [waiting, 'fixture-codex'], [fifth, 'fixture-codex']] as const) { await expect(turn(task)).toHaveAttribute('data-who', who); await expect(turn(task)).toBeVisible(); }
     await expect(turn(fifth)).toContainText(/^WorkingFifth repair task.*main\d+m$/);
     await expect(turn(fifth).locator('a')).toHaveAttribute('href', new RegExp(`/${fifth}$`));
     await expect(turn(reported)).toContainText(/^CheckingReported repair task.*Claude worker\d+m$/);
@@ -110,6 +114,8 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: waiting }, body: 'Discuss the same task elsewhere.', session: 'fixture-claude' });
     expect(f.look()).toContain(`waiting ${waiting} session fixture-codex`);
     expect(f.inbox('fixture-claude').waiting?.some(w => w.kind === 'work' && w.task === waiting)).toBe(false);
+    await f.apply('fixture-codex', { operation: 'wait', task: fifth, expected: (await f.thread(fifth)).basis.task!.expected, sortie: takeFifth.result.key, reason: 'Needs the reported repair.', resume_when: 'The reported repair is accepted.', uncertain: false, commit: null, after: [reported] });
+    await expect(turn(fifth)).toHaveAttribute('data-state', 'waiting', { timeout: 20000 });
     // Bind the second enrolled session as main; the row follows the bound session.
     const commission = (await f.state()).commissions.find(c => c.role === 'main' && !c.revoked_at)!;
     await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
@@ -118,6 +124,14 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     // The judge of the reported task is the new main, and a former main would read "former main".
     for (const task of [reported, waiting, fifth]) { await expect(turn(task).locator('.why + span')).toHaveText('main'); await expect(turn(task)).toHaveAttribute('data-who', 'fixture-claude'); }
     expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
+    const judged = (await f.thread(reported)).basis.task!.expected, delivered = (await f.state()).journal.tasks.find(t => t.id === reported)!.latest_report!;
+    await f.apply('fixture-claude', { operation: 'assess', task: reported, expected: judged, report: delivered, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${f.origin}/agent-company/`);
+      await goals.locator('button.counts').first().click();
+      await expect(turn(fifth)).toHaveText(/^Ready\s*Fifth repair task\s*Prerequisites accepted · any member resumes it\s*Any member\s*\d+m$/);
+    }
     await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
     await expect(page.locator('main [data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('former main → main');
   } finally { await f.close(); }
@@ -168,6 +182,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(early.locator(`[data-goal="${large}"] .name p`)).toContainText(/Accepted \d+m ago: Accepted part \d$/);
     await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toContainText(/^Checking/);
+    await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toHaveAttribute('data-who', 'commander');
     await expectState(views, 'first');
     const beforeTap = views.length;
     await rest.click();
@@ -186,17 +201,20 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(goals.locator('.name p a:first-child')).toHaveText(['화이트보드', '중대']);
       await expect(goals.locator('.name p a').first()).toHaveAttribute('href', /area%3Aac%3Aboard|area:ac:board/);
       const big = goals.locator(`[data-goal="${large}"]`);
-      await expect(big.locator('.name p')).toContainText(/Accepted \d+m ago/);
-      await expect(big.locator('[data-turn]')).toHaveCount(2);
+      await expect(big.locator('[data-last]')).toHaveText(/^Accepted \d+m ago: Accepted part \d$/);
+      await expect(big.locator('[data-last]')).toBeVisible();
+      await expect(big.locator('[data-turn]:visible')).toHaveCount(2);
       await expect(big.locator('[data-turn]').first()).toContainText(/^CheckingReported part 1.*You\d+m$/);
+      await expect(big.locator('[data-turn]').first()).toHaveAttribute('data-who', 'commander');
       const cells = big.getByRole('img', { name: '4 accepted, 7 left', exact: true });
       expect(await cells.evaluate(el => el.getBoundingClientRect().width <= el.closest('[data-goal]')!.clientWidth)).toBe(true);
       await big.locator('button.counts').click();
       await expect(big.locator('[data-turn]')).toHaveCount(7);
-      await expect(big.locator('[data-turn]').nth(3)).toContainText(/^ReadyObserve the journey/);
+      await expect(big.locator('[data-turn]').nth(3)).toContainText(/^ReadyObserve the journey.*\d+m$/);
       await expect(big).toContainText('1 cancelled');
       expect(await big.locator('[data-count]').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['3in progress', '4ready', '0waiting'] : ['3', '4', '0']);
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
+      await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', new RegExp(`/ac/mission(:|%3A)${large}$`));
       await big.getByRole('link', { name: 'First use works' }).click();
       const conditionsOf = p.locator('.zoom .conds li'), wide = conditionsOf.filter({ hasText: 'A long condition' });
       await expect(conditionsOf).toHaveCount(2 + 11 * 12 + 1);
@@ -225,7 +243,9 @@ test('each goal reads its latest result and its oldest turns by area on the phon
         await expect.poll(() => card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
         expect((await card.locator('[data-count]').allInnerTexts()).map(parseFloat)).toEqual(pending ? [0, 2, 2, 3, 0] : [3, 4, 0]);
         await expect(card.getByText(/\d+ more on the goal board/)).toHaveText(expected.length < 7 ? [`${7 - expected.length} more on the goal board`] : []);
+        await expect(p.locator('main').getByText('Which part should go first?')).toHaveCount(pending ? 1 : 0);
         await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
+        if (pending && desk) for (const task of [affected, pickup]) { await expect(card.locator(`[data-turn="${task}"]`)).toContainText(/^Undecided.*Asked under Decisions.*You/); await expect(card.locator(`[data-turn="${task}"]`)).toHaveAttribute('data-who', 'commander'); }
       }
     }
     // The only report is held by someone else's question, including on the first phone read.
@@ -236,11 +256,13 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       const link = p.locator(`main [data-goal="${small}"] [data-respondent="fixture-codex"] a`);
       await expect(link).toHaveText('Waiting for main to answer');
       await expect(link).toHaveAttribute('href', new RegExp(`/${own}$`));
+      if (p.viewportSize()!.width > 900) { await expect(p.locator(`main [data-turn="${own}"]`)).toContainText(/^Undecided.*Waits for an answer.*main$/); await expect(p.locator(`main [data-turn="${own}"]`)).toHaveAttribute('data-who', 'fixture-codex'); }
     }
     await f.apply('fixture-codex', { operation: 'answer', thread: own, question: other.key, basis: other.result.response_basis, body: 'Checked.' });
     for (const p of pages) {
       await p.goto(`${f.origin}/agent-company/`);
       await expect(p.locator(`main [data-goal="${small}"] [data-turn="${own}"]`)).toContainText(/^Checking/);
+      await expect(p.locator(`main [data-goal="${small}"] [data-turn="${own}"]`)).toHaveAttribute('data-who', 'commander');
     }
     const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: (await f.thread(where)).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
     const onLate = await ask(late[2]!);
@@ -250,9 +272,10 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const big = goals.locator(`[data-goal="${large}"]`);
     await big.locator('button.counts').click();
-    await expect(big.locator(`[data-turn="${late[2]}"]`)).toContainText(/^UndecidedReady part 3Which boundary\?/);
+    await expect(big.locator(`[data-turn="${late[2]}"]`)).toContainText(/^UndecidedReady part 3Asked under DecisionsYou/);
     await expect(big.locator(`[data-turn="${accepted[0]}"]`)).toHaveCount(0);
-    await expect(big.locator('[data-count="undecided"]')).toContainText('1');
+    await expect(big.locator('[data-count="undecided"]')).toHaveText('1undecided');
+    await expect(big.locator('[data-count="undecided"]')).toBeVisible();
     for (const [asked, where] of [[onLate.key, late[2]], [onAccepted.key, thread]]) await expect(page.locator(`[data-decision="${asked}"] a.grounds`)).toHaveAttribute('href', new RegExp(`/${where}\\?decision=${asked}$`));
     // Accepting the small goal's last task closes it; a question asked before that keeps its card,
     // while the count of open goals drops and the closed goal names no turn.
@@ -265,6 +288,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await f.whole(p);
       const pending = p.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator(`[data-goal="${small}"]`);
       await expect(pending.locator('[data-outcome]')).toHaveText('Awaiting goal outcome');
+      await expect(pending.locator('[data-outcome]')).toBeVisible();
     }
     const smallGoal = (await f.state()).goals.find(g => g.mission === small)!;
     await f.apply('commander', { operation: 'conclude_goal', mission: small, mission_revision: 1, work_key: smallGoal.work_key!, outcome: 'achieved', reason: 'The board is readable again.', evidence: [{ reference: 'browser fixture', observation: 'Checked the accepted result.' }] });
@@ -274,13 +298,15 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await p.goto(`${f.origin}/agent-company/`);
       await f.whole(p);
       const closedGoal = p.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator(`[data-goal="${small}"]`);
-      await expect(closedGoal).toContainText('Achieved');
+      await expect(closedGoal.locator('[data-outcome]')).toHaveText('Achieved');
+      await expect(closedGoal.locator('[data-outcome]')).toBeVisible();
     }
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
     await expect(goals.locator('.top .dim')).toHaveText('1 open, 1 closed with open questions');
     const done = goals.locator(`[data-goal="${small}"]`);
-    await expect(big).not.toContainText('Achieved');
+    await expect(big.locator('[data-outcome]')).toHaveCount(0);
+    await expect(done.locator('[data-outcome]')).toHaveText('Achieved');
     await expect(done.locator('.name p')).toContainText(/Accepted \d+m ago: Readable board on a phone$/);
     await expect(done.locator('[data-turn]')).toHaveCount(0);
     // At 320px nothing is cut sideways.
@@ -353,13 +379,18 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals.locator(`[data-goal="${goal}"] [data-turn]`)).toContainText(/^Waiting/);
     await expect(goals.locator(`[data-goal="${goal}"]`)).toContainText('Nothing accepted yet');
+    const counts = (mission: string) => goals.locator(`[data-goal="${mission}"] [data-count]:visible`);
+    await expect(counts(goal)).toHaveText(['0in progress', '0ready', '1waiting']);
+    await expect(counts(quiet)).toHaveText(['0in progress', '1ready', '0waiting']);
+    await expect(goals.locator(`[data-goal="${goal}"] button.counts`)).toHaveAttribute('aria-expanded', 'false');
     await goals.locator(`[data-goal="${goal}"] button.counts`).click();
     const row = goals.locator(`[data-turn="${judged}"]`);
     await expect(row).toBeInViewport();
     await expect(row).toContainText(long);
+    await expect(row).toContainText('Waiting for a designated reviewer with current assessment authority');
     await expect(row).toContainText('former main');
     await expect(row).toHaveAttribute('data-former', 'true');
-    await expect(goals.locator(`[data-goal="${quiet}"] [data-turn="${fresh}"]`)).toContainText('ReadyNobody has taken this');
+    await expect(goals.locator(`[data-goal="${quiet}"] [data-turn="${fresh}"]`)).toHaveText(/^Ready\s*Nobody has taken this\s*\d+m$/);
     await expectState(views, 'first');
     // The long title wraps inside the phone width.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -376,6 +407,22 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     // Opening the row reaches the original conversation of the work.
     await deskRow.getByRole('link').click();
     await expect(wide.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Ready for the judge.');
+    for (const side of ['open', 'collapsed']) {
+      await wide.evaluate(side => localStorage.setItem('ac.side', side), side);
+      await wide.goto(`${f.origin}/agent-company/`);
+      await deskRow.getByRole('link').click();
+      await expect(wide.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Ready for the judge.');
+      for (const width of [1024, 1280, 1440]) {
+        await wide.setViewportSize({ width, height: 800 });
+        await expect(deskRow).toBeVisible();
+        const fit = await wide.locator('main.workspace').evaluate(el => {
+          const least = (what: string) => Math.min(...[...el.querySelectorAll(what)].map(n => n.getBoundingClientRect().width));
+          return { over: el.scrollWidth - el.clientWidth, name: least('.goals [data-goal] .name'), title: least('.goals [data-turn] > a'), said: least('.board-row > summary > span, section.board-row > span') };
+        });
+        expect(fit.over, `${width} ${side}`).toBe(0);
+        expect(Math.min(fit.name, fit.title, fit.said), `${width} ${side} ${JSON.stringify(fit)}`).toBeGreaterThan(200);
+      }
+    }
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 
@@ -441,6 +488,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await expect(promises.locator('[data-promise]').filter({ hasText: 'Refresh the meeting notes' })).toHaveAttribute('data-overdue', 'false');
     const goals = main.getByRole('region', { name: 'Goals', exact: true });
     await expect(goals.locator(`[data-turn="${waiting}"]`)).toContainText(/^Waiting.*The other service needs a new reading\./);
+    await expect(goals.locator('[data-state="waiting"]:visible')).toHaveCount(2);
     await expect(goals).not.toContainText('Need a reading.');
     await expect(goals.locator('[data-turn]').filter({ hasText: 'On hold' })).toContainText('Wait for the gate');
     await expect(main.locator('[data-decision]')).toBeInViewport();
@@ -461,7 +509,10 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     }
     await promises.locator('summary').click();
     for (const promise of [notePromise, home.promises.find(p => p.overdue)!]) {
-      await promises.locator(`[data-promise="${promise.id}"] button`).click();
+      const link = promises.locator(`[data-promise="${promise.id}"] a`);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', new RegExp(`/${promise.thread}$`));
+      await link.click();
       await expect(page).toHaveURL(new RegExp(promise.thread));
       await page.goBack();
     }
@@ -493,6 +544,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await page.locator('button[title="Settings"]').click();
+    await expect(page.locator('[data-installed]')).toBeVisible();
     await expect(page.locator('[data-installed]')).toContainText(/^aaaaaaaa, start not confirmed\. Accepted work may not be in it yet\.$/);
     await page.keyboard.press('Escape');
     await expect(page.locator('main .name p a:first-child')).toHaveText(['대화', '화이트보드', '화이트보드', '중대', '중대']);
@@ -506,7 +558,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     const mission = (await f.state()).goals.find(g => g.work.some(w => w.task === reported))!.mission;
     const card = page.locator(`main [data-goal="${mission}"]`);
     await card.locator('button.counts').click();
-    await expect(card.locator(`[data-turn="${reported}"][data-state="waiting"]`)).toContainText(/^On hold/);
+    await expect(card.locator(`[data-turn="${reported}"][data-state="waiting"]`)).toContainText(/^On hold.*commander answered: Hold.*You\d+m$/);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -691,6 +743,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
     const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
     const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Restore service', intent: 'Track readiness and the person who can act.', source, reason: 'Readiness check.' })).result.object as string;
     const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore the checkout service', requirements: '1. The board shows the blocker and its evidence.', consumer: 'commander', session: null })).result.object as string;
+    const over = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Finish the handover', intent: 'Nothing is left to do.', source, reason: 'Handover check.' })).result.object as string;
     await f.stop();
     const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
     try {
@@ -700,7 +753,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       db.prepare("INSERT INTO workspace_schedules VALUES ('goal-premortem',10800,?,?,?,?)").run(now + 10800, now, now, 'Sampled goals');
       const sample = {
         at,
-        goals: { [mission]: { open: {} } },
+        goals: { [mission]: { open: {} }, [over]: { open: { finished: {} } } },
         checks: { s1: { goal: mission, task, state: 'paused', since: new Date((now - 14400) * 1000).toISOString(), next: 'Respect the recorded wait and check its release', pause: { hold: 'Awaiting finance approval', by: 'fixture-codex' }, latest_main_comment: null } },
         reports: {},
         departures: {},
@@ -715,12 +768,17 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
       const card = goals.locator(`[data-goal="${mission}"]`);
       await card.locator('button.counts').click();
-      await expect(card).toContainText(/Last checked .* ago · 1 task changed since · 1 task paused on a recorded wait/);
+      await expect(card.locator('[data-check]')).toHaveAttribute('data-check', 'changed');
+      await goals.locator(`[data-goal="${over}"] button.counts`).click();
+      await expect(goals.locator(`[data-goal="${over}"] [data-check="changed"]`)).toHaveText(/^1 task not looked at · Last checked .* ago · the work it saw unfinished has closed since$/);
+      await expect(goals.locator(`[data-goal="${over}"] [data-check]`)).toBeVisible();
+      await expect(card.locator('[data-check] summary')).toHaveText(/^1 task paused on a recorded wait · Last checked .* ago · 1 task changed since$/);
       await expect(card.locator(`[data-turn="${task}"]`)).toHaveAttribute('data-state', 'ready');
       await expect(card.locator(`[data-turn="${task}"]`)).not.toContainText('finance');
       await card.locator('[data-check] summary').click();
       const item = card.locator(`[data-check-item="${task}"]`);
       await expect(item).toContainText('paused · held by main: Awaiting finance approval');
+      await expect(item.locator('[data-check-changed]')).toBeVisible();
       await expect(item).toContainText('changed since this check · advice then: Respect the recorded wait and check its release');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
@@ -765,8 +823,9 @@ test('a failed scheduled check reads as uncertain without the previous sample on
       await page.goto(`${f.origin}/agent-company/`);
       const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
       const card = goals.locator(`[data-goal="${mission}"]`);
+      await expect(card.locator('[data-check]')).toHaveText('The last check failed or did not finish · No completed check');
+      await expect(card.locator('[data-check]')).toBeVisible();
       await card.locator('button.counts').click();
-      await expect(card.locator('[data-check]')).toHaveText('No completed check · the last check failed or did not finish');
       await expect(card.locator('[data-check]')).toHaveAttribute('data-check', 'uncertain');
       await expect(card.locator('[data-check-item]')).toHaveCount(0);
       await expect(card).not.toContainText(/advice then|Last checked/);
@@ -815,6 +874,9 @@ test('the last check keeps every hold accessible without calling a progress chec
         const reads = recordState(page);
         await f.openAuthenticated(page);
         const card = (mission: string) => page.locator('main [data-goal="' + mission + '"]');
+        await expect(card(running).locator('[data-check] summary')).toHaveText(/^1 task had not moved for 3 hours, 1 of 1 without a comment · Last checked \d+m ago$/);
+        await expect(card(running).locator('[data-check] summary')).toBeVisible();
+        await expect(card(fresh).locator('[data-check]')).toHaveCount(0);
         for (const mission of [fresh, running, busy]) await card(mission).locator('button.counts').click();
         await expect(card(fresh).locator('[data-check="unobserved"]')).toHaveText('Not checked yet');
         await expect(card(running)).toContainText('1 task had not moved for 3 hours');
@@ -837,6 +899,23 @@ test('the last check keeps every hold accessible without calling a progress chec
         await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Parcel ' + number);
       } finally { await page.close(); }
     }
+    await f.stop();
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    try {
+      db.exec("UPDATE workspace_schedule_runs SET result=json_set(result,'$.at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE device='goal-premortem'");
+      db.prepare("UPDATE workspace_schedules SET next_due_at=? WHERE device='goal-premortem'").run(Math.floor(Date.now() / 1000) + 86400);
+    } finally { db.close(); }
+    await f.restart();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    try {
+      await f.openAuthenticated(page);
+      for (const mission of [busy, fresh, running]) {
+        const said = page.locator('main [data-goal="' + mission + '"] [data-check]');
+        await expect(said).toHaveAttribute('data-check', 'stale');
+        await expect(said).toContainText(mission === fresh ? /^The next check is late · Not checked yet$/ : /^\s*The next check is late.*Last checked 4h \d+m ago/);
+        await expect(said).toBeVisible();
+      }
+    } finally { await page.close(); }
   } finally { await f.close(); }
 });
 

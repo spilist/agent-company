@@ -38,17 +38,16 @@ export function rowsOf(data: Listing, goal: Card): Row[] {
   const byTask = <T extends { task: string }>(rows: T[] = []) => new Map(rows.map(row => [row.task, row]));
   const blocks = byTask(data.home?.blocked.filter(b => b.mission === goal.mission)), turns = byTask(goal.pulse?.turns);
   const works = byTask(goal.work?.filter(w => w.phase !== 'accepted' && w.phase !== 'cancelled'));
-  const about = new Map(data.threads.flatMap(t => t.target.kind === 'task' ? [[t.id, t.target.id]] : []));
   return (goal.work ? [...works.keys()] : [...new Set([...blocks.keys(), ...turns.keys()])]).map((task): Row => {
     const work = works.get(task), turn = turns.get(task), block = blocks.get(task);
     const [state, word] = stateOf(block, work, turn);
-    const asked = state === 'undecided' ? data.questions.find(q => q.current && !q.answer && (about.get(q.thread) === task || q.affects.some(a => a.kind === 'task' && a.id === task))) : undefined;
-    const holder = asked ? { who: asked.respondent, main: false, former: false } : state === 'ready' ? undefined : turn ?? block ?? work?.holder, whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
+    const open = state === 'ready' && !block, any = open && (turn?.pickup ?? work?.resumes_by?.kind === 'member');
+    const holder = state === 'ready' ? undefined : turn ?? block ?? work?.holder, whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
     return {
       task, state, word, title: oneLine((work ?? turn ?? block)!.title), repository: work?.repository ?? turn?.repository ?? goal.repository,
-      thread: turn?.thread ?? block?.thread ?? (about.get(task) === task ? task : null),
-      reason: block?.state === 'paused' ? NOT_STARTING : named(data, asked ? asked.body : whole ?? (state === 'undecided' ? work!.standing : '')),
-      who: holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
+      thread: turn?.thread ?? block?.thread ?? (data.threads.some(t => t.id === task) ? task : null),
+      reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? holder?.who === data.actor ? 'Asked under Decisions' : 'Waits for an answer' : named(data, whole ?? turn?.step ?? (open ? work?.why : '') ?? ''),
+      who: any ? 'Any member' : holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
       since: turn?.since ?? block?.since ?? work?.since ?? null,
     };
   }).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || Date.parse(a.since ?? '') - Date.parse(b.since ?? '') || Number(!a.since) - Number(!b.since));
@@ -63,9 +62,9 @@ export function tallyOf(data: Listing, goal: Card): Tally {
 }
 
 export function week(goal: Card, now: number): number[] {
-  const end = new Date(now).setHours(24, 0, 0, 0), days = Array<number>(7).fill(0);
+  const day = (at: number | string) => new Date(at).setHours(0, 0, 0, 0), today = day(now), days = Array<number>(7).fill(0);
   for (const { accepted } of goal.work ?? []) {
-    const back = accepted ? Math.floor((end - Date.parse(accepted.at)) / DAY) : -1;
+    const back = accepted ? Math.round((today - day(accepted.at)) / DAY) : -1;
     if (back >= 0 && back < 7) days[6 - back]!++;
   }
   return days;
@@ -76,9 +75,10 @@ export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
   const reason = seat?.reason ?? '', slots = reason.match(/Slot \d+ failed its last preparation/g)?.join('. ') ?? '';
   if (!seat || (!ready && !seat.failing && !slots)) return null;
   if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
-  const here = seat.machines?.find(m => m.local && m.checked_at)?.agents ?? [];
-  if (reason.startsWith(SKIPPED) || (reason.includes('No enabled worker CLI has') && here.length && here.every(a => a.skipped))) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
+  const local = seat.machines?.find(m => m.local), here = local?.agents ?? [];
+  if (reason.startsWith(SKIPPED) || (reason.includes('No enabled worker CLI has') && here.length && here.every(a => a.skipped && (local!.checked_at || seat.skip.includes(a.name))))) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
   if (seat.failing) return { act: true, said: NOT_STARTING, why: reason.replace(/^backoff until .*? · every task after: /, '') || 'No reason was recorded.' };
+  if (ready && reason.startsWith('ready_')) return { act: false, said: 'Ready work is not starting', why: reason.replace(/^ready_\w+: /, '') };
   const hold = HOLDS[reason.replace(/( \(at |\. Slot ).*$/, '')];
   return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : null;
 }

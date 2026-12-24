@@ -32,7 +32,7 @@
     {/if}
     {#if asked}
       <details class="board-row" data-requests>
-        <summary><b>{asked} of your requests {asked === 1 ? 'has' : 'have'} no task yet</b>{#if requests[0]}<span>{threadTitle(data, requests[0])}{asked > 1 ? `, and ${asked - 1} more` : ''}</span>{/if}</summary>
+        <summary><b>{asked} of your requests {asked === 1 ? 'has' : 'have'} no task yet</b>{#if requests[0]}<span class="brief">{threadTitle(data, requests[0])}{asked > 1 ? `, and ${asked - 1} more` : ''}</span>{/if}</summary>
         {#each requests as thread (thread.id)}<p><a href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)}</a></p>{/each}
         {#if home?.requests_more}<p>{home.requests_more} more under Recent</p>{/if}
       </details>
@@ -42,5 +42,5 @@
 
 <style>
   .brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
-  @media (max-width: 650px) { .brief { -webkit-line-clamp: 2; line-clamp: 2; } }
+  @container stage (max-width: 700px) { .brief { -webkit-line-clamp: 2; line-clamp: 2; } }
 </style>

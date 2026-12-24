@@ -536,10 +536,18 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(ac).toContainText('1 open goal · 1 closed with open questions');
       await expect(kit).toContainText(/Accepted .*: Kit (colours|fonts)/);
       await expect(blog).toContainText('No open goal');
+      for (const line of [kit, blog]) expect((await line.boundingBox())!.height).toBeLessThan(100);
+      const jump = view.goals.find(g => !g.closed)!.mission;
+      await ac.getByRole('button', { name: '1 open goal', exact: true }).click();
+      await expect(page.locator(`.goals [data-goal="${jump}"] .title`)).toBeInViewport();
+      await expect(page.locator(`.goals [data-goal="${jump}"] .title`)).toBeFocused();
       const lag = page.locator(`.goals [data-turn="${t.lag}"]`);
       await page.locator('.goals button.counts').last().click();
       await expect(page.locator(`main [data-task="${t.lag}"], main [data-turn="${t.lag}"]`)).toHaveCount(1);
       await expect(lag).toContainText(/^Checking.*Claude worker/);
+      await expect(lag).toHaveAttribute('data-who', 'fixture-claude');
+      await expect(lag).toBeVisible();
+      expect(view.goals.flatMap(g => g.pulse!.turns.map(turn => turn.task))).toContain(t.lag);
       const other = region(page, 'Everything else whiteboard'), fold = other.locator('details');
       const [label, count] = await fold.evaluate(el => [el.querySelector('summary span')?.textContent, el.querySelectorAll('.notes a').length] as const);
       expect(label).toBe(`${count} conversations`);
@@ -612,7 +620,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(page.locator('.products')).not.toContainText(/latest|last accepted/i);
       await expect(kit.getByRole('link', { name: earlier.work.title })).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
       await visit('overlord');
-      await expect(overlord.locator('[data-next]').first()).toHaveText('Waiting on You 3');
+      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3');
       await expect(overlord).toContainText('In queue 1');
       await visit('terminal-kit');
       for (const item of [earlier, later]) await expect(kit.locator(`[data-accepted] [data-task="${item.work.task}"] a`)).toHaveAttribute('href', new RegExp(`/${item.work.task}$`));

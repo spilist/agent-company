@@ -21,11 +21,14 @@
   const flip = (missions: string[]) => { opened = missions.every(m => opened.includes(m)) ? opened.filter(m => !missions.includes(m)) : [...new Set([...opened, ...missions])]; };
   const tasks = (n: number) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
   const count = (n: number | undefined, said: string) => n ? `${tasks(n)} ${said}` : '';
-  const checked = (c: GoalCheck) => [
+  const checked = (c: GoalCheck, all: boolean) => [
+    c.state === 'uncertain' ? 'The last check failed or did not finish' : c.state === 'stale' ? 'The next check is late' : '',
+    count(c.stalled, `had not moved for 3 hours, ${c.silent} of ${c.stalled} without a comment`),
+    ...all ? [count(c.unrouted, 'had nobody to tell'), count(c.unconfirmed, 'not looked at'), count(c.paused, 'paused on a recorded wait'), count(c.recovered, 'recovered by an accepted result')] : [],
     c.at ? `Last checked ${elapsed(c.at, clock)} ago` : c.state === 'uncertain' ? 'No completed check' : 'Not checked yet',
-    c.state === 'uncertain' ? 'the last check failed or did not finish' : c.state === 'stale' ? 'the next check is late' : '',
-    count(c.changed_open, 'changed since'), count(c.stalled, `had not moved for 3 hours, ${c.silent} of ${c.stalled} without a comment`), count(c.unrouted, 'had nobody to tell'), count(c.unconfirmed, 'not looked at'), count(c.paused, 'paused on a recorded wait'), count(c.recovered, 'recovered by an accepted result'),
+    all ? c.changed_open === 0 ? 'the work it saw unfinished has closed since' : count(c.changed_open, 'changed since') : '',
   ].filter(Boolean).join(' · ');
+  const alarm = (c?: GoalCheck) => !!c && (['uncertain', 'stale', 'stalled'].includes(c.state) || c.stalled > 0);
   const held = (h: CheckHold) => [h.by ? `held by ${actorName(data, h.by)}` : h.reason ? 'held' : '', h.reason ?? (h.respondent ? `${actorName(data, h.respondent)} ${h.answer ? 'answered' : 'had not answered'} the hold question` : h.question ? `hold question ${h.question}` : '')].filter(Boolean).join(': ');
 </script>
 
@@ -50,7 +53,7 @@
       <span class="counts">{#each columns as [state, word] (state)}<span>{word}</span>{/each}</span></div>
     {#each cards as { goal, tally, days } (goal.mission)}
       {@const home = homeOf(data, goal)}{@const last = home?.last ?? goal.pulse?.last}{@const area = areaOf(goal)}{@const whole = opened.includes(goal.mission)}{@const title = go(goal, null)}{@const known = data.repositories.some(r => r.slug === goal.repository)}
-      {@const rows = rowsOf(data, goal)}{@const more = tally.left - rows.length}
+      {@const rows = rowsOf(data, goal)}{@const more = tally.left - rows.length}{@const blind = rows.slice(FEW).filter(r => r.word === 'Unknown').length}
       <div data-goal={goal.mission}><div class="line">
         <div class="name">
           <a class="title" href={title.href} onclick={e => inside(e, title.run)}>{goal.title}</a>
@@ -65,9 +68,10 @@
         {#if whole}
           {#each goal.pulse?.pending_answers ?? [] as answer (answer.question)}{@const link = go(goal, answer.thread)}<p data-respondent={answer.who}><a href={link.href} onclick={e => inside(e, link.run)}>Waiting for {actorName(data, answer.who)} to answer</a></p>{/each}
           <p>{#if more > 0}<a href={title.href} onclick={e => inside(e, title.run)}>{more} more on the goal board</a>{goal.dropped ? ' · ' : ''}{/if}{goal.dropped ? `${goal.dropped} cancelled` : ''}</p>
-          {#if home?.check?.items.length}{@const check = home.check}
-            <details data-check={check.state}><summary><time datetime={check.at}>{checked(check)}</time></summary>{#each check.items as item (item.task)}{@render sample(goal, item)}{/each}</details>
-          {:else if home?.check}<p data-check={home.check.state}>{checked(home.check)}</p>{/if}
+        {:else if blind}<p class="alarm" data-unknown>{tasks(blind)} in an unknown state</p>{/if}
+        {#if home?.check && (whole || alarm(home.check))}{@const check = home.check}
+          {#if check.items.length}<details data-check={check.state} class:alarm={alarm(check)}><summary><time datetime={check.at}>{checked(check, whole)}</time></summary>{#each check.items as item (item.task)}{@render sample(goal, item)}{/each}</details>
+          {:else}<p data-check={check.state} class:alarm={alarm(check)}>{checked(check, whole)}</p>{/if}
         {/if}
       </div></div>
     {/each}
@@ -106,12 +110,13 @@
   .tasks { padding: 0 0 var(--g4); font-size: var(--fs-ui); }
   li { display: grid; grid-template-columns: 80px minmax(0, 4fr) minmax(0, 5fr) 64px 64px; gap: 0 var(--g7); padding: var(--g0) var(--g8) var(--g0) 0; }
   ul:not(.whole) a, ul:not(.whole) .why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  p.alarm, .alarm summary { color: var(--fg); }
   .since { text-align: right; font-variant-numeric: tabular-nums; }
-  @media (min-width: 1700px) {
+  @container stage (min-width: 1500px) {
     .line { grid-template-columns: minmax(0, 1fr) 84px 255px max-content; }
     [data-goal] .week svg, [data-goal] .chart :global(svg) { zoom: 1.25; }
   }
-  @media (max-width: 899px) {
+  @container stage (max-width: 880px) {
     .line, .total { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .name p { margin-bottom: var(--g3); }
     .top .chart, .top .week, .top .counts, .week { display: none; }

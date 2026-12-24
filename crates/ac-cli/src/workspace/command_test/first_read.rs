@@ -418,6 +418,49 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .collect();
     assert!(sessions.contains(&json!("worker-a")), "{sessions:?}");
 
+    let last = make("w-late", "Held beyond the shown turns");
+    report("r-late", &last);
+    let basis = |task: &str| thread(&w, task)["basis"].clone();
+    w.apply("offer", "worker-a", json!({"operation":"question","thread":last,"basis":basis(&last),"body":"Install it now?","options":[format!("Install {}", "a".repeat(40)),"Hold"],"respondent":"commander","affects":[{"kind":"task","id":fresh}],"supersedes":null}));
+    let goal = || {
+        let goals = w.show()["goals"].clone();
+        let mut goals = goals.as_array().unwrap().iter();
+        goals.find(|g| g["mission"] == mission).unwrap().clone()
+    };
+    let of = |goal: &Value, task: &str| {
+        let mut work = goal["work"].as_array().unwrap().iter();
+        work.find(|w| w["task"] == task).unwrap().clone()
+    };
+    let asked = goal();
+    for task in [&last, &fresh] {
+        assert_eq!(of(&asked, task)["undecided"], true);
+        assert_eq!(of(&asked, task)["holder"]["who"], "commander");
+    }
+    w.apply("choose", "commander", json!({"operation":"answer","thread":last,"question":"offer","basis":basis(&last),"body":"Hold"}));
+    w.apply(
+        "hold",
+        "worker-a",
+        json!({"operation":"hold","thread":fresh,"seconds":600,"reason":"Wait for the gate"}),
+    );
+    let kept = goal();
+    let shown = kept["pulse"]["turns"].as_array().unwrap();
+    assert!(
+        !shown
+            .iter()
+            .any(|t| t["task"] == last || t["task"] == fresh)
+    );
+    let rows = w.show()["home"]["blocked"].clone();
+    for (task, who) in [(&last, json!("worker-a")), (&fresh, Value::Null)] {
+        let mut rows = rows.as_array().unwrap().iter();
+        let row = rows.find(|r| r["task"] == **task).unwrap();
+        assert_eq!(
+            (&row["state"], &row["who"]),
+            (&json!("on_hold"), &who),
+            "{row}"
+        );
+        assert_eq!(of(&kept, task)["held"], true);
+    }
+
     let check = |a, b| {
         let board = w.show();
         let first: Value = serde_json::from_str(&read_first()).unwrap();
