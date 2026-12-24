@@ -265,7 +265,7 @@ A profile missing that bound credential binds no account, shows **Profile?** wit
 Such a profile starts, automatically or by name, only when a Codex entry of this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment.
 Under discovery or with a file that cannot be read, it never starts.
 `admitCli` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is the single rule for every caller (`Switch` and `Allowance`), and an account named in the file turns an unreadable third-party profile into `Allowance::Uncounted`.
-The selector, the survey and a named start take the listing from one function, and a named start reads the file only for such a profile, before it looks up a checkout, claims a slot or asks for a window.
+The selector, the survey and a named start take the listing from one function, and a named start reads the file before it looks up a checkout, claims a slot or asks for a window.
 Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
 The board's profile line says why in every state that shows the profile: for another provider billed through a profile, the provider bills it, so ac cannot read its usage; for Pi, its OpenGateway credit must be fresh and positive, and its account named where this machine lists accounts.
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
