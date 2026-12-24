@@ -73,14 +73,20 @@ export function week(goal: Card, now: number): number[] {
   return days;
 }
 
+const causeOf = (reason: string) => reason.replace(/^start_failed: (every task after: )?/, '').replace(/backoff until (\S+) (\S+) UTC · (every task after: )?/g, (_, day, at) => `Next try ${clock(`${day}T${at}Z`)}: `);
+const OUTCOMES: Record<string, string> = { ...HOLDS, no_work: 'no task was ready', already_held: 'nothing new to start', tick_busy: 'the check before it was still running', no_main: 'no company lead was connected' };
+export function lastChecked(seat: NonNullable<Workspace['seat']>): string {
+  const reason = seat.reason ?? '', [, said, day, at, slots] = /^(.*) \(at (\d{4}-\S+) (\S+) UTC\)(.*)$/s.exec(reason) ?? [];
+  if (said === undefined) return reason.startsWith('needs ') ? `Cannot check: ${reason}` : `No check is recorded. ${reason}`.trim();
+  return `Last checked ${clock(`${day}T${at}Z`)}: ${OUTCOMES[said.replace(/: .*$/s, '')] ?? causeOf(said).replace(/^starting \S+$/, 'a worker was started')}${slots}`;
+}
 export interface Pickup { act: boolean; said: string; why: string; settings?: string }
 export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
   const reason = seat?.reason ?? '', slots = reason.match(/Slot \d+ failed its last preparation/g)?.join('. ') ?? '';
   if (!seat || (!ready && !seat.failing && !slots)) return null;
   if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
   if (reason.startsWith(SKIPPED)) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
-  const cause = reason.replace(/^start_failed: (every task after: )?/, '').replace(/backoff until (\S+) (\S+) UTC · (every task after: )?/g, (_, day, at) => `Next try ${clock(`${day}T${at}Z`)}: `)
-    .replace(/ \(at (\S+) (\S+) UTC\)/, (_, day, at) => `, last checked ${clock(`${day}T${at}Z`)}`);
+  const cause = causeOf(reason).replace(/ \(at (\S+) (\S+) UTC\)/, (_, day, at) => `, last checked ${clock(`${day}T${at}Z`)}`);
   if (seat.failing === 'task') return { act: false, said: 'Some ready work did not start', why: cause };
   if (seat.failing) return { act: seat.failing === 'act', said: `${NOT_STARTING}${seat.failing === 'act' ? ' until someone acts' : ', it tries again on its own'}`, why: cause.replace(/^ws-\S+: /, '') || 'No reason was recorded.' };
   const code = reason.replace(/(^Slot | \(at |\. Slot ).*$/, ''), hold = HOLDS[code.replace(/: .*$/, '')];

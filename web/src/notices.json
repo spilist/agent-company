@@ -275,6 +275,12 @@
     "where": "TerminalPanel.svelte: terminal did not open",
     "disappears": "Cause: Retry opens it, Open in Overlord is used, or the panel closes"
   },
+  "setting-not-saved": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "SettingRow.svelte: why the change made in this row was not saved",
+    "disappears": "Cause: the row is changed again, an unconfirmed save is settled or Settings closes"
+  },
   "push-transport-error": {
     "role": "alert",
     "lifetime": { "kind": "cause" },
