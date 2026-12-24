@@ -116,7 +116,8 @@ For a conversation assigned to main, the controller supplies the route through t
 Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused.
 `ac workspace reply THREAD "TEXT"` posts a comment.
 `ac workspace ask THREAD "TEXT"` posts a level-0 decision.
-`ask` takes `--option TEXT`, `--grounds TEXT` or `--grounds-file FILE`, `--evidence-file FILE` for HTML evidence, `--image` or `--image-file`, and `--respondent SESSION` defaulting to commander.
+`ask` takes `--option TEXT`, `--grounds TEXT` or `--grounds-file FILE`, `--evidence-file FILE` for HTML evidence, `--image` or `--image-file`, `--respondent SESSION` defaulting to commander, and `--supersedes QUESTION` to replace the open, stale or last answered question in that conversation.
+An open question is replaced only when named with `--supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 Use `ask` (needs manage) to ask the commander; otherwise use `reply`.
 `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why text needs no reply and refuses if text changes.
 If uncertain, repeat with `AC_REPLY_KEY` from the error.

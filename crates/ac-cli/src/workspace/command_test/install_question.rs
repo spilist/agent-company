@@ -60,13 +60,15 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
             "{error}"
         );
     };
-    displace("displace-open", None);
+    displace("displace-open", Some("to-commander"));
     answer(&w, "hold", "commander", &task, "to-commander", "Hold");
     displace("displace-hold", Some("to-commander"));
     // A fresh question of main's own after a settled one is allowed.
     w.apply("fresh", "worker-b", install("worker-b"));
     // A withdrawal by main is recorded as main's, which decision_for reads as unsettled.
-    w.apply("pause", "worker-b", install("commander"));
+    let mut pause = install("commander");
+    pause["supersedes"] = json!("fresh");
+    w.apply("pause", "worker-b", pause);
     w.apply(
         "withdraw-pause",
         "worker-b",
