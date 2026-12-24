@@ -121,9 +121,8 @@ source once and does not read the container; migrate-sources --check reads every
 
 migrate-sources without an option, or with --check, writes nothing: it reads every snapshot and
 every source digest that STORE/journal.sqlite3 cites through the archive's reader and reports the
-original DIGEST.jsonl files from before containers, the containers and files no snapshot names. It
-exits with status 1 when anything failed to verify; restore a damaged container from a copy of
-sources. An older database
+containers and files it does not know. It exits with status 1 when anything failed to verify;
+restore a damaged container from a copy of sources. An older database
 put back beside newer containers is safe to import into: no container file is replaced or
 overwritten with different bytes.
 
