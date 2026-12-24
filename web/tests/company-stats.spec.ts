@@ -58,7 +58,7 @@ test('Links on a phone says whether the last install slowed the board and whethe
 	} finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
 });
 
-test('Links names the worker and host of the current take across a handoff', async ({ page }) => {
+test('Links names who took the work, not who must answer or who is main now', async ({ page }) => {
 	test.setTimeout(60000);
 	const f = new Fixture();
 	await f.start();
@@ -66,10 +66,12 @@ test('Links names the worker and host of the current take across a handoff', asy
 		await f.connect(page);
 		await f.say(page);
 		await f.enroll();
-		const task = (await f.apply('fixture-codex', { operation: 'open', title: 'Map the first use', body: 'Start.', requirements: 'One map.', session: null, consumer: 'commander' })).result.object as string;
+		const thread = (await f.state()).comments[0].thread, basisOf = async (id: string) => (await f.thread(id)).basis;
+		const source = (await f.state()).comments[0].source, mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: await basisOf(thread), mission: null, mission_revision: null, title: 'First use works', intent: 'A map.', source, reason: 'Interpret the original request' })).result.object as string;
+		const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: await basisOf(thread), mission, mission_revision: 1, title: 'Map the first use', requirements: 'One map.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
 		const expected = async () => (await f.thread(task)).basis.task!.expected;
 		const take = async (actor: string) => f.apply(actor, { operation: 'take', task, expected: await expected() });
-		const reading = (host: string, name: string, fresh = true) => ({ host, fresh, local: false, checked_at: 1, agents: [], members: [{ slot: 1, agent: 'codex', name, task, sortie: null, class: 'running', kinds: [], advanced_at: 1, sampled_at: 1 }] }) as unknown as Machine;
+		const reading = (host: string, name: string, fresh = true, task_ = task, sortie: string | null = null) => ({ host, fresh, local: false, checked_at: 1, agents: [], members: [{ slot: 1, agent: 'codex', name, task: task_, sortie, class: 'running', kinds: [], advanced_at: 1, sampled_at: 1 }] }) as unknown as Machine;
 		await take('fixture-codex');
 		let machines = [reading('first-host', 'fixture-codex')];
 		await rewrite(page, data => { data.seat = { enabled: true, skip: [], version: 0, reason: null, machines }; });
@@ -77,11 +79,15 @@ test('Links names the worker and host of the current take across a handoff', asy
 		await page.goto(f.origin + '/agent-company/?links');
 		await expect(holder('Commander')).toHaveText('You nothing waits for you');
 		await expect(holder('Member')).toHaveText('main on first-host');
+		await f.apply('fixture-codex', { operation: 'question', thread: task, basis: await basisOf(task), body: 'Which map?', options: ['Short'], respondent: 'commander', affects: [], supersedes: null });
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home');
+		await expect(holder('Member')).toHaveText('main on first-host');
 		const main = (await f.state()).commissions[0];
 		await f.apply('fixture-claude', { operation: 'bind', commission: main.id, generation: main.generation, session: 'fixture-claude', reason: 'Take over.', evidence: [{ reference: 'fixture', observation: 'Registered identity.' }] });
+		await expect(holder('Member')).toHaveText('former main on first-host');
 		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
-		await expect(holder('Member')).toHaveText('main no current reading names the machine');
 		await f.apply('commander', { operation: 'revise', task, expected: await expected(), title: 'Map the first use', requirements: 'One map.', consumer: 'commander', reason: 'Hand it over.' });
+		await f.apply('fixture-claude', { operation: 'assign', thread: task, generation: (await f.thread(task)).generation, expected: await expected(), session: 'fixture-claude', reason: 'Hand it over.' });
 		await take('fixture-claude');
 		machines = [reading('first-host', 'fixture-codex'), reading('old-host', 'fixture-claude', false), reading('second-host', 'fixture-claude')];
 		await expect(holder('Member')).toHaveText('main on second-host');
@@ -89,8 +95,11 @@ test('Links names the worker and host of the current take across a handoff', asy
 		await expect(holder('Member')).toHaveText('main no current reading names the machine');
 		const judged = (await f.apply('fixture-claude', { operation: 'open', title: 'Judge the map', body: 'Start.', requirements: 'One map.', session: null, consumer: 'commander' })).result.object as string, basis = async () => (await f.thread(judged)).basis.task!.expected;
 		const sortie = (await f.apply('fixture-claude', { operation: 'take', task: judged, expected: await basis() })).result.key;
+		await expect(holder('Member').filter({ hasText: 'Unknown' })).toHaveText('Unknown no current reading names the worker');
+		machines = [reading('third-host', 'fixture-claude', true, judged, sortie)];
+		await expect(holder('Member').filter({ hasText: 'on third-host' })).toHaveText('main on third-host');
 		await f.apply('fixture-claude', { operation: 'report', task: judged, expected: await basis(), sortie, summary: 'Drawn.', evidence: [{ reference: 'fixture', observation: 'Read the map.' }], commit: null });
-		await expect(holder('Commander')).toHaveText('You 1 report to judge');
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
 		await expect(role('Commander').getByRole('link', { name: 'Judge the map' })).toBeVisible();
 		await page.evaluate(([key, token]) => sessionStorage.setItem(key!, token!), [workspaceAccessKey, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim()]);
 		await page.reload();

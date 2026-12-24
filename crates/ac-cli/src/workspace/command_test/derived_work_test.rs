@@ -277,13 +277,23 @@ fn only_main_settles_a_request_and_only_with_a_task_or_a_reason() {
     let record = |key: &str, actor: &str, reason: Option<&str>| {
         w.apply(key, actor, json!({"operation":"message_outcome","thread":thread,"source":"request","kind":"answered","reference":"answer","reason":reason}));
     };
+    say("aside", "worker-b", json!({"body":"I can look it up."}));
+    assert!(flagged(&w, &thread), "only another session spoke");
     say("answer", "worker-a", json!({}));
+    assert!(flagged(&w, &thread), "a reply alone");
     say("linked", "worker-a", json!({"in_reply_to":"request"}));
     say(
         "guess",
         "worker-b",
         json!({"in_reply_to":"request","reason":"I looked it up."}),
     );
+    for (key, blank) in [("tab", "\t"), ("line", "\n"), ("wide", "\u{3000}")] {
+        say(
+            key,
+            "worker-a",
+            json!({"in_reply_to":"request","reason":blank}),
+        );
+    }
     record("noted", "worker-a", None);
     record("claimed", "worker-b", Some("I looked it up."));
     assert!(flagged(&w, &thread), "no reason from main");
@@ -301,14 +311,23 @@ fn only_main_settles_a_request_and_only_with_a_task_or_a_reason() {
         json!({"in_reply_to":"again","outcome":"declined","reason":"That machine is retired."}),
     );
     assert!(!flagged(&w, &thread), "main declined");
-    let answer = |key: &str, body: &str| {
+    let answer = |key: &str, body: &str, images: Value| {
         let ask = format!("ask-{key}");
         let asked = w.apply(&ask, "worker-a", question(&w, &thread, "commander"));
-        w.apply(key, "commander", json!({"operation":"answer","thread":thread,"question":ask,"basis":asked["result"]["response_basis"],"body":body}));
+        w.apply(key, "commander", json!({"operation":"answer","thread":thread,"question":ask,"basis":asked["result"]["response_basis"],"body":body,"images":images}));
     };
-    answer("choice", "Installation");
+    answer("choice", "Installation", json!([]));
     assert!(!flagged(&w, &thread), "only a choice");
-    answer("more", "Installation\n\nAlso install it on the laptop.");
+    answer("drawn", "Installation", json!([upload_image(&w)["id"]]));
+    assert!(flagged(&w, &thread), "a picture beside the choice");
+    let seen = json!({"in_reply_to":"drawn","reason":"Read the picture."});
+    say("seen", "worker-a", seen);
+    assert!(!flagged(&w, &thread), "main handled the picture");
+    answer(
+        "more",
+        "Installation\n\nAlso install it on the laptop.",
+        json!([]),
+    );
     assert!(flagged(&w, &thread), "a request beside the choice");
     let settle = |key: &str, actor: &str| {
         say(

@@ -1,6 +1,9 @@
 use super::Goal;
 use crate::journal::{Journal, generated::Phase};
-use crate::workspace::types::{Target, Thread};
+use crate::workspace::{
+    promises,
+    types::{Target, Thread},
+};
 
 pub(super) const NO_REVIEWER: &str =
     "Waiting for a designated reviewer with current assessment authority";
@@ -149,14 +152,15 @@ pub fn requests(
              AND NOT EXISTS(SELECT 1 FROM workspace_answers a
                  JOIN workspace_questions q ON q.id=a.question
                  JOIN json_each(q.document,'$.options') choice ON choice.value=trim(c.body)
-                 WHERE a.id=c.id)
+                 JOIN workspace_requests r ON r.key=c.id
+                 WHERE a.id=c.id AND coalesce(json_array_length(r.request,'$.command.images'),0)=0)
              ORDER BY at DESC LIMIT 1)
-         SELECT at FROM said
-         WHERE NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o
+         SELECT at,(SELECT json_group_array(CASE o.kind WHEN 'work' THEN o.kind ELSE o.reason END)
+             FROM workspace_message_outcomes o
              JOIN workspace_requests r ON r.key=o.id
              JOIN main_binds b ON b.session=json_extract(r.request,'$.actor')
                  AND b.sequence<r.sequence AND r.sequence<b.until
-             WHERE o.source=said.id AND (o.kind='work' OR length(trim(o.reason))>0) AND json_extract(r.receipt,'$.recorded_at')>said.at)",
+             WHERE o.source=said.id AND json_extract(r.receipt,'$.recorded_at')>said.at) FROM said",
     )?;
     let works = goals.iter().flat_map(|goal| &goal.work);
     let by_task = works.map(|work| (&work.task, work)).collect();
@@ -169,12 +173,17 @@ pub fn requests(
         if matches!(thread.target, Target::Task { .. }) || questions.iter().any(asked) {
             continue;
         }
-        let latest: Option<String> = said.query_row([id], |r| r.get(0)).optional()?;
-        let unworked = latest.is_some_and(|at| {
-            made.of(id, &by_task)
+        let latest: Option<(String, String)> = said
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((at, given)) = latest else { continue };
+        let given: Vec<Option<String>> = serde_json::from_str(&given)?;
+        let settled = |reason: &Option<String>| promises::reasoned(reason.as_deref());
+        let unworked = !given.iter().any(settled)
+            && made
+                .of(id, &by_task)
                 .iter()
-                .all(|d| d.interpretation.at.as_ref().is_none_or(|made| *made < at))
-        });
+                .all(|d| d.interpretation.at.as_ref().is_none_or(|made| *made < at));
         if unworked {
             found.push(id.clone());
         }

@@ -447,3 +447,54 @@ for (const width of [390, 1280]) {
     } finally { await f.closeRouted(page); }
   });
 }
+
+test('a late first view stays usable alone, and native then virtual letters survive slow handlers', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = await started(page);
+  const frames = (page: Page) => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  try {
+    const reads: string[] = [];
+    let delay = 0;
+    await page.route('**/api/state', async route => {
+      const view = route.request().headers()['ac-view'];
+      reads.push(view);
+      if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
+      await route.continue();
+    });
+    for (delay of [0, 800]) {
+      await page.goto(f.origin + '/agent-company/');
+      await expect(page.locator('.first-read button')).toBeEnabled();
+      await frames(page);
+      expect([...new Set(reads)]).toEqual(['first']);
+    }
+    await f.whole(page);
+    await f.zoom(page);
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.press('a');
+    await frames(page);
+    await field.evaluate(el => el.addEventListener('input', () => requestAnimationFrame(() => {
+      const until = performance.now() + 300;
+      while (performance.now() < until) { /* Occupy the input task. */ }
+    }), { once: true }));
+    await field.press('b');
+    await frames(page);
+    await field.tap();
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+    await field.evaluate(el => {
+      const editor = el as HTMLTextAreaElement;
+      const original = editor.setRangeText;
+      editor.setRangeText = new Proxy(original, { apply(target, receiver, args) {
+        const until = performance.now() + 200;
+        while (performance.now() < until) { /* Delay virtual preview. */ }
+        editor.setRangeText = original;
+        return Reflect.apply(target, receiver, args);
+      } });
+    });
+    await keyboard.getByRole('button', { name: 'h', exact: true }).tap();
+    await frames(page);
+    await keyboard.getByRole('button', { name: /^Shift ·/ }).tap();
+    await frames(page);
+    await expect(field).toHaveValue('abh');
+  } finally { await f.close(); }
+});

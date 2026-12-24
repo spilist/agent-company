@@ -23,9 +23,12 @@
     const tasks = judged(main);
     return { who: actorName(data, main), tasks, now: tasks.length ? reports(tasks.length) : 'no report waits for its judgement' };
   }
-  function member(work: Work & { who: string; holder: string | null }): Holder {
-    const machine = work.holder && data.seat?.machines?.find(m => m.fresh && m.members?.some(seen => seen.task === work.task && seen.name === work.holder && seen.class !== 'unknown'));
-    return { who: work.who || 'Unknown', now: machine ? `on ${machine.host}` : 'no current reading names the machine', tasks: [work] };
+  const takers = $derived(new Map(data.threads.flatMap(t => t.derived ?? []).flatMap(d => d.take?.current ? [[d.task, d.take.by] as const] : [])));
+  function member(work: Work): Holder {
+    const sortie = data.journal.tasks.find(t => t.id === work.task)?.current_sortie;
+    const seen = (data.seat?.machines ?? []).filter(m => m.fresh).flatMap(m => (m.members ?? []).filter(x => x.task === work.task && x.class !== 'unknown').map(x => ({ ...x, host: m.host })));
+    const by = takers.get(work.task) ?? seen.find(x => sortie && x.sortie === sortie)?.name, host = by && seen.find(x => x.name === by)?.host;
+    return { who: by ? actorName(data, by) : 'Unknown', now: host ? `on ${host}` : `no current reading names the ${by ? 'machine' : 'worker'}`, tasks: [work] };
   }
   const roles = $derived.by(() => {
     const running = works.filter(w => w.phase === 'running').map(member);
