@@ -108,6 +108,20 @@ fn switch(w: &Workspace, version: u64, enabled: bool, skip: &[&str]) {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_turn_and_all_it_starts_run_with_no_new_privs() {
+    let directory = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "cron-supervise"])
+        .arg(directory.path().join("group"))
+        .args(["sh", "-c", "grep ^NoNewPrivs: /proc/self/status"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "NoNewPrivs:\t1\n");
+}
+
 #[test]
 fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let w = Workspace::new();

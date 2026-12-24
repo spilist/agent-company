@@ -2,6 +2,8 @@ use super::Result;
 #[cfg(target_os = "linux")]
 use std::fs;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 
 #[cfg(target_os = "linux")]
 fn disappeared(error: &std::io::Error) -> bool {
@@ -86,40 +88,73 @@ impl Observe for Host {
     }
 
     fn tree_busy(&self, tree: &Path, since: u64) -> Result<bool> {
-        use std::os::unix::fs::MetadataExt;
-        let uid = rustix::process::geteuid().as_raw();
-        for entry in fs::read_dir("/proc")? {
-            let entry = entry?;
-            if entry.file_name().to_string_lossy().parse::<u32>().is_err() {
-                continue;
-            }
-            let meta = match entry.metadata() {
-                Ok(m) => m,
-                Err(e) if disappeared(&e) => continue,
-                Err(e) => return Err(e.into()),
-            };
-            if meta.uid() != uid {
-                continue;
-            }
-            let denied = match fs::read_link(entry.path().join("cwd")) {
-                Ok(cwd) if cwd.starts_with(tree) => None,
-                Ok(_) => continue,
-                Err(e) if disappeared(&e) => continue,
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Some(e),
-                Err(e) => return Err(e.into()),
-            };
-            let stat = match fs::read_to_string(entry.path().join("stat")) {
-                Ok(stat) => stat,
-                Err(gone) if disappeared(&gone) => continue,
-                Err(other) => return Err(other.into()),
-            };
-            if start_ticks(&stat)? >= since {
-                return match denied {
-                    Some(e) => Err(e.into()),
-                    None => Ok(true),
-                };
-            }
-        }
-        Ok(false)
+        let processes = fs::read_dir("/proc")?.filter_map(|entry| match entry {
+            Ok(entry) => entry
+                .file_name()
+                .to_string_lossy()
+                .parse::<u32>()
+                .is_ok()
+                .then(|| Ok(entry.path())),
+            Err(error) => Some(Err(error)),
+        });
+        busy_among(processes, tree, since)
     }
 }
+
+/// Every turn runs with `no_new_privs`, which its descendants inherit and cannot clear, so a
+/// process without it is none of theirs. Anything else, a missing line included, may be.
+#[cfg(target_os = "linux")]
+fn outside_every_turn(status: &str) -> bool {
+    status.lines().any(|line| line == "NoNewPrivs:\t0")
+}
+
+/// Whether one of these `/proc` entries, started at SINCE or later, works in TREE.
+#[cfg(target_os = "linux")]
+fn busy_among(
+    processes: impl Iterator<Item = std::io::Result<PathBuf>>,
+    tree: &Path,
+    since: u64,
+) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let uid = rustix::process::geteuid().as_raw();
+    for process in processes {
+        let process = process?;
+        let meta = match fs::symlink_metadata(&process) {
+            Ok(m) => m,
+            Err(e) if disappeared(&e) => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if meta.uid() != uid {
+            continue;
+        }
+        let denied = match fs::read_link(process.join("cwd")) {
+            Ok(cwd) if cwd.starts_with(tree) => None,
+            Ok(_) => continue,
+            Err(e) if disappeared(&e) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Some(e),
+            Err(e) => return Err(e.into()),
+        };
+        let stat = match fs::read_to_string(process.join("stat")) {
+            Ok(stat) => stat,
+            Err(gone) if disappeared(&gone) => continue,
+            Err(other) => return Err(other.into()),
+        };
+        if start_ticks(&stat)? < since {
+            continue;
+        }
+        let Some(denied) = denied else {
+            return Ok(true);
+        };
+        match fs::read_to_string(process.join("status")) {
+            Ok(status) if outside_every_turn(&status) => {}
+            Ok(_) => return Err(denied.into()),
+            Err(gone) if disappeared(&gone) => {}
+            Err(other) => return Err(other.into()),
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "cron_observe_tests.rs"]
+mod tests;

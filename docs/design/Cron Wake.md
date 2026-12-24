@@ -40,6 +40,10 @@ The switch is off until the commander turns it on, and a controller that sends n
 ## What a live slot covers
 
 A process that was running before the slot's owner started is not the turn's and does not hold the slot.
+A process whose working directory cannot be read may be working in the slot, so it holds it as `unknown`, unless its `NoNewPrivs` is 0.
+Every turn starts with that bit set and no descendant can clear it, so a login's `gpg-agent` is none of the turn's, while a sandboxed child still holds the slot.
+Two cases stay weak: a non-dumpable process that an already running daemon (systemd, tmux) started for a turn is not seen, and one with the bit set that is unrelated to any turn, or a turn's own `gpg-agent` until the unit ends, holds the slot.
+A turn that an earlier build launched by hand has no bit, so its detached non-dumpable child is not seen either.
 An untracked `.worker` folder does not keep a release from succeeding, as the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) already drops it.
 Once the turn's process group is proven empty, a process it left behind still holds the slot but covers no sortie.
 While the group may be alive, the slot covers the task it was handed and every task `ac workspace apply` recorded from inside the turn before sending it (`AC_CRON_TASKS`).

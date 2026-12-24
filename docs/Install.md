@@ -365,6 +365,7 @@ systemctl --user enable --now agent-company-member@{1..16}.timer
 
 Each instance is one wake that starts at most one member, and only while a slot is free and the ready tasks outnumber the members still starting.
 A value in `~/.config/agent-company/member.env` overrides the unit's.
+A skip entry that names a machine makes the wake ask Overlord for this machine's name, at `AC_OVERLORD`; set it in that file when Overlord does not listen at `http://127.0.0.1:7378`.
 The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
 Known limitation: each cron turn leaves a `turn-*.log` in `~/.local/state/agent-company/member`, and nothing removes it.

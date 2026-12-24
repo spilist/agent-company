@@ -15,6 +15,11 @@ fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
             .any(|line| line == "Environment=AC_SLOT_COUNT=16")
     );
     assert!(unit.contains(" worker cron "));
+    // Without it a CLI@HOST skip entry leaves the settings unread and nothing starts.
+    assert!(
+        unit.lines()
+            .any(|line| line == "Environment=AC_OVERLORD=http://127.0.0.1:7378")
+    );
     let timer = include_str!("../../../../../deploy/agent-company-member@.timer");
     assert!(
         timer

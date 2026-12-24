@@ -133,6 +133,9 @@ impl Cover {
 
 pub(super) fn supervise(group: &Path, argv: &[&str]) -> Result<()> {
     use std::io::Write;
+    // What tells the turn's descendants from other processes whose cwd is unreadable.
+    #[cfg(target_os = "linux")]
+    rustix::thread::set_no_new_privs(true)?;
     let staged = group.with_extension("group-new");
     let mut file = fs::File::create(&staged)?;
     write!(file, "{}", std::process::id())?;
