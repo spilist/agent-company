@@ -23,6 +23,7 @@ fn read(w: &Workspace, stand: &Overlord, index: usize, state: &str, post: &Value
 #[test]
 fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
     let (mut w, stand, thread) = started(vec![]);
+    assert_eq!(w.show()["overlord"], "https://overlord.test");
     receiver(&w, "unmatched");
     let first = typed(&stand, 0, "a pane that appears", || stand.set(own("idle", "none")));
     read(&w, &stand, 0, "idle", &first);

@@ -285,7 +285,6 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let with = |own: Vec<Value>| [strangers.clone(), own].concat();
     let (mut w, stand, thread) = started(strangers.clone());
     assert_eq!(w.show()["files"], "https://overlord.test/f/fixture");
-    assert_eq!(w.show()["overlord"], "https://overlord.test");
     for (panes, word, detail) in [
         (vec![], "unmatched", ""),
         (vec![own("working", json!({}))], "busy", "working"),
