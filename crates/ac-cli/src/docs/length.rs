@@ -186,8 +186,8 @@ fn walk(root: &Path, dir: &Path, files: &mut Vec<std::path::PathBuf>) -> io::Res
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name == ".lake"
-            || (dir == root && matches!(name.as_ref(), ".git" | ".tools" | "target"))
+        if matches!(name.as_ref(), ".lake" | "target")
+            || (dir == root && matches!(name.as_ref(), ".git" | ".tools"))
             || (dir == root.join("web")
                 && matches!(name.as_ref(), "node_modules" | "build" | "dist"))
         {
