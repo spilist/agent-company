@@ -25,26 +25,14 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
         assert_eq!(config["model"], free);
         assert_eq!(config["small_model"], free);
     }
-    let admitted = super::super::admission::admit(
-        "opencode",
-        rotation_generated::Switch::On,
-        &[free.into(), go.into()],
-        &[
-            rotation_generated::Allowance::Left,
-            rotation_generated::Allowance::Unreadable,
-        ],
-    )
-    .unwrap();
-    let mut record = json!({"agent":"opencode","go_model":go,"go_fallback":false,
+    let mut record = json!({"agent":"opencode","model":free,"go_model":go,"go_fallback":false,
                             "account_binding":{"opencode_db":true}});
-    let (start, parsed) =
-        begin(&record, Path::new("/tree"), Path::new("/files"), &admitted).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert!(!start.argv.contains(&"--model".into()));
     assert_eq!(parsed.unwrap(), pair);
     record["account_binding"]["opencode_db"] = json!(false);
     record["go_fallback"] = json!(true);
-    let (start, parsed) =
-        begin(&record, Path::new("/tree"), Path::new("/files"), &admitted).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
 }

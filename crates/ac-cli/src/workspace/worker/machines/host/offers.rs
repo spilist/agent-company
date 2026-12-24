@@ -6,7 +6,7 @@ use super::{
 };
 use crate::workspace::{
     lifecycle,
-    worker::{generated, launch, outcome, prompt_tail, repository},
+    worker::{generated, outcome, prompt_tail, repository},
 };
 
 const TRIGGER: &str = "peer";
@@ -160,8 +160,8 @@ impl Controller<'_> {
             let current =
                 rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
             let fit = survey.agents.iter().any(|(agent, reading)| {
-                launch::pair(agent, self.settings.models_for(agent)).is_ok()
-                    && reading.fit(agent, skipped.contains(agent), current, time)
+                let models = self.settings.models_for(agent);
+                reading.fit(agent, models, skipped.contains(agent), current, time)
             });
             if generated::seat_act(self.settings.enabled, landing, free > 0, true)
                 != generated::SeatAct::Start

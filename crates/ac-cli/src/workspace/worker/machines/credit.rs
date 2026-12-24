@@ -117,7 +117,7 @@ impl Reading {
                 || snapshot.model_credits.iter().any(|c| {
                     c.remaining_micros > 0
                         && c.expires_at > now
-                        && model.is_none_or(|m| c.models.iter().any(|p| applies(p, m)))
+                        && model.is_some_and(|m| c.models.iter().any(|p| applies(p, m)))
                 }),
         )
     }

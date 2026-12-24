@@ -64,7 +64,7 @@
                 {#if all}{@const id = `models ${a.name}`}{@const list = (seat.models?.[a.name] ?? []).join(', ')}
                   <div class="models">
                     {#if edits.failed(id)}<Notice id="setting-not-saved" tag="small" class="failed">{edits.failed(id)}</Notice>{:else}<small>Models, first choice first</small>{/if}
-                    <textarea aria-label={`Models for ${a.label}`} rows={list.length > 34 ? 2 : 1} value={list} placeholder={a.name === 'opencode' ? 'None, so no automatic start' : 'CLI default'} readonly={locked} autocapitalize="off" autocomplete="off" spellcheck="false" onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} onchange={e => saveSeat(id, true, `${a.name} models`, { models: { [a.name]: e.currentTarget.value.split(',').map(model => model.trim()).filter(Boolean) } })}></textarea>
+                    <textarea aria-label={`Models for ${a.label}`} rows={Math.ceil(list.length / 34) || 1} value={list} placeholder={a.name === 'opencode' ? 'None, so no automatic start' : a.name === 'pi' ? 'At least one is needed' : 'CLI default'} readonly={locked} autocapitalize="off" autocomplete="off" spellcheck="false" onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} onchange={e => saveSeat(id, true, `${a.name} models`, { models: { [a.name]: e.currentTarget.value.split(',').map(model => model.trim()).filter(Boolean) } })}></textarea>
                   </div>
                 {/if}
               {/each}

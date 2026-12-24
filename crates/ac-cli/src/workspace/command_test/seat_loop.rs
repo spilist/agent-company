@@ -85,11 +85,13 @@ fn setting(w: &Workspace, key: &str) -> i64 {
 fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     let w = Workspace::new();
     assert_eq!(setting(&w, "seat_loop_enabled"), 0);
-    w.reject(
-        "seat-bad-models",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"models":{"agy":["gemini-neon"]},"reason":"Bad model","expected":0}),
-    );
+    for list in [json!(["gemini-neon"]), json!(["a", "b", "a"])] {
+        w.reject(
+            "seat-bad-models",
+            "commander",
+            json!({"operation":"seat_loop","enabled":true,"skip":[],"models":{"agy":list},"reason":"Bad model","expected":0}),
+        );
+    }
 
     w.reject(
         "seat-not-commander",

@@ -19,8 +19,9 @@ pub struct Worker {
 
 pub const ARRIVAL_PROVIDERS: [&str; 5] = ["codex", "claude", "pi", "opencode", "agy"];
 
-pub const FIRST_MODELS: [(&str, i64); 4] = [
+pub const FIRST_MODELS: [(&str, i64); 5] = [
     ("claude/sonnet", 1),
+    ("codex/gpt-6.1-terra", 1),
     ("agy/claude-sonnet-5-5-high", 1),
     ("agy/gemini-helium-high", 2),
     ("pi/deepseek/deepseek-v4.1-flash-santa", 1),

@@ -133,9 +133,14 @@ pub(super) struct Selected {
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let models = seat_settings::settings(&db)?.models;
-    select_with(store, base, &models, &|| {
-        super::admission::selection(seat_settings::settings(&db))
-    })
+    let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
+    select_with(
+        store,
+        base,
+        &models,
+        &|| super::admission::selection(seat_settings::settings(&db)),
+        &credits,
+    )
 }
 
 /// Selects with the skip list the caller reads: the local switch, or the controller's for a peer.
@@ -144,6 +149,7 @@ pub(super) fn select_with(
     base: &str,
     models: &BTreeMap<String, Vec<String>>,
     skips: &dyn Fn() -> Result<Vec<String>>,
+    credits: &dyn Fn(&str) -> Option<super::machines::credit::Reading>,
 ) -> Result<Selected> {
     let path = seat::agents_path()?;
     let skip = skips()?;
@@ -222,7 +228,6 @@ pub(super) fn select_with(
                 |agent: &str| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings);
             let account = |agent: &str| bindings.get(agent).map(|(b, _)| b.account().to_string());
             let binding = |agent: &str| bindings.get(agent).map(|(b, _)| b);
-            let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
             choose_with(
                 store,
                 &path,
@@ -233,7 +238,7 @@ pub(super) fn select_with(
                     binding: &binding,
                     free_blocked: &blocked,
                     account: &account,
-                    credits: &credits,
+                    credits,
                     models,
                 },
             )
@@ -269,7 +274,7 @@ pub(super) fn select_with(
     })
 }
 
-#[derive(serde::Serialize, Deserialize, Debug)]
+#[derive(serde::Serialize, Deserialize, Debug, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Quota {
     pub positive: bool,
@@ -343,16 +348,14 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     q.fresh(now).then_some(q)
 }
 
-pub(super) fn model_quota(account: &Value, model: Option<&str>, now: u64) -> Option<Quota> {
-    let other = &account["other_windows"];
-    if model.is_none_or(|m| m.to_ascii_lowercase().contains("gemini"))
-        || other.as_array().is_none_or(Vec::is_empty)
-    {
-        return observed(account, now);
-    }
-    let mut account = account.clone();
-    account["windows"] = other.clone();
-    observed(&account, now)
+pub(super) fn model_quotas(account: &Value, now: u64) -> [Option<Quota>; 2] {
+    let windows = account["other_windows"].as_array();
+    let other = windows.filter(|w| !w.is_empty()).map(|windows| {
+        let mut account = account.clone();
+        account["windows"] = windows.clone().into();
+        observed(&account, now).unwrap_or_default()
+    });
+    [observed(account, now), other]
 }
 
 struct Probe<'a> {
