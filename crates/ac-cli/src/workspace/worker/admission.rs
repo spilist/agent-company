@@ -106,13 +106,13 @@ pub(super) fn decide(
     let account = binding.map(|b| b.account());
     let unreadable = !uses_credits(cli) && binding.is_some_and(rotation::usage_unreadable);
     let entries = match path.map(rotation::configured).transpose() {
-        Err(error) if unreadable => {
+        Err(error) => {
             return Err(CliRefusal {
                 verdict: CliVerdict::SettingsUnreadable,
                 reason: error.to_string(),
             });
         }
-        entries => entries.ok().flatten().flatten(),
+        Ok(entries) => entries.flatten(),
     };
     let listed = entries.as_ref().is_some_and(|entries| {
         account.is_some_and(|account| rotation::names_account(entries, cli, account))
