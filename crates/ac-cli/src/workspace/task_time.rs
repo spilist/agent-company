@@ -10,6 +10,11 @@ pub(crate) fn timestamp(text: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(text, &Rfc3339).ok()
 }
 
+pub(crate) fn stamp(unix: i64) -> Option<String> {
+    let at = OffsetDateTime::from_unix_timestamp(unix).ok()?;
+    at.format(&Rfc3339).ok()
+}
+
 pub(crate) fn seconds(text: &str) -> Option<i64> {
     Some(timestamp(text)?.unix_timestamp())
 }

@@ -79,7 +79,7 @@ fn machines(root: &Path, journal: &crate::journal::Journal, sessions: &[Session]
         seat: Default::default(),
         version: 1,
         reason: None,
-        failing: false,
+        failing: None,
     };
     project(root, journal, sessions, &status)
 }

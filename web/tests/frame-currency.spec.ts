@@ -68,14 +68,14 @@ test('the board and conversation follow the reported currency of an interpretati
   // With no goal open, the closed goal still waiting on its question reads as closed on Home.
   await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
   const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
-  await expect(goals.locator('.head .count')).toHaveText('0 open · 1 closed with open questions');
-  await expect(goals.locator('[data-goal="goal"] [data-closed]')).toHaveText('Closed');
+  await expect(goals.locator('.top .dim')).toHaveText('0 open, 1 closed');
+  await expect(goals.locator('[data-goal="goal"] [data-outcome]')).toHaveText('Closed');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.reload();
     await expect(page.getByRole('button', { name: 'Go to goals', exact: true })).toHaveCount(0);
-    await goals.locator('[data-goal="goal"] [data-closed]').scrollIntoViewIfNeeded();
-    await expect(goals.locator('[data-goal="goal"] [data-closed]')).toBeInViewport({ ratio: 1 });
+    await goals.locator('[data-goal="goal"] [data-outcome]').scrollIntoViewIfNeeded();
+    await expect(goals.locator('[data-goal="goal"] [data-outcome]')).toBeInViewport({ ratio: 1 });
   }
   expect(commands).toEqual([]);
 });

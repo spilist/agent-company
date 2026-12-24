@@ -173,6 +173,11 @@ fn a_changed_premise_stales_the_question_for_every_basis_and_asks_main_to_repeat
                 json!({"state":"question_stale","label":"Question must be asked again","needs_me":true,"also_needs_me":true})
             );
         }
+        for w in w.show()["goals"][0]["work"].as_array().unwrap() {
+            assert_eq!(w["undecided"], true);
+            assert_ne!(w["holder"]["who"], "commander", "{w}");
+            assert!(w["why"].as_str().unwrap().contains("asked again"), "{w}");
+        }
         let commander = standing("commander", on);
         assert_ne!(commander["state"], "question_stale");
         assert_eq!(commander["needs_me"], false);

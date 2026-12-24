@@ -287,7 +287,7 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     const decision = page.locator('[data-goal-proposal]');
     await expect(decision).toHaveCount(1);
     await expect(decision).toHaveAttribute('data-goal-proposal', goal.id);
-    await expect(decision).toContainText('Main decision · main');
+    await expect(decision).toContainText('main decides');
     await expect(decision).toContainText(proposal.title);
     await expect(decision).toContainText(proposal.intent);
     await page.screenshot({ path: info.outputPath('proposal-390.png') });

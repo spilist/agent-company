@@ -13,7 +13,13 @@
 {#if repo}{#if data.repositories.find(r => r.slug === repo)?.checkout === false}<p class="line">This server has no checkout of {repo}: its areas and documents are not read.</p>{/if}{/if}
 <div class="plots" aria-label="Whiteboards">
   {#each shown as board, index (board.key)}
-    <section class="plot" class:closed={goal(board)?.closed} class:folded={board.kind === 'other'} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
+    {#if board.kind === 'other'}
+      {@const all = notes(board)}{@const need = all.filter(t => t.status.needs_me).length}
+      <section class="other" data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
+        <details class="board-row"><summary><b><a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a></b><span>{all.length} {all.length === 1 ? 'conversation' : 'conversations'}{need ? ` · ${need} need you` : ''}</span></summary>
+          <div class="notes">{#each all as thread (thread.id)}{@render note(thread)}{/each}</div></details>
+      </section>
+    {:else}<section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
       <h2>{#if board.kind === 'goal'}<span class="number" aria-hidden="true">{shown.slice(0, index + 1).filter(b => b.kind === 'goal').length}.</span>{/if}<a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention" title={wrong(board).map(c => c.subject).join(', ')}>● {wrong(board).slice(0, 2).map(c => c.subject).join(', ')}{wrong(board).length > 2 ? ` +${wrong(board).length - 2}` : ''}</span>{/if}</h2>
       {#if board.kind === 'goal'}
         <ConditionList conditions={goal(board)?.work.flatMap(w => w.conditions) ?? []} />
@@ -22,15 +28,8 @@
         {@const members = areaGoals(data, board)}
         <p class="line">{board.goals.length ? `Goals · ${members.open.length} open · ${members.closed.length} closed` : '0 goals'} · {board.readings.length} checks</p>
       {/if}
-      {#if board.kind === 'other'}
-        <!-- Conversations outside every product start folded; one that needs you stays out of the fold. -->
-        {@const all = notes(board)}{@const rest = all.filter(t => !t.status.needs_me)}
-        {#if all.length > rest.length}<div class="notes">{#each all.filter(t => t.status.needs_me) as thread (thread.id)}{@render note(thread)}{/each}</div>{/if}
-        {#if rest.length}<details class="fold"><summary>{rest.length} {rest.length === 1 ? 'conversation' : 'conversations'}{all.length > rest.length ? ' more' : ''}</summary><div class="notes">{#each rest as thread (thread.id)}{@render note(thread)}{/each}</div></details>{/if}
-      {:else}
         <div class="notes">{#each notes(board) as thread (thread.id)}{@render note(thread)}{/each}</div>
-      {/if}
-    </section>
+    </section>{/if}
   {/each}
 </div>
 <style>
@@ -39,8 +38,8 @@
   @media (max-width: 650px) { .plots { grid-template-columns: minmax(0, 1fr); gap: var(--g5) 0; padding: var(--g5) 0 var(--g3); } .plot { min-height: 0; } }
   @media (min-width: 900px) and (max-width: 1600px) { .plots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); } .plot { min-height: 320px; } }
   @media (min-width: 1601px) { .plot { min-height: 320px; } }
-  .plot.folded { min-height: 0; }
-  .fold summary { display: flex; align-items: center; min-height: var(--tap); margin-top: var(--g2); color: var(--dim); font-size: var(--fs-ui); cursor: pointer; }
+  .other { grid-column: 1 / -1; min-width: 0; }
+  .plots:has(> .other:only-child) { padding: 0; }
   .plot.closed { border-width: 1px; }
   h2 { display: table; position: relative; z-index: 1; max-width: var(--width-heading); margin: calc(-1 * var(--g5)) 0 var(--g3); padding: 0 var(--g2); background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }

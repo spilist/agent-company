@@ -1,4 +1,4 @@
-use super::Goal;
+use super::{Goal, generated::Asking};
 use crate::journal::{
     Journal,
     generated::Phase,
@@ -17,6 +17,13 @@ impl super::GoalWork {
             self.resumes_by = Some(step.by);
         }
         self
+    }
+
+    pub(super) fn resumer_or(&self, session: Option<String>) -> Option<String> {
+        match &self.resumer {
+            Some(None) if self.resumes_by == Some(By::Main) => session,
+            known => known.clone().unwrap_or(session),
+        }
     }
 
     pub(super) fn explain_wait(
@@ -50,8 +57,8 @@ pub(super) fn resolve<C>(
     (asked, threads): (&[super::QuestionView], &[Thread<C>]),
     reviewers: &HashMap<String, String>,
     live: &Option<String>,
-) {
-    let deciders = &deciders(goals, asked, threads);
+) -> HashMap<String, String> {
+    let deciders = deciders(goals, asked, threads, live);
     let sessions = &threads
         .iter()
         .filter_map(|t| Some((own_task(t)?, t.session.clone())))
@@ -65,44 +72,48 @@ pub(super) fn resolve<C>(
         work.resumer = work.resumes_by.as_ref().map(|by| match by {
             By::Member => None,
             By::Main => live.clone(),
-            By::Task(id) => actor(id, &turns, sessions, (reviewers, deciders), live),
+            By::Task(id) => actor(id, &turns, sessions, (reviewers, &deciders), live),
         });
     }
+    deciders
 }
 
 fn deciders<C>(
     goals: &[Goal],
     asked: &[super::QuestionView],
     threads: &[Thread<C>],
+    live: &Option<String>,
 ) -> HashMap<String, String> {
     goals
         .iter()
         .flat_map(|g| &g.work)
         .filter(|w| w.undecided)
         .filter_map(|w| {
-            let affects = |q: &super::QuestionView| -> Vec<String> {
-                q.question
-                    .affects
-                    .iter()
-                    .filter_map(super::object)
-                    .collect()
+            let asked = deciding(&w.task, asked, threads)?;
+            let who = match asked.state {
+                Asking::Stale => live.clone()?,
+                _ => asked.question.respondent.clone(),
             };
-            asked
-                .iter()
-                .find(|q| {
-                    threads.iter().any(|t| {
-                        t.id == q.question.thread
-                            && super::generated::undecided(
-                                &w.task,
-                                &super::object(&t.target),
-                                &affects(q),
-                                q.state,
-                            )
-                    })
-                })
-                .map(|q| (w.task.clone(), q.question.respondent.clone()))
+            Some((w.task.clone(), who))
         })
         .collect()
+}
+
+pub(super) fn deciding<'a, C>(
+    task: &str,
+    asked: &'a [super::QuestionView],
+    threads: &[Thread<C>],
+) -> Option<&'a super::QuestionView> {
+    let about = asked.iter().filter(|q| {
+        let affects = q.question.affects.iter().filter_map(super::object);
+        let affects = affects.collect::<Vec<_>>();
+        threads.iter().any(|t| {
+            let target = super::object(&t.target);
+            t.id == q.question.thread
+                && super::generated::undecided(task, &target, &affects, q.state)
+        })
+    });
+    about.min_by_key(|q| q.state == Asking::Stale)
 }
 
 fn actor<'a>(

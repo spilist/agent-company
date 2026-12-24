@@ -120,6 +120,10 @@ fn a_broken_skip_mirror_blocks_the_start() {
     w.stop();
 }
 
+fn quota(left: u64) -> serde_json::Value {
+    json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,"windows":[{"remaining":left}]}]})
+}
+
 #[test]
 fn a_fault_that_passes_delays_the_start_for_one_wait_only() {
     for fault in [
@@ -128,12 +132,16 @@ fn a_fault_that_passes_delays_the_start_for_one_wait_only() {
         "cut login",
         "no login",
         "locked cursor",
+        "exhausted",
+        "one task",
     ] {
         let mut w = Workspace::empty();
         let root = w.directory.path().to_path_buf();
         seat_loop::project(&root);
         let login = root.join("codex-home/auth.json");
         let whole = std::fs::read(&login).unwrap();
+        let places = root.join("repositories.json");
+        let mapped = std::fs::read(&places).unwrap();
         let stand = Overlord::start(&w, vec![]);
         w.start();
         seat_loop::ready_task(&w);
@@ -143,6 +151,8 @@ fn a_fault_that_passes_delays_the_start_for_one_wait_only() {
             "observer" => stand.extensions(vec![]),
             "cut login" => std::fs::write(&login, "{\"tok").unwrap(),
             "no login" => std::fs::rename(&login, root.join("kept")).unwrap(),
+            "exhausted" => stand.quotas(quota(0)),
+            "one task" => std::fs::write(&places, "{}").unwrap(),
             _ => cursor.execute_batch("BEGIN EXCLUSIVE").unwrap(),
         }
         seat_loop::enable(&w);
@@ -150,13 +160,25 @@ fn a_fault_that_passes_delays_the_start_for_one_wait_only() {
             rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()
         });
         let left: i64 = until(fault, || {
-            let sql = "SELECT deadline-unixepoch('now') FROM start_waits WHERE trigger='machine'";
-            db.query_row(sql, [], |r| r.get(0)).ok()
+            let sql =
+                "SELECT deadline-unixepoch('now') FROM start_waits WHERE (trigger='machine')=?1";
+            db.query_row(sql, [fault != "one task"], |r| r.get(0)).ok()
         });
         assert!((1..=30).contains(&left), "{fault}: {left} s");
         assert!(!stand.requested_window(), "{fault}");
+        let scope = if fault == "one task" { "task" } else { "retry" };
+        for prefix in ["start_failed", "backoff"] {
+            until(prefix, || {
+                let seat = w.show()["seat"].clone();
+                let said = seat["reason"].as_str()?.starts_with(prefix);
+                assert!(!said || seat["failing"] == scope, "{fault}: {seat}");
+                (said || prefix == "start_failed").then_some(())
+            });
+        }
         match fault {
-            "usage" => stand.quotas(json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,"windows":[{"remaining":75}]}]})),
+            "usage" => stand.quotas(quota(75)),
+            "exhausted" => stand.quotas(quota(75)),
+            "one task" => std::fs::write(&places, &mapped).unwrap(),
             "observer" => stand.extensions(vec![json!({"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})]),
             "cut login" => std::fs::write(&login, &whole).unwrap(),
             "no login" => std::fs::rename(root.join("kept"), &login).unwrap(),

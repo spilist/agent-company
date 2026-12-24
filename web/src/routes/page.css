@@ -23,7 +23,7 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .frame > .board-stack { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); display: flex; flex-direction: column; padding: 0; }
 .shell .frame > .board-stack[inert] { isolation: isolate; }
 .shell .board-stack[inert] > .stage { overflow: hidden; }
-.shell .board-stack > .stage { flex: 1; contain: strict; padding: var(--g5) var(--space-board-right) 0 var(--space-board-left); }
+.shell .board-stack > .stage { container: stage / inline-size; flex: 1; contain: strict; padding: var(--g5) var(--space-board-right) 0 var(--space-board-left); }
 .shell .board-stack > .stage::after { content: ''; display: block; height: var(--g11); }
 @media (max-width: 650px) { .shell .board-stack > .stage::after { height: var(--g9); } }
 @media (max-width: 899px) {

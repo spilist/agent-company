@@ -618,7 +618,7 @@ for (const [name, width, height, touch] of [['desktop', 1440, 900, false], ['pho
   try {
     await page.goto(f.origin + '/agent-company/');
     await f.whole(page);
-    await page.locator('details.fold > summary').first().click();
+    await page.locator('[data-kind="other"] summary > span').click();
     const stage = page.locator('.stage'), request = page.getByRole('textbox', { name: 'New request', exact: true });
     const at = () => stage.evaluate(el => Math.round(el.scrollTop));
     const middle = await stage.evaluate(el => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); return Math.round(el.scrollTop); });

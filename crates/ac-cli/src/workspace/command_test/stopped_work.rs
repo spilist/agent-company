@@ -87,8 +87,8 @@ fn a_stop_leaves_home_once_the_worker_resumes_or_a_newer_episode_replaces_it() {
         |stage: &str, finished: u64| json!({"worker_idle":{"stage":stage,"finished_at":finished}});
     let key = |finished: u64, mark: &str| format!("worker-idle-{digest}-{finished:x}-{mark}");
     record(
-        &key(10, "a"),
-        idle("alert", 10),
+        &key(10_000, "a"),
+        idle("alert", 10_000),
         Some("a was observed idle"),
     );
     let stopped = row(&w);
@@ -100,11 +100,12 @@ fn a_stop_leaves_home_once_the_worker_resumes_or_a_newer_episode_replaces_it() {
             .contains("was observed idle"),
         "{stopped}"
     );
-    record(&key(10, "c"), idle("closed", 10), None);
+    assert_eq!(stopped["stopped"], "1970-01-01T00:00:10Z", "{stopped}");
+    record(&key(10_000, "c"), idle("closed", 10_000), None);
     assert!(row(&w).is_null(), "the worker resumed");
     record(
         "worker-limit-fixture",
-        json!({"worker_limit":{"finished_at":20}}),
+        json!({"worker_limit":{"finished_at":20_000}}),
         Some("a stopped at a quota limit"),
     );
     let limited = row(&w);
@@ -112,7 +113,7 @@ fn a_stop_leaves_home_once_the_worker_resumes_or_a_newer_episode_replaces_it() {
         limited["reason"].as_str().unwrap().contains("quota limit"),
         "{limited}"
     );
-    record(&key(30, "o"), idle("observed", 30), None);
+    record(&key(30_000, "o"), idle("observed", 30_000), None);
     assert!(
         row(&w).is_null(),
         "a later completion replaced the limit notice"
@@ -130,6 +131,7 @@ fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
     });
     assert_eq!(asked["state"], "stopped");
     assert_eq!(asked["reason"], "its terminal has a question open");
+    assert!(asked["stopped"].is_null() && asked["dated_by"] == "sortie");
     stand.set(vec![]);
     until("the closed pane", || {
         row(&w)["reason"]
@@ -223,4 +225,9 @@ fn a_held_report_shows_the_answer_that_holds_it() {
     let held = row(&w);
     assert_eq!(held["state"], "on_hold", "{held}");
     assert_eq!(held["reason"], "commander answered: Hold");
+    let view = w.show();
+    let comments = view["comments"].as_array().unwrap();
+    let answer = comments.iter().find(|c| c["body"] == "Hold").unwrap();
+    assert_eq!(held["stopped"], answer["recorded_at"]);
+    assert_ne!(held["stopped"], held["since"]);
 }
