@@ -12,7 +12,7 @@
   const LEVELS = { ok: '', unknown: 'Not measured enough yet', warning: 'Close to its limit', attention: 'Over its limit' };
   const before = $derived(!report || report.level === 'unknown' ? '' : `, before that ${(LEVELS[report.level] || 'Within its limit').toLowerCase()}`);
   const said = $derived(failed ? `The last reading failed${before}` : !report ? '' : report.stale || clock - readAt > 3 * EVERY ? `The last reading is old${before}` : LEVELS[report.level]);
-  const timed = (s: Sample) => s.view === 'first' && s.encoding !== 'building', sized = (s: Sample) => ['gzip', 'zstd'].includes(s.encoding);
+  const timed = (s: Sample) => s.view === 'first' && s.encoding !== 'building', sized = (s: Sample) => s.view === 'first' && ['gzip', 'zstd'].includes(s.encoding);
   const slowest = $derived(Math.max(WAIT, ...(trend ?? []).map(s => s.first_ms))), largest = $derived(Math.max(SIZE, ...(trend ?? []).map(s => s.encoded_bytes)));
   const clockOf = (sample: Sample) => stamped(new Date(sample.at * 1000).toISOString());
   async function read(path = '') {
@@ -37,11 +37,11 @@
     <summary><b>Board speed</b><span>{said}</span></summary>
     {#if open && trend?.length}
       <table>
-        <thead><tr><th>Reading</th><th>Page</th><th colspan="2">Wait before the first byte, limit {WAIT} ms on the phone page</th><th>In the server</th><th colspan="2">Size sent, limit 1 MB compressed</th></tr></thead>
+        <thead><tr><th>Reading</th><th>Page</th><th colspan="2">Until the headers are ready, limit {WAIT} ms on the phone page</th><th>In the server</th><th colspan="2">Size sent, limit 1 MB compressed on the phone page</th></tr></thead>
         <tbody>{#each trend.toReversed() as sample}
           <tr><td><time datetime={new Date(sample.at * 1000).toISOString()}>{clockOf(sample)}</time></td><td>{sample.view === 'first' ? 'Phone' : 'Board'}</td>
             {@render bar(sample.first_ms, timed(sample) ? WAIT : 0, slowest, `${sample.first_ms.toLocaleString()} ms`)}<td class="value">{sample.build_ms.toLocaleString()} ms</td>
-            {#if sample.encoded_bytes}{@render bar(sample.encoded_bytes, sized(sample) ? SIZE : 0, largest, `${(sample.encoded_bytes / SIZE).toFixed(2)} MB${sized(sample) ? '' : ' uncompressed'}`)}{:else}<td class="value">not ready</td><td></td>{/if}</tr>
+            {#if sample.encoded_bytes}{@render bar(sample.encoded_bytes, sized(sample) ? SIZE : 0, largest, `${(sample.encoded_bytes / SIZE).toFixed(2)} MB${sample.encoding === 'identity' ? ' uncompressed' : ''}`)}{:else}<td class="value">not ready</td><td></td>{/if}</tr>
         {/each}</tbody>
       </table>
     {:else if open && trend}<p>No reading has finished yet.</p>{/if}

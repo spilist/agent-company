@@ -277,7 +277,15 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(p.locator(`main [data-goal="${small}"] [data-turn="${own}"] .why + span`)).toBeVisible();
     }
     const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: (await f.thread(where)).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
-    const elsewhere = await ask(late[1]!, thread), wide = pages[1]!;
+    const aside = (await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: late[0] }, body: 'About this part only.', session: null })).result.thread as string, wide = pages[1]!;
+    const beside = await f.apply('fixture-codex', { operation: 'question', thread: aside, basis: (await f.thread(aside)).basis, body: 'Keep this part?', options: [], respondent: 'commander', affects: [], supersedes: null });
+    await wide.goto(`${f.origin}/agent-company/`);
+    await wide.locator(`main [data-goal="${large}"] button.counts`).click();
+    await expect(wide.locator(`main [data-turn="${late[0]}"] .why`)).toHaveText('Asked under Decisions');
+    await wide.locator(`main [data-turn="${late[0]}"] a`).click();
+    await expect(wide.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Keep this part?');
+    await f.apply('commander', { operation: 'answer', thread: aside, question: beside.key, basis: beside.result.response_basis, body: 'Keep it.' });
+    const elsewhere = await ask(late[1]!, thread);
     for (const [address, said] of [['', 'Asked under Decisions'], ['ac', 'Waits for your answer']]) {
       await wide.goto(`${f.origin}/agent-company/${address}`);
       await expect(wide.locator(`[data-decision="${elsewhere.key}"]`)).toHaveCount(address ? 0 : 1);
@@ -346,7 +354,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await p.goto(`${f.origin}/agent-company/`);
       await f.whole(p);
       const closedGoal = p.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator(`[data-goal="${small}"]`);
-      await expect(closedGoal.locator('[data-outcome]')).toHaveText('Achieved');
+      await expect(closedGoal.locator('[data-outcome]')).toHaveText('Achieved, a question is open');
       await expect(closedGoal.locator('[data-outcome]')).toBeVisible();
     }
     await page.goto(`${f.origin}/agent-company/`);
@@ -354,7 +362,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await expect(goals.locator('.top .dim')).toHaveText('1 open, 1 closed');
     const done = goals.locator(`[data-goal="${small}"]`);
     await expect(big.locator('[data-outcome]')).toHaveCount(0);
-    await expect(done.locator('[data-outcome]')).toHaveText('Achieved');
+    await expect(done.locator('[data-outcome]')).toHaveText('Achieved, a question is open');
     await expect(done.locator('.name p')).toContainText(/Last accepted \d+m ago: Readable board on a phone$/);
     await expect(done.locator('[data-turn]')).toHaveCount(0);
     // At 320px nothing is cut sideways.
@@ -826,12 +834,15 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       await page.goto(`${f.origin}/agent-company/`);
       const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
       const card = goals.locator(`[data-goal="${mission}"]`);
+      await expect(card.locator('[data-check] summary')).toHaveText(/^Last checked .* ago · 1 task new or changed since$/);
+      await expect(card.locator('[data-check] summary')).toBeVisible();
+      await expect(goals.locator(`[data-goal="${over}"] [data-check]`)).toHaveCount(0);
       await card.locator('button.counts').click();
       await expect(card.locator('[data-check]')).toHaveAttribute('data-check', 'changed');
       await goals.locator(`[data-goal="${over}"] button.counts`).click();
       await expect(goals.locator(`[data-goal="${over}"] [data-check="changed"]`)).toHaveText(/^1 task not looked at · Last checked .* ago · all the unfinished work it saw has closed since$/);
       await expect(goals.locator(`[data-goal="${over}"] [data-check]`)).toBeVisible();
-      await expect(card.locator('[data-check] summary')).toHaveText(/^1 task paused on a recorded wait · Last checked .* ago · 1 task changed since$/);
+      await expect(card.locator('[data-check] summary')).toHaveText(/^1 task paused on a recorded wait · Last checked .* ago · 1 task new or changed since$/);
       await expect(card.locator(`[data-turn="${task}"]`)).toHaveAttribute('data-state', 'ready');
       await expect(card.locator(`[data-turn="${task}"]`)).not.toContainText('finance');
       await card.locator('[data-check] summary').click();

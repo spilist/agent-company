@@ -82,7 +82,7 @@ const LONG = 'main repairs the shared build and names the commit that this task 
 
 function rows(mission: string, count: number): HomeBlock[] {
   return Array.from({ length: count }, (_, n) => ({
-    mission, goal_title: 'Goal', task: `ws-row-${n}-task`, title: `Task ${n} with a title that is too long for one line on a phone`, thread: null,
+    mission, task: `ws-row-${n}-task`, title: `Task ${n} with a title that is too long for one line on a phone`, thread: null,
     state: n >= 4 && n < 8 ? 'stopped' : n === 2 ? 'unknown' : 'waiting',
     reason: n >= 4 && n < 8 ? `restart limit reached · ws-row-${n}-task` : n === 2 ? 'Overlord did not answer' : n === 24 ? `24 ${LONG} ${UNBROKEN}` : `${n} ${LONG}`,
     who: n === 24 ? NAME : null, main: false, former: false, since: '2026-12-20T00:00:00Z',
@@ -363,15 +363,15 @@ test('each task gets one state, reason and holder from the records the server se
   const count = (...phases: string[]) => table.filter(([r]) => !r.undecided && !r.block && phases.includes(r.phase)).length;
   const home = { blocked, goals: [{ mission: 'm', met: 2, open: table.length, ready: count('ready', 'waiting') + 2, undecided: 2, working: 2, reported: 3, waiting: 1, held: 1, queued: 1 }] };
   const shared = { home, sessions: [{ id: 'judge', label: 'Judge' }, { id: 'worker', label: 'Worker' }], goals: [],
-    threads: each((_, task) => ({ id: task, target: { kind: 'task', id: task }, session: 'worker' })), actor: 'commander', questions: [{ id: 'q', thread: 'side', respondent: 'commander', current: true, answer: null, affects: [{ kind: 'task', id: asks }] }], decisions: [{ question: 'q', thread: 'side', goal: 'm', repository: null }], journal: { tasks: [], missions: [] } } as unknown as Workspace;
+    threads: each((_, task) => ({ id: task, target: { kind: 'task', id: task }, session: 'worker' })), actor: 'commander', questions: [], decisions: [{ question: 'q', thread: 'side', goal: 'm', repository: null }], journal: { tasks: [], missions: [] } } as unknown as Workspace;
   shared.threads.unshift({ id: 'side', target: { kind: 'task', id: 't3' }, session: 'judge' } as unknown as Workspace['threads'][number]);
-  const card = { mission: 'm', repository: 'ac', met: 2, work: each((r, task) => ({ task, title: task, repository: 'ac', phase: r.phase, undecided: !!r.undecided, standing: 'said', why: r.why, since: at(task), resumes_by: r.member ? { kind: 'member' } : undefined, holder: r.wait ? who(r) : r.phase === 'running' ? { who: 'worker', main: true, former: false } : undefined })) } as unknown as Workspace['goals'][number];
+  const card = { mission: 'm', repository: 'ac', met: 2, work: each((r, task) => ({ task, title: task, repository: 'ac', phase: r.phase, undecided: !!r.undecided, asked: task === asks ? { who: 'commander', thread: 'side', question: 'q' } : undefined, standing: 'said', why: r.why, since: at(task), resumes_by: r.member ? { kind: 'member' } : undefined, holder: r.wait ? who(r) : r.phase === 'running' ? { who: 'worker', main: true, former: false } : undefined })) } as unknown as Workspace['goals'][number];
   const rows = rowsOf(shared, card);
   for (const [n, [, state, reason]] of table.entries()) { const row = rows.find(r => r.task === `t${n}`)!; expect([`${row.state} ${row.word} ${row.who}`.trim(), row.reason]).toEqual([state, reason]); }
   expect(rows.map(r => r.task)).toEqual(table.map((_, n) => `t${n}`));
   expect(rows.map(r => r.thread)).toEqual(rows.map(r => r.task === asks ? 'side' : r.task));
   const said = (change: Partial<Workspace>, repo?: string) => rowsOf({ ...shared, ...change } as Workspace, card, repo).find(r => r.task === asks)!.reason;
-  expect([said({}, 'ac'), said({ decisions: [] }), said({ questions: [] })]).toEqual(['Waits for your answer', 'Waits for your answer', 'Waits for an answer']);
+  expect([said({}, 'ac'), said({ decisions: [] }), said({ actor: 'worker' })]).toEqual(['Waits for your answer', 'Waits for your answer', 'Waits for an answer']);
   expect(rows[8]).toMatchObject({ holder: 'judge', former: true });
   const counts = { accepted: 2, left: 14, stopped: 3, undecided: 2, waiting: 4, progress: 2, ready: 3 }, first = { mission: 'm', repository: 'ac' } as unknown as Workspace['goals'][number];
   expect(tallyOf(shared, card)).toEqual(counts);

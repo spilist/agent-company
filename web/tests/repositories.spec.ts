@@ -532,10 +532,11 @@ test('the company shows each product with its decisions, owners, linked work and
       expect(await top('Decisions waiting for you')).toBeLessThan(await top('Goals'));
       expect(await top('Goals')).toBeLessThan(await top('ac repository'));
       const linked = products(view).find(p => p.slug === 'overlord')!.running.filter(r => r.place === 'linked');
-      await expect(overlord).toContainText('3 tasks here for other repositories');
+      await expect(overlord).toContainText('No open goal · 3 tasks here for other repositories');
       await expect(ac).toContainText('1 open goal · 1 closed with open questions');
-      await expect(kit).toContainText(/Accepted .*: Kit (colours|fonts)/);
-      await expect(blog).toContainText('No open goal');
+      await expect(kit).toContainText(/accepted .*: Kit (colours|fonts)/);
+      await expect(blog).toContainText('No open goal or work');
+      await expect(kit).toContainText('No open goal or work · accepted ');
       for (const line of [kit, blog]) expect((await line.boundingBox())!.height).toBeLessThan(100);
       const jump = view.goals.find(g => !g.closed)!.mission;
       await ac.getByRole('button', { name: '1 open goal', exact: true }).click();
@@ -610,13 +611,13 @@ test('the company shows each product with its decisions, owners, linked work and
         for (const turn of goal.pulse?.turns ?? []) if (turn.task === t.lag) Object.assign(turn, { next: 'queue', step });
       }
       const home = structuredClone(view.home!), queued = view.goals.flatMap(g => g.work).find(w => w.task === t.lag)!;
-      home.blocked.push({ mission: view.goals.find(g => g.work.includes(queued))!.mission, goal_title: '', task: t.lag, title: queued.title, thread: t.lag, state: 'queued', reason: step, who: 'fixture-claude', main: false, former: false, since: null });
+      home.blocked.push({ mission: view.goals.find(g => g.work.includes(queued))!.mission, task: t.lag, title: queued.title, thread: t.lag, state: 'queued', reason: step, who: 'fixture-claude', main: false, former: false, since: null });
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, home, goals, waiting } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
       await page.locator('.goals button.counts').first().click();
       await expect(lag).toContainText(/^In queueMeasure overlord input lag.*Check publicationClaude worker/);
-      await expect(kit).toContainText(new RegExp(`Accepted .*: ${earlier.work.title} for Find my turn on the phone in ac`));
+      await expect(kit).toContainText(new RegExp(`accepted .*: ${earlier.work.title} for Find my turn on the phone in ac`));
       await expect(kit.locator('time')).toHaveAttribute('datetime', earlier.accepted!.at);
       await expect(page.locator('.products')).not.toContainText(/latest|last accepted/i);
       await expect(kit.getByRole('link', { name: earlier.work.title })).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
@@ -637,7 +638,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals: undate(() => true) } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
-      await expect(kit).toContainText(/Accepted, time not recorded: Kit (colours|fonts) for Find my turn on the phone in ac/);
+      await expect(kit).toContainText(/accepted, time not recorded: Kit (colours|fonts) for Find my turn on the phone in ac/);
       await expect(page.locator('.products time')).toHaveCount(0);
       await expect(page.locator('.products')).not.toContainText(/latest|last accepted/i);
       await visit('overlord');

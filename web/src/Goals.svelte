@@ -6,12 +6,13 @@
   import { cardsOf, homeOf, rowsOf, STATES, tallyOf, week, type Card, type Row, type Tally } from './goals.ts';
   import { actorName, addressOf, elapsed, repositoryAddress, inside, parentTitle, type CheckHold, type CheckItem, type GoalCheck, type Listing } from './workspace.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Listing; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
-  const ACROSS = 34, FEW = 2;
-  let clock = $state(Date.now()), opened = $state<string[]>([]);
+  const FEW = 2;
+  let width = $state(0), clock = $state(Date.now()), opened = $state<string[]>([]);
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const cards = $derived(cardsOf(data, repo).map(goal => ({ goal, tally: tallyOf(data, goal), days: week(goal, clock) })));
   const live = $derived(cards.filter(c => !c.goal.closed).length);
-  const high = $derived(Math.max(5, ...cards.map(c => Math.ceil((c.tally.accepted + c.tally.left) / ACROSS))));
+  const phone = $derived(width <= 880), across = $derived(phone ? Math.max(34, Math.floor(width / 6)) : 34);
+  const high = $derived(Math.max(phone ? 1 : 5, ...cards.map(c => Math.ceil((c.tally.accepted + c.tally.left) / across))));
   const peak = $derived(Math.max(1, ...cards.flatMap(c => c.days)));
   const totals = $derived(Object.fromEntries(STATES.map(([state]) => [state, cards.reduce((total, c) => total + c.tally[state], 0)])) as Tally);
   const columns = $derived(totals.stopped || totals.undecided ? STATES : STATES.slice(2));
@@ -26,7 +27,7 @@
     count(c.stalled, `had not moved for 3 hours, ${c.silent} of ${c.stalled} without a comment`),
     ...all ? [count(c.unrouted, 'had nobody to tell'), count(c.unconfirmed, 'not looked at'), count(c.paused, 'paused on a recorded wait'), count(c.recovered, 'recovered by an accepted result')] : [],
     c.at ? `Last checked ${elapsed(c.at, clock)} ago` : c.state === 'uncertain' ? '' : 'Not checked yet',
-    all ? c.changed_open === 0 ? `${left ? 'some of' : 'all'} the unfinished work it saw has closed since` : count(c.changed_open, 'changed since') : '',
+    c.changed_open === 0 ? all ? `${left ? 'some of' : 'all'} the unfinished work it saw has closed since` : '' : count(c.changed_open, 'new or changed since'),
   ].filter(Boolean).join(' · ');
   const alarm = (c?: GoalCheck) => !!c && (['uncertain', 'stale', 'stalled'].includes(c.state) || c.stalled > 0);
   const held = (h: CheckHold) => [h.by ? `held by ${actorName(data, h.by)}` : h.reason ? 'held' : '', h.reason ?? (h.respondent ? `${actorName(data, h.respondent)} ${h.answer ? 'answered' : 'had not answered'} the hold question` : h.question ? `hold question ${h.question}` : '')].filter(Boolean).join(': ');
@@ -47,7 +48,7 @@
 {/snippet}
 
 {#if cards.length}
-  <section class="goals board-section" aria-label="Goals" data-destination="goals" class:more={columns.length > 3}>
+  <section bind:clientWidth={width} class="goals board-section" aria-label="Goals" data-destination="goals" class:more={columns.length > 3}>
     <div class="line top"><p class="section-title"><strong>Goals</strong><span class="dim">{live}{live < cards.length ? ` open, ${cards.length - live} closed` : ''}</span><button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting below ↓</button></p>
       <span class="week">Last 7 days</span><span class="chart"><Cells accepted={1} left={0} /> Accepted <Cells accepted={0} left={1} /> Left</span>
       <span class="counts">{#each columns as [state, word] (state)}<span>{word}</span>{/each}</span></div>
@@ -57,7 +58,7 @@
       <div data-goal={goal.mission}><div class="line">
         <div class="name">
           <a class="title" href={title.href} onclick={e => inside(e, title.run)}>{goal.title}</a>
-          <p class="dim">{#if area || several || !known}<span class="place">{#if area}<a href={addressOf(data, root, area.key)} onclick={e => inside(e, () => zoom(area.key))}>{area.title}</a>{/if}{#if !known}{area ? ' · ' : ''}Unknown product {goal.repository}{:else if several}{area ? ' · ' : ''}<a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository))}>{goal.repository}</a>{/if}</span>{/if}{#if goal.closed || goal.awaiting_outcome}<span data-outcome>{goal.closed ? goalOutcomeLabel(goal.outcome) : 'Awaiting goal outcome'}</span>{/if}<span class="last" data-last>{#if last}{@const link = go(goal, last.thread)}<a href={link.href} onclick={e => inside(e, link.run)}>{#if last.at}{(home ?? goal.pulse)?.latest_known ? 'Last accepted' : 'Accepted'} <time datetime={last.at} title={`${new Date(last.at).toLocaleString()}${last.by ? ` by ${actorName(data, last.by)}` : ''}`}>{elapsed(last.at, clock)} ago</time>{:else}Accepted, time not recorded{/if}: {oneLine(last.title)}</a>{:else}{tally.accepted ? 'Accepted, time not recorded' : 'Nothing accepted yet'}{/if}</span></p>
+          <p class="dim">{#if area || several || !known}<span class="place">{#if area}<a href={addressOf(data, root, area.key)} onclick={e => inside(e, () => zoom(area.key))}>{area.title}</a>{/if}{#if !known}{area ? ' · ' : ''}Unknown product {goal.repository}{:else if several}{area ? ' · ' : ''}<a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository))}>{goal.repository}</a>{/if}</span>{/if}{#if goal.closed || goal.awaiting_outcome}<span data-outcome>{goal.closed ? `${goalOutcomeLabel(goal.outcome)}${goal.work?.some(w => w.undecided) ?? home ? ', a question is open' : ''}` : 'Awaiting goal outcome'}</span>{/if}<span class="last" data-last>{#if last}{@const link = go(goal, last.thread)}<a href={link.href} onclick={e => inside(e, link.run)}>{#if last.at}{(home ?? goal.pulse)?.latest_known ? 'Last accepted' : 'Accepted'} <time datetime={last.at} title={`${new Date(last.at).toLocaleString()}${last.by ? ` by ${actorName(data, last.by)}` : ''}`}>{elapsed(last.at, clock)} ago</time>{:else}Accepted, time not recorded{/if}: {oneLine(last.title)}</a>{:else}{tally.accepted ? 'Accepted, time not recorded' : 'Nothing accepted yet'}{/if}</span></p>
         </div>
         <span class="week">{#if goal.work}<svg role="img" aria-label={`Accepted per day, oldest first: ${days.join(', ')}`} width="55" height="24"><title>{days.join(', ')}</title>{#each days as n, day (day)}<rect x={day * 8} y={n ? 23 - Math.max(2, n / peak * 23) : 23} width="7" height={n ? Math.max(2, n / peak * 23) : 1} class:zero={!n} />{/each}</svg>{/if}</span>
         <span class="chart"><Cells accepted={tally.accepted} left={tally.left} {high} /></span>
@@ -69,7 +70,7 @@
           {#each goal.pulse?.pending_answers ?? [] as answer (answer.question)}{@const link = go(goal, answer.thread)}<p data-respondent={answer.who}><a href={link.href} onclick={e => inside(e, link.run)}>Waiting for {actorName(data, answer.who)} to answer</a></p>{/each}
           <p>{#if more > 0}<a href={title.href} onclick={e => inside(e, title.run)}>{more} more on the goal board</a>{goal.dropped ? ' · ' : ''}{/if}{goal.dropped ? `${goal.dropped} cancelled` : ''}</p>
         {:else if blind}<p class="alarm" data-unknown>{tasks(blind)} in an unknown state</p>{/if}
-        {#if home?.check && (whole || alarm(home.check))}{@const check = home.check}
+        {#if home?.check && (whole || alarm(home.check) || home.check.changed_open)}{@const check = home.check}
           {#if check.items.length}<details data-check={check.state} class:alarm={alarm(check)}><summary><time datetime={check.at}>{checked(check, whole, tally.left)}</time></summary>{#each check.items as item (item.task)}{@render sample(goal, item)}{/each}</details>
           {:else}<p data-check={check.state} class:alarm={alarm(check)}>{checked(check, whole, tally.left)}</p>{/if}
         {/if}
@@ -134,8 +135,9 @@
     .number .word { display: inline; margin-left: var(--g1); color: var(--dim); font-size: var(--fs-ui); }
     .none:is([data-count='stopped'], [data-count='undecided']) { display: none; }
     .mark { margin-left: auto; }
-    button.counts { margin-bottom: calc(-1 * var(--g3)); }
-    .total button.counts { margin-bottom: 0; }
+    [data-goal] .chart { line-height: 0; }
+    button.counts { margin: calc(-1 * var(--g3)) 0; }
+    .total button.counts { margin: 0; }
     li { padding-right: 0; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 0 var(--g3); min-height: var(--ctl-l); align-content: center; }
     li a { grid-area: 1 / 2; }
     li .since { grid-area: 1 / 3; }

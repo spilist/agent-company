@@ -155,7 +155,7 @@ fn budget_status_reaches_workspace_show_and_clears() {
             "ok" => 1,
             _ => 0,
         };
-        fs::write(&file, json!({"level":level,"latency_level":budget_level,"size_level":budget_level,"board_size_level":budget_level,"changed_at":at,"last_first":at,"last_first_gzip":at,"last_board_gzip":at,"samples":[reading]}).to_string()).unwrap();
+        fs::write(&file, json!({"level":level,"latency_level":budget_level,"size_level":budget_level,"changed_at":at,"last_first":at,"last_first_gzip":at,"last_board_gzip":at,"samples":[reading]}).to_string()).unwrap();
     };
     let level = || {
         w.show()["conditions"]

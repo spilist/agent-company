@@ -61,9 +61,6 @@ fn settle(view: &mut Value) {
             drop_field(Some(row), "observed_at");
         }
     }
-    for goal in rows(view, &["home", "goals"]) {
-        drop_field(goal.get_mut("check"), "age_seconds");
-    }
     for goal in rows(view, &["idle_offer", "goals"]) {
         drop_field(Some(goal), "idle_seconds");
     }

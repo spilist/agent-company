@@ -61,6 +61,7 @@ fn work(
         since: Some("2026-12-19T00:00:00Z".to_owned()),
         dated_by: None,
         stopped: None,
+        asked: None,
         why: None,
         start: None,
         resumes_by: None,
@@ -133,7 +134,6 @@ fn a_settled_closed_goal_leaves_the_home() {
         &boards,
         brief.main_session.as_deref(),
         &wip,
-        None,
         &reviewers(),
     );
     assert_eq!(view.goals.len(), 1);
@@ -184,7 +184,6 @@ fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
         &boards,
         brief.main_session.as_deref(),
         &wip,
-        None,
         &reviewers(),
     );
     let failed = view
@@ -243,17 +242,7 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     ];
     let (boards, brief, wip) = context();
     let main = brief.main_session.as_deref();
-    let view = home(
-        &[goal],
-        &[],
-        &[],
-        &[],
-        &boards,
-        main,
-        &wip,
-        None,
-        &reviewers(),
-    );
+    let view = home(&[goal], &[], &[], &[], &boards, main, &wip, &reviewers());
     let row = &view.goals[0];
     let counts = (row.open, row.undecided, row.held, row.ready, row.working);
     assert_eq!(counts, (11, 1, 3, 4, 1));
@@ -317,10 +306,6 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
     wip.full = true;
     wip.open_goals = 5;
     wip.max_open_goals = 5;
-    let installed = crate::workspace::perf::Installed {
-        rev: "abcdef0123456789".into(),
-        confirmed: true,
-    };
     let view = home(
         &[],
         &[],
@@ -329,7 +314,6 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
         &boards,
         brief.main_session.as_deref(),
         &wip,
-        Some(&installed),
         &reviewers(),
     );
     assert!(view.stalled.main_missing);
@@ -341,9 +325,6 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
         view.stalled.conditions_board.as_deref(),
         Some("area:ac:company")
     );
-    let installed = view.installed.expect("installed build");
-    assert_eq!(installed.rev, "abcdef0123456789");
-    assert!(installed.confirmed);
 }
 
 #[test]

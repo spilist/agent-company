@@ -191,7 +191,6 @@ fn project(
         &board::Boards::default(),
         main_session.as_deref(),
         &wip,
-        None,
         &reviewers,
     );
     if session.is_none() && viewer == Some("commander") {
@@ -411,7 +410,6 @@ fn project(
         &boards,
         main_session.as_deref(),
         &wip,
-        installed.as_ref(),
         &reviewers,
     );
     home.stalled.main_receiver = board::stuck(&main_brief);

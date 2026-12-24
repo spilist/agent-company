@@ -3,7 +3,6 @@ use crate::journal::{generated::Phase, prerequisites::By};
 use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
-    perf::Installed,
     promises::Promise,
     types::{Condition, Level, Thread, Wip},
 };
@@ -53,7 +52,6 @@ pub struct HomeGoal {
     pub held: u64,
     pub queued: u64,
     pub undecided: u64,
-    pub more: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<crate::workspace::schedule::GoalCheck>,
 }
@@ -61,7 +59,6 @@ pub struct HomeGoal {
 #[derive(Debug, Clone, Serialize)]
 pub struct HomeBlock {
     pub mission: String,
-    pub goal_title: String,
     pub task: String,
     pub title: String,
     pub thread: Option<String>,
@@ -102,12 +99,6 @@ pub struct HomeStalled {
     pub attention: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct HomeInstalled {
-    pub rev: String,
-    pub confirmed: bool,
-}
-
 /// The commander's home facts selected from the same derived rows every other board read uses.
 /// Decisions, questions and threads stay in the existing view fields consumed by the same page.
 #[derive(Debug, Clone, Serialize)]
@@ -116,7 +107,6 @@ pub struct Home {
     pub goals: Vec<HomeGoal>,
     pub blocked: Vec<HomeBlock>,
     pub stalled: HomeStalled,
-    pub installed: Option<HomeInstalled>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub machines: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -188,7 +178,6 @@ pub fn home(
     boards: &Boards,
     main: Option<&str>,
     wip: &Wip,
-    installed: Option<&Installed>,
     reviewers: &std::collections::HashMap<String, String>,
 ) -> Home {
     let task_thread: std::collections::HashMap<&str, _> = threads
@@ -289,7 +278,6 @@ pub fn home(
             let holder = work.holder.clone().unwrap_or_default();
             blocked.push(HomeBlock {
                 mission: goal.mission.clone(),
-                goal_title: goal.title.clone(),
                 task: work.task.clone(),
                 title: work.title.clone(),
                 thread: task_thread.get(work.task.as_str()).map(|t| t.id.clone()),
@@ -325,7 +313,6 @@ pub fn home(
             held,
             queued,
             undecided,
-            more: goal.pulse.more,
             check: None,
         });
     }
@@ -379,10 +366,6 @@ pub fn home(
                 .map(|c| format!("{} · {}", c.subject, c.summary))
                 .collect(),
         },
-        installed: installed.map(|i| HomeInstalled {
-            rev: i.rev.clone(),
-            confirmed: i.confirmed,
-        }),
         machines: vec![],
         requests: vec![],
         requests_more: 0,

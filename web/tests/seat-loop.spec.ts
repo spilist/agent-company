@@ -386,7 +386,7 @@ test('the last check of automatic starts reads as what was recorded', () => {
     [`no_work ${at}`, `${checked}no task was ready`],
     [`slots_full ${at}. ${slot}`, `${checked}every worker slot is in use. ${slot}`],
     [`ready_held: 2 ready (1 taken, 1 held, 0 without a conversation) ${at}`, `${checked}each ready task is taken, on hold or has no conversation`],
-    [`starting ws-one ${at}`, `${checked}a worker was started`],
+    [`starting ws-one ${at}`, `${checked}a worker start was requested`],
     [`backoff until 2026-12-22 07:04:00 UTC · ws-one: no login ${at}`, `${checked}Next try ${clock('2026-12-22T07:04:00Z')}: ws-one: no login`],
     ['needs AC_SEAT_KEY', 'Cannot check: needs AC_SEAT_KEY'],
     [slot, `No check is recorded. ${slot}`],

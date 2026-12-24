@@ -26,10 +26,8 @@ pub(super) struct Report {
     level: String,
     latency_level: u64,
     size_level: u64,
-    board_size_level: u64,
     latency_healthy_at: Option<i64>,
     size_healthy_at: Option<i64>,
-    board_healthy_at: Option<i64>,
     changed_at: i64,
     daily: Vec<Sample>,
     samples: Vec<Sample>,
@@ -133,9 +131,6 @@ impl Report {
         let size = vec![latest_spaced_pair(&|s| {
             s.view == "first" && compressed(&s.encoding)
         })];
-        let board = vec![latest_spaced_pair(&|s| {
-            s.view == "board" && compressed(&s.encoding)
-        })];
         advance(
             &mut self.latency_level,
             &mut self.latency_healthy_at,
@@ -145,12 +140,6 @@ impl Report {
         advance(&mut self.size_level, &mut self.size_healthy_at, size, |s| {
             s.encoded_bytes as f64 / 1_000_000.0
         });
-        advance(
-            &mut self.board_size_level,
-            &mut self.board_healthy_at,
-            board,
-            |s| s.encoded_bytes as f64 / 1_000_000.0,
-        );
         let previous = self.level.clone();
         self.level = self.aggregate_level(sample.at).into();
         if self.level != previous {
@@ -159,19 +148,15 @@ impl Report {
     }
 
     fn aggregate_level(&self, now: i64) -> &'static str {
-        let levels = [self.latency_level, self.size_level, self.board_size_level];
+        let levels = [self.latency_level, self.size_level];
         if levels.contains(&3) {
             "attention"
         } else if levels.contains(&2) {
             "warning"
         } else if levels.iter().all(|level| *level == 1)
-            && [
-                self.latency_healthy_at,
-                self.size_healthy_at,
-                self.board_healthy_at,
-            ]
-            .into_iter()
-            .all(|at| at.is_some_and(|at| (0..=STALE).contains(&now.saturating_sub(at))))
+            && [self.latency_healthy_at, self.size_healthy_at]
+                .into_iter()
+                .all(|at| at.is_some_and(|at| (0..=STALE).contains(&now.saturating_sub(at))))
         {
             "ok"
         } else {
@@ -184,10 +169,7 @@ impl Report {
             let newest = self.samples.iter().rev().find(|s| matches(s));
             newest.is_some_and(|s| now.saturating_sub(s.at) > STALE)
         };
-        old(&|s| s.view == "first")
-            || ["first", "board"]
-                .iter()
-                .any(|view| old(&|s| s.view == *view && compressed(&s.encoding)))
+        old(&|s| s.view == "first") || old(&|s| s.view == "first" && compressed(&s.encoding))
     }
 
     pub(super) fn view(&self, now: i64) -> serde_json::Value {
