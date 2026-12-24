@@ -18,7 +18,7 @@
     {#if start}
       <details class="board-row" data-workers>
         <summary class:board-alert={start.act}><b>{start.said}</b><span>{named(data, start.why)}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
-        {#if !data.seat?.reason?.startsWith(start.why)}<p>Last attempt: {data.seat?.reason ?? 'not recorded'}</p>{/if}
+        {#if !data.seat?.reason?.startsWith(start.why)}<p>Last check: {data.seat?.reason ?? 'not recorded'}</p>{/if}
         {#each home?.machines ?? [] as machine}<p>{machine}</p>{/each}
       </details>
     {/if}
@@ -26,12 +26,12 @@
     {#if checks}
       <details class="board-row" data-stall="conditions"><summary><Notice id="workspace-condition-checks" tag="b">Standing checks · {checks}</Notice>{#if stalled.attention?.[0]}<span class="brief">{stalled.attention[0]}</span>{/if}</summary>
         {#each stalled.attention ?? [] as line}<p>{line}</p>{/each}
-        {#if stalled.conditions_board}{@const board = stalled.conditions_board}<p><a href={addressOf(data, root, board)} onclick={e => inside(e, () => zoom(board))}>Every check</a></p>{/if}
+        {#if stalled.conditions_board}{@const board = stalled.conditions_board}<p><a href={addressOf(data, root, board)} onclick={e => inside(e, () => zoom(board))}>More checks</a></p>{/if}
       </details>
     {/if}
     {#if asked}
       <details class="board-row" data-requests>
-        <summary><b>{asked} of your requests {asked === 1 ? 'has' : 'have'} no task yet</b>{#if requests[0]}<span class="brief">{threadTitle(data, requests[0])}{asked > 1 ? `, and ${asked - 1} more` : ''}</span>{/if}</summary>
+        <summary><b>{asked} of your requests {asked === 1 ? 'has' : 'have'} no answer or new task yet</b>{#if requests[0]}<span class="brief">{threadTitle(data, requests[0])}{asked > 1 ? `, and ${asked - 1} more` : ''}</span>{/if}</summary>
         {#each requests as thread (thread.id)}<p><a href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)}</a></p>{/each}
         {#if home?.requests_more}<p>{home.requests_more} more under Recent</p>{/if}
       </details>

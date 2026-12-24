@@ -415,6 +415,27 @@ fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
             "the check names both tasks: {reason}"
         );
     }
+    let task = |view: &serde_json::Value, id: &str| {
+        let mut tasks = view["journal"]["tasks"].as_array().unwrap().iter();
+        tasks.find(|t| t["id"] == id).unwrap().clone()
+    };
+    let mission = task(&view, &a)["mission"].clone();
+    let mut threads = view["threads"].as_array().unwrap().iter();
+    let basis = threads.find(|t| t["id"] == a).unwrap()["basis"].clone();
+    let running = w.apply("sibling", "commander", json!({"operation":"work","thread":a,"basis":basis,"mission":mission,"mission_revision":1,"title":"Running sibling","requirements":"Reports.","consumer":"commander","session":STARTER}))["result"]["object"].as_str().unwrap().to_owned();
+    w.apply(
+        "sibling-take",
+        STARTER,
+        json!({"operation":"take","task":running,"expected":w.basis_for(&running)}),
+    );
+    let view = w.show();
+    let mut goals = view["home"]["goals"].as_array().unwrap().iter();
+    let goal = goals.find(|g| g["mission"] == mission).unwrap();
+    assert_eq!(
+        (&goal["open"], &goal["ready"], &goal["working"]),
+        (&json!(2), &json!(0), &json!(1)),
+        "{goal}"
+    );
     let check = |task: &str, title: &str, delay: &str| {
         let view = w.show();
         let rows = view["home"]["blocked"].as_array().unwrap();

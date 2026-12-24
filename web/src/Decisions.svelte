@@ -45,7 +45,7 @@
 </script>
 
 <section class="decisions board-section" aria-label="Decisions waiting for you">
-  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else if !proposals.length}<span class="none">No decision is waiting for you.</span>{/if}
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else if !proposals.length}<span class="none">No decision is waiting for you{repository ? ' here' : ''}.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => { if (expanded) expanded = false; else showHistory(); })}>History</button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.length > 0} />{/if}
@@ -67,7 +67,7 @@
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
-        {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
+        {#if question.supersedes}<span class="replaces">This question replaces an earlier one.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {elapsed(since, at ?? clock)}</time>
         {#if home && !repository}
           {@const middle = Math.ceil(home.length / 2)}

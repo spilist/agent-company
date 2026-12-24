@@ -418,7 +418,7 @@ fn project(
     );
     home.stalled.main_receiver = board::stuck(&main_brief);
     if session.is_none() {
-        home.goals = plan.goals;
+        home.checks(plan.goals);
     }
     if session.is_none() && task.is_none() {
         home.company(&goals, &seat.machines, plan.requests);

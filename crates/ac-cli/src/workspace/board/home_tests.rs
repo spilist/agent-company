@@ -214,7 +214,13 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     let mut undecided = named("undecided", Phase::Ready, None);
     undecided.undecided = true;
     let mut held = named("held", Phase::Ready, None);
-    held.start = Some(super::super::StartHold::unread("busy"));
+    held.start = Some(super::super::StartHold {
+        kind: "slot",
+        ..super::super::StartHold::unread("busy")
+    });
+    let mut unread = named("unread", Phase::Ready, None);
+    unread.start = Some(super::super::StartHold::unread("busy"));
+    let no_record = "Unknown · the record of start attempts cannot be read";
     let mut kept = named("kept", Phase::Ready, None);
     kept.held = true;
     let mut queued = named("queued", Phase::Reported, None);
@@ -231,6 +237,9 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
         named("ready", Phase::Ready, None),
         queued,
         held_report,
+        unread,
+        named("no-record", Phase::Ready, Some(no_record)),
+        named("silent", Phase::Running, Some("Unknown · no answer")),
     ];
     let (boards, brief, wip) = context();
     let main = brief.main_session.as_deref();
@@ -246,8 +255,8 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
         &reviewers(),
     );
     let row = &view.goals[0];
-    let counts = (row.open, row.undecided, row.held, row.ready);
-    assert_eq!(counts, (8, 1, 3, 2));
+    let counts = (row.open, row.undecided, row.held, row.ready, row.working);
+    assert_eq!(counts, (11, 1, 3, 4, 1));
     let states: Vec<_> = view
         .blocked
         .iter()
@@ -260,6 +269,9 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
         ("stopped", "stopped", None),
         ("queued", "queued", Some("judge-a")),
         ("held-report", "on_hold", Some("judge-a")),
+        ("unread", "unread", None),
+        ("no-record", "unread", None),
+        ("silent", "unknown", None),
     ];
     assert_eq!(states, expected);
 }

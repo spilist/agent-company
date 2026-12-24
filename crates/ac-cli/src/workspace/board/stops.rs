@@ -18,6 +18,11 @@ pub fn stops<'a, C>(
 ) -> super::Result<()> {
     for work in works {
         if work.undecided {
+            if super::resumer::deciding(&work.task, asked, threads)
+                .is_some_and(|q| q.state == super::generated::Asking::Stale)
+            {
+                work.why = Some("The question no longer fits and must be asked again".into());
+            }
             continue;
         }
         if work.held {
