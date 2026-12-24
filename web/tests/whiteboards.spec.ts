@@ -14,7 +14,7 @@ async function company(f: Fixture, page: Page) {
   const source = (await f.state()).comments[0].source;
   const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object;
   const work = async (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
-  const first = (await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.')).result.object;
+  const first = (await work('Observe the journey', `1. The failed caller is kept.\n2. The cause is named.${' Every detail a reader needs is written down.'.repeat(40)} The last words.`)).result.object;
   const second = (await work('Repair the cause on a clean machine', 'The repair is verified.')).result.object;
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
   await page.goto(`${f.origin}/agent-company/`);
@@ -74,14 +74,23 @@ test('boards retain their layout, conditions and conversations through zoom and 
     const root = `${f.origin}/agent-company/`;
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('heading', { level: 1, name: 'First use works' })).toBeVisible();
-    await expect(page.locator('.conds li')).toHaveCount(3);
-    await expect(page.locator('.conds li').nth(1)).toContainText('The cause is named.');
+    await expect(page.locator('.zoom .conditions li')).toHaveCount(3);
+    await expect(page.locator('.zoom .conditions li').nth(1)).toContainText('The cause is named.');
     await expect(page.locator('.doing').first()).toContainText('Observe the journey');
     await expect(page.getByRole('button', { name: /^Open conversation:/ }).first()).toBeVisible();
     const thread = (await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === first)!.id;
+    // On a phone the goal page shows one line of each condition. The task's conversation shows the whole of it.
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(`article[data-thread="${thread}"] .note-content`).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}/${thread}`);
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+    const asked = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    const summary = asked.getByText('What was asked', { exact: true });
+    await summary.click();
+    const whole = asked.locator('.reports li').last();
+    await expect(whole).toContainText('The last words.');
+    await expect(whole).toBeVisible();
+    await expect(summary, 'what was opened stays where the reader is').toBeInViewport();
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goBack();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeHidden();
