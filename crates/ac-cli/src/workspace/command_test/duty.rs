@@ -463,3 +463,38 @@ fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
     assert_eq!(count("1"), 1999);
     assert_eq!(count("subject='new' AND ended_at IS NULL"), 1);
 }
+
+#[test]
+fn a_flap_to_fine_shorter_than_the_settle_time_is_the_same_occurrence() {
+    let w = Workspace::new();
+    let thread = conversation(&w, "owner-conversation", "worker-b");
+    let mut probe = Probe::settling(&w, Some("worker-b"), 12);
+    probe.report(&w, 1);
+    only_post_to(&w, "probe", &thread);
+    probe.start(&w);
+    flap_then_settle(&w, &probe, 0, "ok", 40);
+    assert_eq!(posts(&w).len(), 1);
+}
+
+#[test]
+fn an_ownerless_occurrence_waits_without_telling_main() {
+    let w = Workspace::new();
+    let thread = main(&w);
+    conversation(&w, "main-session", "worker-a");
+    let before = w.show()["comments"].clone();
+    // Duty.lean covers repeated sights and acts with the same ineligible owner.
+    let probe = Probe::new(&w, Some("worker-a"));
+    probe.report(&w, 1);
+    let view = w.show();
+    let shown = &view["conditions"][0];
+    assert_eq!(view["comments"], before);
+    assert_ne!(view["main_conversation"], thread.as_str());
+    assert_eq!(shown["occurrence"]["placement"], "waiting");
+    assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
+    assert_eq!(shown["occurrence"]["cause"], "attention");
+    assert_eq!(shown["occurrence"]["began_at"], shown["since"]);
+    assert_eq!(view["occurrences"]["began"], 1);
+    assert_eq!(view["occurrences"]["untold"], 1);
+    assert_eq!(view["occurrences"]["told_main"], 0);
+    assert_eq!(view["occurrences"]["told_owner"], 0);
+}

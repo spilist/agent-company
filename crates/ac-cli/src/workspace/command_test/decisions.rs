@@ -320,3 +320,28 @@ fn upgrade_does_not_reverse_an_assignment_made_after_the_worker_ended() {
     assert_eq!(thread(&w, &task)["session"], "worker-b");
     assert_eq!(thread(&w, &task)["generation"], before["generation"]);
 }
+
+#[test]
+fn a_decision_notifies_once_across_replies_and_a_requirement_flip() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    let title = "Repair the observed journey";
+    w.apply("asked", "worker-a", question(&w, &task, "commander"));
+    for actor in ["worker-a", "commander"] {
+        w.apply(
+            &format!("reply-{actor}"),
+            actor,
+            json!({"operation":"comment","thread":task,"body":"A reply."}),
+        );
+    }
+    change_requirements(&w, "changed", &task);
+    w.apply("back", "commander", revise(&w, &task, title, REQUIREMENTS));
+    assert_eq!(w.show()["questions"][0]["state"], "yours");
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let sent = "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1";
+    let count: i64 = db.query_row(sent, [&task], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1);
+}

@@ -257,3 +257,37 @@ fn a_same_identity_hold_reason_change_is_changed_and_a_worker_view_hides_the_com
             .any(|s| s["premortem"].is_object())
     );
 }
+
+#[test]
+fn first_observation_and_a_commanders_question_do_not_read_as_changed() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task = w.apply("asked-task", "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "ask",
+        "worker-a",
+        json!({"operation":"question","thread":task,"basis":thread(&w,&task)["basis"],"body":"Which way?","options":[],"respondent":"commander","affects":[{"kind":"task","id":task}],"supersedes":null}),
+    );
+    w.apply(
+        "hold",
+        "worker-a",
+        json!({"operation":"hold","thread":task,"seconds":600,"reason":"Wait for answer"}),
+    );
+    sample(&mut w, 1);
+    let first = goal_check(&w, &mission);
+    assert_eq!(first["state"], "unconfirmed");
+    assert!(first["changed_open"].is_null());
+    assert_eq!(first["unconfirmed"], 1);
+    sample(&mut w, 2);
+    let second = goal_check(&w, &mission);
+    assert_eq!(second["state"], "paused");
+    assert!(second["changed_open"].is_null());
+    assert_eq!(second["items"][0]["hold"]["reason"], "Wait for answer");
+}

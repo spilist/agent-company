@@ -390,3 +390,49 @@ fn a_body_older_than_its_limit_is_made_again_under_an_unchanged_tag() {
 
 #[path = "views_limit_tests.rs"]
 mod limits;
+
+#[test]
+fn an_older_build_that_ends_last_does_not_replace_the_newer() {
+    run_test(async {
+        let (hold, gate) = mpsc::channel::<()>();
+        let (gate, state) = (Mutex::new(gate), Arc::new(AtomicI64::new(1)));
+        let store = state.clone();
+        let begun = Arc::new(AtomicUsize::new(0));
+        let started = begun.clone();
+        let source = Arc::new(Source {
+            revision: Box::new(|| None),
+            build: Box::new(move |_, _| {
+                let state = store.load(SeqCst);
+                if state == 1 {
+                    started.store(1, SeqCst);
+                    gate.lock().unwrap().recv().unwrap();
+                }
+                Ok(Some(
+                    Ready::new(format!("\"{state}\""), &json!({})).unwrap(),
+                ))
+            }),
+        });
+        let views = Arc::new(limits(Duration::ZERO, MAX_STALE));
+        let reader = || Reader {
+            actor: "reader",
+            known: None,
+            after: None,
+            patience: Wait::Held,
+            ahead: true,
+        };
+        let (older, build) = (views.clone(), source.clone());
+        let older = tokio::spawn(async move { older.read("k", reader(), build).await });
+        until(|| begun.load(SeqCst) == 1).await;
+        state.store(2, SeqCst);
+        views.wrote("reader");
+        let newer = views.read("k", reader(), source.clone()).await.unwrap();
+        assert_eq!(newer.0.tag, "\"2\"");
+        assert_eq!(older.await.unwrap().unwrap().0.tag, "\"2\"");
+        hold.send(()).unwrap();
+        until(|| lock(&views.0)["k"].flights.is_empty()).await;
+        assert_eq!(
+            lock(&views.0)["k"].held.as_ref().unwrap().answer.tag,
+            "\"2\""
+        );
+    });
+}
