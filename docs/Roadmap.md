@@ -189,7 +189,7 @@ Qualify ac first, then apply the approach to the other products under the same c
   The [session recovery design](<design/Session Recovery.md>) is a proposal, not a working path.
 - **Board.** Check the [known limits of the page](<../crates/ac-cli/src/workspace/Workspace Contract.md#known-limits-of-the-page>) against current records, and that comments composed on several pages reach main together with their author.
 - **Operations.** Review a week of ownerless [occurrences](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) before automating them.
-- **Verification.** Check [issue admission](<../crates/ac-cli/src/issues/Issue Contract.md>) across credential boundaries, shared runners under contention, and the journal model under distributed ownership.
+- **Verification.** Check [issue admission](<../crates/ac-cli/src/issues/Issue Contract.md>) on new issue drafts and the design note baseline.
 - **Browser tools.** Compare Aside, Playwright and agent-browser on the same task before retiring a harness.
 
 The [coverage page](<Operating Coverage.md>) lists what the earlier system did that ac still lacks.

@@ -191,7 +191,7 @@ Remove version 6 when that tooling supports 7.
 ## Writing work
 
 Scale detail to the decision, and link a reason instead of repeating it.
-The [issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) checks drafts written through ac.
+The [issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) checks issue drafts and design notes.
 
 The design template is generated with its checks; update the Lean source and run `cargo xtask generate`.
 Start a design with `ac docs template design` and check it with `ac docs check --profile design docs/design`.

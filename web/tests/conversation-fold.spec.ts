@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, expect, type Locator } from '@playwright/test';
-import { Fixture, pauseClock, wake } from './workspace-fixture.ts';
+import { Fixture } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
@@ -20,7 +20,7 @@ async function finishedTask(f: Fixture, page: import('@playwright/test').Page, b
   return { original, goal, task };
 }
 
-test('finished work folds by fact, reopens on a new post or commander share, and refuses stale seen writes', async ({ page }) => {
+test('finished work folds by fact and opens only for something unanswered or waiting for the reader', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -29,12 +29,9 @@ test('finished work folds by fact, reopens on a new post or commander share, and
     const board = `${f.origin}/agent-company/ac/mission:${goal}`;
     const before = await f.state();
     expect((await f.thread(task)).done).toBe(true);
-    expect((await f.thread(task)).finished).toBe(true);
-    expect((await f.thread(task)).commander_share).toBe(false);
     await page.goto(board);
     await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toBeVisible();
     await expect(page.locator(`article[data-thread="${task}"]`)).toHaveCount(0);
-    // Header has no manual Done/Home buttons.
     await page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true }).click();
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     await expect(pane).toBeVisible();
@@ -43,51 +40,26 @@ test('finished work folds by fact, reopens on a new post or commander share, and
     await expect(pane.getByRole('button', { name: 'Home', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
-    // A new post after completion reopens the completed conversation.
     await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'A new post after completion.' });
-    expect((await f.thread(task)).done).toBe(false);
-    await page.reload();
-    const card = page.locator(`article[data-thread="${task}"]`);
-    await expect(card).toBeVisible();
-    await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toHaveCount(0);
-
-    // Opening it records the current messages as seen; it folds again once nothing is newer.
-    const seen = page.waitForResponse('**/api/conversation-fold');
-    await card.locator('.note-content').click();
-    expect((await seen).ok()).toBe(true);
-    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toBeVisible();
     expect((await f.thread(task)).done).toBe(true);
-
-    // A stale seen digest is refused with the same revision.
-    const markedRevision = (await f.thread(task)).fold_revision!;
-    expect((await page.request.put(`${f.origin}/agent-company/api/conversation-fold`, {
-      headers: { Authorization: `Bearer ${f.token}`, Origin: f.origin },
-      data: { thread: task, revision: markedRevision, digest: '0'.repeat(64) }
-    })).status()).toBe(409);
-
-    // An amendment after the last seen messages also reopens the completed conversation.
     const newPost = (await f.state()).comments.find(c => c.thread === task && c.body === 'A new post after completion.')!;
     await f.apply('fixture-codex', { operation: 'amend', thread: task, comment: newPost.id, body: 'An amended post after completion.' });
-    expect((await f.thread(task)).done).toBe(false);
+    expect((await f.thread(task)).done).toBe(true);
+    await page.reload();
+    await expect(page.locator(`article[data-thread="${task}"]`)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toBeVisible();
 
-    // A commander question is commander share: the conversation stays visible.
-    await f.apply('fixture-codex', { operation: 'question', thread: task, basis: (await f.thread(task)).basis, body: 'Still decide this?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
-    expect((await f.thread(task)).commander_share).toBe(true);
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: task, basis: (await f.thread(task)).basis, body: 'Still decide this?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
     expect((await f.thread(task)).done).toBe(false);
     await page.reload();
     await expect(page.locator(`article[data-thread="${task}"]`)).toBeVisible();
     await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toHaveCount(0);
 
-    // Seen writes are commander-only and refuse a stale revision.
-    const digest = (await f.thread(task)).coverage.digest;
-    const put = (revision: number, token: string) => page.request.put(`${f.origin}/agent-company/api/conversation-fold`, {
-      headers: { Authorization: `Bearer ${token}`, Origin: f.origin }, data: { thread: task, revision, digest }
-    });
-    expect((await put(0, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim())).status()).toBe(403);
-    expect((await put(0, f.token)).status()).toBe(409);
+    await f.apply('commander', { operation: 'answer', thread: task, question: asked.key as string, basis: asked.result.response_basis, body: 'Yes' });
+    expect((await f.thread(task)).done).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true })).toBeVisible();
 
-    // Completed work does not alter tasks, comments or message outcomes.
     const after = await f.state();
     expect(after.journal.tasks.map(t => t.id)).toEqual(before.journal.tasks.map(t => t.id));
   } finally { await f.close(); }
@@ -301,24 +273,6 @@ test('Recent shows what I said to main in the terminal beside web posts, without
   } finally { await page.close(); await f.close(); }
 });
 
-test('a newer agent post while a finished thread stays open refolds it after being read', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    const { goal, task } = await finishedTask(f, page, 'Keep this finished thread open.');
-    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}`);
-    await page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true }).click();
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    const reader = page.waitForResponse('**/api/conversation-fold');
-    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'Agent post while the commander is watching.' });
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    expect((await reader).ok()).toBe(true);
-    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
-    await expect(pane).toContainText('Agent post while the commander is watching.');
-  } finally { await f.close(); }
-});
-
 test('dedicated HTTP statements reach Recent and the main hook with only their own replies', async ({ page }, info) => {
   test.setTimeout(60000);
   const f = new Fixture();
@@ -460,89 +414,6 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     for (const stop of stops) stop();
     await f.close();
   }
-});
-
-test('a prepared update waits for a visible Conversation before folding finished work', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start(); await f.connect(page);
-    const { goal, task } = await finishedTask(f, page, 'Keep the finished thread safe while hidden.');
-    const view = await f.state();
-    const board = view.boards.list.find(b => b.threads.includes(task));
-    const path = '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', task].map(encodeURIComponent).join('/');
-    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}`);
-    await page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true }).click();
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane).toBeVisible();
-    await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
-    let folds = 0;
-    page.on('request', request => { if (request.method() === 'PUT' && request.url().endsWith('/api/conversation-fold')) folds++; });
-    const prepare = async (body: string) => {
-      await f.apply('fixture-codex', { operation: 'comment', thread: task, body });
-      const read = page.waitForResponse(response => response.url().endsWith('/api/state') && response.status() === 200);
-      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
-      await read;
-    };
-    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'Agent post while hidden' });
-    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); });
-    const read = page.waitForResponse(response => response.url().endsWith('/api/state') && response.status() === 200);
-    await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
-    await read; await new Promise(resolve => setTimeout(resolve, 100));
-    expect(folds).toBe(0);
-    expect((await f.thread(task)).done).toBe(false);
-    await page.evaluate(() => { Reflect.deleteProperty(document, 'hidden'); document.dispatchEvent(new Event('visibilitychange')); });
-    await expect.poll(() => folds).toBe(1);
-    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
-    await pane.getByRole('button', { name: 'Knowledge', exact: true }).click();
-    await expect(pane.getByRole('region', { name: 'Wiki conclusions' })).toBeVisible();
-    await prepare('Agent post while reading Knowledge');
-    await new Promise(resolve => setTimeout(resolve, 100));
-    expect(folds).toBe(1);
-    expect((await f.thread(task)).done).toBe(false);
-    const folded = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/api/conversation-fold'));
-    await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
-    await folded;
-    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
-  } finally { await f.close(); }
-});
-
-test('finished work is marked seen by itself after the write could not reach the server', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start(); await f.connect(page);
-    const { goal, task } = await finishedTask(f, page, 'Mark this seen after the network returns.');
-    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'The last agent post' });
-    let folds = 0;
-    await page.route('**/api/conversation-fold', route => ++folds > 2 ? route.continue() : route.abort());
-    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}/${task}`);
-    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
-    await expect.poll(() => folds).toBe(1);
-    await expect.poll(async () => (await f.thread(task)).done, { timeout: 20000 }).toBe(true);
-    expect(folds).toBe(3);
-  } finally { await f.close(); }
-});
-
-test('a board change does not hurry the retry of a write that could not reach the server', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start(); await f.connect(page);
-    const { goal, task } = await finishedTask(f, page, 'Mark this seen after the network returns.');
-    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'The last agent post' });
-    let folds = 0;
-    await page.route('**/api/conversation-fold', route => { folds++; return route.abort(); });
-    await pauseClock(page);
-    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}/${task}`);
-    await expect.poll(() => folds).toBe(1);
-    await f.apply('commander', { operation: 'place_goal', mission: goal, area: 'board', previous: null, reason: 'Short label.', mission_revision: 1, display_title: 'A changed board' });
-    await expect(async () => {
-      await wake(page);
-      await expect(page.getByRole('navigation', { name: 'Whiteboards' }).getByText('A changed board', { exact: true })).toBeVisible({ timeout: 500 });
-    }).toPass();
-    await page.clock.runFor(2999);
-    expect(folds).toBe(1);
-    await page.clock.runFor(1);
-    await expect.poll(() => folds).toBe(2);
-  } finally { await f.close(); }
 });
 
 test('a message on a phone keeps its name and options on one line, right above its text', async ({ browser }) => {

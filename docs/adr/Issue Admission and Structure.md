@@ -21,9 +21,9 @@ The operator chose design-issue admission, rather than a per-commit alternatives
 
 ## Choice
 
-Register and update formal issues through ac CLI and one shared GitHub adapter.
+Check a formal issue draft through ac CLI before it is registered.
 A design issue needs its proposal, at least two other alternatives, and comparison evidence before registration.
-Apply the same condition when adding the label or editing the issue; review judges the alternatives' substance.
+Review judges the alternatives' substance.
 Implementation commits refer to the existing decision while its assumptions remain valid.
 
 Keep core principles in working context and use templates to elicit intent, evidence, and acceptance before review.
@@ -64,7 +64,5 @@ Preserve legal notices and upstream attribution, and reuse proven tools, SDKs, l
 
 ## Consequences
 
-Design credentials, supported write paths, and reconciliation before claiming CLI-only enforcement over external edits.
-An administrator's GitHub change must not silently become an admitted ac decision.
 The [local ADR checker](<../../crates/ac-cli/src/docs/Document Contract.md>) does not enforce external issue admission.
-Revisit adapter choices when observed API cost, capability gaps, or maintenance burden warrants it.
+Revisit draft checks when observed cases warrant it.

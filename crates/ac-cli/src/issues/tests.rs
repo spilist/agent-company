@@ -2,7 +2,7 @@ use super::*;
 
 fn design() -> Draft {
     Draft {
-        key: "design-contract".into(), title: "Preserve intent".into(), labels: vec!["Design".into()], expected: None,
+        key: "design-contract".into(), title: "Preserve intent".into(), labels: vec!["Design".into()],
         body: "Keep a request connected to its implementation.\n\n## Existing practice\n\nThe legacy journal already uses SQLite for intake.\n\n## Comparison\n\n| Option | Capability and tradeoffs | Evidence |\n|---|---|---|\n| SQLite | Atomic intake | Transaction probe |\n| Files | Easy reading, own locking | Interruption probe |\n| Remote store | Shared access, remote dependency | Availability probe |\n\n## Smaller alternative\n\nConsidered an append-only file; dropped because retries duplicate lines.\n\n## Rule placement\n\n| Rule | Lives in | Why a model cannot hold it | Remaining test |\n|---|---|---|---|\n| A retry replays its receipt | Lean | | |\n| Busy database backoff | Handwritten | SQLite timing is outside the model | Process test |\n\n## Recommendation\n\nUse SQLite while one controller owns writes.\n\n## Acceptance\n\nA retry preserves the request without duplication.".into(),
     }
 }

@@ -1,5 +1,4 @@
 //! Process doubles for the landing and upgrade tests. Each test owns its links and state.
-mod github_cases;
 mod landing_cases;
 mod landing_screen;
 mod unit_cases;
@@ -255,7 +254,6 @@ fn main() {
     if let Ok(kind) = fs::read_to_string(path.with_file_name(format!("{name}.fixture"))) {
         let dir = path.parent().unwrap();
         return match kind.split_once('-').unwrap().0 {
-            "github" => github_cases::run(&kind, dir, &args),
             "unit" => unit_cases::run(&kind, dir, &args),
             "argv" => record_argc_then_nul_terminated_argv(&args),
             _ => panic!("unknown fixture {kind}"),
