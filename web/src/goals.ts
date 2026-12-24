@@ -11,7 +11,7 @@ const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped
 export const STATES: [State, string][] = [['stopped', 'Stopped'], ['undecided', 'Undecided'], ['progress', 'In progress'], ['ready', 'Ready'], ['waiting', 'Waiting']];
 const ORDER: State[] = ['stopped', 'undecided', 'waiting', 'progress', 'ready'];
 const HOLDS: Record<string, string> = { landing: 'finished reports land first', slots_full: 'every worker slot is in use', overloaded: 'this machine is overloaded', ready_blocked: 'a question, an owner, a goal or a setting keeps each ready task from starting', ready_held: 'each ready task is taken, on hold or has no conversation' };
-const DATED: Record<string, [string, string[]]> = { report: ['reported ', ['Waiting', 'Check failed']], sortie: ['taken ', ['Working']], reopened: ['ready ', ['Ready']] };
+const DATED: Record<string, [string, string[]]> = { report: ['reported ', ['Waiting', 'In queue', 'Check failed']], sortie: ['taken ', ['Working']], reopened: ['ready ', ['Ready']] };
 
 export const homeOf = (data: Listing, goal: Card) => data.home?.goals.find(g => g.mission === goal.mission);
 

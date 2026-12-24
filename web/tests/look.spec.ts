@@ -398,9 +398,9 @@ test('the longest stopped come first by when each stop began, and any other time
       await expect(lines).toHaveCount(2);
       expect(await read(2)).toEqual(['2 3h 0m', '1 2m']);
       await page.locator(`main [data-goal="${mission}"] button.counts`).click();
-      expect(await read(6)).toEqual(['2 3h 0m', '1 2m', '0 taken 3d 0h', '5 30m', '3 4m', '4 reported 1h 0m']);
+      expect(await read(6)).toEqual(['2 3h 0m', '1 2m', '0 taken 3d 0h', '4 1h 0m', '5 30m', '3 4m']);
       await expect(lines.nth(2).locator('.since')).toBeVisible();
-      expect(await lines.nth(5).locator('.since').evaluate(el => { const text = document.createRange(); text.selectNodeContents(el); return text.getClientRects().length; })).toBe(1);
+      expect(await lines.nth(2).locator('.since').evaluate(el => { const text = document.createRange(); text.selectNodeContents(el); return text.getClientRects().length; })).toBe(1);
       await close();
     }
   } finally { await setup.close(); await f.close(); }
