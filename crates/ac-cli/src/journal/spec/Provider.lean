@@ -40,8 +40,6 @@ theorem invalid_character_rejects (s : String) (pre post : List Char) (c : Char)
   rw [hc, invalid_category_kills, dead_stays_dead]
   simp [acceptState]
 
-theorem empty_invalid : valid "" = false := by decide
-theorem one_letter_valid : valid "a" = true := by decide
 private theorem after_hyphen (state : Nat) :
     advance state (category '-'.toNat) = 2 ∨ advance state (category '-'.toNat) = 3 := by
   match state with

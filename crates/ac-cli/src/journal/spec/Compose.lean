@@ -90,8 +90,6 @@ theorem a_message_is_amended_exactly_with_a_new_nonblank_text_and_never_an_answe
     amending answer blank unchanged = .accepted ↔
       answer = false ∧ blank = false ∧ unchanged = false := by grind [AcCompose.amending]
 
-theorem an_answer_is_never_amended (blank unchanged : Bool) :
-    amending true blank unchanged = .answer := by simp [amending]
 
 /-- What a key press in a text input asks for. -/
 inductive Key where

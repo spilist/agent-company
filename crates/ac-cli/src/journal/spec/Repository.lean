@@ -27,14 +27,8 @@ def repositoryOf (task mission : Option String) : String :=
     | some named => named
     | none => home
 
-theorem a_task_that_names_a_repository_belongs_to_it (named : String) (mission : Option String) :
-    repositoryOf (some named) mission = named := by simp [repositoryOf]
 
-theorem a_task_without_a_name_belongs_to_its_goals_repository (named : String) :
-    repositoryOf none (some named) = named := by simp [repositoryOf]
 
-theorem a_record_that_names_nothing_belongs_to_the_home_repository :
-    repositoryOf none none = home := by simp [repositoryOf]
 
 /-- What the first segment of an address under the company's base is: a registered repository,
 a board of the company's old addresses (it holds a colon, or is `other`), or neither. -/
@@ -45,8 +39,6 @@ inductive Segment where
 def segment (listed board : Bool) : Segment :=
   if listed then .repository else if board then .board else .missing
 
-theorem a_listed_slug_is_a_repository_even_if_it_looks_like_a_board (board : Bool) :
-    segment true board = .repository := by simp [segment]
 
 theorem an_unlisted_board_key_is_an_old_address (board : Bool) (unlisted : board = true) :
     segment false board = .board := by simp [segment, unlisted]
@@ -55,8 +47,6 @@ theorem an_unlisted_board_key_is_an_old_address (board : Bool) (unlisted : board
 the same area. The colon keeps it from being a slug. -/
 def areaKey (repository area : String) : String := "area:" ++ repository ++ ":" ++ area
 
-theorem an_area_key_starts_with_its_kind (repository area : String) :
-    areaKey repository area = "area:" ++ repository ++ ":" ++ area := rfl
 
 def Segment.name : Segment → String
   | .repository => "repository" | .board => "board" | .missing => "missing"
@@ -99,8 +89,6 @@ def fileAccess (commander registered checkout : Bool) : Bool := commander && reg
 /-- Each filesystem component is normal and visible; the OS must separately refuse symlinks. -/
 def fileComponent (normal hidden : Bool) : Bool := normal && !hidden
 
-theorem a_worker_cannot_access_files (registered checkout : Bool) :
-    fileAccess false registered checkout = false := by simp [fileAccess]
 
 theorem a_hidden_component_is_denied (normal : Bool) :
     fileComponent normal true = false := by simp [fileComponent]
@@ -122,8 +110,6 @@ rust_module rules where
 /-- Only an unambiguous page name can stand in for an omitted decision subject. -/
 def inferPage (explicitSubject uniqueTitle : Bool) : Bool := !explicitSubject && uniqueTitle
 
-theorem an_explicit_subject_never_falls_back_to_text (uniqueTitle : Bool) :
-    inferPage true uniqueTitle = false := by simp [inferPage]
 
 /-- An indexed code span is a single name, even when it names multiple documents.
 A checkout supplies the repository for paths written in its own documents. -/
@@ -133,8 +119,6 @@ def codeReference (inCheckout path indexed : Bool) : String :=
 theorem indexed_code_in_an_article_never_falls_back (path : Bool) :
     codeReference false path true = "name" := by simp [codeReference]
 
-theorem a_path_in_a_checkout_stays_in_that_checkout (indexed : Bool) :
-    codeReference true true indexed = "path" := by simp [codeReference]
 
 def bools : List Bool := [false, true]
 

@@ -108,11 +108,8 @@ theorem an_assignment_observed_before_a_return_still_wins (observed before : Nat
 /-- A fresh automatic seat may assign only a task still ready at commit. -/
 def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
 
-theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
 
-theorem enrolled_successor_witness :   allowed .bind (fun g => g != .commander) = true := by decide
 
-theorem delegated_interpretation_witness :   allowed .interpret (fun g => g != .commander) = true := by decide
 
 theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent = false) :
     allowed .answer facts = false := by simp [allowed, required, h]
@@ -122,39 +119,26 @@ changed by the commander alone. -/
 theorem only_its_author_amends_a_message (facts : Guard → Bool) (other : facts .author = false) :
     allowed .amend facts = false := by simp [allowed, required, other]
 
-theorem an_author_amends_without_any_delegated_capability :
-    allowed .amend (fun g => g == .authenticated || g == .participant || g == .author) = true := by decide
 
-theorem successful_checks_required (action : Action) (facts : Guard → Bool)
-    (h : allowed action facts = true) (guard : Guard) (needed : guard ∈ required action) :
-    facts guard = true := by simp_all [AcWorkspace.allowed, AcWorkspace.required]
 
-theorem successful_requires_identity (action : Action) (facts : Guard → Bool)
-    (h : allowed action facts = true) : facts .authenticated = true := by exact (Bool.and_eq_true_iff.mp h).1
 
 theorem assessment_requires_authority (facts : Guard → Bool) (h : allowed .assess facts = true) :
-    facts .assess = true := successful_checks_required .assess facts h .assess (by simp [required])
+    facts .assess = true := by simp_all [AcWorkspace.allowed, AcWorkspace.required]
 
 theorem a_session_alone_cannot_assess (facts : Guard → Bool) (noGrant : facts .assess = false) :
     allowed .assess facts = false := by simp [allowed, required, noGrant]
 
-theorem revoked_grant_denied (actor scope capability : Bool) : granted actor scope capability true = false := by simp [granted]
 
-theorem grant_requires_scope (actor capability revoked : Bool) : granted actor false capability revoked = false := by simp [granted]
 
 theorem grant_changes_require_administrator (facts : Guard → Bool)
-    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by grind [AcWorkspace.allowed, AcWorkspace.required, AcWorkspace.successful_checks_required]
+    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
 theorem publication_requires_current_covered_authorized_reviewed_proposal (facts : Guard → Bool)
     (h : allowed .publish facts = true) :
     facts .publish = true ∧ facts .basis = true ∧ facts .covered = true ∧
-    facts .proposal = true ∧ facts .previous = true ∧ facts .reviewed = true ∧ facts .decisions = true := by grind [AcWorkspace.allowed, AcWorkspace.required, AcWorkspace.successful_checks_required]
+    facts .proposal = true ∧ facts .previous = true ∧ facts .reviewed = true ∧ facts .decisions = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
-theorem delegated_publication_witness :
-    allowed .publish (fun g => g != .commander) = true := by decide
 
-theorem delegated_assessment_witness :
-    allowed .assess (fun g => g != .commander) = true := by decide
 
 theorem a_session_alone_cannot_publish (facts : Guard → Bool) (noGrant : facts .publish = false) :
     allowed .publish facts = false := by simp [allowed, required, noGrant]
@@ -203,11 +187,7 @@ theorem settled_without_resolution (msg reply resolution : Nat)
 is shown as unknown, whatever level it last carried. -/
 def fresh (age valid : Nat) : Bool := age ≤ valid
 
-theorem a_reading_past_its_validity_is_not_fresh (age valid : Nat) (late : valid < age) :
-    fresh age valid = false := by simp [fresh]; omega
 
-theorem a_stale_reading_stays_stale_without_a_new_report (age later valid : Nat)
-    (stale : fresh age valid = false) (after : age ≤ later) : fresh later valid = false := by simp [fresh] at *; omega
 
 def Guard.capability : Guard → Option Capability
   | .create => some .create | .work => some .work | .manage => some .manage

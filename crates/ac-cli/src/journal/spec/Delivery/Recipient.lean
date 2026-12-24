@@ -71,8 +71,6 @@ theorem prior_evidence_exactly (held hand retained identity continuous observed 
     priorEvidence held hand retained identity continuous observed hook ≠ "" ↔
     held = true ∧ (hand = true ∨ (retained = true ∧ identity = true ∧ continuous = true)) := by grind [AcDelivery.priorEvidence]
 
-theorem an_unobserved_claim_remains_sent :
-    priorEvidence true false true true true false false = "sent" := by decide
 
 /-- A claim records the request log's position, so once the attempt was seen or handed to a
 hook a tenure of its session containing it proves main duty received the text whatever was

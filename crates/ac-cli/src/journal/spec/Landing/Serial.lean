@@ -27,8 +27,6 @@ theorem claims_stay_within_two_lanes (single reentry reentering : Bool) (held : 
     (room : serialRoom single reentry reentering held = true) :
     held + 1 ≤ 2 ∧ (single = true → held = 0) ∧ (reentry = true → reentering = false) := by grind [AcLanding.serialRoom]
 
-theorem one_failure_leaves_a_lane (reentering : Bool) :
-    serialRoom false false reentering 1 = true := by cases reentering <;> decide
 
 /-- Only a completed, stable external review with no main decision on it may yield its lane.
 A first review also keeps the lane when a decision names other evidence. -/

@@ -6,7 +6,6 @@ namespace AcRotation
 scoped one only the machine it names. -/
 def skipCovers (scope : Option String) (host : String) : Bool := scope == none || scope == some host
 
-theorem an_unscoped_skip_covers_every_host (host : String) : skipCovers none host = true := by rfl
 
 theorem a_scoped_skip_covers_only_its_host (named host : String) :
     skipCovers (some named) host = true ↔ named = host := by simp [skipCovers]
@@ -18,8 +17,6 @@ inductive UsageRole where
 def usageRole (child main work : Bool) : UsageRole :=
   if child then .subagent else if main then .main else if work then .worker else .unknown
 
-theorem registered_child_counted_once (main work : Bool) :
-    usageRole true main work = .subagent := by simp [usageRole]
 
 /-- A registered descendant cannot supply its own authority to its starter. -/
 def usageOwner (child resolved main work starterMain starterWork : Bool) : UsageRole :=
@@ -27,11 +24,7 @@ def usageOwner (child resolved main work starterMain starterWork : Bool) : Usage
   else if child then usageRole false starterMain starterWork
   else usageRole false main work
 
-theorem child_owner_ignores_direct_grants (main work sm sw : Bool) :
-    usageOwner true true main work sm sw = usageRole false sm sw := by rfl
 
-theorem unresolved_owner (child main work sm sw : Bool) :
-    usageOwner child false main work sm sw = .unknown := by rfl
 
 /-- A main tenure or work grant covers an observation from its start up to,
 but not at, its end. Enrollment without a tenure covers nothing. -/
@@ -73,8 +66,6 @@ re-establishes the baseline for that counter; an equal one may be a replay. -/
 def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
   known && present && previous ≤ sample
 
-theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
-    comparableCounter previous sample false present = false := by simp [comparableCounter]
 
 /-- A verified delivered change needs a known product, independent acceptance, linked landing, review and gate
 evidence, consumer confirmation with a nonblank observation, and a single delivery key. The

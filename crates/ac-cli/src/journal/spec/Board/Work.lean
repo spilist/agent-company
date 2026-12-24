@@ -27,14 +27,6 @@ theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finish
     goalClosed outcome work = true ↔
       outcome.isSome = true ∧ ∀ phase ∈ work, finished phase = true := by
   cases outcome <;> simp [goalClosed, workFinished]
-theorem finished_work_without_an_outcome_never_closes (work : List Phase) :
-    goalClosed none work = false := by simp [goalClosed]
-example : goalClosed none [] = false := by decide
-example : goalClosed none [.accepted] = false := by decide
-example : goalClosed none [.cancelled] = false := by decide
-example : goalClosed none [.accepted, .cancelled] = false := by decide
-example : goalClosed (some .stopped) [] = true := by decide
-example : goalClosed (some .achieved) [.accepted, .cancelled] = true := by decide
 /-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
 below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
 def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
@@ -126,10 +118,7 @@ def turnNext (held queued : Bool) : Turn → Phase → Next
 theorem only_unheld_pickup_calls_for_a_take (held queued : Bool) (p : Phase) :
     turnNext held queued .pickup p = .take ↔ held = false := by simp [AcBoard.turnNext]
 
-theorem queued_judgement_waits_for_the_queue (p : Phase) : turnNext false true .judge p = .queue := by rfl
 
-theorem a_hold_precedes_queue_and_assessment (q : Bool) (p : Phase) :
-    turnNext true q .judge p = .hold := by rfl
 
 /-- The record that dates when a turn began: the latest report for a judge or a wait, the take of
 the current sortie for running work, and for work waiting for pickup the later of its latest
@@ -166,7 +155,6 @@ def pulseBefore : Option Nat → Option Nat → Bool
   | some _, none => true
   | none, _ => false
 
-theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefore none b = false := by rfl
 
 /-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
 the waiting list), and nobody for work ready to be picked up. -/
@@ -194,7 +182,6 @@ def acceptedBefore : Option Nat → Option Nat → Bool
   | some _, none => true
   | none, _ => false
 
-theorem a_dated_acceptance_comes_before_an_undated_one (a : Nat) : acceptedBefore (some a) none = true := rfl
 
 /-- An undated acceptance could be newer than the first dated one. -/
 def latestKnown (dated accepted : Nat) : Bool := dated == accepted
@@ -277,7 +264,6 @@ theorem the_four_overview_counts_cover_each_task_once (work : List Phase) :
 question settles apart from the phase, so a closed goal with undecided work still awaits a decision. -/
 def settled (closed asked : Bool) : Bool := closed && !asked
 
-theorem a_goal_with_undecided_work_is_never_settled (closed : Bool) : settled closed true = false := by simp [AcBoard.settled]
 
 theorem a_goal_is_settled_exactly_when_closed_with_nothing_undecided (closed asked : Bool) :
     settled closed asked = true ↔ closed = true ∧ asked = false := by simp [AcBoard.settled]

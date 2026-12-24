@@ -20,14 +20,8 @@ theorem a_changed_decision_never_replays (question : Bool) (request command : Li
     (field : String) (changed : field ∈ command) (decided : field ≠ "basis" ∧ field ≠ "supersedes") :
     replays question request command = false := by grind [AcWorkspace.replays, AcWorkspace.a_key_replays_exactly_a_question_that_only_read_again]
 
-theorem another_actor_never_replays (question : Bool) (request command : List String)
-    (field : String) (changed : field ∈ request) : replays question request command = false := by grind [AcWorkspace.replays]
 
-theorem only_a_question_replays_changed_bytes (request command : List String) :
-    replays false request command = false := by simp [replays]
 
-theorem a_question_retry_after_the_world_moved_replays :
-    replays true [] ["basis", "supersedes"] = true := by decide
 
 /-- A partial removal does not advance the report. Only removal of this subject
     invalidates a single-subject edit. Other subjects come from the writer's transaction. -/

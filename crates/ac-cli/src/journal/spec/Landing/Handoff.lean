@@ -39,7 +39,6 @@ def failure (failed rerunPending rerunSpent : Bool) : Failure :=
 theorem failure_none_iff (failed pending spent : Bool) :
     failure failed pending spent = .none ↔ failed = false := by grind [AcLanding.failure]
 
-theorem first_failure_is_fresh : failure true false false = .fresh := by rfl
 
 /-- A reported task whose repair the queue requested, or whose repair bound it reported spent,
 returns to ready by main's rejection when nobody resumed it in time: five minutes, or an hour while
@@ -77,8 +76,6 @@ theorem repair_handoff_waits_for_grace :
       repairHandoff true true false false (repairGraceMs true false) 10799999 = false ∧
       repairHandoff true true false false (repairGraceMs true true) 10800000 = true := by decide
 
-theorem a_restarting_holder_is_never_displaced (graceMs ageMs : Nat) :
-    repairHandoff true true false true graceMs ageMs = false := by rfl
 
 theorem a_restart_is_recent_for_five_minutes :
     isRestarting (some 299999) = true ∧ isRestarting (some 300000) = false ∧

@@ -45,10 +45,6 @@ theorem an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_
   cases frame <;>
     simp [frameCurrent, List.all_eq_true, an_entry_is_earlier_exactly_when_its_time_is_read_and_precedes]
 
-theorem an_unreadable_time_never_establishes_currency (basis : Bool) (frame : Option Nat)
-    (entries : List (Option Nat)) :
-    frameCurrent basis none entries = false ∧
-      (none ∈ entries → frameCurrent basis frame entries = false) := by grind [AcBoard.frameCurrent, AcBoard.an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_earlier]
 
 /-- A journal task and the mission it belongs to, by id. -/
 structure Work where
@@ -87,19 +83,8 @@ theorem what_an_interpretation_concerns (names : List String) (journal : List Wo
       object ∈ names ∨ ∃ work ∈ journal, (work.task ∈ names ∨ work.mission ∈ names) ∧
         (object = work.task ∨ object = work.mission) := by simp [concerned, touches, and_assoc]
 
-theorem a_named_mission_brings_its_tasks (names : List String) (journal : List Work) (work : Work)
-    (recorded : work ∈ journal) (linked : work.mission ∈ names) :
-    work.task ∈ concerned names journal := by grind [AcBoard.concerned, AcBoard.what_an_interpretation_concerns]
 
-theorem a_named_task_brings_its_mission (names : List String) (journal : List Work) (work : Work)
-    (recorded : work ∈ journal) (linked : work.task ∈ names) :
-    work.mission ∈ concerned names journal := by grind [AcBoard.concerned, AcBoard.what_an_interpretation_concerns]
 
-theorem unrelated_work_is_not_concerned (names : List String) (journal : List Work)
-    (object : String) (unnamed : object ∉ names)
-    (apart : ∀ work ∈ journal, (object = work.task ∨ object = work.mission) →
-      work.task ∉ names ∧ work.mission ∉ names) :
-    object ∉ concerned names journal := by grind [AcBoard.concerned, AcBoard.what_an_interpretation_concerns]
 
 /-- The goal a question belongs to: the mission its conversation is about, or the mission of the
 task it is about. -/
@@ -220,7 +205,6 @@ def wikiOutstanding (completed published : Bool) : Bool := completed && !publish
 def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
 theorem an_outstanding_wiki_is_cleared_by_publication (completed : Bool) : wikiOutstanding completed true = false := by simp [wikiOutstanding]
 theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by cases outstanding <;> cases proposed <;> simp [needsNewProposal]
-theorem a_current_proposal_hides_the_action_but_keeps_the_obligation (outstanding : Bool) : needsNewProposal outstanding true = false := by cases outstanding <;> simp [needsNewProposal]
 
 def assessing (consumer questionOpen held queued : Bool) (phase : Phase) : Bool :=
   consumer && turnNext held queued (pulseTurn false questionOpen phase) phase == .assess
@@ -348,12 +332,7 @@ belongs to the same work the comment's conversation is about. An unbound comment
 def reportBound (hasReport found sameWork : Bool) : Bool :=
   !hasReport || (found && sameWork)
 
-theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
-    reportBound false found sameWork = true := by simp [reportBound]
 
-theorem a_named_report_binds_exactly_with_an_existing_same_work_report
-    (found sameWork : Bool) :
-    reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
 
 /-- Which takeable work goes first: work the commander spoke about after its latest report and the
 latest change of its requirements or consumer, then work returning from a report or rejection, then

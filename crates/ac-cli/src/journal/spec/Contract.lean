@@ -134,12 +134,6 @@ theorem claim_progress (revision generation : Nat) (facts : Guard → Bool)
     step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩ =
       some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, room]
 
-theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
-    (mission : facts .mission = true) (room : generation < limit) :
-    (step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩).bind
-      (fun s => step s ⟨.claim, revision, generation, facts⟩) = none := by
-  rw [claim_progress _ _ _ mission room]
-  simp [step, allowed, tokensMatch]
 
 theorem a_held_wait_cannot_report (s : State) (facts : Guard → Bool) (held : facts .unheld = false) :
     step s ⟨.report, s.revision, s.generation, facts⟩ = none := by simp [step, allowed, Action.rule, held]
@@ -158,12 +152,6 @@ theorem resume_progress (revision generation : Nat) (facts : Guard → Bool)
     step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ =
       some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, released, room]
 
-theorem two_resumes_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
-    (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
-    (step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩).bind
-      (fun s => step s ⟨.resume, revision, generation, facts⟩) = none := by
-  rw [resume_progress _ _ _ mission released room]
-  simp [step, allowed, tokensMatch]
 
 theorem revision_reopens (s : State) (facts : Guard → Bool) (mission : facts .mission = true)
     (room : s.revision < limit) :

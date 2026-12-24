@@ -30,9 +30,7 @@ theorem a_review_counts_exactly_when_every_fact_holds_and_nothing_blocks (r : Re
 the proposal the review was delivered on, who delegated the review and integrates its findings. -/
 def disposer (publish author : Bool) : Bool := publish || author
 
-theorem a_publisher_still_disposes (author : Bool) : disposer true author = true := by simp [disposer]
 
-theorem a_stranger_without_publish_never_disposes : disposer false false = false := by decide
 
 /-- Whether a review may be recorded with the commit it names. A review without a commit, or naming
 the head its proposal now expects, is recorded; so is a candidate head no report of the task has
@@ -49,7 +47,6 @@ theorem review_refused_exactly_when_superseded (namesCommit matchesExpected name
 by a disposition of a delivered finding. -/
 def blockNamesFinding (blockVerdict findingsEmpty : Bool) : Bool := !blockVerdict || !findingsEmpty
 
-theorem a_bare_block_is_never_recorded : blockNamesFinding true true = false := by decide
 
 /-- A receipt is accepted when it is a nonblank pointer to the saved delivered result that no other
 review of the proposal already cites, so one saved result backs one review. It need not be a

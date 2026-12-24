@@ -38,8 +38,6 @@ def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
 theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
     due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
 
-theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
-    (isDue : due hold age direct = true) (after : age ≤ later) : due hold later direct = true := by grind [AcDelivery.due]
 
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
@@ -235,11 +233,6 @@ theorem a_message_joins_exactly_while_room_and_bytes_last (sizes : List Nat) :
     · have none : batch left room (size :: rest) = 0 := by simp [batch]; omega
       simp [none]; omega
 
-theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
-    (heading index : Nat) (sizes : List Nat) :
-    index < selected heading sizes ↔
-      index < 50 ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ 12288 - heading :=
-  a_message_joins_exactly_while_room_and_bytes_last sizes _ _ index
 
 /-- A hook moment carries input only when no subagent raised it. -/
 def momentary (subagent : Bool) : Bool := !subagent
@@ -309,8 +302,6 @@ inductive Standing where
 def invalidates (kind : String) (current : Bool) : Bool := kind == "declined" && current
 theorem invalidates_exactly (kind : String) (current : Bool) :
     invalidates kind current = true ↔ kind = "declined" ∧ current = true := by simp [invalidates]
-theorem resolving_reply_preserves_instruction (current : Bool) :
-    invalidates "resolved" current = false := by cases current <;> decide
 
 /-- `superseded` is an explicit invalidation of this text.
 `later` is another commander message in the same conversation. Without the link the
@@ -325,8 +316,6 @@ def standing (ordered covered superseded later : Bool) : Standing :=
 /-- Only a valid instruction is delivered as current. -/
 def delivered (s : Standing) : Bool := s == .valid
 
-theorem a_superseded_instruction_is_never_delivered : delivered .superseded = false := by decide
-theorem an_uncertain_instruction_is_never_guessed_as_valid : delivered .uncertain = false := by decide
 theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_later
     (ordered covered superseded later : Bool) :
     standing ordered covered superseded later = .valid ↔

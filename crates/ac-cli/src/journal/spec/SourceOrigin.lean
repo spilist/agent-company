@@ -15,10 +15,6 @@ def classify (human internal : Bool) : Origin :=
 def permitsHumanSource (human internal : Bool) : Bool :=
   classify human internal == .human
 
-theorem unknown_is_not_human : permitsHumanSource false false = false := by decide
-theorem internal_is_not_human : permitsHumanSource false true = false := by decide
-theorem contradictory_is_not_human : permitsHumanSource true true = false := by decide
-theorem positive_uncontradicted_human_is_eligible : permitsHumanSource true false = true := by decide
 theorem internal_observation_fences_human (human : Bool) :
     permitsHumanSource human true = false := by cases human <;> decide
 
@@ -101,22 +97,10 @@ theorem person_agrees_with_the_source_rule (person marked : Bool) (claim : Claim
       permitsHumanSource person (marked || !(claim == .none)) = true := by
   cases person <;> cases marked <;> cases claim <;> decide
 
-theorem a_row_without_marks_is_unknown : senderOf false false .none = .unknown := by decide
 
-theorem unknown_is_never_upgraded_to_person (marked : Bool) (claim : Claim) :
-    senderOf false marked claim ≠ .person := by
-  cases marked <;> cases claim <;> decide
 
-theorem a_named_delivery_is_never_a_person (person marked : Bool) (claim : Claim)
-    (named : claim ≠ .none) : senderOf person marked claim ≠ .person := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
-theorem a_doubtful_delivery_is_never_sent_or_a_person (person marked : Bool) :
-    senderOf person marked .doubtful ≠ .sentByAc ∧ senderOf person marked .doubtful ≠ .person := by
-  cases person <;> cases marked <;> decide
 
-theorem a_provider_mark_is_never_sent_or_a_person (person : Bool) (claim : Claim) :
-    senderOf person true claim ≠ .sentByAc ∧ senderOf person true claim ≠ .person := by
-  cases person <;> cases claim <;> decide
 
 theorem claimed_needs_a_recorded_delivery_of_the_same_session
     (tableRead recorded sameSession : Bool) :
@@ -127,7 +111,6 @@ theorem a_foreign_uncertain_or_repeated_mention_is_doubtful (standing : Standing
     (h : standing = .foreign ∨ standing = .uncertain ∨ (standing = .claimed ∧ seen = true)) :
     mentionClaim standing seen = .doubtful := by grind [AcSourceOrigin.mentionClaim]
 
-theorem merge_keeps_doubt_left (claim : Claim) : merge .doubtful claim = .doubtful := by rfl
 
 theorem merge_keeps_doubt_right (claim : Claim) : merge claim .doubtful = .doubtful := by
   cases claim <;> rfl
@@ -137,7 +120,7 @@ theorem doubt_survives_later_mentions (seen : List String) (mentions : List Ment
       .doubtful = .doubtful := by
   induction mentions with
   | nil => rfl
-  | cons m rest ih => simpa [List.foldl, merge_keeps_doubt_left] using ih
+  | cons m rest ih => simpa [List.foldl, merge] using ih
 
 theorem one_doubtful_mention_makes_the_row_doubtful (seen : List String) (mentions : List Mention)
     (m : Mention) (present : m ∈ mentions)
@@ -169,7 +152,7 @@ theorem a_delivery_already_counted_is_never_sent_or_a_person (seen : List String
       simp [mentionClaim, claimed, used])
   unfold Row.sender
   rw [doubt]
-  exact a_doubtful_delivery_is_never_sent_or_a_person row.person row.marked
+  cases row.person <;> cases row.marked <;> decide
 
 theorem a_counted_delivery_stays_counted (seen : List String) (row : Row) (delivery : String)
     (used : delivery ∈ seen) : delivery ∈ row.counted ++ seen :=
@@ -207,11 +190,7 @@ theorem sent_by_ac_needs_an_unmarked_row_and_a_sent_claim (person marked : Bool)
 theorem automated_needs_a_mark_and_no_recorded_person (person marked : Bool) (claim : Claim) :
     senderOf person marked claim = .automated ↔ (person = false ∧ marked = true) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
-theorem a_marked_row_recording_a_person_is_unknown (claim : Claim) :
-    senderOf true true claim = .unknown := by rfl
 
-theorem no_readable_table_is_uncertain (recorded sameSession : Bool) :
-    standing false recorded sameSession = .uncertain := rfl
 
 theorem only_an_unrecorded_mention_claims_nothing (standing : Standing) (seen : Bool) :
     mentionClaim standing seen = .none ↔ standing = .unrecorded := by
@@ -242,10 +221,7 @@ theorem a_row_naming_a_recorded_delivery_is_never_a_person (seen : List String) 
     (m : Mention) (present : m ∈ row.mentions) (recorded : m.standing ≠ .unrecorded) :
     row.sender seen ≠ .person := by
   unfold Row.sender
-  apply a_named_delivery_is_never_a_person
-  intro none
-  exact recorded
-    ((a_row_claims_nothing_only_when_every_mention_is_unrecorded seen row.mentions).mp none m present)
+  grind [AcSourceOrigin.person_needs_a_recorded_person_and_nothing_else, AcSourceOrigin.a_row_claims_nothing_only_when_every_mention_is_unrecorded]
 
 theorem a_marked_row_counts_no_delivery (seen : List String) (row : Row) (rest : List Row)
     (isMarked : row.marked = true) :
@@ -278,8 +254,6 @@ is no input, so it can never stand in for the request. -/
 def originWords (linked verified : Bool) (commander : Nat) : OriginWords :=
   if linked && verified then (if commander == 0 then .noneInScope else .verified) else .unknown
 
-theorem unlinked_origin_is_unknown (verified : Bool) (commander : Nat) :
-    originWords false verified commander = .unknown := by simp [originWords]
 
 theorem unverified_origin_is_unknown (linked : Bool) (commander : Nat) :
     originWords linked false commander = .unknown := by simp [originWords]

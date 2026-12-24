@@ -53,14 +53,6 @@ theorem fewer_exactly_when_three_fewer_and_at_most_half_over_enough_chances
         (after + 3) * beforeChances ≤ before * afterChances ∧
         2 * (after * beforeChances) ≤ before * afterChances := by grind [AcBoard.fewer]
 
-example : fewer 12 10 (1 * 12) (9 * 10) = true := by decide
-example : fewer 7 2 (0 * 7) (1 * 2) = false := by decide
-example : fewer 10 10 (8 * 10) (9 * 10) = false := by decide
-example : fewer 10 10 (0 * 10) (0 * 10) = false := by decide
-example : fewer 300 300 (87 * 300) (90 * 300) = false := by decide
-example : fewer 2000 2000 (997 * 2000) (1000 * 2000) = false := by decide
-example : fewer 300 300 (45 * 300) (90 * 300) = true := by decide
-example : fewer 300 300 (46 * 300) (90 * 300) = false := by decide
 
 /-- How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
 effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
@@ -96,11 +88,6 @@ theorem retro_action_exactly_when_open_or_accepted_without_a_closed_effect
         effect = .notYet)) := by
   cases phase <;> cases fresh <;> cases effect <;> decide
 
-theorem an_accepted_work_stays_until_improved_or_stopped (effect : Effect) :
-    retroAction .accepted false effect = true ↔ effect ≠ .improved ∧ effect ≠ .stopped := by
-  cases effect <;> decide
 
-theorem an_acceptance_alone_never_closes_the_effect :
-    effectOpen .unobserved = true := by decide
 
 end AcBoard

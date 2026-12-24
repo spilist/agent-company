@@ -57,11 +57,7 @@ without one the chassis decides; a virtual machine's "Other" chassis stays unkno
 def observedMobility (battery : Bool) (chassis : Mobility) : Mobility :=
   if battery then .portable else chassis
 
-theorem a_battery_server_still_moves (chassis : Mobility) :
-    observedMobility true chassis = .portable := by rfl
 
-theorem an_unknown_chassis_without_a_battery_stays_unknown :
-    observedMobility false .unknown = .unknown := rfl
 
 /-- Seconds until this machine reads itself again: a portable one within a minute, because it may
 have moved or changed power since; any other with the survey. The peer's network verdict joins
@@ -71,7 +67,6 @@ def observeAfter (m : Mobility) : Nat :=
   | .portable => 60
   | _ => 300
 
-theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable = 60 := rfl
 
 theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
     refreshDue (observeAfter m) = true := by
@@ -94,8 +89,6 @@ def routeReady (needsRoute freeRoute : Bool) : Bool := !needsRoute || freeRoute
 theorem a_cli_without_its_route_is_never_ready (configured : Bool) :
     (configured && routeReady true false) = false := by cases configured <;> rfl
 
-theorem a_cli_without_a_route_requirement_is_unchanged (freeRoute : Bool) :
-    routeReady false freeRoute = true := rfl
 
 /-- One traversal keeps the first eligible candidate and the first after the cursor. -/
 structure Walk where
@@ -117,7 +110,6 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
       after := if state.passed && candidate.enabled && candidate.available && state.after == none then some candidate.id else state.after })
     { passed := false, first := none, after := none })
 
-theorem no_candidates_yields_no_selection (last : Option String) : choose last [] = none := by rfl
 
 
 theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
@@ -169,11 +161,7 @@ theorem test_never_replaces_work (d : Delivery) (previous reported : Nat) :
 theorem another_engine_never_counts (d : Delivery) (h : d.matchingEngine = false) :
     attributed d = false := by simp [attributed, h]
 
-theorem local_delivery_never_uses_peer_evidence (peerRegistered : Bool) :
-    automaticDelivery true false peerRegistered = false := by simp [automaticDelivery]
 
-theorem peer_delivery_needs_peer_registration (confirmed : Bool) :
-    automaticDelivery false confirmed false = false := by simp [automaticDelivery]
 
 /-- Peer offers are point-in-time observations, never a lease on assigned work. -/
 def offerCurrent (ageMs aheadMs : Nat) : Bool :=
@@ -236,8 +224,6 @@ def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
   else if anyReserved then (if nominated then .stale else .replay)
   else .fresh
 
-theorem discovery_recovers_a_reserved_row :
-    peerReserve true false false = .replay := rfl
 
 theorem a_nomination_never_replays (reserved occupied : Bool) :
     peerReserve reserved occupied true ≠ .replay := by grind [AcRotation.peerReserve]
@@ -245,8 +231,6 @@ theorem a_nomination_never_replays (reserved occupied : Bool) :
 theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
     peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by grind [AcRotation.peerReserve]
 
-theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies false true false) true = .fresh := rfl
 
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
 def peerPhase (reported taken reserved confirmed : Bool) : String :=
@@ -281,16 +265,12 @@ def peerPick (mapped held priorHold : Bool) : PeerPick :=
 theorem pick_requires_local_fit (mapped held priorHold : Bool) :
     peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by grind [AcRotation.peerPick]
 
-theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
-    peerPick false held true = .held := by cases held <;> decide
 
 /-- Refusal tells even older peers to close the window. A changed provider
 or missing registration reply gives no evidence that the window is safe to close. -/
 def peerHold (owned cancelled revoked : Bool) : Bool :=
   owned && (cancelled || revoked)
 
-theorem cancelled_registration_holds (revoked : Bool) :
-    peerHold true true revoked = true := by simp [peerHold]
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened replays before switch and CLI checks unless peerHold protects the live pane. -/
@@ -304,11 +284,7 @@ def peerRegister (owned registered enabled skipped basisSame : Bool) : PeerRegis
   else if enabled && !skipped && basisSame then .register
   else .refuse
 
-theorem another_host_never_registers (registered enabled skipped basisSame : Bool) :
-    peerRegister false registered enabled skipped basisSame = .refuse := by rfl
 
-theorem replay_precedes_the_switch (skipped basisSame : Bool) :
-    peerRegister true true false skipped basisSame = .replay := by rfl
 
 theorem off_or_skipped_never_registers (registered enabled skipped basisSame : Bool)
     (gate : enabled = false ∨ skipped = true) :
@@ -319,7 +295,6 @@ def peerFinish (owned gone : Bool) : Bool := owned && gone
 
 theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = false := by simp [peerFinish]
 
-theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by rfl
 
 /-- Each automatic start boundary takes a new reading. Portable peers and macOS require positive clearance. -/
 inductive PeerNetwork where

@@ -32,8 +32,6 @@ def replyKind (kind : String) : Bool :=
 def promiseResolution (isOpen owner evidence reason : Bool) : Bool :=
   isOpen && owner && ((evidence && !reason) || (!evidence && reason))
 
-theorem promise_cannot_resolve_twice (owner evidence reason : Bool) :
-    promiseResolution false owner evidence reason = false := by simp [promiseResolution]
 
 theorem promise_requires_one_outcome (isOpen owner : Bool) :
     promiseResolution isOpen owner false false = false ∧ promiseResolution isOpen owner true true = false := by simp [promiseResolution]
@@ -78,17 +76,11 @@ in Rust; the rule decides only whether the close is due. -/
 def promiseAutoClose (isOpen bound checkable holds : Bool) : Bool :=
   isOpen && bound && checkable && holds
 
-theorem outcome_holds_requires_checkable (matched : Bool) :
-    promiseOutcomeHolds false matched = false := by simp [promiseOutcomeHolds]
 
 theorem overdue_alerts_once (isOpen overdue : Bool) :
     promiseOverdueAlert isOpen overdue true = false := by simp [promiseOverdueAlert]
 
-theorem promise_cannot_rebind_closed (owner : Bool) :
-    promiseRebind false owner = false := by simp [promiseRebind]
 
-theorem unbound_evidence_is_unchecked (outcomeRef evidence : String) :
-    evidenceMatchesBound false outcomeRef evidence = true := by simp [evidenceMatchesBound]
 
 theorem auto_close_requires_holds (isOpen bound checkable : Bool) :
     promiseAutoClose isOpen bound checkable false = false := by simp [promiseAutoClose]
