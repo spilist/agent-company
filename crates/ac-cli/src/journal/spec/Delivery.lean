@@ -461,6 +461,7 @@ rust_module rules where
   emit_fn delivered
   emit_type Line
   emit_type Due
+  emit_type FaultResult
   emit_type Reminder
   emit_fn faultLineSeen
   emit_fn faultLinesAfter

@@ -79,8 +79,8 @@ pub(crate) fn observed(
 ) -> (String, Vec<Due>) {
     let current: Vec<String> = details.iter().map(|detail| one_line(detail)).collect();
     let known = generated::fault_lines_after(&lines(old), kind, &current, absent_succeeded, now);
-    let (known, due) = generated::fault_observed(&known, channel, kind, &current, tell, now);
-    (text(&known), due)
+    let fault = generated::fault_observed(&known, channel, kind, &current, tell, now);
+    (text(&fault.lines), fault.due)
 }
 
 pub(crate) fn acknowledged(

@@ -15,6 +15,10 @@ structure Due where
   detail : String
   since : Nat
 
+structure FaultResult where
+  lines : List Line
+  due : List Due
+
 structure Reminder where
   identity : String
   since : Option Nat
@@ -40,22 +44,18 @@ def faultLinesAfter (known : List Line) (kind : String) (current : List String) 
          succeeded := line.succeeded || (!current.contains line.detail && (absentSucceeded || current.isEmpty)),
          pending := line.pending, detail := line.detail }]
 
-def faultObserved (known : List Line) (channel kind : String) (details : List String) (tell : Bool) (now : Nat) : List Line × List Due :=
-  match details with
-  | [] => (known, [])
-  | detail :: rest =>
-    if !tell then (known, [])
-    else
-      match known.find? (fun line => line.channel == channel && line.kind == kind && line.detail == detail) with
-      | some line =>
-        match line.pending with
-        | some since =>
-          match faultObserved known channel kind rest tell now with
-          | (lines, dues) => (lines, [{ detail := detail, since := since }] ++ dues)
-        | none => faultObserved known channel kind rest tell now
-      | none =>
-        match faultObserved (known ++ [{ channel := channel, kind := kind, seen := now, succeeded := false, pending := some now, detail := detail }]) channel kind rest tell now with
-        | (lines, dues) => (lines, [{ detail := detail, since := now }] ++ dues)
+def faultObserved (known : List Line) (channel kind : String) (details : List String) (tell : Bool) (now : Nat) : FaultResult :=
+  details.foldl
+    (fun (state : FaultResult) (detail : String) =>
+      if !tell then state
+      else
+        match state.lines.find? (fun line => line.channel == channel && line.kind == kind && line.detail == detail) with
+        | some line =>
+          match line.pending with
+          | some since => { lines := state.lines, due := state.due ++ [{ detail := detail, since := since }] }
+          | none => state
+        | none => { lines := state.lines ++ [{ channel := channel, kind := kind, seen := now, succeeded := false, pending := some now, detail := detail }], due := state.due ++ [{ detail := detail, since := now }] })
+    { lines := known, due := [] }
 
 def faultAcknowledged (known : List Line) (channel kind detail : String) (since : Nat) : List Line :=
   known.map fun line =>
