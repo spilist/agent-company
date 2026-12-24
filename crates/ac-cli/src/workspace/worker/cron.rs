@@ -13,8 +13,8 @@ pub(super) struct Limits {
     pub stall: Duration,
 }
 
-pub(super) fn argv(cli: &str, prompt: &str) -> Option<Vec<String>> {
-    let mut argv: Vec<String> = ac_agents::worker::turn(cli)?
+pub(super) fn argv(admitted: &super::admission::Admitted, prompt: &str) -> Option<Vec<String>> {
+    let mut argv: Vec<String> = ac_agents::worker::turn(admitted.cli())?
         .iter()
         .map(|word| (*word).to_owned())
         .collect();
@@ -34,7 +34,7 @@ fn choose<'a>(
 ) -> Option<(usize, &'a str)> {
     (0..clis.len())
         .map(|step| (cursor + step) % clis.len())
-        .find(|&index| argv(clis[index], "").is_some() && present(clis[index]))
+        .find(|&index| ac_agents::worker::turn(clis[index]).is_some() && present(clis[index]))
         .map(|index| (index, clis[index]))
 }
 
@@ -214,12 +214,13 @@ pub(super) fn tick(
         }
     };
     let current = reread.as_ref().unwrap_or(&board);
-    let judged = |board: Result<&Value>| {
-        super::admission::wake(board.and_then(|board| {
+    let parse_starts = |board: Result<&Value>| {
+        board.and_then(|board| {
             serde_json::from_value(board["starts"].clone())
                 .map_err(|error| format!("start settings: {error}; update the server").into())
-        }))
+        })
     };
+    let judged = |board: Result<&Value>| super::admission::wake(parse_starts(board));
     let admission = judged(Ok(current));
     let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
@@ -254,23 +255,45 @@ pub(super) fn tick(
             "route_return": early, "opened": opened,
         }));
     }
-    let cursor = read_cursor(state);
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_secs();
-    let usable = |cli: &str| {
-        admission.admits(cli) && on_path(cli) && !super::cron_limit::limited(state, cli, now)
+    let (base_url, cursor, now) = (super::base().ok(), read_cursor(state), now_ms() / 1000);
+    let snap = super::admission::quotas(base_url.as_deref());
+    let gate = |board: Result<&Value>, cli: &str, snap: &Value| {
+        let settings = parse_starts(board).map_err(|e| e.to_string());
+        let facts = super::admission::Facts {
+            settings: settings.as_ref().map_err(String::as_str),
+            base: base_url.as_deref(),
+            quotas: snap,
+            store: Some(state),
+            automatic: true,
+        };
+        facts.admit(cli, None, false)
     };
-    let refused = |admission: &super::admission::Admission, none: &'static str| {
+    let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
+    let usable = |cli: &str| {
+        admission.admits(cli)
+            && on_path(cli)
+            && !super::cron_limit::limited(state, cli, now)
+            && gate(Ok(current), cli, &snap)
+                .map_err(|r| gate_reasons.borrow_mut().push(r.reason))
+                .is_ok()
+    };
+    let refused = |admission: &super::admission::Admission,
+                   none: &'static str,
+                   extra: Option<String>| {
         json!({
             "act": admission.stop.as_ref().map_or(none, Stop::act),
-            "reason": admission.stop.as_ref().map(Stop::says), "skipped": admission.skipped,
+            "reason": admission.stop.as_ref().map(Stop::says).or(extra), "skipped": admission.skipped,
             "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
             "route_return": early, "opened": opened,
         })
     };
     let Some((index, cli)) = choose(clis, cursor, &usable) else {
-        return Ok(refused(&admission, "no_cli"));
+        let reasons = gate_reasons.into_inner();
+        return Ok(refused(
+            &admission,
+            "no_cli",
+            (!reasons.is_empty()).then(|| reasons.join("; ")),
+        ));
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
@@ -304,17 +327,33 @@ pub(super) fn tick(
     };
     let token = field("token")?;
     let now = crate::workspace::next_work::cron_call(endpoint, &key);
-    let admission = judged(now.as_ref().map_err(|error| error.to_string().into()));
+    let now_ref = now.as_ref().map_err(|error| error.to_string().into());
+    let admission = judged(now_ref);
     let live = now
         .as_ref()
         .map(super::cron_work::stopped)
         .unwrap_or_default();
     stopped.retain(|s| live.iter().any(|now| now.sortie == s.sortie));
     let work = !stopped.is_empty() || !tasks.is_empty();
-    if !work || !admission.admits(cli) {
-        slots::release(&token, false)?;
-        return Ok(refused(&admission, if work { "no_cli" } else { "idle" }));
-    }
+    let admitted = (work && admission.admits(cli)).then(|| {
+        let fresh = super::admission::quotas(base_url.as_deref());
+        gate(now.as_ref().map_err(|e| e.to_string().into()), cli, &fresh)
+    });
+    let admitted = match admitted {
+        Some(Ok(token)) => token,
+        Some(Err(refusal)) => {
+            slots::release(&token, false)?;
+            return Ok(refused(&admission, "no_cli", Some(refusal.reason)));
+        }
+        None => {
+            slots::release(&token, false)?;
+            return Ok(refused(
+                &admission,
+                if work { "no_cli" } else { "idle" },
+                None,
+            ));
+        }
+    };
     let (tree, scratch) = (field("tree")?, field("scratch")?);
     let handed = next_stopped(
         &stopped,
@@ -348,7 +387,7 @@ pub(super) fn tick(
         tasks: &tasks,
         not_now: &not_now,
     });
-    let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
+    let argv = argv(&admitted, &prompt).ok_or("unsupported CLI")?;
     let mut command = Command::new(&ac);
     command
         .args(["worker", "cron-supervise"])

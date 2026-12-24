@@ -3,7 +3,7 @@ use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
-mod admission;
+pub(in crate::workspace) mod admission;
 mod start_failure;
 pub(super) use start_failure::{Failing, StartFailure};
 
@@ -40,8 +40,9 @@ pub(crate) mod reclaim;
 mod shortcut;
 mod sweep;
 use launch::{KEPT, begin, entry_config, record_fallback};
+pub(in crate::workspace) use reclaim::base;
 pub(super) use reclaim::repository;
-use reclaim::{base, conversation, held, named, source};
+use reclaim::{conversation, held, named, source};
 mod pass;
 use pass::pass;
 pub(super) mod resume;
@@ -51,8 +52,7 @@ pub(super) mod seat;
 mod seat_backoff;
 mod seat_idle;
 pub(crate) mod seat_policy;
-pub(super) mod seat_settings;
-mod seat_skip;
+pub(in crate::workspace) mod seat_settings;
 pub(crate) mod selection;
 mod trust_alert;
 pub(super) mod usage;
@@ -86,22 +86,14 @@ fn start(
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
     if automatic {
-        let store_db = store.join("journal.sqlite3");
-        let main = match crate::storage::read_database(&store_db) {
-            Ok(db) => match crate::workspace::lifecycle::main_session(&db) {
-                Ok(main) => main,
-                Err(error) => {
-                    return Err(StartFailure::pre(format!(
-                        "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
-                    )));
-                }
-            },
-            Err(error) => {
-                return Err(StartFailure::pre(format!(
+        let main = crate::storage::read_database(&store.join("journal.sqlite3"))
+            .map_err(|e| -> Box<dyn std::error::Error> { e.to_string().into() })
+            .and_then(|db| crate::workspace::lifecycle::main_session(&db))
+            .map_err(|error| {
+                StartFailure::pre(format!(
                     "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
-                )));
-            }
-        };
+                ))
+            })?;
         if let Some(main) = main {
             let thread = view["threads"].as_array().and_then(|threads| {
                 threads
@@ -151,6 +143,32 @@ fn start(
         _ => None,
     };
     let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
+    let admitted = match &selected {
+        Some(selected) => selected.admitted.clone(),
+        None => {
+            let (b, unreadable, listed) = named
+                .as_ref()
+                .map_or((None, false, false), |(b, u, l)| (Some(b), *u, *l));
+            let settings = crate::storage::read_database(&store.join("journal.sqlite3"))
+                .map_err(|e| e.to_string())
+                .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()));
+            let snap = if agent != "pi" {
+                admission::quotas(Some(&base))
+            } else {
+                Value::Null
+            };
+            let facts = admission::Facts {
+                settings: settings.as_ref().map_err(String::as_str),
+                base: Some(&base),
+                quotas: &snap,
+                store: Some(&store),
+                automatic,
+            };
+            facts.admit(agent, b, unreadable && listed).map_err(|r| {
+                r.with_detail((unreadable && !listed).then(|| admission::unlisted_detail(agent)))
+            })?
+        }
+    };
     let delivery = overlord::capabilities(&base)
         .ok()
         .and_then(|caps| overlord::delivers(&caps, agent));
@@ -189,7 +207,7 @@ fn start(
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);
     }
-    if let Some(binding) = &named {
+    if let Some((binding, _, _)) = &named {
         record["account_binding"] = serde_json::to_value(binding)?;
     }
     if let Some(model) = model {
@@ -199,59 +217,39 @@ fn start(
     let seat = automatic.then_some(store.as_path());
     let key = store.join(format!("credentials/{name}.key"));
     let window::Window::Started(mut record, files) = window(
-        [name, task, endpoint, target],
-        &base,
-        &checkout,
-        &key,
-        &tail,
+        window::WindowStart {
+            name,
+            task,
+            endpoint,
+            target,
+            base: &base,
+            checkout: &checkout,
+            key: &key,
+            tail: &tail,
+            seat,
+            store: Some(&store),
+        },
         record,
-        seat,
+        &admitted,
     )?
     else {
         return Err("Unexpected network hold for local worker".into());
     };
     let pane = record["pane"].as_str().unwrap_or_default().to_owned();
     let cwd = record["cwd"].as_str().unwrap_or_default().to_owned();
-    // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
-    // and is checked again by pass; never infer a dialog from a missing session.
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    while std::time::Instant::now() < until {
-        if let Ok(child) = fs::read_to_string(files.join("agent")) {
-            if window::exit_status(&files).is_some() {
-                break;
-            }
-            if let Ok(panes) = overlord::sessions(&base)
-                && let Some(p) = panes
-                    .iter()
-                    .find(|p| p.pane == pane && p.pid.to_string() == child && p.cwd == cwd)
-            {
-                if !p.state_approx && p.session_id.is_some() {
-                    break;
-                }
-                let detected = overlord::screen(&base, &pane).ok().is_some_and(|screen| {
-                    ac_agents::agent(agent).is_some_and(|a| a.trust_prompt(&screen))
-                });
-                if detected {
-                    let published = client::json_call(endpoint, by_path, client::WORKERS, None)
-                        .and_then(|fresh| {
-                            trust_alert::trust_question(
-                                endpoint, by_path, name, &files, &record, &fresh,
-                            )
-                        });
-                    if let Err(error) = published {
-                        record["trust_notice"] = json!(format!(
-                            "Trust dialog detected; publishing the commander question failed: {error}. Run worker pass to retry."
-                        ));
-                    } else {
-                        record["trust_notice"] =
-                            json!("Trust dialog detected; commander question recorded.");
-                    }
-                    break;
-                }
-            }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
+    trust_alert::watch(
+        trust_alert::Watch {
+            endpoint,
+            by_path,
+            base: &base,
+            name,
+            agent,
+            pane: &pane,
+            cwd: &cwd,
+            files: &files,
+        },
+        &mut record,
+    );
     Ok(record)
 }
 
@@ -417,7 +415,68 @@ fn enter(name: &str) -> Result<()> {
         record_not_started(format!("network hold {hold}"))?;
         return Err(format!("Worker not started: {hold}").into());
     }
-    let spawned = command.spawn();
+    let agent_name = record["agent"].as_str().unwrap_or_default();
+    let is_peer = record["peer"] == true;
+    let store_path = record[if is_peer { "peer_store" } else { "store" }]
+        .as_str()
+        .map(Path::new);
+    let base_url = base()
+        .ok()
+        .or_else(|| record["quota_base"].as_str().map(str::to_owned));
+    let unreadable = binding
+        .as_ref()
+        .is_some_and(|b| rotation::usage_unreadable(b) && agent_name != "pi");
+    let listed = unreadable
+        && seat::agents_path()
+            .and_then(|p| rotation::configured(&p))
+            .ok()
+            .flatten()
+            .zip(binding.as_ref())
+            .is_some_and(|(e, b)| rotation::names_account(&e, agent_name, b.account()));
+    let uncounted = (agent_name == "opencode" && pair.is_some()) || (unreadable && listed);
+    let snap = if !uncounted && agent_name != "pi" {
+        admission::quotas(base_url.as_deref())
+    } else {
+        Value::Null
+    };
+    let admitted = if is_peer {
+        let allowance = if uncounted {
+            rotation_generated::Allowance::Uncounted
+        } else {
+            let credits = admission::read_credits(store_path, agent_name);
+            admission::read_allowance(
+                agent_name,
+                binding.as_ref().map(|b| b.account()),
+                rotation::accounts(&snap),
+                credits.as_ref(),
+                admission::now_ms(),
+            )
+        };
+        admission::admit(agent_name, rotation_generated::Switch::On, allowance)
+    } else {
+        let settings = store_path
+            .ok_or_else(|| "Start store is missing from worker record".to_owned())
+            .and_then(|s| {
+                crate::storage::read_database(&s.join("journal.sqlite3")).map_err(|e| e.to_string())
+            })
+            .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()));
+        let facts = admission::Facts {
+            settings: settings.as_ref().map_err(String::as_str),
+            base: base_url.as_deref(),
+            quotas: &snap,
+            store: store_path,
+            automatic: record["seat_start"] == true,
+        };
+        facts.admit(agent_name, binding.as_ref(), uncounted)
+    };
+    let admitted = match admitted {
+        Ok(admitted) => admitted,
+        Err(refusal) => {
+            record_not_started(refusal.reason.clone())?;
+            return Err(refusal.into());
+        }
+    };
+    let spawned = admission::spawn_cli(&admitted, &mut command);
     let status = match spawned {
         Ok(mut child) => {
             if let Err(error) = write("agent", child.id().to_string()) {

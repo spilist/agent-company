@@ -11,7 +11,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 #[path = "rotation_blockers.rs"]
@@ -22,7 +22,8 @@ mod rotation_blockers;
 pub(super) struct Entry {
     pub agent: String,
     pub account: String,
-    pub enabled: bool,
+    #[serde(rename = "enabled", default)]
+    _enabled: Option<bool>,
 }
 
 pub(super) fn discovering(path: &Path) -> Result<bool> {
@@ -64,15 +65,10 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     Ok(Some(entries))
 }
 
-pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str) -> bool {
+pub(super) fn names_account(entries: &[Entry], agent: &str, account: &str) -> bool {
     entries
         .iter()
-        .any(|e| e.agent == agent && e.enabled && e.account == account)
-}
-
-pub(super) fn enabled_here(entries: &[Entry], agent: &str) -> bool {
-    discovered_binding(agent)
-        .is_ok_and(|binding| enabled_entry_names(entries, agent, binding.account()))
+        .any(|e| e.agent == agent && e.account == account)
 }
 
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
@@ -86,23 +82,13 @@ pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     Ok(binding)
 }
 
-pub(super) fn named_binding(agent: &str) -> Result<Binding> {
+pub(super) fn named_binding(agent: &str) -> Result<(Binding, bool, bool)> {
     let binding = discovered_binding(agent)?;
-    let unreadable = usage_unreadable(&binding);
+    let unreadable = usage_unreadable(&binding) && agent != "pi";
     let listed = unreadable
         && configured(&seat::agents_path()?)?
-            .is_some_and(|entries| enabled_entry_names(&entries, agent, binding.account()));
-    if !rotation_generated::named_admits(unreadable, listed) {
-        let why = match agent {
-            "pi" => "OpenGateway credits do not authorize a start from the pi profile",
-            _ => "another provider bills the profile, so ac cannot read its usage",
-        };
-        return Err(format!(
-            "Refused: {why}, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
-        )
-        .into());
-    }
-    Ok(binding)
+            .is_some_and(|entries| names_account(&entries, agent, binding.account()));
+    Ok((binding, unreadable, listed))
 }
 
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
@@ -153,16 +139,10 @@ pub(super) fn usage_unreadable(binding: &Binding) -> bool {
     binding.route().is_some_and(|route| !route.readable)
 }
 
-#[derive(Default, Clone, Copy)]
-struct UsageAdmitsInputs {
-    free: bool,
-    unreadable: bool,
-    listed: bool,
-}
-
 /// One automatic choice: the CLI, its bound login and what it may run.
 pub(super) struct Selected {
     pub agent: String,
+    pub admitted: super::admission::Admitted,
     pub binding: Binding,
     model: Option<String>,
     pair: Option<launch::Pair>,
@@ -206,7 +186,7 @@ pub(super) fn select_with(
         };
         if config
             .as_ref()
-            .is_some_and(|entries| !enabled_entry_names(entries, spec.name, binding.account()))
+            .is_some_and(|entries| !names_account(entries, spec.name, binding.account()))
         {
             if spec.name == "opencode" {
                 opencode_reason = Some(
@@ -244,38 +224,44 @@ pub(super) fn select_with(
     // A free route's models are checked after the cursor commits and outside its lock. A failed check
     // excludes it and chooses again from that cursor, which is the next CLI in ring order.
     let mut failed: Option<(String, String)> = None;
-    let (choice, positive) = loop {
+    let (choice, positive, admitted) = loop {
         let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
         let choose = |prefer: bool, excluded: Option<&str>| {
+            let mut available = |entry: &Entry| {
+                excluded != Some(entry.agent.as_str())
+                    && (!prefer || deliverable(&entry.agent))
+                    && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
+                        b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
+                    })
+            };
+            let uncounted = |agent: &str| {
+                let bound = bindings.get(agent);
+                let free = bound.is_some_and(|(_, (_, pair))| pair.is_some());
+                let unreadable = agent != "pi" && bound.is_some_and(|(b, _)| usage_unreadable(b));
+                let listed = config.as_ref().is_some_and(|entries| {
+                    bound.is_some_and(|(b, _)| names_account(entries, agent, b.account()))
+                });
+                free || (unreadable && listed)
+            };
+            let blocked =
+                |agent: &str| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings);
+            let account = |agent: &str| bindings.get(agent).map(|(b, _)| b.account().to_string());
+            let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
             choose_with(
                 store,
                 &path,
                 &snapshot,
                 skips,
-                |entry| {
-                    excluded != Some(entry.agent.as_str())
-                        && (!prefer || deliverable(&entry.agent))
-                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
-                            b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
-                        })
+                Probe {
+                    available: &mut available,
+                    uncounted: &uncounted,
+                    free_blocked: &blocked,
+                    account: &account,
+                    credits: &credits,
                 },
-                |agent| {
-                    let bound = bindings.get(agent);
-                    UsageAdmitsInputs {
-                        free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
-                        unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
-                        listed: config.as_ref().is_some_and(|entries| {
-                            bound.is_some_and(|(b, _)| {
-                                enabled_entry_names(entries, agent, b.account())
-                            })
-                        }),
-                    }
-                },
-                |agent| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings),
-                |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
             )
         };
-        let (choice, positive) = choose(true, excluded)
+        let (choice, positive, admitted) = choose(true, excluded)
             .or_else(|_| choose(false, excluded))
             .map_err(|e| match &failed {
                 Some((agent, reason)) => format!("{e}; {agent} model check: {reason}"),
@@ -289,7 +275,7 @@ pub(super) fn select_with(
             _ => Ok(()),
         };
         match checked {
-            Ok(()) => break (choice, positive),
+            Ok(()) => break (choice, positive, admitted),
             Err(reason) => failed = Some((choice, reason)),
         }
     };
@@ -299,26 +285,12 @@ pub(super) fn select_with(
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
     Ok(Selected {
         agent: choice,
+        admitted,
         binding,
         model,
         pair,
         fallback,
     })
-}
-
-#[cfg(test)]
-fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
-    choose_with(
-        store,
-        path,
-        quotas,
-        || Ok(vec![]),
-        |_| true,
-        |_| UsageAdmitsInputs::default(),
-        |_| None,
-        |_| None,
-    )
-    .map(|(c, _)| c)
 }
 
 #[derive(serde::Serialize, Deserialize, Debug)]
@@ -395,36 +367,36 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     q.fresh(now).then_some(q)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct Probe<'a> {
+    available: &'a mut dyn FnMut(&Entry) -> bool,
+    uncounted: &'a dyn Fn(&str) -> bool,
+    free_blocked: &'a dyn Fn(&str) -> Option<String>,
+    account: &'a dyn Fn(&str) -> Option<String>,
+    credits: &'a dyn Fn(&str) -> Option<super::machines::credit::Reading>,
+}
+
 fn choose_with(
     store: &Path,
     path: &Path,
     quotas: &Value,
     skip: impl FnOnce() -> Result<Vec<String>>,
-    mut available: impl FnMut(&Entry) -> bool,
-    route: impl Fn(&str) -> UsageAdmitsInputs,
-    free_blocked: impl Fn(&str) -> Option<String>,
-    account: impl Fn(&str) -> Option<String>,
-) -> Result<(String, bool)> {
+    probe: Probe<'_>,
+) -> Result<(String, bool, super::admission::Admitted)> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let skip = skip()?;
-    let mut entries = configured(path)?.unwrap_or_else(|| {
+    let entries = configured(path)?.unwrap_or_else(|| {
         WORKERS
             .iter()
             .map(|spec| Entry {
                 agent: spec.name.into(),
-                account: account(spec.name).unwrap_or_default(),
-                enabled: true,
+                account: (probe.account)(spec.name).unwrap_or_default(),
+                _enabled: None,
             })
             .collect()
     });
-    for entry in &mut entries {
-        entry.enabled =
-            rotation_generated::enabled_for_rotation(entry.enabled, skip.contains(&entry.agent));
-    }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+    let now = super::admission::now_ms();
     let accounts = accounts(quotas);
     let (mut unknown, mut exhausted) = (0, 0);
     tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;
@@ -434,53 +406,66 @@ fn choose_with(
         })
         .optional()?;
     let mut positive = HashSet::new();
+    let mut admitted_map = HashMap::new();
     let candidates: Vec<_> = entries
         .iter()
         .map(|entry| {
-            let quota = worker(&entry.agent)
-                .and_then(|spec| matching_account(accounts, &entry.account, spec.provider))
-                .and_then(|account| observed(account, now))
-                .map(|q| q.positive);
-            if quota == Some(true) {
+            use rotation_generated::{Allowance, Switch};
+            let switch = super::admission::peer_switch(&skip, &entry.agent);
+            let reading = super::admission::read_allowance(
+                &entry.agent,
+                Some(&entry.account),
+                accounts,
+                (probe.credits)(&entry.agent).as_ref(),
+                now,
+            );
+            if reading == Allowance::Left {
                 positive.insert(entry.agent.clone());
             }
-            let UsageAdmitsInputs {
-                free,
-                unreadable,
-                listed,
-            } = route(&entry.agent);
-            let admits =
-                rotation_generated::usage_admits(free, unreadable, listed, quota == Some(true));
-            if entry.enabled && !admits {
-                match quota {
-                    None => unknown += 1,
-                    Some(false) => exhausted += 1,
-                    Some(true) => (),
+            let allowance = if (probe.uncounted)(&entry.agent) {
+                Allowance::Uncounted
+            } else {
+                reading
+            };
+            let admitted = super::admission::admit(&entry.agent, switch, allowance);
+            let admits = admitted.is_ok();
+            if switch == Switch::On && !admits {
+                match reading {
+                    Allowance::Unreadable => unknown += 1,
+                    Allowance::Exhausted => exhausted += 1,
+                    Allowance::Left | Allowance::Uncounted => (),
                 }
+            }
+            let can_run = switch == Switch::On && admits && (probe.available)(entry);
+            if can_run && let Ok(token) = admitted {
+                admitted_map.insert(entry.agent.clone(), token);
             }
             rotation_generated::Candidate {
                 id: entry.agent.clone(),
-                enabled: entry.enabled,
-                available: rotation_generated::eligible(
-                    entry.enabled,
-                    admits,
-                    entry.enabled && admits && available(entry),
-                ),
+                enabled: switch == Switch::On,
+                available: can_run,
             }
         })
         .collect();
-    let note = free_blocked("opencode")
+    let note = (probe.free_blocked)("opencode")
         .map(|note| format!("; {note}"))
         .unwrap_or_default();
     let choice = super::rotation_generated::choose(&last, &candidates)
         .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown{note}"))?;
+    let admitted = admitted_map
+        .remove(&choice)
+        .ok_or("Selected agent has no admission token")?;
     let entry = entries
         .iter()
         .find(|entry| entry.agent == choice)
         .ok_or("Selected agent disappeared")?;
     tx.execute("INSERT INTO cursor (id, agent, account) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, account = excluded.account", params![entry.agent, entry.account])?;
     tx.commit()?;
-    Ok((entry.agent.clone(), positive.contains(&entry.agent)))
+    Ok((
+        entry.agent.clone(),
+        positive.contains(&entry.agent),
+        admitted,
+    ))
 }
 
 #[cfg(test)]

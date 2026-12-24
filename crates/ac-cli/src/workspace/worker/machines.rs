@@ -14,7 +14,7 @@ use std::{
 };
 
 mod activity;
-mod credit;
+pub(super) mod credit;
 mod facts;
 mod lane;
 mod login;
@@ -122,6 +122,11 @@ enum Profile {
     Unchosen,
 }
 
+pub(super) fn local_credits(root: &Path, agent: &str) -> Option<credit::Reading> {
+    let (local, _) = readings(root);
+    local?.agents.get(agent)?.credits.clone()
+}
+
 pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
@@ -167,7 +172,7 @@ fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::enabled_entry_names(entries, spec.name, account));
+            if rotation::names_account(entries, spec.name, account));
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
@@ -382,8 +387,7 @@ pub(crate) fn project(
                     // peer start, which checks the survey sent with its request. It
                     // stays in readiness instead of turning automatic pickup off.
                     let configured = local && read.is_some_and(|r| r.configured == Some(false));
-                    let enabled =
-                        rules::enabled_for_rotation(status.enabled && !configured, skipped);
+                    let enabled = status.enabled && !configured && !skipped;
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
                     // Only the local seat tick observes a start loop running now. A peer's
                     // timer is not observed here, so a peer stays unconfirmed however fresh

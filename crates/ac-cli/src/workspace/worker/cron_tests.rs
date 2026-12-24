@@ -114,11 +114,14 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
 
 #[test]
 fn a_turn_is_one_process_with_the_line_as_its_last_argument() {
+    use super::rotation_generated::{Allowance, Switch};
     let name = ac_agents::worker::TURNS[0].0;
-    let argv = argv(name, "LINE").unwrap();
+    let admitted = super::admission::admit(name, Switch::On, Allowance::Left).unwrap();
+    let argv = argv(&admitted, "LINE").unwrap();
     assert_eq!(argv.last().unwrap(), "LINE");
     assert_eq!(argv[0], name);
-    assert!(super::argv("unsupported", "LINE").is_none());
+    let unsupported = super::admission::admit("unsupported", Switch::On, Allowance::Left).unwrap();
+    assert!(super::argv(&unsupported, "LINE").is_none());
 }
 
 #[test]

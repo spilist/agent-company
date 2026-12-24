@@ -27,7 +27,7 @@ const reasons: Record<string, Verdict> = {
   'Quota exhausted': ['limit reached', 'The usage limit has been reached. Wait for the quota to reset.'],
   'Stale or clock mismatch': ['check is old', 'The check expired or the machine clocks disagree.'],
   'No reading': ['not checked', 'No current CLI check is available.'],
-  'Profile not allowed': ['not on the allowlist', "This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry."],
+  'Profile not allowed': ['not on the allowlist', "This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json."],
   'CLI not found by the service': ['not found by Overlord', 'Check the PATH of the Overlord service on that machine.'],
 };
 

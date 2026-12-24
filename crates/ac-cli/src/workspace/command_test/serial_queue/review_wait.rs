@@ -77,7 +77,7 @@ fn reviewed_off_lane(w: &mut Workspace) {
     let posts = fs::read(root.join("created")).unwrap();
     w.stop();
     fs::remove_file(root.join("arrival-fixture")).unwrap();
-    w.start();
+    arrival::start_with_pi(w);
     deliver(w, &repo, "blocked", "main", &["reject-arrival", "caller"]);
     deliver(w, &repo, "clash", "main^", &["clash"]);
     deliver(w, &repo, "clean", "main", &["clean"]);
@@ -108,6 +108,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     arrival::setup(&root, &repo);
+    let _ = arrival::overlord(&w);
     let git = |args: &[&str]| run(&repo, args);
     let mut reports = Vec::new();
     w.apply(
@@ -148,7 +149,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
         fs::create_dir(root.join("lanes")).unwrap();
     }
     w.stop();
-    w.start();
+    arrival::start_with_pi(&mut w);
     (w, reports)
 }
 
@@ -285,7 +286,7 @@ fn exercise(mode: &str) {
     let head = first["head"]["sha"].as_str().unwrap();
     w.stop();
     expose(&first, "first", false);
-    w.start();
+    arrival::start_with_pi(&mut w);
     wait(&root, "first CI", || helpers::pending(&root, head) > 0);
     let queued = if mode == "fresh" {
         String::new()
@@ -322,7 +323,7 @@ fn exercise(mode: &str) {
         foreign["number"] = json!(99);
         foreign["head"]["ref"] = json!("another");
         helpers::running(save, head, &foreign, "in_progress");
-        w.start();
+        arrival::start_with_pi(&mut w);
         let waiting = format!("waits for the Verify run of {head}");
         wait(&root, "another PR's run keeps the lane", || {
             fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
@@ -332,13 +333,13 @@ fn exercise(mode: &str) {
         assert!(!root.join("cancelled").exists());
         w.stop();
         verify(&first);
-        w.start();
+        arrival::start_with_pi(&mut w);
         let next = published(1, &moved, &queued, 8);
         assert!(!sent.exists() && !hold.exists());
         let other = next["head"]["sha"].as_str().unwrap();
         w.stop();
         expose(&next, "third", false);
-        w.start();
+        arrival::start_with_pi(&mut w);
         wait(&root, "independent CI on moved main", || {
             helpers::pending(&root, other) > 0
         });
@@ -384,7 +385,7 @@ fn exercise(mode: &str) {
         w.stop();
         expose(&first, "first", true);
         verify(&first);
-        w.start();
+        arrival::start_with_pi(&mut w);
         let fresh = updated(&root, &prior);
         helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
         wait(&root, "merge after the newer decision", || sent.exists());
@@ -399,7 +400,7 @@ fn exercise(mode: &str) {
     assert!(!sent.exists() && !hold.exists());
     w.stop();
     expose(&third, "third", false);
-    w.start();
+    arrival::start_with_pi(&mut w);
     let other = third["head"]["sha"].as_str().unwrap();
     wait(&root, "second CI after restart", || {
         helpers::pending(&root, other) > 0
@@ -419,7 +420,7 @@ fn exercise(mode: &str) {
     verify(&first);
     fs::remove_file(root.join(first["head"]["ref"].as_str().unwrap())).unwrap();
     fs::write(root.join("missing-pr"), "").unwrap();
-    w.start();
+    arrival::start_with_pi(&mut w);
     helpers::judge(&w, "ws-first-task", "ws-first-report", "old", &prior);
     fs::write(root.join("fail-read"), "pulls?").unwrap();
     wait(&root, "fresh lookup", || root.join("read-failed").exists());
@@ -437,7 +438,7 @@ fn exercise(mode: &str) {
     wait(&root, "parked after the old pass", parked);
     w.stop();
     fs::write(root.join("count-polls"), "").unwrap();
-    w.start();
+    arrival::start_with_pi(&mut w);
     scans(&root, &db);
     assert!(!root.join("polls").exists());
     assert!(!sent.exists() && !hold.exists());
