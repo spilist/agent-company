@@ -352,7 +352,7 @@ fn a_row_is_read_only_by_the_adapter_that_owns_it_and_that_its_snapshot_records(
     assert!(cited(&store, SESSION, "owned", &snapshot));
     assert!(!cited(&store, SESSION, "unowned", &snapshot));
 
-    let before = "ALTER TABLE snapshots DROP COLUMN agent";
+    let before = "UPDATE snapshots SET agent = NULL";
     archive.execute(before, []).unwrap();
     assert_eq!(person(), ["owned"]);
     assert_eq!(import_rows(&store, &log, &rows).stored, "known");

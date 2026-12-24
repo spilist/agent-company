@@ -405,3 +405,74 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
     let error = write(&rows).unwrap_err().to_string();
     assert!(error.contains("only one session identity"), "{error}");
 }
+
+#[test]
+fn an_earlier_store_is_shrunk_with_the_same_answers_or_refused_unchanged() {
+    let archive = Archive::new();
+    let records = [1, 2, 3].map(|id| message(id, "user", "text"));
+    let first = archive.write(&records[..2]).1.snapshot;
+    let last = archive.write(&records).1.snapshot;
+    let db = Connection::open(archive.store.join("conversations.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE kept AS SELECT * FROM occurrences;
+         DROP VIEW occurrences;
+         DROP TABLE event_lines;
+         CREATE TABLE occurrences (
+             snapshot TEXT NOT NULL REFERENCES snapshots(digest),
+             line INTEGER NOT NULL CHECK (line > 0),
+             event_sequence INTEGER NOT NULL REFERENCES events(sequence),
+             PRIMARY KEY (snapshot, line)
+         ) STRICT;
+         CREATE INDEX event_sources ON occurrences (event_sequence);
+         CREATE INDEX occurrence_exact_source ON occurrences(event_sequence, snapshot);
+         INSERT INTO occurrences SELECT * FROM kept;
+         DROP TABLE kept;
+         PRAGMA user_version = 2;",
+    )
+    .unwrap();
+    let remove = "DELETE FROM occurrences WHERE snapshot = ?1 AND line = 3";
+    let view = || json!(read(&archive.store, SESSION, None).unwrap());
+    assert_eq!(db.execute(remove, [&last]).unwrap(), 1);
+    let underivable = view();
+    let error = archive.try_import("codex").unwrap_err().to_string();
+    assert!(error.contains("store is unchanged"), "{error}");
+    assert_eq!(view(), underivable);
+    db.execute(
+        "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
+         VALUES ('unstored', 'unstored.jsonl', ?1, 1, 1, 1, 1, 'codex')",
+        [SESSION],
+    )
+    .unwrap();
+    db.execute("INSERT INTO occurrences VALUES ('unstored', 1, 1)", [])
+        .unwrap();
+    let with_unstored = view();
+    let error = archive.try_import("codex").unwrap_err().to_string();
+    assert!(error.contains("store is unchanged"), "{error}");
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(view(), with_unstored);
+    db.execute("DELETE FROM occurrences WHERE snapshot = 'unstored'", [])
+        .unwrap();
+    db.execute("DELETE FROM snapshots WHERE digest = 'unstored'", [])
+        .unwrap();
+    db.execute("INSERT INTO occurrences VALUES (?1, 3, 2)", [&last])
+        .unwrap();
+    assert_eq!(db.execute(remove, [&first]).unwrap(), 1);
+    let earlier = view();
+    assert_eq!(archive.import().stored, "known");
+    assert_eq!(view(), earlier);
+    assert_eq!(counts(&archive.store), (3, 2, 4));
+    let stored_lines: i64 = db
+        .query_row("SELECT count(*) FROM event_lines", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored_lines, 3);
+    for version in [1, 9] {
+        db.execute_batch(&format!("PRAGMA user_version = {version}"))
+            .unwrap();
+        assert!(archive.try_import("codex").is_err());
+        assert!(read(&archive.store, SESSION, None).is_err());
+    }
+}

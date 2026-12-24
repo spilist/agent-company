@@ -119,11 +119,11 @@ apart_from, or its file holds other bytes past what this database recorded, so t
 whole in a new one and nothing was mixed). An import hashes the
 source once and does not read the container; migrate-sources --check reads everything back.
 
-migrate-sources without an option, or with --check, writes nothing: it reads every snapshot and
-every source digest that STORE/journal.sqlite3 cites through the archive's reader and reports the
-original DIGEST.jsonl files from before containers, the containers and files no snapshot names. It
-exits with status 1 when anything failed to verify; restore a damaged container from a copy of
-sources. An older database
+migrate-sources without an option, or with --check, writes nothing: it reads every snapshot,
+every container row and every source digest that STORE/journal.sqlite3 cites through the archive's
+reader and reports the containers and files it does not know. It exits with status 1 when anything
+failed to verify; restore a damaged container from a copy of sources. Stores from before containers
+are not read. An older database
 put back beside newer containers is safe to import into: no container file is replaced or
 overwritten with different bytes.
 

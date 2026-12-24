@@ -6,7 +6,8 @@ CREATE TABLE snapshots (
     consumed_bytes INTEGER NOT NULL CHECK (consumed_bytes BETWEEN 0 AND source_bytes),
     records INTEGER NOT NULL CHECK (records >= 0),
     selected_events INTEGER NOT NULL CHECK (selected_events >= 0),
-    received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    agent TEXT
 ) STRICT;
 
 CREATE TABLE events (
@@ -20,18 +21,7 @@ CREATE TABLE events (
 
 CREATE INDEX conversation_order ON events (session_id, timestamp, sequence);
 
-CREATE TABLE occurrences (
-    snapshot TEXT NOT NULL REFERENCES snapshots(digest),
-    line INTEGER NOT NULL CHECK (line > 0),
-    event_sequence INTEGER NOT NULL REFERENCES events(sequence),
-    PRIMARY KEY (snapshot, line)
-) STRICT;
-
-CREATE INDEX event_sources ON occurrences (event_sequence);
-
 CREATE TABLE source_heads (
     path TEXT PRIMARY KEY,
     snapshot TEXT NOT NULL REFERENCES snapshots(digest)
 ) STRICT;
-
-PRAGMA user_version = 1;
