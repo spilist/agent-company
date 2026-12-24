@@ -1,5 +1,5 @@
 use super::{Actor, App, BTreeSet, state};
-use crate::{storage, workspace::store};
+use crate::storage;
 use serde_json::Value;
 
 pub(super) fn differ(whole: &Value, narrow: &Value, at: &str, found: &mut Vec<String>) {
@@ -104,12 +104,9 @@ pub(super) fn same(app: &App, step: &str, viewer: &str, thread: Option<&str>) {
             linked.insert(task["id"].as_str().unwrap().to_owned());
         }
     }
-    let by_report = |rows: &mut Vec<Value>| rows.sort_by_key(|row| row["report"].to_string());
     let mut cards = rows(&full["wiki"]["report_reviews"]);
     cards.retain(|card| linked.contains(card["task"].as_str().unwrap()));
-    let mut drawn = rows(&screen["wiki"]["report_reviews"]);
-    by_report(&mut cards);
-    by_report(&mut drawn);
+    let drawn = rows(&screen["wiki"]["report_reviews"]);
     differ(&cards.into(), &drawn.into(), "/cards", &mut found);
     assert!(
         found.is_empty(),
@@ -118,33 +115,30 @@ pub(super) fn same(app: &App, step: &str, viewer: &str, thread: Option<&str>) {
 }
 
 #[test]
-fn both_connections_of_a_pair_read_the_same_change() {
+fn a_pair_reads_one_change_and_a_store_that_never_rests_is_read_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("journal.sqlite3");
-    store::initialize(dir.path()).unwrap();
     let writer = storage::database(&path).unwrap();
-    writer
-        .execute_batch(
-            "PRAGMA journal_mode=WAL; CREATE TABLE count(n); INSERT INTO count VALUES(0)",
-        )
-        .unwrap();
-    let (stop, stopped) = std::sync::mpsc::channel::<()>();
-    let writing = std::thread::spawn(move || {
-        while stopped.try_recv() != Err(std::sync::mpsc::TryRecvError::Disconnected) {
-            writer.execute("UPDATE count SET n=n+1", []).unwrap();
-            std::thread::sleep(std::time::Duration::from_micros(500));
-        }
-    });
+    let start = "PRAGMA journal_mode=WAL; CREATE TABLE count(n); INSERT INTO count VALUES(0)";
+    writer.execute_batch(start).unwrap();
+    let write = || writer.execute("UPDATE count SET n=n+1", []).unwrap();
     let read = |db: &rusqlite::Connection| -> i64 {
         db.query_row("SELECT n FROM count", [], |row| row.get(0))
             .unwrap()
     };
-    let mut seen = BTreeSet::new();
-    while seen.len() < 200 {
-        let (first, second) = storage::read_pair(&path).unwrap();
-        assert_eq!(read(&first), read(&second));
-        seen.insert(read(&first));
+    for (writes, tries, paired) in [(0, 1, true), (1, 2, true), (2, 3, true), (9, 3, false)] {
+        let (mut tried, start) = (0, read(&writer));
+        let between = || {
+            tried += 1;
+            if tried <= writes {
+                write();
+            }
+        };
+        let (first, second) = storage::pair_around(&path, between).unwrap();
+        write();
+        let seen = start + writes.min(tries);
+        assert_eq!((tried, read(&first)), (tries, seen), "{writes} writes");
+        assert_eq!(second.is_some(), paired, "{writes} writes");
+        assert!(second.is_none_or(|second| read(&second) == seen));
     }
-    drop(stop);
-    writing.join().unwrap();
 }

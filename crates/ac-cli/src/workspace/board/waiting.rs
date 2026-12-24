@@ -359,6 +359,7 @@ pub fn pulse<C>(
             }
             let turn = generated::pulse_turn(goal.closed, work.undecided, work.phase);
             let dated_by = generated::turn_since(turn, work.phase);
+            work.dated_by = Some(dated_by);
             work.since = record.and_then(|task| match dated_by {
                 Since::Report => task.reports.last().map(|r| r.recorded_at.clone()),
                 Since::Sortie => task

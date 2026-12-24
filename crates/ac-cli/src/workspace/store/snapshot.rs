@@ -72,8 +72,7 @@ fn project(
     )?;
     let reach = narrow::reach(kind, screen.as_ref()).filter(|_| task.is_none());
     let first = kind == SnapshotKind::First;
-    let paged = session.is_none() && (first || screen.is_some());
-    let (common, beside) = reads.split(paged);
+    let (common, beside) = reads.split();
     let outline = match common {
         Some(common) => common.every.clone(),
         None => threads::outline(tx)?,
@@ -416,7 +415,7 @@ fn project(
     );
     home.stalled.main_receiver = board::stuck(&main_brief);
     if session.is_none() {
-        home.goals = plan.goals;
+        home.checks(plan.goals);
     }
     if session.is_none() && task.is_none() {
         home.company(&goals, &seat.machines, plan.requests);

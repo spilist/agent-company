@@ -108,8 +108,8 @@ For reporters' comments, no subject key lets a newer unread message supersede an
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
 Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting.
 An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
-At delivery selection, reconstruct the request from each subsequent main review on that task and report and the review sequence preceding the request.
-Only an unedited pass or blocker matching the exact request retires it from pending and typed delivery.
+Each new pull request comment makes the controller write another request, so only the newest one for the same report and review reference is typed. The reference is the pull request.
+Only an unedited pass or blocker by main on that report, with the exact evidence the request names, retires the newest one.
 A later verdict never revives an answered notification. A changed or restored discussion after an intervening decision gets a distinct request.
 An amended or unknown verdict cannot retire a request. This changes neither acknowledgements nor the latest decision used for merge.
 

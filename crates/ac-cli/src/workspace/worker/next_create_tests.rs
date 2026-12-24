@@ -106,6 +106,8 @@ fn finished_goal() -> Goal {
             }],
             accepted: None,
             since: None,
+            dated_by: None,
+            stopped: None,
             why: None,
             start: None,
             resumes_by: None,

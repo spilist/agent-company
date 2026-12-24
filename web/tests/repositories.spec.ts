@@ -576,6 +576,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await list(ac);
       await visit('terminal-kit');
       await expect(kit.locator('[data-accepted] li')).toHaveCount(2);
+      await expect(page.getByText('No decision is waiting for you here.')).toBeVisible();
       await list(kit);
       // Every accepted task is listed once across the products.
       expect(listed.toSorted()).toEqual(view.goals.flatMap(g => g.work).filter(w => w.phase === 'accepted').map(w => w.task).toSorted());

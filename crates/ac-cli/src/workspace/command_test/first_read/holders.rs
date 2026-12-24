@@ -72,5 +72,6 @@ fn work_beyond_the_shown_turns_names_who_must_answer_and_who_holds_it() {
             "{row}"
         );
         assert_eq!(of(&kept, task)["held"], true);
+        assert!(row["stopped"].as_str() > row["since"].as_str(), "{row}");
     }
 }

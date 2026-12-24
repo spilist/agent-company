@@ -96,6 +96,10 @@ pub struct GoalWork {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub dated_by: Option<generated::Since>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,6 +121,8 @@ pub struct StartHold {
     pub by: String,
     #[serde(skip)]
     pub who: String,
+    #[serde(skip)]
+    pub since: Option<String>,
     pub grounds: String,
     pub next: String,
 }
@@ -127,6 +133,7 @@ impl StartHold {
             kind: "unread",
             by: "기록 없음".to_owned(),
             who: String::new(),
+            since: None,
             grounds: format!("start holdings unread: {error}"),
             next: "the next read retries; if it persists, main checks ac slot list and the peer ledger"
                 .to_owned(),
