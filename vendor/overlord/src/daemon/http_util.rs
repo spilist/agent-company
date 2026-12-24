@@ -136,13 +136,17 @@ pub(super) fn with_headers<R: Read>(mut resp: Response<R>, headers: &[(&str, &st
     resp
 }
 
-pub(super) fn gzip_text(resp: Resp, req: &Request) -> Resp {
+pub(super) fn gzip_text(mut resp: Resp, req: &Request) -> Resp {
     let value = |name: &'static str| resp.headers().iter().find(|h| h.field.equiv(name));
     let text = value("Content-Type").is_some_and(|h| {
         let mime = h.value.as_str();
         mime.starts_with("text/") || mime.starts_with("application/json")
     });
-    if !crate::gzip::accepted(req) || !text || value("Content-Encoding").is_some() {
+    if !text || value("Content-Encoding").is_some() {
+        return resp;
+    }
+    add_header(&mut resp, "Vary", "Accept-Encoding");
+    if !crate::gzip::accepted(req) {
         return resp;
     }
     let status = resp.status_code();
@@ -157,7 +161,6 @@ pub(super) fn gzip_text(resp: Resp, req: &Request) -> Resp {
     if gzipped {
         add_header(&mut out, "Content-Encoding", "gzip");
     }
-    add_header(&mut out, "Vary", "Accept-Encoding");
     out
 }
 

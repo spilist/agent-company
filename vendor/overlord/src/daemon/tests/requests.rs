@@ -78,6 +78,8 @@ fn only_text_for_a_reader_of_gzip_is_compressed() {
     };
     assert_eq!(packed("/ext/theme.css", "gzip, br").as_deref(), Some("gzip"));
     assert_eq!(packed("/ext/theme.css", "gzip;q=0, br"), None);
+    let varies = |h: &Header| h.field.equiv("Vary") && h.value == "Accept-Encoding";
+    assert!(served("/ext/theme.css", "br").headers().iter().any(varies));
     assert_eq!(packed("/icon-512.png", "gzip"), None);
     assert_eq!(packed("/api/nothing", "gzip"), None);
     let mut body = String::new();

@@ -16,7 +16,7 @@ fn service_path(root: &Path, os: &str) -> String {
         .env_clear()
         .env("HOME", root)
         .env("PATH", format!("{path}::relative"))
-        .env("OVERLORD_HOSTS", "test")
+        .env("OVERLORD_HOSTS", "build test")
         .env("OVERLORD_ALLOWED_LOGINS", "demo")
         .env("FIXTURE_OS", os)
         .output()
@@ -92,7 +92,12 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         root.join("package/scripts/install.sh"),
     )
     .unwrap();
-    for program in ["bin/uname", "bin/tailscale", "cli & tools%v/codex"] {
+    for program in [
+        "bin/uname",
+        "bin/hostname",
+        "bin/tailscale",
+        "cli & tools%v/codex",
+    ] {
         fixture_link(&root.join(program));
     }
     symlink("/usr/bin/true", root.join("package/overlord")).unwrap();

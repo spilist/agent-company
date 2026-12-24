@@ -75,7 +75,7 @@ install_systemd_unit() {
 Description=Overlord dashboard daemon
 
 [Service]
-ExecStart="$BIN" daemon --name $NAME --listen 127.0.0.1:$LOCAL_PORT$1
+ExecStart="$BIN" daemon --name $SELF --listen 127.0.0.1:$LOCAL_PORT$1
 Environment="PATH=$(printf %s "$SERVICE_PATH" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g')"$UNIT_ENV
 Restart=always
 RestartSec=1
@@ -146,14 +146,9 @@ STATUS=$(tailscale status --json --peers=false 2>/dev/null || true)
 SUFFIX=$(printf '%s\n' "$STATUS" | sed -n 's/.*"MagicDNSSuffix": *"\([^"]*\)".*/\1/p' | head -1)
 [ -n "$SUFFIX" ] || { echo "cannot determine tailnet MagicDNS suffix" >&2; exit 1; }
 
-COMPUTER=$(hostname -s)
 SELF=$(printf '%s\n' "$STATUS" | sed -n 's/.*"DNSName": *"\([^".]*\)\..*/\1/p' | head -1)
-SELF=${SELF:-$COMPUTER}
+SELF=${SELF:-$(hostname -s)}
 HOSTS=${OVERLORD_HOSTS:-$SELF}
-case " $HOSTS " in
-  *" $COMPUTER "*) NAME=$COMPUTER ;;
-  *) NAME=$SELF ;;
-esac
 
 # Access limits reach the daemon through its environment.
 UNIT_ENV=""
@@ -187,7 +182,7 @@ else
   <key>ProgramArguments</key>
   <array>
     <string>$BIN</string><string>daemon</string>
-    <string>--name</string><string>$NAME</string>
+    <string>--name</string><string>$SELF</string>
     <string>--listen</string><string>127.0.0.1:$LOCAL_PORT</string>$PEER_ARGS
   </array>
   <key>RunAtLoad</key><true/>

@@ -318,6 +318,7 @@ fn main() {
             )
         }
         "uname" => println!("{}", env::var("FIXTURE_OS").unwrap()),
+        "hostname" => println!("build"),
         "tailscale" => println!(
             r#"{{"Self":{{"DNSName":"test.test.invalid."}},"MagicDNSSuffix":"test.invalid"}}"#
         ),
