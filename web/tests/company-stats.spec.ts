@@ -150,6 +150,36 @@ test('Links says when its statistics could not be read again, until a read succe
 	} finally { await f.close(); }
 });
 
+test('Links keeps its headings and says that the first statistics are loading or could not be read', async ({ page }) => {
+	const { f } = await buildFixture(page);
+	let release = () => {};
+	try {
+		let answer = 'hold';
+		const held = new Promise<void>(done => { release = done; });
+		await page.clock.install();
+		await page.route('**/api/state', async route => {
+			if (route.request().headers()['ac-view'] !== 'stats') return route.continue();
+			if (answer === 'hold') { await held; return route.abort(); }
+			return answer === 'fail' ? route.abort() : route.continue();
+		});
+		await page.goto(f.origin + '/agent-company/');
+		const index = await openIndex(page), wait = index.locator('[data-stats-wait]'), failed = page.locator('[data-notice="links-stats-stale"]');
+		const headings = async () => { for (const name of ['Workers per task', 'Waits, last 7 days', 'Tokens']) await expect(index.getByRole('heading', { name, exact: true })).toBeVisible(); };
+		await expect(wait).toHaveText('Loading worker and wait statistics…');
+		await headings();
+		await expect(index).toContainText('The journal has no token record per worker session.');
+		answer = 'fail'; release();
+		await expect(failed).toHaveText('Worker and wait statistics could not be read. Trying again.');
+		await expect(wait).toHaveCount(0);
+		await headings();
+		answer = 'pass';
+		await page.clock.runFor(3000);
+		await expect(index).toContainText('still open');
+		await expect(failed).toHaveCount(0);
+		await headings();
+	} finally { release(); await f.close(); }
+});
+
 test.use({ locale: 'ko-KR' });
 
 test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page, browser }) => {

@@ -494,7 +494,7 @@
   "links-stats-stale": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Links.svelte: two statistics reads in a row failed, so older statistics stay drawn",
+    "where": "Links.svelte: the first statistics read failed, or two in a row failed and older statistics stay drawn",
     "disappears": "Cause: a later statistics read succeeds"
   },
   "publication-date-unavailable": {
