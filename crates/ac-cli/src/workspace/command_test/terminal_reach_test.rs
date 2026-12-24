@@ -317,16 +317,16 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
 
     let mut rows: Vec<_> = (0..4000)
         .map(|n| {
-            typed(
-                "fixture-worker-a",
-                &format!("many-{n}"),
-                40,
-                &"Many words. ".repeat(50),
-            )
+            let id = format!("many-{n}");
+            let mut row = typed("fixture-worker-a", &id, 59, "A task ended.");
+            row["origin"] = json!({"kind":"task-notification","producer":"session-task"});
+            row["turnOrigin"] = json!("task-notification");
+            row
         })
         .collect();
     log(&a, &rows);
     import(&w, &a);
+    assert_eq!(recent(&w)["words"][0]["id"], "worker-a:a-55");
     let home = w.directory.path().join("state");
     std::fs::write(
         w.directory.path().join("state-home"),

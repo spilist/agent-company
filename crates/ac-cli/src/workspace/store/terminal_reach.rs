@@ -1,5 +1,5 @@
 use crate::{
-    conversations::{Found, input_db_path, newest},
+    conversations::{Found, input_db_path, statements},
     workspace::{
         attribute_all, delivery_mentions,
         origin::{self, Sender},
@@ -44,7 +44,7 @@ fn load_from(
 ) -> (Option<Found>, Reach) {
     let hook = hook.to_owned();
     let read = || {
-        newest(root, root, provider_session, Sender::Person, 400)
+        statements(root, root, provider_session, Sender::Person)
             .ok()
             .filter(|f| f.deliveries_read)
     };

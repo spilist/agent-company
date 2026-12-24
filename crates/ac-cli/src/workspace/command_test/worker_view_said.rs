@@ -216,6 +216,15 @@ fn each_of_my_messages_keeps_the_answer_to_it_as_it_reads_now() {
     amend(&w, "c-now", "commander", "c");
     say(&w, "to-edit", "worker-a", json!({}));
     assert_eq!((answer("c"), answer("d")), (json!("to-edit"), Value::Null));
+    say(&w, "e", "commander", json!({}));
+    let digest = w.show()["owed_replies"][0]["digest"].clone();
+    w.apply("close", "worker-a", json!({"operation":"resolve_reply","thread":TASK,"source":"e","digest":digest,"reason":"Done in person."}));
+    say(&w, "unrelated-2", "worker-a", json!({}));
+    let closed = &said(&w, "e")["answer"];
+    assert_eq!(
+        (&closed["id"], &closed["text"]),
+        (&json!("e"), &json!("Closed: Done in person."))
+    );
 }
 
 #[test]
