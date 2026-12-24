@@ -237,11 +237,13 @@ partial def tr (e : Expr) : M String := do
     withLocalDeclD `candidate type fun candidate => do
       let name ← bind candidate .ref
       return s!"{← place items}.iter().any(|{name}| *{name} == *{← place item})"
+  | ``List.nil, _ => return "vec![]"
   | ``List.isEmpty, #[_, items] => return s!"{← place items}.is_empty()"
   | ``List.length, #[_, items] => return s!"({← tr items}.len() as u64)"
   | ``Option.toList, #[_, option] => return s!"{← tr option}.into_iter().collect::<Vec<_>>()"
   | ``Option.any, #[_, f, option] => optional option f .value "is_some_and"
   | ``Option.filter, #[_, f, option] => optional option f .ref "filter"
+  | ``Prod.mk, #[_, _, first, second] => return s!"(({← tr first}, {← tr second}))"
   | _, _ =>
     if let some rust ← emitted fn then
       return s!"{rust}({", ".intercalate ((← args.toList.mapM place).map bare)})"

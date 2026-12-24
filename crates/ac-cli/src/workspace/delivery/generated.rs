@@ -734,6 +734,129 @@ pub fn delivered(s: Standing) -> bool {
     s == Standing::Valid
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub channel: String,
+    pub kind: String,
+    pub seen: u64,
+    pub succeeded: bool,
+    pub pending: Option<u64>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Due {
+    pub detail: String,
+    pub since: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reminder {
+    pub identity: String,
+    pub since: Option<u64>,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fault_line_seen(was: u64, now: u64) -> u64 {
+    if was < now {
+        was
+    } else {
+        now
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fault_lines_after(known: &[Line], kind: &str, current: &[String], absent_succeeded: bool, now: u64) -> Vec<Line> {
+    known.iter().flat_map(|line| (if !(*(&line.kind) == *kind) {
+        vec![line.to_owned()]
+    } else if fault_forgotten(line.succeeded || (!current.iter().any(|candidate_2| *candidate_2 == *(&line.detail)) && (absent_succeeded || current.is_empty())), now.saturating_sub(fault_line_seen(line.seen, now))) {
+        vec![]
+    } else if current.iter().any(|candidate_1| *candidate_1 == *(&line.detail)) {
+        vec![Line { channel: line.channel.to_owned(), kind: line.kind.to_owned(), seen: now, succeeded: false, pending: line.pending, detail: line.detail.to_owned() }]
+    } else {
+        vec![Line { channel: line.channel.to_owned(), kind: line.kind.to_owned(), seen: fault_line_seen(line.seen, now), succeeded: line.succeeded || (!current.iter().any(|candidate| *candidate == *(&line.detail)) && (absent_succeeded || current.is_empty())), pending: line.pending, detail: line.detail.to_owned() }]
+    })).collect::<Vec<_>>()
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fault_observed(known: &[Line], channel: &str, kind: &str, details: &[String], tell: bool, now: u64) -> (Vec<Line>, Vec<Due>) {
+    match &details[..] {
+        [] => (known.to_owned(), vec![]),
+        [detail, rest @ ..] => {
+            if !tell {
+                (known.to_owned(), vec![])
+            } else {
+                match (&known.iter().find(|&line| (((*(&line.channel) == *channel) && (*(&line.kind) == *kind)) && (*(&line.detail) == *detail))).cloned()) {
+                    Some(line_1) => {
+                        match line_1.pending {
+                            Some(since) => {
+                                match (&fault_observed(known, channel, kind, rest, tell, now)) {
+                                    (lines, dues) => (lines.to_owned(), [vec![Due { detail: detail.to_owned(), since }], dues.to_owned()].concat()),
+                                }
+                            }
+                            None => fault_observed(known, channel, kind, rest, tell, now),
+                        }
+                    }
+                    None => {
+                        match (&fault_observed(&[known.to_owned(), vec![Line { channel: channel.to_owned(), kind: kind.to_owned(), seen: now, succeeded: false, pending: Some(now), detail: detail.to_owned() }]].concat(), channel, kind, rest, tell, now)) {
+                            (lines_1, dues_1) => (lines_1.to_owned(), [vec![Due { detail: detail.to_owned(), since: now }], dues_1.to_owned()].concat()),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fault_acknowledged(known: &[Line], channel: &str, kind: &str, detail: &str, since: u64) -> Vec<Line> {
+    known.iter().map(|line| (if ((*(&line.channel) == *channel) && (*(&line.kind) == *kind)) && (*(&line.detail) == *detail) {
+        match line.pending {
+            Some(since_1) => {
+                if since_1 == since {
+                    Line { channel: line.channel.to_owned(), kind: line.kind.to_owned(), seen: line.seen, succeeded: line.succeeded, pending: None, detail: line.detail.to_owned() }
+                } else {
+                    line.to_owned()
+                }
+            }
+            None => line.to_owned(),
+        }
+    } else {
+        line.to_owned()
+    })).collect::<Vec<_>>()
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn reminder_observed(held: &Reminder, identity: &str, owed: bool, fresh: u64) -> Reminder {
+    if !owed {
+        Reminder { identity: identity.to_owned(), since: None }
+    } else if *(&held.identity) == *identity {
+        held.to_owned()
+    } else {
+        Reminder { identity: identity.to_owned(), since: Some(fresh) }
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn reminder_acknowledged(held: &Reminder, identity: &str, since: u64) -> Reminder {
+    match held.since {
+        Some(since_1) => {
+            if (*(&held.identity) == *identity) && (since_1 == since) {
+                Reminder { identity: held.identity.to_owned(), since: None }
+            } else {
+                held.to_owned()
+            }
+        }
+        None => held.to_owned(),
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for PushOutcome {
@@ -843,6 +966,39 @@ impl crate::test_lean::Case for Standing {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Line {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { channel: crate::test_lean::Case::read(&value[0]), kind: crate::test_lean::Case::read(&value[1]), seen: crate::test_lean::Case::read(&value[2]), succeeded: crate::test_lean::Case::read(&value[3]), pending: crate::test_lean::Case::read(&value[4]), detail: crate::test_lean::Case::read(&value[5]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.channel), crate::test_lean::Case::show(&self.kind), crate::test_lean::Case::show(&self.seen), crate::test_lean::Case::show(&self.succeeded), crate::test_lean::Case::show(&self.pending), crate::test_lean::Case::show(&self.detail)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Due {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { detail: crate::test_lean::Case::read(&value[0]), since: crate::test_lean::Case::read(&value[1]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.detail), crate::test_lean::Case::show(&self.since)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Reminder {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { identity: crate::test_lean::Case::read(&value[0]), since: crate::test_lean::Case::read(&value[1]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.identity), crate::test_lean::Case::show(&self.since)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -909,6 +1065,12 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "invalidates" => invalidates(&<String>::read(&args[0]), Case::read(&args[1])).show(),
         "standing" => standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "delivered" => delivered(Case::read(&args[0])).show(),
+        "fault_line_seen" => fault_line_seen(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "fault_lines_after" => fault_lines_after(&<Vec<Line>>::read(&args[0]), &<String>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "fault_observed" => fault_observed(&<Vec<Line>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), &<Vec<String>>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "fault_acknowledged" => fault_acknowledged(&<Vec<Line>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4])).show(),
+        "reminder_observed" => reminder_observed(&<Reminder>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "reminder_acknowledged" => reminder_acknowledged(&<Reminder>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),
         _ => return None,
     })
 }

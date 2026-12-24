@@ -3,6 +3,7 @@ import Translate
 import Delivery.Recipient
 import Delivery.Hold
 import Delivery.Recovery
+import Delivery.Fault
 
 namespace AcDelivery
 
@@ -458,6 +459,15 @@ rust_module rules where
   emit_fn invalidates
   emit_fn standing
   emit_fn delivered
+  emit_type Line
+  emit_type Due
+  emit_type Reminder
+  emit_fn faultLineSeen
+  emit_fn faultLinesAfter
+  emit_fn faultObserved
+  emit_fn faultAcknowledged
+  emit_fn reminderObserved
+  emit_fn reminderAcknowledged
 
 def rustSource : String :=
   "// Generated from journal/spec/Delivery.lean.\n" ++

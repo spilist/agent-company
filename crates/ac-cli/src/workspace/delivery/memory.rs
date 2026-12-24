@@ -1,19 +1,10 @@
-use super::generated;
+use super::generated::{self, Due, Line, Reminder};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |now| now.as_secs())
-}
-
-struct Line {
-    channel: String,
-    kind: String,
-    seen: u64,
-    succeeded: bool,
-    pending: Option<u64>,
-    detail: String,
 }
 
 fn lines(text: &str) -> Vec<Line> {
@@ -57,9 +48,24 @@ fn one_line(detail: &str) -> String {
     detail.replace('\n', " ")
 }
 
-pub(crate) struct Due {
-    pub(crate) detail: String,
-    pub(crate) since: u64,
+fn reminder_text(state: &Reminder) -> String {
+    match state.since {
+        Some(since) => format!("{}?{since}", state.identity),
+        None => state.identity.clone(),
+    }
+}
+
+fn reminder_state(old: &str) -> Reminder {
+    match old.split_once('?') {
+        Some((identity, since)) => Reminder {
+            identity: identity.to_owned(),
+            since: since.parse().ok(),
+        },
+        None => Reminder {
+            identity: old.to_owned(),
+            since: None,
+        },
+    }
 }
 
 pub(crate) fn observed(
@@ -72,53 +78,8 @@ pub(crate) fn observed(
     now: u64,
 ) -> (String, Vec<Due>) {
     let current: Vec<String> = details.iter().map(|detail| one_line(detail)).collect();
-    let succeeded = absent_succeeded || details.is_empty();
-    let mut known = lines(old);
-    known.retain_mut(|line| {
-        if line.kind != kind {
-            return true;
-        }
-        line.seen = line.seen.min(now);
-        let observed = current.contains(&line.detail);
-        line.succeeded |= !observed && succeeded;
-        if generated::fault_forgotten(line.succeeded, now.saturating_sub(line.seen)) {
-            return false;
-        }
-        if observed {
-            line.seen = now;
-            line.succeeded = false;
-        }
-        true
-    });
-    let mut due = Vec::new();
-    for (detail, current) in details.iter().zip(current) {
-        if !tell {
-            break;
-        }
-        let same = known
-            .iter()
-            .find(|line| line.channel == channel && line.kind == kind && line.detail == current);
-        let since = match same {
-            Some(line) => line.pending,
-            None => {
-                known.push(Line {
-                    channel: channel.to_owned(),
-                    kind: kind.to_owned(),
-                    seen: now,
-                    succeeded: false,
-                    pending: Some(now),
-                    detail: current,
-                });
-                Some(now)
-            }
-        };
-        if let Some(since) = since {
-            due.push(Due {
-                detail: detail.clone(),
-                since,
-            });
-        }
-    }
+    let known = generated::fault_lines_after(&lines(old), kind, &current, absent_succeeded, now);
+    let (known, due) = generated::fault_observed(&known, channel, kind, &current, tell, now);
     (text(&known), due)
 }
 
@@ -130,17 +91,13 @@ pub(crate) fn acknowledged(
     since: u64,
 ) -> String {
     let detail = one_line(detail);
-    let mut known = lines(old);
-    for line in &mut known {
-        if line.channel == channel
-            && line.kind == kind
-            && line.detail == detail
-            && line.pending == Some(since)
-        {
-            line.pending = None;
-        }
-    }
-    text(&known)
+    text(&generated::fault_acknowledged(
+        &lines(old),
+        channel,
+        kind,
+        &detail,
+        since,
+    ))
 }
 
 pub(crate) fn reminder_observed(
@@ -149,26 +106,22 @@ pub(crate) fn reminder_observed(
     owed: bool,
     new: u64,
 ) -> (String, Option<u64>) {
-    let (held, pending) = match old.split_once('?') {
-        Some((held, since)) => (held, since.parse().ok()),
-        None => (old, None),
-    };
-    if !owed {
-        (identity.to_owned(), None)
-    } else if held == identity {
-        (old.to_owned(), pending)
+    let state = reminder_state(old);
+    let next = generated::reminder_observed(&state, identity, owed, new);
+    let text = if owed && state.identity == identity {
+        old.to_owned()
     } else {
-        (format!("{identity}?{new}"), Some(new))
-    }
+        reminder_text(&next)
+    };
+    (text, next.since)
 }
 
 pub(crate) fn reminder_acknowledged(old: &str, identity: &str, since: u64) -> String {
-    if old == format!("{identity}?{since}") {
-        identity.to_owned()
+    let state = reminder_state(old);
+    let next = generated::reminder_acknowledged(&state, identity, since);
+    if state.since == Some(since) && state.identity == identity {
+        reminder_text(&next)
     } else {
         old.to_owned()
     }
 }
-
-#[cfg(test)]
-mod tests;
