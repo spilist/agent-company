@@ -388,3 +388,35 @@ fn source_check_refuses_new_paths_growth_and_reintroduction() {
     write("old.rs", call);
     assert_eq!(check("push").status.code(), Some(1));
 }
+
+#[test]
+fn company_describe_reads_the_named_file_and_refuses_an_unknown_member() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = fs::read_to_string(root.join("docs/Company Vocabulary.yaml")).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("Company.yaml");
+    let describe = |text: &str| {
+        fs::write(&file, text).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["company", "describe", "--json"])
+            .arg(&file)
+            .output()
+            .unwrap()
+    };
+    let shown = |text: &str| -> Value {
+        let output = describe(text);
+        assert!(output.status.success());
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let label = "<img src=x> & \"changed\"";
+    let changed = source
+        .replacen("label: Operations officer", &format!("label: '{label}'"), 1)
+        .replacen("label: sets intent for", "label: new relation", 1);
+    let (before, after) = (shown(&source), shown(&changed));
+    assert_ne!(before["sha256"], after["sha256"]);
+    assert_eq!(after["catalogue"]["concepts"]["main"]["label"], label);
+    let edges = after["views"][0]["edges"].as_array().unwrap();
+    assert!(edges.iter().any(|edge| edge["label"] == "new relation"));
+    let refused = describe(&source.replacen("- commander\n", "- unknown\n", 1));
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+}

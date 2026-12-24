@@ -263,26 +263,68 @@ fn flagged(w: &Workspace, thread: &str) -> bool {
 }
 
 #[test]
-fn an_answered_request_leaves_the_threads_to_check_until_a_newer_message() {
+fn only_main_settles_a_request_and_only_with_a_task_or_a_reason() {
     let w = Workspace::new();
     let main = start(&w);
     let mission = create_mission(&w, &main);
     let thread = w.apply("request","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"Which release runs?"}))["result"]["thread"].as_str().unwrap().to_owned();
-    let say = |key: &str, actor: &str, body: &str| {
-        w.apply(
+    let say = |key: &str, actor: &str, rest: Value| {
+        let mut command = json!({"operation":"comment","thread":thread,"body":"The newest one."});
+        let fields = rest.as_object().unwrap().clone();
+        command.as_object_mut().unwrap().extend(fields);
+        w.apply(key, actor, command);
+    };
+    let record = |key: &str, actor: &str, reason: Option<&str>| {
+        w.apply(key, actor, json!({"operation":"message_outcome","thread":thread,"source":"request","kind":"answered","reference":"answer","reason":reason}));
+    };
+    say("answer", "worker-a", json!({}));
+    say("linked", "worker-a", json!({"in_reply_to":"request"}));
+    say(
+        "guess",
+        "worker-b",
+        json!({"in_reply_to":"request","reason":"I looked it up."}),
+    );
+    record("noted", "worker-a", None);
+    record("claimed", "worker-b", Some("I looked it up."));
+    assert!(flagged(&w, &thread), "no reason from main");
+    record("handled", "worker-a", Some("Named the running release."));
+    assert!(!flagged(&w, &thread), "main gave a reason");
+    say(
+        "again",
+        "commander",
+        json!({"body":"Install it elsewhere."}),
+    );
+    assert!(flagged(&w, &thread), "newer message");
+    say(
+        "no",
+        "worker-a",
+        json!({"in_reply_to":"again","outcome":"declined","reason":"That machine is retired."}),
+    );
+    assert!(!flagged(&w, &thread), "main declined");
+    let answer = |key: &str, body: &str| {
+        let ask = format!("ask-{key}");
+        let asked = w.apply(&ask, "worker-a", question(&w, &thread, "commander"));
+        w.apply(key, "commander", json!({"operation":"answer","thread":thread,"question":ask,"basis":asked["result"]["response_basis"],"body":body}));
+    };
+    answer("choice", "Installation");
+    assert!(!flagged(&w, &thread), "only a choice");
+    answer("more", "Installation\n\nAlso install it on the laptop.");
+    assert!(flagged(&w, &thread), "a request beside the choice");
+    let settle = |key: &str, actor: &str| {
+        say(
             key,
             actor,
-            json!({"operation":"comment","thread":thread,"body":body}),
+            json!({"in_reply_to":"more","reason":"Installed."}),
         );
     };
-    say("aside", "worker-b", "I can look it up.");
-    assert!(flagged(&w, &thread), "only another session spoke");
-    say("answer", "worker-a", "The newest one.");
-    assert!(!flagged(&w, &thread), "main answered");
-    say("again", "commander", "And on the other machine?");
-    assert!(flagged(&w, &thread), "newer message");
-    w.apply("handled","worker-a",json!({"operation":"message_outcome","thread":thread,"source":"again","kind":"answered","reference":"answer"}));
-    assert!(!flagged(&w, &thread), "recorded outcome");
+    settle("early", "worker-b");
+    w.apply("handoff", "worker-a", binding(1, "worker-b"));
+    assert!(flagged(&w, &thread), "said before it held main");
+    settle("late", "worker-a");
+    assert!(flagged(&w, &thread), "said after it held main");
+    settle("held", "worker-b");
+    w.apply("return", "worker-b", binding(2, "worker-a"));
+    assert!(!flagged(&w, &thread), "said while it held main");
 }
 
 #[test]

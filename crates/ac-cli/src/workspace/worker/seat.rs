@@ -79,30 +79,6 @@ pub(super) fn starts_query(db: &Connection) -> Result<Option<&'static str>> {
     })
 }
 
-pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
-    let held_now = match slots::held_owners() {
-        Ok(held) => held,
-        Err(_) => return Vec::new(),
-    };
-    let Some(db) = read_db(store) else {
-        return Vec::new();
-    };
-    let Ok(Some(sql)) = starts_query(&db) else {
-        return Vec::new();
-    };
-    let rows: Vec<(String, String, String)> = db
-        .prepare(sql)
-        .and_then(|mut stmt| {
-            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<rusqlite::Result<Vec<_>>>()
-        })
-        .unwrap_or_default();
-    rows.into_iter()
-        .filter(|(_, name, state)| state == "confirmed" && !held_now.contains(name))
-        .map(|(task, name, _)| (task, name))
-        .collect()
-}
-
 pub(super) fn read_db(store: &Path) -> Option<Connection> {
     let path = store.join("worker-resume.sqlite");
     if !path.exists() {

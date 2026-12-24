@@ -1,6 +1,7 @@
 // Sample records for the specimen page at /agent-company/design/. Nothing here is read from a store or sent to one.
 import { AGENTS } from '../../vendor/overlord/web/src/design-agents';
-import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Thread, Workspace } from './workspace.ts';
+import type { State } from './goals.ts';
+import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Square, Thread, Workspace } from './workspace.ts';
 
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
 const source = { session: 'atlas', event: 'atlas', snapshot: 'atlas' };
@@ -17,6 +18,25 @@ const ATLAS_REPOSITORIES: Workspace['repositories'] = [
     { slug: 'ac', remote: ['git', 'github.com:spilist/agent-company.git'].join('@'), actor: 'upgrade', reason: 'The home repository', recorded_at: at(0), checkout: true, areas: [{ id: 'company', name: '중대' }, { id: 'board', name: '화이트보드' }] },
     { slug: 'overlord', remote: null, actor: 'commander', reason: 'The terminals of every machine', recorded_at: at(5), checkout: true, areas: [] },
 ];
+const ATLAS_LONG_TITLE = '첫 사용자가 도움 없이 설치를 마치고 첫 요청을 보낼 수 있을 때까지 막히는 곳을 모두 찾아 고치고 다시 확인하기';
+const ATLAS_MARKDOWN = `## 원인
+
+**경로 조회**가 실패했습니다. 다운로드는 정상입니다.
+
+1. \`~/.local/bin\`이 \`PATH\`에 없습니다.
+2. 설치 프로그램이 이를 알리지 않습니다.
+   - macOS와 Linux 모두 같습니다.
+
+> The log says only "not found".
+
+\`\`\`sh
+installer --prefix "$HOME/.local" --log /var/log/a-very-long-file-name-that-does-not-fit-a-phone-screen.log
+\`\`\`
+
+| Host | Result |
+| --- | --- |
+| build-workstation | failed |
+| travel-laptop | unknown |`;
 export const ATLAS: Workspace = {
   schema: 'ac.workspace.v3', actor: 'commander',
   waiting: [{ kind: 'work', mission: 'atlas-goal', task: 'atlas-task-2', session: 'commander', thread: null, title: 'Decide the scope of the repair', phase: 'reported', standing: 'Reported · waiting for your judgement' }],
@@ -32,6 +52,7 @@ export const ATLAS: Workspace = {
     comment(1, 'atlas-decision', 'commander', '첫 사용이 내 도움 없이 되게 해 주세요. Make first use work without my help.', 'covered', { amended: { id: 'atlas-amend', at: at(2), digest: 'atlas', original: 'Make first use work.' } }),
     comment(3, 'atlas-decision', 'atlas-owner', 'I read the installer log. The failure is in the path lookup, not the download.'),
     comment(5, 'atlas-decision', 'atlas-owner', 'Which scope is reserved for this observation?', 'recent'),
+    comment(4, 'atlas-decision', 'atlas-owner', ATLAS_MARKDOWN),
     comment(6, 'atlas-decision', 'commander', 'One more constraint: the proxy must stay on.', 'uncovered'),
     comment(7, 'atlas-aged', 'commander', 'Check the release notes before Friday.'),
     comment(9, 'atlas-plain', 'commander', 'A short note.'),
@@ -44,11 +65,11 @@ export const ATLAS: Workspace = {
       { task: 'atlas-task-1', repository: 'ac', title: 'Observe the installation journey', judge: 'atlas-judge', phase: 'running', label: 'Running', standing: 'Running', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] },
       { task: 'atlas-task-2', repository: 'ac', title: 'Decide the scope of the repair', judge: 'commander', phase: 'reported', label: 'Reported', standing: 'Reported · waiting for your judgement', undecided: true, conditions: [{ text: 'The first line of what is asked', square: 'undecided' }] },
       { task: 'atlas-task-3', repository: 'ac', title: 'Keep the failed caller', judge: 'atlas-judge', phase: 'accepted', label: 'Accepted', standing: 'Accepted', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'met' }] }] },
-    { mission: 'atlas-goal-new', repository: 'overlord', title: 'The board reads as one product with overlord', closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', repository: 'overlord', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
+    { mission: 'atlas-goal-new', repository: 'overlord', title: ATLAS_LONG_TITLE, closed: false, met: 0, dropped: 0, untouched: true, work: [{ task: 'atlas-task-4', repository: 'overlord', title: 'Take the tokens', judge: 'atlas-judge', phase: 'ready', label: 'Ready for pickup', standing: 'Ready for pickup', undecided: false, conditions: [{ text: 'The first line of what is asked', square: 'unmet' }, { text: 'The second line of what is asked', square: 'unmet' }] }] },
     { mission: 'atlas-goal-done', repository: 'ac', title: 'Addresses survive reload', closed: true, met: 2, dropped: 1, untouched: false, work: [] },
   ],
   repositories: ATLAS_REPOSITORIES,
-  links: [{ group: 'Whiteboards', repository: 'ac', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', repository: null, title: 'Specimens', text: 'Every part of the board drawn from fixtures', board: null, page: 'design', path: null }, { group: 'Designs', repository: 'ac', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
+  links: [{ group: 'Whiteboards', repository: 'ac', title: 'First use works', text: 'A goal and its conversations', board: 'mission:atlas-goal', page: null, path: null }, { group: 'Pages', repository: null, title: 'Design atlas', text: 'What each sign means, and every part of the board in its states', board: null, page: 'design', path: null }, { group: 'Designs', repository: 'ac', title: 'End Picture', text: 'The end picture of ac as one web product.', board: null, page: null, path: '/docs/design/End Picture.md' }],
   boards: { no_area: { goals: 3, threads: 4 }, list: [
     { key: 'mission:atlas-goal', kind: 'goal', repository: 'ac', title: 'First use works', threads: ['atlas-decision', 'atlas-aged'], goals: [], readings: [] },
     { key: 'mission:atlas-goal-new', kind: 'goal', repository: 'overlord', title: 'The board reads as one product with overlord', threads: [], goals: [], readings: [] },
@@ -62,7 +83,7 @@ export const ATLAS: Workspace = {
   retro: { time_kst: '09:00', period_hours: 24, latest: { id: 'retro-20261211', thread: 'retro-20261211-thread', window_start: '2026-12-10T00:00:00Z', window_end: '2026-12-11T00:00:00Z', next_proposal: '다음 회고는 09:00(KST)로 유지하고 주기를 24시간으로 유지하는 것을 제안합니다.' } },
   conditions: [
     condition('deployment', 'attention', 'waiting 70 minutes', { id: 1, kind: 'condition', cause: 'attention', began_at: at(1), placement: 'owner', state: 'told owner on atlas', told: 'atlas-owner' }),
-    condition('runner', 'unknown', ''), condition('main branch', 'ok', ''), condition('disk', 'ok', '61% used'),
+    condition('runner', 'unknown', ''), { ...condition('backup', 'unknown', 'last copy 3 days ago'), reported: 'ok', stale: true }, condition('main branch', 'ok', ''), condition('disk', 'ok', '61% used'),
   ],
 };
 export const ATLAS_NOW = Date.parse('2026-12-11T12:42:00.000Z');
@@ -109,6 +130,18 @@ export const ATLAS_HOSTS = [
 
 export const ATLAS_STACK: Workspace = {
   ...ATLAS,
+  seat: { enabled: true, failing: 'act', skip: [], version: 0, machines: [], reason: `every task after: ${first[0]} on build-workstation: no matching login: the account that was signed in has no allowance left until Friday, ${second[0]} on design-studio-macbook-pro-16: the command ended with exit status 1 before it printed a session name, and opencode: /usr/local/bin/opencode: No such file or directory` },
+  home: { promises: [], goals: [], installed: null, machines: ['build-workstation · 5 working, 1 idle', 'travel-laptop · unknown since yesterday'], requests: ['atlas-long', 'atlas-plain'], requests_more: 0,
+    blocked: [
+      { mission: 'atlas-goal', goal_title: 'First use works', task: 'atlas-task-5', title: ATLAS_LONG_TITLE, thread: 'atlas-long', state: 'stopped', reason: 'its terminal has a question open: Do you want to allow this command to change files outside the checkout, now and for the rest of the session?', who: 'atlas-owner', main: false, former: false, since: at(2) },
+      { mission: 'atlas-goal', goal_title: 'First use works', task: 'atlas-task-6', title: 'Read the installer log on the laptop', thread: null, state: 'unknown', reason: 'Overlord did not answer, so whether it still runs cannot be read', who: null, main: false, former: false, since: null },
+    ],
+    stalled: { main_missing: false, wip_full: false, wip_open: 2, wip_limit: 5, conditions_attention: 1, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['deployment · waiting 70 minutes'] } },
+  goals: ATLAS.goals.map(goal => goal.mission !== 'atlas-goal' ? goal : { ...goal, work: [...goal.work,
+    { ...goal.work[0]!, task: 'atlas-task-5', title: ATLAS_LONG_TITLE },
+    { ...goal.work[0]!, task: 'atlas-task-6', title: 'Read the installer log on the laptop' }] }),
+  frames: [...ATLAS.frames, { ...ATLAS.frames[0]!, id: 'atlas-long-frame', thread: 'atlas-long', title: ATLAS_LONG_TITLE }],
+  threads: [...ATLAS.threads, thread('atlas-long', 'Open', false, 1, true)],
   owed_replies: [{ thread: 'atlas-aged', comment: 'atlas-comment-7', session: 'atlas-owner', body: 'Check the release notes before Friday.', recorded_at: at(7) }],
 };
 export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
@@ -123,7 +156,29 @@ export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
 export const atlasQuestion = (state: Question['state']): Question => ({ ...question(5, state, state === 'yours' ? ['Installation only', 'Whole first use'] : []), id: `atlas-question-${state}` });
 export const atlasOutbox = (items: Draft[]): Outbox => ({ actor: 'commander', connection: 0, writes: new Map(), posted: () => false, items, outgoing: [], failures: {}, locked: null, held: () => false, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
 
+export const ATLAS_STATES: [state: State, meaning: string][] = [
+  ['stopped', 'A task that does not move'],
+  ['undecided', 'A task with an open question'],
+];
+export const ATLAS_SQUARES: [square: Square, meaning: string][] = [
+  ['met', 'A condition whose task is accepted'],
+  ['unmet', 'A condition not met yet, whether its task is ready, running or waiting'],
+  ['undecided', 'A condition that waits for a decision'],
+  ['dropped', 'A condition whose task was cancelled'],
+];
+export const ATLAS_SIGNS: [sign: string, look: string, meaning: string][] = [
+  ['▲ red', 'need', 'You must look: only you can move it, or a reading is past its limit'],
+  ['▸', 'fact', 'Opens here'],
+  ['Underline', 'link', 'Goes to another place'],
+  ['Bold', 'name', 'The name of a thing'],
+  ['Grey', 'fact', 'A fact about that thing'],
+  ['Box', 'box', 'A decision that waits for you, or a note on a whiteboard'],
+  ['Dashed box', 'box unsent', 'Your words, written and not sent'],
+  ['Pie', '', 'Allowance left in an account'],
+  ['Bar', '', 'Load on a machine'],
+  ['Agent icon', '', 'One working session'],
+];
 export const ATLAS_TOKENS: { title: string; tokens: [name: string, role: string][] }[] = [
   { title: 'Surface and ink', tokens: [['--termbg', 'Deepest surface'], ['--bg', 'Page'], ['--row', 'Card, post-it, section heading'], ['--surface', 'Button'], ['--surface-hi', 'Button under the pointer'], ['--line', 'Hairline'], ['--line-strong', 'Frame, input border'], ['--dim', 'Secondary ink'], ['--fg-muted', 'Muted ink'], ['--prose', 'Prose'], ['--fg', 'Primary ink']] },
-  { title: 'State', tokens: [['--need', 'Needs a person'], ['--need-bg', 'Its surface'], ['--err', 'Problem'], ['--sel', 'Selected post-it'], ['--on', 'Pressed toggle'], ['--accent-bg', 'Send'], ['--accent-fg', 'Its ink']] },
+  { title: 'State', tokens: [['--need', 'Only a person can move this'], ['--need-bg', 'Its surface'], ['--err', 'Something is wrong'], ['--work', 'Met'], ['--sel', 'Selected post-it'], ['--on', 'Pressed toggle'], ['--accent-bg', 'Send'], ['--accent-fg', 'Its ink']] },
 ];

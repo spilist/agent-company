@@ -146,13 +146,17 @@ pub fn requests(
         "WITH said AS (SELECT c.id,max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
              FROM workspace_amendments a WHERE a.comment=c.id),'')) AS at
              FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'
+             AND NOT EXISTS(SELECT 1 FROM workspace_answers a
+                 JOIN workspace_questions q ON q.id=a.question
+                 JOIN json_each(q.document,'$.options') choice ON choice.value=trim(c.body)
+                 WHERE a.id=c.id)
              ORDER BY at DESC LIMIT 1)
          SELECT at FROM said
-         WHERE NOT EXISTS(SELECT 1 FROM delivery_posts p
-             WHERE p.thread=?1 AND p.recorded_at>said.at AND p.main_author)
-         AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o
+         WHERE NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o
              JOIN workspace_requests r ON r.key=o.id
-             WHERE o.source=said.id AND json_extract(r.receipt,'$.recorded_at')>said.at)",
+             JOIN main_binds b ON b.session=json_extract(r.request,'$.actor')
+                 AND b.sequence<r.sequence AND r.sequence<b.until
+             WHERE o.source=said.id AND (o.kind='work' OR length(trim(o.reason))>0) AND json_extract(r.receipt,'$.recorded_at')>said.at)",
     )?;
     let works = goals.iter().flat_map(|goal| &goal.work);
     let by_task = works.map(|work| (&work.task, work)).collect();

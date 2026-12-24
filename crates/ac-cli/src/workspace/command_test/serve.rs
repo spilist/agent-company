@@ -118,9 +118,6 @@ impl Workspace {
             server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");
         }
-        if let Ok(seconds) = std::fs::read_to_string(root.join("stats-refresh")) {
-            server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
-        }
         let wait = std::fs::read_to_string(root.join("view-wait"));
         server.env("AC_VIEW_WAIT_MS", wait.as_deref().unwrap_or("30000"));
         if root.join("login-fast").exists() {

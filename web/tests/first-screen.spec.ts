@@ -512,8 +512,6 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await expect(main.locator('[data-decision]')).toBeInViewport();
     expect((await main.locator('[data-decision]').last().boundingBox())!.y).toBeLessThan((await main.locator('[data-work-summary]').boundingBox())!.y);
     const requests = main.locator('[data-requests]');
-    await expect(requests).toHaveCount(0); // main has promised it
-    await f.apply('commander', { operation: 'comment', thread: notes, body: 'Also the March notes.' });
     await requests.locator('summary').click();
     await expect(requests.locator('a', { hasText: 'Refresh the meeting notes' })).toBeVisible();
     await requests.locator('summary').click();

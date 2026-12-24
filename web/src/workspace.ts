@@ -72,22 +72,6 @@ export interface TerminalReach { session: string; read_through: string | null; c
 export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
 export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
-export interface Stats {
-  observed_at: string;
-  tasks: { task: string; title: string; sorties: { sortie: string; owner: string; claimed_at: string; reports: string[]; ended_by: string | null; reported_at: string | null; seconds: number | null }[]; delivered: number; waiting: number; uncertain: number; without_report: number; wasted: number; partial_reports: null }[];
-  gaps: { task: string; from_report: string; to_sortie: string; seconds: number | null }[];
-  totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; wasted: number; partial_reports: null; wait_gaps: number };
-  week: WaitWeek | null;
-  tokens: string | null;
-}
-export interface WaitHeld { commander: number; main: number; released: number; unattributed: number }
-/** The last seven days of waiting: each wait from entering waiting to the receipt that ended it, attributed only by question records. */
-export interface WaitWeek {
-  from: string; to: string;
-  resumed: { count: number; seconds: number }; ended: { count: number; seconds: number }; open: { count: number; seconds: number };
-  held: WaitHeld;
-  waits: { task: string; report: string; waited_at: string; end: 'running' | 'reported' | 'accepted' | 'cancelled' | 'open'; ended_at: string | null; ended_by: string | null; seconds: number; held: WaitHeld }[];
-}
 export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
@@ -132,7 +116,6 @@ export interface Workspace {
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
-  stats?: Stats;
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
   schedules?: Schedule[];

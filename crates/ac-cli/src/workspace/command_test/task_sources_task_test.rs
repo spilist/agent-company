@@ -341,7 +341,7 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
     );
     assert!(view.get("comments").is_none());
     assert!(view.get("wiki").is_none());
-    for field in ["links", "stats", "work_sources", "message_outcomes"] {
+    for field in ["links", "work_sources", "message_outcomes"] {
         assert!(
             view.get(field).is_none(),
             "Look unexpectedly returned {field}"

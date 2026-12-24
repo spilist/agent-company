@@ -5,11 +5,6 @@
 //! lines under a summary are the part that drill opens (progressive
 //! disclosure). Every number comes from the same `View` the human page draws
 //! from. Unknown stays unknown and never fails the board.
-//!
-//! What it omits and where: question and owed bodies (`.questions`,
-//! `.owed_replies`), boards, threads, comments, delivery, promise bodies,
-//! main brief, retro, stats, schedules, wiki, links and charts (their own
-//! `show` sections; the installed capture owns images and pixels).
 
 use serde_json::Value;
 
@@ -59,7 +54,7 @@ mod stalled;
 
 const TEXT_CAP: usize = 12;
 
-const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises[].body, .retro, .main_brief, .stats, .schedules, .wiki, .links, .repositories";
+const OMITTED_JQ: &str = ".questions, .owed_replies, .boards, .threads, .comments, .delivery, .promises[].body, .retro, .main_brief, .schedules, .wiki, .links, .repositories";
 
 /// A thread bound to a task (the only threads that become item lines).
 fn bound_task(thread: &Value) -> bool {
@@ -473,7 +468,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     ));
 
     lines.push(format!(
-        "omitted: bodies, boards, threads, comments, delivery, promise bodies, main brief, retro, stats, schedules, wiki, links, charts {}",
+        "omitted: bodies, boards, threads, comments, delivery, promise bodies, main brief, retro, schedules, wiki, links, charts {}",
         drill(OMITTED_JQ)
     ));
     lines

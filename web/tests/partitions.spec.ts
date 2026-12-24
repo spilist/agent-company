@@ -96,7 +96,6 @@ test('only a read or script this page needs is a lost connection, and a later su
   const lost = 'connection reset', refused = 'HTTP 503';
   const cases: [name: string, requests: [Request, status?: number][], failure?: string][] = [
     ['another origin', [[foreign()]]],
-    ['the statistics', [[stateRequest(mainFrame, undefined, 'stats')]]],
     ['a script at the state address', [[at('/agent-company/api/state')]]],
     ['an optional script', [[at('/optional')]]],
     ['a required script', [[at('/agent-company/_app/application.js')]], lost],

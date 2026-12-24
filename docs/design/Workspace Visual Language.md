@@ -38,10 +38,10 @@ Contrast was measured in Chromium on 2026-12-10 for every visible text of the bo
 The lowest pair is 4.91 on the board in the dark mode and 4.53 on the specimen page, 6.15 and 5.52 in the light mode; none is below 4.5.
 A disabled control is drawn at overlord's 0.35 opacity and is outside that measure.
 
-`/agent-company/design/` is the board's specimen page in the frame of overlord's `/design`: the tokens and type, the accounts and machines of Capacity, post-its, the decision card in its four states, goal lines, condition lines, messages with written text and the input, and buttons, chips and notices, each a live component drawn from the sample records in `web/src/design-fixtures.ts`.
+`/agent-company/design/`, **Design atlas** in Links, is the reference for every screen change: what each sign and colour means in one line, then the board's own components in the states that break them, such as a long failure reason, an unknown or old reading, a Markdown message and a long Korean title.
+Before a screen change is handed off, look at its area there and add the state that broke to `web/src/design-fixtures.ts`; **Phone width** opens the same page in a 390 pixel window, where the real phone layout applies.
 `?theme=light` or `?theme=dark` shows it in that mode from the address alone, as overlord's `/design?theme=` does, and each page links to the other: the board's remembers the overlord address its main page last saw, and overlord's reads the board address it was started with.
 `?only=AREA` shows one area and `&capture=1` hides its heading, as on overlord's page.
-The structure view takes the same tokens through `web/render.ts`.
 
 The page was compared with overlord's `/design` at 390 by 664 and 1280 by 800 by the author only, in both modes; the commander has not yet judged it on a phone.
 
@@ -84,7 +84,7 @@ On 2026-12-12 the commander asked why the new request sat on a coloured band and
 
 The [style check](../../crates/ac-cli/src/docs/styles.rs) checks declarations and dynamic styles from the [Svelte parser](../../web/render.ts) during web lint.
 It checks backgrounds, width and inline size (including limits), padding, margins and gaps, rejects local overrides of shared tokens and keeps those properties out of inline styles.
-The standalone journal and company exports and vendored controls have separate layouts.
+The standalone journal export and vendored controls have separate layouts.
 Grid tracks, positioning, heights, styles written by scripts and the meaning of a chosen colour still need rendered review.
 
 Use `/agent-company/design/?only=stack&capture=1&theme=dark` and its light counterpart for the live composition.

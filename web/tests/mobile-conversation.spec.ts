@@ -126,6 +126,10 @@ test('the first frame of each touch shows its letter and caret, including live H
       expect(row.focused).toBe(true);
     }
     await expect(field).toHaveValue('한글keyboarda');
+    await field.press('b');
+    await key('h').tap();
+    await keyboard.getByRole('button', { name: /^Shift ·/ }).tap();
+    await expect(field).toHaveValue('한글keyboardabh');
   } finally { await f.close(); }
 });
 
