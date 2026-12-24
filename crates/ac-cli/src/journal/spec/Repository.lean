@@ -113,6 +113,9 @@ rust_module rules where
 /-- Only an unambiguous page name can stand in for an omitted decision subject. -/
 def inferPage (explicitSubject uniqueTitle : Bool) : Bool := !explicitSubject && uniqueTitle
 
+theorem an_explicit_subject_never_falls_back_to_text (uniqueTitle : Bool) :
+    inferPage true uniqueTitle = false := by simp [inferPage]
+
 
 /-- An indexed code span is a single name, even when it names multiple documents.
 A checkout supplies the repository for paths written in its own documents. -/

@@ -108,6 +108,8 @@ theorem an_assignment_observed_before_a_return_still_wins (observed before : Nat
 /-- A fresh automatic seat may assign only a task still ready at commit. -/
 def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
 
+theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
+
 
 
 

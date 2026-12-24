@@ -332,6 +332,13 @@ belongs to the same work the comment's conversation is about. An unbound comment
 def reportBound (hasReport found sameWork : Bool) : Bool :=
   !hasReport || (found && sameWork)
 
+theorem an_unbound_comment_is_always_allowed (found sameWork : Bool) :
+    reportBound false found sameWork = true := by simp [reportBound]
+
+theorem a_named_report_binds_exactly_with_an_existing_same_work_report
+    (found sameWork : Bool) :
+    reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
+
 
 
 /-- Which takeable work goes first: work the commander spoke about after its latest report and the

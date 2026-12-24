@@ -155,6 +155,9 @@ def pulseBefore : Option Nat → Option Nat → Bool
   | some _, none => true
   | none, _ => false
 
+theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefore none b = false := by
+  cases b <;> rfl
+
 
 /-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
 the waiting list), and nobody for work ready to be picked up. -/
@@ -181,6 +184,8 @@ def acceptedBefore : Option Nat → Option Nat → Bool
   | some a, some b => b < a
   | some _, none => true
   | none, _ => false
+
+theorem a_dated_acceptance_comes_before_an_undated_one (a : Nat) : acceptedBefore (some a) none = true := rfl
 
 
 /-- An undated acceptance could be newer than the first dated one. -/

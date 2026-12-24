@@ -22,6 +22,12 @@ promises a fix (Act Before Ship or Bundle Anyway) needs resolution evidence too.
 def findingUnresolved (disposed promisesFix resolved : Bool) : Bool :=
   !disposed || (promisesFix && !resolved)
 
+theorem an_undisposed_finding_is_unresolved (promisesFix resolved : Bool) :
+    findingUnresolved false promisesFix resolved = true := by simp [findingUnresolved]
+
+theorem a_promised_fix_without_evidence_is_unresolved :
+    findingUnresolved true true false = true := by decide
+
 
 
 /-- A review blocks when it delivered a block without naming a finding, or any of its findings is
@@ -29,10 +35,15 @@ unresolved. -/
 def reviewBlocking (blockVerdict findingsEmpty anyUnresolved : Bool) : Bool :=
   (blockVerdict && findingsEmpty) || anyUnresolved
 
+theorem a_bare_block_blocks : reviewBlocking true true false = true := by decide
+
 
 /-- Credited reviews cover a commit when the proposal selected review at all and at least that
 many distinct contexts and perspectives were credited at that commit. -/
 def reviewCovered (needed credited : Nat) : Bool := 0 < needed && needed ≤ credited
+
+theorem a_zero_selection_never_covers (credited : Nat) : reviewCovered 0 credited = false := by
+  simp [reviewCovered]
 
 
 def reviewStatus (hasCommit blocked covered deliveredBlock : Bool) : ReviewStatus :=
@@ -41,6 +52,9 @@ def reviewStatus (hasCommit blocked covered deliveredBlock : Bool) : ReviewStatu
   else if !covered then .unknown
   else if deliveredBlock then .overruled
   else .pass
+
+theorem a_commitless_report_is_unknown (blocked covered deliveredBlock : Bool) :
+    reviewStatus false blocked covered deliveredBlock = .unknown := by simp [reviewStatus]
 
 
 theorem an_unresolved_finding_is_never_a_pass (hasCommit covered deliveredBlock : Bool) :

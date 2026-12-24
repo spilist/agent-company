@@ -57,6 +57,13 @@ without one the chassis decides; a virtual machine's "Other" chassis stays unkno
 def observedMobility (battery : Bool) (chassis : Mobility) : Mobility :=
   if battery then .portable else chassis
 
+theorem a_battery_server_still_moves (chassis : Mobility) :
+    observedMobility true chassis = .portable := by
+  cases chassis <;> rfl
+
+theorem an_unknown_chassis_without_a_battery_stays_unknown :
+    observedMobility false .unknown = .unknown := rfl
+
 
 
 /-- Seconds until this machine reads itself again: a portable one within a minute, because it may
@@ -233,6 +240,9 @@ def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
   else if anyReserved then (if nominated then .stale else .replay)
   else .fresh
 
+theorem discovery_recovers_a_reserved_row :
+    peerReserve true false false = .replay := rfl
+
 
 theorem a_nomination_never_replays (reserved occupied : Bool) :
     peerReserve reserved occupied true ≠ .replay := by grind [AcRotation.peerReserve]
@@ -283,6 +293,9 @@ or missing registration reply gives no evidence that the window is safe to close
 def peerHold (owned cancelled revoked : Bool) : Bool :=
   owned && (cancelled || revoked)
 
+theorem cancelled_registration_holds (revoked : Bool) :
+    peerHold true true revoked = true := by simp [peerHold]
+
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened replays before switch and CLI checks unless peerHold protects the live pane. -/
@@ -295,6 +308,14 @@ def peerRegister (owned registered enabled skipped basisSame : Bool) : PeerRegis
   else if registered then .replay
   else if enabled && !skipped && basisSame then .register
   else .refuse
+
+theorem another_host_never_registers (registered enabled skipped basisSame : Bool) :
+    peerRegister false registered enabled skipped basisSame = .refuse := by
+  simp [peerRegister]
+
+theorem replay_precedes_the_switch (skipped basisSame : Bool) :
+    peerRegister true true false skipped basisSame = .replay := by
+  simp [peerRegister]
 
 
 
