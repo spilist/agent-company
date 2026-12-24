@@ -54,7 +54,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await field.tap();
     await field.fill('Yes, keep it for a week.');
     const actions = pane.locator('[data-decision-composer] .row button');
-    await expect(actions).toHaveCount(5);
+    await expect(actions).toHaveCount(6);
     expect(await actions.evaluateAll(nodes => new Set(nodes.map(el => Math.round(el.getBoundingClientRect().top))).size)).toBe(1);
     await expect(hide).toHaveCount(1);
     await post.tap();

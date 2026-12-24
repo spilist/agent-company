@@ -160,7 +160,7 @@
     }
     const dx = e.clientX - c.startX;
     const dy = e.clientY - c.startY;
-    const detected = detectSwipeUpHand(dx, dy, c.startX, window.innerWidth);
+    const detected = onmenu && detectSwipeUpHand(dx, dy, c.startX, window.innerWidth);
     if (detected) {
       c.mode = 'arc';
       arcGeo = buildArcGeometry({ x: c.startX, y: c.startY }, detected.theta, detected.hand, window.innerWidth);
@@ -310,7 +310,7 @@
       type="button"
       class="vkb-key vkb-space"
       class:active={spaceActive}
-      aria-label="Space · swipe up for menu"
+      aria-label={onmenu ? 'Space · swipe up for menu' : 'Space'}
       {disabled}
       onpointerdown={spaceDown}
       onpointermove={spaceMove}
