@@ -16,6 +16,10 @@
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
   const recorded = $derived(comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, value })).sort((a, b) => a.value.recorded_at.localeCompare(b.value.recorded_at)));
   const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
+  const seen = new Set<string>();
+  let round = $state(0);
+  const drawn = $derived.by(() => { void round; return entries.filter((entry, at) => (reading || at >= entries.length - 8 || seen.has(entry.key)) && seen.add(entry.key)); });
+  $effect(() => { if (drawn.length < entries.length) requestAnimationFrame(() => setTimeout(() => { for (const { key } of entries) seen.add(key); round++; })); });
   let editing = $state('');
   let editingDigest = $state('');
   let editNotice = $state('');
@@ -70,7 +74,7 @@
 {/snippet}
 <section aria-label="Conversation" class="conversation">
   {#if covers(data, thread.id) && !outgoing.length && !data.comments.some(c => c.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
-  {#each entries as entry (entry.key)}
+  {#each drawn as entry (entry.key)}
     {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
     <article class="message" data-entry={entry.key} data-decision-target={question?.id} data-preview={entry.kind === 'message' && entry.value.preview === true ? 'true' : undefined} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
