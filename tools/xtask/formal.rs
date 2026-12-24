@@ -142,7 +142,7 @@ fn java() -> Result<(PathBuf, String)> {
     let found = env::split_paths(&path).map(|dir| dir.join("java"));
     let program = found.into_iter().find(|at| at.is_file());
     let program = program.ok_or("java is not installed")?.canonicalize()?;
-    let version = command("java").arg("-version").output()?;
+    let version = super::capture(command("java").arg("-version"))?;
     let set = ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"].map(env::var_os);
     Ok((program, format!("{version:?} {set:?}")))
 }
@@ -244,7 +244,7 @@ fn model(model: &Model) -> Result {
         .and_then(|l| l.strip_prefix(r"\* violates "))
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("Missing expected invariant in {dir}/{config}"))?;
-    let result = tlc.output()?;
+    let result = super::capture(&mut tlc)?;
     let message = format!("Invariant {expected} is violated");
     let streams = [result.stdout, result.stderr];
     if !streams

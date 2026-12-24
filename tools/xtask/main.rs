@@ -8,6 +8,7 @@ mod heard;
 mod hook;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
+mod overlap;
 mod overlord;
 mod passed;
 mod phase;
@@ -54,7 +55,17 @@ fn command(program: &str) -> Command {
     cmd
 }
 
+fn capture(cmd: &mut Command) -> Result<std::process::Output> {
+    if overlap::stopped() {
+        return Err("Stopped".into());
+    }
+    cmd.output()
+        .map_err(|e| format!("{:?}: {e}", cmd.get_program()).into())
+}
 fn run(cmd: &mut Command) -> Result {
+    if overlap::stopped() {
+        return Err("Stopped".into());
+    }
     let status = cmd
         .status()
         .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
@@ -69,9 +80,7 @@ fn run(cmd: &mut Command) -> Result {
     Ok(())
 }
 fn output(cmd: &mut Command) -> Result<String> {
-    let out = cmd
-        .output()
-        .map_err(|e| format!("{:?}: {e}", cmd.get_program()))?;
+    let out = capture(cmd)?;
     if !out.status.success() {
         return Err(format!(
             "{:?}: {}",
@@ -243,14 +252,7 @@ fn rust_suite(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     phase("Landing test fixture build", || {
         tools("build", &["--bin", "landing-fixture"])
     })?;
-    workspace_tests(hosted, wrapper)
-}
-fn workspace_tests(hosted: bool, wrapper: &[&str]) -> Result<Command> {
-    let mut cmd = test_command(hosted, wrapper)?;
-    if !hosted {
-        cmd.arg("--config=tools/test-profile.toml");
-    }
-    Ok(cmd)
+    test_command(hosted, wrapper)
 }
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
@@ -268,12 +270,9 @@ fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
     runner.extend_from_slice(wrapper);
     let runner = serde_json::to_string(&runner)?;
-    cmd.args([
-        "--target",
-        host,
-        "--config",
-        &format!("target.{host}.runner={runner}"),
-    ]);
+    for target in [host, "'cfg(all())'"] {
+        cmd.args(["--config", &format!("target.{target}.runner={runner}")]);
+    }
     let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
     cmd.env("RUST_TEST_THREADS", threads);
     Ok(cmd)
@@ -350,6 +349,8 @@ fn dispatch(args: &[&str]) -> Result {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || rust_tests(args)),
+        ["overlap-probe", path] => overlap::fixture(path),
+        ["overlap-spawn", path] => overlap::spawner(path),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),
         ["self-test"] => hook::cases(),
@@ -400,7 +401,7 @@ fn dispatch(args: &[&str]) -> Result {
                 formal::build()?;
                 ac()?;
                 web::builds()?;
-                rust_parts::local(verify_run::suite_budget().1, named)
+                rust_parts::local(verify_run::suite_budget().1, rust_parts::built()?, named)
             })
         }),
         ["web-verify"] => web::verify(false),
