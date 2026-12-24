@@ -51,7 +51,9 @@ A run whose tree changes while it waits stops instead of certifying another tree
 
 With ten or more CPUs, the steps overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
 [Proofs run beside the builds](verify_run.rs#prepared), and Clippy, web lint and the daemon beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
-An overlapping step that fails lets the others end first, so a lint error ends the run only after the tests. It is printed when it happens.
+On Linux the first step of each group is the one the run waits for, and the others yield their CPU time to it.
+The first step that fails [stops the others](overlap.rs#all) and is the last line of the output. The Rust and browser tests are one step, which fails after its last check.
+A model that was stopped keeps neither a pass nor a failure.
 Off Linux the tests, daemon and lint still run one after another.
 
 Files under `ac-verify/` in the shared Git directory hold timings and reuse marks and can be deleted.

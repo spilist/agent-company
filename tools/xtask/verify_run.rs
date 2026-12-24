@@ -1,7 +1,7 @@
 use super::{
-    Result, ac, all, ci, clean_tree, clippy, command, context_with, docs, document_checks, env,
-    formal, format_rust, generated, hook, isolation, main_receiver, overlord, passed, phase, pins,
-    prepare, reuse, run, rust_parts, rust_tests, structural_checks, suites, web,
+    Result, ac, ci, clean_tree, clippy, command, context_with, docs, document_checks, env, formal,
+    format_rust, generated, hook, isolation, main_receiver, overlap::all, overlord, passed, phase,
+    pins, prepare, reuse, run, rust_parts, rust_tests, structural_checks, suites, web,
 };
 use std::{fs, path::Path, process::Stdio, time::Instant};
 

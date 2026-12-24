@@ -2,6 +2,7 @@ use super::{
     Result, command, env, fs,
     generated::browser_workers,
     heard::{self, Heard, Running},
+    overlap::stopped,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -93,6 +94,7 @@ fn missing(owed: &[String], reported: &BTreeSet<String>) -> Vec<String> {
     absent.cloned().collect()
 }
 
+#[derive(Default)]
 struct Outcome {
     passed: bool,
     reported: BTreeSet<String>,
@@ -142,6 +144,9 @@ fn attempt(check: &Check, launcher: &Path, heard: &Heard) -> Result<Outcome> {
         .arg(&check.program)
         .args(&check.args);
     let status = heard.listen(&mut cmd, false)?;
+    if stopped() {
+        return Err("Stopped".into());
+    }
     let text = heard.text();
     let reported = reported(&text);
     let missing = missing(&check.owed, &reported);
@@ -216,18 +221,19 @@ pub fn run(
             let start = Instant::now();
             eprintln!("started {}", check.name);
             let heard = running.lock().unwrap().begin(&check.name, start);
+            let outcome = attempt(&check, &launcher, &heard);
+            if stopped() {
+                queue.lock().unwrap().shortest_first.clear();
+                freed.notify_all();
+                return;
+            }
             let Outcome {
                 passed,
                 reported,
                 unrun,
-            } = attempt(&check, &launcher, &heard).unwrap_or_else(|error| {
-                eprintln!("{error}");
-                Outcome {
-                    passed: false,
-                    reported: BTreeSet::new(),
-                    unrun: Vec::new(),
-                }
-            });
+            } = outcome
+                .inspect_err(|error| eprintln!("{error}"))
+                .unwrap_or_default();
             let mut all = everything.lock().unwrap();
             all.entry(check.suite.clone()).or_default().extend(reported);
             drop(all);
@@ -433,6 +439,7 @@ pub(super) fn cases() -> Result {
     super::formal::cases()?;
     super::prepare::cases()?;
     super::overlord::cases()?;
+    super::overlap::cases()?;
     let check = |name: &str, browsers: usize, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),

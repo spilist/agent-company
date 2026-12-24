@@ -8,6 +8,7 @@ mod heard;
 mod hook;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
+mod overlap;
 mod overlord;
 mod passed;
 mod phase;
@@ -300,19 +301,6 @@ fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Se
     })
 }
 
-type Work<'a> = Box<dyn FnOnce() -> Result + Send + 'a>;
-
-fn all(overlap: bool, work: Vec<Work>) -> Result {
-    if !overlap {
-        return work.into_iter().try_for_each(|work| work());
-    }
-    std::thread::scope(|scope| {
-        let work: Vec<_> = work.into_iter().map(|work| scope.spawn(work)).collect();
-        let ended = work.into_iter().map(|work| work.join().unwrap());
-        ended.reduce(Result::and).unwrap_or(Ok(()))
-    })
-}
-
 fn clean_tree() -> Option<String> {
     if git(&["status", "--porcelain"]).ok()?.is_empty() {
         git(&["rev-parse", "HEAD^{tree}"]).ok()
@@ -346,6 +334,7 @@ fn dispatch(args: &[&str]) -> Result {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || rust_tests(args)),
+        ["overlap-probe"] => overlap::fixture(),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),
         ["self-test"] => hook::cases(),
