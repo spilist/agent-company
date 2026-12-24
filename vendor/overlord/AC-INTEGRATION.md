@@ -66,6 +66,8 @@ The review covers 28 commits.
 | b9ee0ea, 8cb09df, 745a0d8, 4811e2d | Left out. We do not load Markdown images, and hidden comments and a wider rule in file previews are cosmetic. |
 | f4cdc05, bab6677, 6a6b33e, a1424da, 5aac001 and the remaining design, test and CI commits | New features or upstream's own structure. Nobody asked for them here. |
 
+In the other direction, [PR 47](https://github.com/corca-ai/overlord/pull/47) offers the held-letter correction and is open.
+
 ### Changes since d126b98c
 
 The review covers 28 commits and 60 paths.
