@@ -14,8 +14,8 @@ theorem a_future_due_is_not_due (now nextDue : Nat) (future : now < nextDue) :
 /-- A run starts only when its due time arrived and no run for the device is dangling. -/
 def shouldStart (isDue dangling : Bool) : Bool := isDue && !dangling
 
-theorem a_dangling_run_blocks_a_second_start (isDue : Bool) :
-    shouldStart isDue true = false := by cases isDue <;> rfl
+theorem a_run_starts_exactly_when_due_and_none_is_dangling (isDue dangling : Bool) :
+    shouldStart isDue dangling = true ↔ isDue = true ∧ dangling = false := by simp [shouldStart]
 
 /-- A started-but-unfinished run is uncertain. -/
 def uncertain (dangling : Bool) : Bool := dangling
