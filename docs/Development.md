@@ -21,8 +21,7 @@ You need:
 - [pnpm](https://pnpm.io/installation), found on the same `PATH` as Node. `package.json` pins its version, which pnpm or Corepack fetches by itself.
 - tar, gzip and Java 11 or newer.
 - On Linux, `flock`.
-- Linux verification needs `/usr/bin/bwrap` and the pinned strace that `cargo xtask archives` builds into `.tools/bin` with a C compiler, make and xz, with permission to create unprivileged user and network namespaces and trace child processes.
-  Releases before strace 7.4 can [end a run early when a traced process is killed](https://github.com/strace/strace/issues/433).
+- Linux verification needs `/usr/bin/bwrap` with permission to create unprivileged user and network namespaces.
 - Local installation and verification require the approved private Nose at `~/.cargo/bin/nose` and its independently approved SHA-256 alone in `~/.config/agent-company/nose.sha256`. Obtain both independently; never derive the digest from the executable you happen to have.
 
 Then, in the primary checkout:

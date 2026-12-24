@@ -60,8 +60,7 @@ Files under `ac-verify/` in the shared Git directory hold timings and reuse mark
 
 ## Order and shares
 
-On Linux each launcher sends every file and connection call through one strace process, so all tests inside it wait on a single tracer.
-[Local verification](rust_parts.rs#checks) therefore starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+[Local verification](rust_parts.rs#checks) starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
 A part holds about fourteen tests, because a longer file would run on alone after everything else and each launcher costs several seconds of browser start.
 Every check runs even after another failed. A failed one prints its whole output.
 A successful exit is not enough. Each selected spec file must [report a test under its own path](suites.rs#reported), and the names all parts of a Rust binary report must cover its selected tests that are not ignored.
@@ -132,8 +131,15 @@ The run summary shows each phase's time; overlapping rows must not be added toge
 
 ## Isolation
 
-On Linux the [launcher](../isolated.rs#supervise) enforces isolation with namespaces and stops a command after 20 minutes.
-Its trace also names a forbidden path, port or client, but can miss an indirect one.
+On Linux the [launcher](../isolated.rs#sandbox) enforces isolation with namespaces and stops a command after 20 minutes.
+A run also fails when processes outlive its test for three seconds.
+
+The namespace has its own network, an empty home and `/tmp`, no `/run`, a read-only checkout and stubs for `ac`, `overlord` and `tmux`, so an attempt on the operator's state changes nothing.
+The hosted Rust jobs also [trace](../isolated.rs#audit) every file and connection call and fail when a test tries, though the trace can miss an indirect attempt.
+They build a pinned strace, because releases before 7.4 can [end a run early when a traced process is killed](https://github.com/strace/strace/issues/433).
+Local runs and the hosted browser tests leave that out, because the tracer took half the CPU of the process tests and a third of the browser tests'.
+A Rust test that tries and then passes on a fallback is therefore found by the hosted run, before a merge.
+
 The lane lock alone cannot prove cleanup because the launcher closes the lease descriptor before executing Bubblewrap.
 Tests that deliberately connect to a closed port still depend on nobody reusing it before the refusal. Check the observed endpoint if a refusal assertion fails.
 

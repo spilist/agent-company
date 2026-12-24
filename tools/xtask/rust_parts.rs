@@ -179,6 +179,7 @@ pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
 
 pub fn verify() -> Result {
     let part = part(&env::var("CI_RUST_PART").unwrap_or_default())?;
+    phase("Tracer", super::pins::strace)?;
     let rust = || {
         phase("Rust tests", || {
             run(&mut tests(true, &format!("{part}/{PARTS}"))?)
