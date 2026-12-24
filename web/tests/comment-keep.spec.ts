@@ -385,7 +385,7 @@ test('the conversation header keeps only Close while Overlord is configured', as
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await f.start(); await f.connect(page);
-    const thread = await f.say(page, 'Open this conversation header.');
+    await f.say(page, 'Open this conversation header.');
     const owner = pane(page).locator('.owner');
     const controls = () => owner.locator('button, a').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
     await page.route('**/api/state*', async route => {
