@@ -263,6 +263,20 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
     assert!(status.contains("Not a directory"), "{status}");
     assert!(!Path::new(&files).join("entered").exists());
     let pi_wait = bin.join("pi.wait");
+    let switch = |key: &str, skip: &[&str], expected: u64| {
+        w.apply(key, "commander", json!({"operation":"seat_loop","enabled":false,"skip":skip,"reason":"Changed during setup","expected":expected}));
+    };
+    std::fs::write(bin.join("pi.setup"), b"").unwrap();
+    let entering = worker(&w, "%5", &["enter", "w8"]).stderr(Stdio::piped()).spawn().unwrap();
+    super::super::until("the Pi setup", || pi_wait.exists().then_some(()));
+    switch("skip-pi", &["pi"], 0);
+    std::fs::remove_file(&pi_wait).unwrap();
+    let skipped = entering.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&skipped.stderr);
+    assert_eq!(skipped.status.code(), Some(2), "{said}");
+    assert!(said.contains("pi is skipped on this machine in Settings"), "{said}");
+    assert!(!Path::new(&files).join("agent").exists());
+    switch("use-pi", &[], 1);
     std::fs::write(&pi_wait, b"").unwrap();
     let entered = worker(&w, "%5", &["enter", "w8"])
         .stdout(Stdio::piped())

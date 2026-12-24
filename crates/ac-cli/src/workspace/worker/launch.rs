@@ -380,10 +380,10 @@ pub(super) fn begin(
     record: &Value,
     tree: &Path,
     files: &Path,
-    admitted: &super::admission::Admitted,
 ) -> Result<(ac_agents::Start, Option<Pair>)> {
-    let worker = ac_agents::worker::worker(admitted.cli()).ok_or("AGENT is not a known agent")?;
-    let model = admitted.model();
+    let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
+        .ok_or("AGENT is not a known agent")?;
+    let model = record["model"].as_str();
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
     if worker.name == "opencode" && !record["account_binding"].is_null() {

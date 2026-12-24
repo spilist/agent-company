@@ -1,35 +1,49 @@
+use super::super::{
+    admission::{Admitted, CliRefusal, Evidence, admit, uses_credits},
+    launch,
+};
 use super::{Lane, Profile, Reading, profiled, routed, rules};
 
 impl Reading {
-    pub(super) fn routable(&self, agent: &str) -> bool {
-        rules::route_ready(routed(agent), self.free)
+    pub(super) fn routable(&self, agent: &str, models: &[String]) -> bool {
+        rules::route_ready(routed(agent), self.free) && launch::pair(agent, models).is_ok()
     }
 
-    pub(super) fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
+    pub(super) fn admit(
+        &self,
+        agent: &str,
+        models: &[String],
+        skipped: bool,
+        time: u64,
+    ) -> Result<Admitted, CliRefusal> {
         let switch = if skipped {
             rules::Switch::Skipped
         } else {
             rules::Switch::On
         };
-        let uncounted = (routed(agent) && self.free)
-            || (agent != "pi" && self.lane(agent).is_some_and(|l| !l.readable && l.listed));
-        let allowance = if uncounted {
-            rules::Allowance::Uncounted
-        } else {
-            let quota = if agent == "pi" {
-                self.credits
-                    .as_ref()
-                    .and_then(|c| c.has_balance(None, time))
-            } else {
-                self.quota
-                    .as_ref()
-                    .and_then(|q| q.fresh(time).then_some(q.positive))
-            };
-            super::super::admission::allowance_of(quota)
+        let evidence = Evidence {
+            uncounted: (routed(agent) && self.free)
+                || (!uses_credits(agent)
+                    && self.lane(agent).is_some_and(|l| !l.readable && l.listed)),
+            quota: self.quota.as_ref(),
+            other: self.other_quota.as_ref(),
+            credits: self.credits.as_ref(),
         };
-        rules::admit_cli(switch, allowance) == rules::CliVerdict::Allow
+        let allowances = evidence.allowances(agent, models, time);
+        admit(agent, switch, models, &allowances)
+    }
+
+    pub(super) fn fit(
+        &self,
+        agent: &str,
+        models: &[String],
+        skipped: bool,
+        current: bool,
+        time: u64,
+    ) -> bool {
+        self.admit(agent, models, skipped, time).is_ok()
             && self.configured == Some(true)
-            && self.routable(agent)
+            && self.routable(agent, models)
             && current
             && !self.service_missing(current, time)
             && self.observer == Some(true)

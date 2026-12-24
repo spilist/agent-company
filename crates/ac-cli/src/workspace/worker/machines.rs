@@ -55,9 +55,9 @@ impl Survey {
     pub(super) fn unrouted(&self) -> Vec<String> {
         WORKERS
             .iter()
-            .filter(|w| match self.agents.get(w.name) {
-                Some(reading) => !reading.routable(w.name),
-                None => !rules::route_ready(routed(w.name), false),
+            .filter(|w| {
+                let free = self.agents.get(w.name).is_some_and(|r| r.free);
+                !rules::route_ready(routed(w.name), free)
             })
             .map(|w| w.name.to_owned())
             .collect()
@@ -96,6 +96,8 @@ struct Reading {
     observer: Option<bool>,
     configured: Option<bool>,
     quota: Option<rotation::Quota>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
     /// A configured OpenCode free route, which starts without a positive Go balance.
@@ -193,14 +195,9 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
         let local = account
             .or(profile_only.as_deref())
             .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
-        let quota = local
+        let [quota, other_quota] = local
             .filter(|_| profile == Profile::Recognized)
-            .and_then(|a| {
-                [Some("other"), None]
-                    .into_iter()
-                    .filter_map(|model| rotation::model_quota(a, model, checked_at))
-                    .max_by_key(|quota| quota.positive)
-            });
+            .map_or([None, None], |a| rotation::model_quotas(a, checked_at));
         // A failed refresh can retain older windows and their timestamp.
         let missing_cli_at = local
             .filter(|a| a["error"] == missing)
@@ -212,6 +209,7 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
                 observer,
                 configured,
                 quota,
+                other_quota,
                 missing_cli_at,
                 free,
                 route,
@@ -293,7 +291,8 @@ pub(crate) fn tag(root: &Path) -> String {
                     .values()
                     .map(|r| {
                         (
-                            r.quota.as_ref().is_some_and(|q| q.fresh(time)),
+                            [&r.quota, &r.other_quota]
+                                .map(|q| q.as_ref().is_some_and(|q| q.fresh(time))),
                             r.service_missing(current, time),
                         )
                     })
@@ -341,11 +340,7 @@ pub(crate) fn project(
     std::iter::once((here, local))
         .chain(remote)
         .enumerate()
-        .map(|(i, (host, mut survey))| {
-            if let Some(read) = survey.as_mut().and_then(|s| s.agents.get_mut("opencode")) {
-                read.free &=
-                    super::launch::pair("opencode", status.seat.models_for("opencode")).is_ok();
-            }
+        .map(|(i, (host, survey))| {
             let local = i == 0;
             let checked_at = survey.as_ref().map(|s| s.checked_at);
             let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, time, None));
@@ -374,7 +369,7 @@ pub(crate) fn project(
                         .get(&(host.clone(), name.into()))
                         .cloned()
                         .unwrap_or_default();
-                    let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
+                    let models = status.seat.models_for(name);
                     Agent {
                         running: records.running,
                         unmatched: records.unmatched,
@@ -384,7 +379,7 @@ pub(crate) fn project(
                         route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
-                        availability: availability(name, read, skipped, fresh, time, fit),
+                        availability: availability(name, read, models, skipped, fresh, time),
                         last: records.last,
                         test: records.test,
                     }

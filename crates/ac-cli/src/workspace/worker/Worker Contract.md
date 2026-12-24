@@ -87,7 +87,10 @@ It describes the caller's PATH and profile directories.
 Recognition alone does not prove a usable balance, an unexpired login or an observable active session.
 
 Settings holds one ordered model list per CLI, for every machine, in the record of the start switch.
+A list names each model once.
 A start uses the first model whose allowance is not known to be exhausted, and records it before creating a window.
+Machine readiness and a peer reservation [read the same allowance](admission.rs) for the listed models, so an exhausted list reserves nothing.
+Immediately before spawning, the pane entry judges the switch and the allowance again and stops if they no longer allow the recorded model; a peer keeps the switch and list of its reservation.
 The arrival review and scheduled turns take the model from the same admission.
 For `agy`, a model whose name holds `gemini` spends the Gemini Models allowance and every other model the Claude and GPT one; Neon and Carbon are refused.
 Until Overlord reports the Claude and GPT windows, those models follow the Gemini reading.
@@ -627,10 +630,11 @@ Older peers omit `machine`; an older controller refuses a survey that carries it
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
 It returns a host name, source time in epoch milliseconds, CLI facts without paths, profile contents or account identifiers, and the [host facts](#host-facts).
 A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID, both limited to 64 letters, digits, `_`, `.` and `-`, whether the CLI's own usage reading applies and whether that host's allowlist names the account.
-A recognized Pi profile also adds `credits`: the parsed OpenGateway reading with its local observation time, error kind and snapshot, without the key, account ID, raw response or model patterns.
+A recognized Pi profile also adds `credits`: the parsed OpenGateway reading with its local observation time, error kind and snapshot, with the model patterns each credit covers and without the key, account ID or raw response.
+For `agy`, `quota` is the Gemini Models allowance and `other_quota` the Claude and GPT one.
 No address, key, variable name or account ID is included.
 The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
-Older controllers can reject `route`, `credits` or an unknown profile state such as `unresolved`, `auth`, `own`, `keyless`, `unchosen` or `login_required`.
+Older controllers can reject `route`, `credits`, `other_quota` or an unknown profile state such as `unresolved`, `auth`, `own`, `keyless`, `unchosen` or `login_required`.
 Upgrade the controller before its peers, then refresh and import each peer's survey. The controller reads older surveys without credits and skips unsupported surveys individually.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.

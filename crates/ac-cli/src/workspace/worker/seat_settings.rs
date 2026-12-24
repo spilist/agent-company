@@ -318,8 +318,8 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
             if cli == "agy" && (name.contains("neon") || name.contains("carbon")) {
                 return Err("agy cannot use Neon or Carbon models".into());
             }
-            if !super::launch::plain(model) {
-                return Err(format!("Invalid model {model:?} for {cli}").into());
+            if !super::launch::plain(model) || list.iter().filter(|m| *m == model).count() > 1 {
+                return Err(format!("Invalid or repeated model {model:?} for {cli}").into());
             }
         }
     }
