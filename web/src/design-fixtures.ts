@@ -157,7 +157,7 @@ export const atlasQuestion = (state: Question['state']): Question => ({ ...quest
 export const atlasOutbox = (items: Draft[]): Outbox => ({ actor: 'commander', connection: 0, writes: new Map(), posted: () => false, items, outgoing: [], failures: {}, locked: null, held: () => false, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
 
 export const ATLAS_STATES: [state: State, meaning: string][] = [
-  ['stopped', 'A task that does not move'],
+  ['stopped', 'A task that cannot go on, or whose report was not verified or cannot land'],
   ['undecided', 'A task with an open question'],
 ];
 export const ATLAS_SQUARES: [square: Square, meaning: string][] = [
@@ -167,16 +167,16 @@ export const ATLAS_SQUARES: [square: Square, meaning: string][] = [
   ['dropped', 'A condition whose task was cancelled'],
 ];
 export const ATLAS_SIGNS: [sign: string, look: string, meaning: string][] = [
-  ['▲ red', 'need', 'You must look: only you can move it, or a reading is past its limit'],
+  ['▲ red', 'need', 'You must look: it stands still until someone acts, or a reading is past its limit'],
   ['▸', 'fact', 'Opens here'],
   ['Underline', 'link', 'Goes to another place'],
-  ['Bold', 'name', 'The name of a thing'],
+  ['Bold', 'name', 'The name of a thing, or what to read first'],
   ['Grey', 'fact', 'A fact about that thing'],
   ['Box', 'box', 'A decision that waits for you, or a note on a whiteboard'],
   ['Dashed box', 'box unsent', 'Your words, written and not sent'],
   ['Pie', '', 'Allowance left in an account'],
-  ['Bar', '', 'Load on a machine'],
-  ['Agent icon', '', 'One working session'],
+  ['Bar', '', 'Load on a machine, or tasks accepted on one day'],
+  ['Agent icon', '', 'A worker CLI, drawn once for each session at work'],
 ];
 export const ATLAS_TOKENS: { title: string; tokens: [name: string, role: string][] }[] = [
   { title: 'Surface and ink', tokens: [['--termbg', 'Deepest surface'], ['--bg', 'Page'], ['--row', 'Card, post-it, section heading'], ['--surface', 'Button'], ['--surface-hi', 'Button under the pointer'], ['--line', 'Hairline'], ['--line-strong', 'Frame, input border'], ['--dim', 'Secondary ink'], ['--fg-muted', 'Muted ink'], ['--prose', 'Prose'], ['--fg', 'Primary ink']] },

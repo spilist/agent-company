@@ -36,7 +36,11 @@ pub(super) fn built(app: &App, viewer: &str, thread: Option<&str>) -> [Value; 2]
 pub(super) fn same(app: &App, step: &str, viewer: &str, thread: Option<&str>) {
     let [screen, full] = built(app, viewer, thread);
     let rows = |value: &Value| value.as_array().unwrap().clone();
-    assert!(screen["wiki"]["decisions_made"].is_null());
+    assert!(
+        full["stats"].is_null()
+            && screen["stats"].is_null()
+            && screen["wiki"]["decisions_made"].is_null()
+    );
     let mut found = vec![];
     let mut delivery = full["delivery"].clone();
     for pending in delivery["pending"].as_array_mut().unwrap() {

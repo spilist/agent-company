@@ -73,8 +73,8 @@
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
   function unfinished({ status, last_started_at: from, last_finished_at: to, last_result: result }: Schedule) {
     if (status !== 'uncertain') return '';
-    if (!to || (from && from > to)) return ' · started but never finished';
-    return /failed/i.test(result ?? '') ? '' : ' · an earlier run never finished';
+    if (!to || (from && from > to)) return ' · a run started and has not finished';
+    return /failed/i.test(result ?? '') ? '' : ' · an earlier run has not finished';
   }
   const vocabulary = $derived.by(() => { const link = (data.links ?? []).find(l => l.title === 'Company Vocabulary'); return link?.repository ? documentAddress(data, root, link.repository, documentPathOf(link) ?? '') : undefined; });
   const when = (at: string | null) => at ? at.slice(5, 16).replace('T', ' ') : 'no record';
@@ -132,7 +132,7 @@
     <h3>Did the last install slow the board?</h3>
     <p class="totals" class:regression={perf?.level === 'attention'}>
       {#if perf?.ratio != null && !perf.stale}
-        {{ attention: 'Regression', ok: 'No regression', unknown: 'Unconfirmed' }[perf.level]} · building the board takes {perf.ratio.toFixed(2)}× the previous install
+        {{ attention: 'Regression', ok: 'No regression', unknown: 'Unconfirmed' }[perf.level]} · building the board took {perf.ratio.toFixed(2)}× the time of the previous record
       {:else}
         {perf?.summary ?? 'State build unknown · no record'}
       {/if}
@@ -153,12 +153,12 @@
           {/each}
         </tbody>
       </table>
-      <p class="muted">Newest installs first, in UTC. State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms; the ratio above compares the recorded times. Open the CI run to find the change. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
+      <p class="muted">Newest records first, in UTC. State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms; the ratio above compares the recorded times. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
     {/if}
     </section>
     <h3>Did the periodic jobs run?</h3>
     {#each data.schedules ?? [] as entry (entry.device)}
-      <p class="item"><span>{entry.device}</span><span>{entry.last_result ?? 'no result'}{unfinished(entry)} · last {when(entry.last_finished_at)} · next {when(entry.next_due_at)}</span></p>
+      <p class="item"><span>{entry.device}</span><span>{entry.last_result ?? 'no result'}{unfinished(entry)} · last {when(entry.last_finished_at)} · due {when(entry.next_due_at)} UTC</span></p>
     {:else}
       <p class="muted">No periodic job is recorded yet.</p>
     {/each}
