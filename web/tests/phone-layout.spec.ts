@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { started, open, pane, message, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
+import { started, open, pane, message, kept, shot, longBoard, readingPosition, afterLayout } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
@@ -460,12 +460,13 @@ test.describe('terminal inside the page', () => {
   test.use({ hasTouch: true });
 
   /** A conversation long enough to scroll, an Overlord with the same pane number on two hosts, and its fake embedded screen. */
-  async function setup(page: Page, width: number, answer?: (host: string, pane: string) => Answer, text?: Promise<void>) {
+  async function setup(page: Page, width: number, answer?: (host: string, pane: string) => Answer, text?: Promise<void>, twice = false) {
     const f = new Fixture();
     f.overlord = { base: 'http://127.0.0.1:9', page: OVERLORD };
     await f.start();
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the login on both machines', session: 'fixture-codex' })).result.thread as string;
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier.\n'.repeat(160) });
+    if (twice) await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later.\n'.repeat(160) });
     await page.setViewportSize({ width, height: 844 });
     await page.route('**/api/state*', async route => {
       if (route.request().headers()['ac-thread']) await text;
@@ -491,6 +492,28 @@ test.describe('terminal inside the page', () => {
   const frame = (page: Page) => page.frameLocator('.terminal-panel iframe');
   const scroller = (page: Page) => pane(page).locator('.pane-body');
 
+  for (const width of [390, 1280]) test(`a line being read stays when shortened messages above it and its own become whole at ${width}px`, async ({ page }) => {
+    let arrive = () => {};
+    const { f } = await setup(page, width, undefined, new Promise<void>(done => { arrive = done; }), true);
+    try {
+      const rest = pane(page).getByText('Loading the rest of this conversation…');
+      await expect(rest).toBeVisible();
+      const last = pane(page).locator('[data-entry]').last();
+      await expect(last).toHaveAttribute('data-preview', 'true');
+      const place = async () => { await afterLayout(page); return last.evaluate(el => ({ scroll: el.closest('.pane-body')!.scrollTop, top: el.getBoundingClientRect().top - el.closest('.pane-body')!.getBoundingClientRect().top })); };
+      const { top } = await place();
+      await scroller(page).evaluate((el, by) => { el.scrollTop += by; }, top + 200);
+      const before = await place();
+      expect(Math.abs(before.top + 200)).toBeLessThan(1);
+      arrive();
+      await expect(rest).toHaveCount(0);
+      await expect(last).not.toHaveAttribute('data-preview', 'true');
+      const after = await place();
+      expect(after.scroll - before.scroll).toBeGreaterThan(1000);
+      expect(Math.abs(after.top - before.top)).toBeLessThan(1);
+    } finally { await f.closeRouted(page); }
+  });
+
   for (const width of [390, 1280]) test(`Terminals opens the chosen host's pane inside AC, takes a key there and returns to the conversation at ${width}px`, async ({ page }, info) => {
     let arrive = () => {};
     const { f, thread, asked } = await setup(page, width, undefined, new Promise<void>(done => { arrive = done; }));
@@ -506,7 +529,10 @@ test.describe('terminal inside the page', () => {
       expect(original.scroll).toBe(400);
       arrive();
       await expect(rest).toHaveCount(0);
-      expect(await readingPosition(page, scroller(page))).toEqual(original);
+      // A delivery line above may take another row meanwhile. The scroll follows it in whole pixels.
+      const after = await readingPosition(page, scroller(page));
+      expect(after.id).toBe(original.id);
+      expect(Math.abs(after.top - original.top)).toBeLessThan(1);
       const depth = await page.evaluate(() => history.length);
 
       await choose(page, width, 'south');
