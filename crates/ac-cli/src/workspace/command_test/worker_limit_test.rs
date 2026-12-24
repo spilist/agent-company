@@ -128,7 +128,7 @@ fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixtu
                 &key,
                 &name,
                 TASK,
-                "opencode:opencode/custom-free",
+                "opencode",
                 "%1",
             ],
         )
@@ -140,11 +140,6 @@ fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixtu
         )
     };
     start.env("HOME", &root);
-    if !named {
-        start
-            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
-    }
     let started = start.output().unwrap();
     assert!(
         started.status.success(),

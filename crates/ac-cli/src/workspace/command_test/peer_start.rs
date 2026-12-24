@@ -305,14 +305,23 @@ impl Peer {
     }
 
     fn spawn(&self, w: &Workspace) -> Child {
-        let path = std::env::var("PATH").unwrap();
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "peer"])
+        self.worker(w)
+            .arg("peer")
             .arg(&self.store)
             .arg(&w.endpoint)
             .arg("%1")
             .arg("--")
             .args(network::command(self, w))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    fn worker(&self, w: &Workspace) -> Command {
+        let path = std::env::var("PATH").unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command.arg("worker")
             .envs(network::trace(self))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
@@ -322,13 +331,8 @@ impl Peer {
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")
-            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
-            .env("PATH", format!("{}:{path}", self.root.join("bin").display()))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap()
+            .env("PATH", format!("{}:{path}", self.root.join("bin").display()));
+        command
     }
 
     fn step(&self, w: &Workspace) -> Value {

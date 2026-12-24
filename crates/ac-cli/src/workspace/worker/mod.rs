@@ -76,20 +76,16 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
-    let (requested, explicit) = requested
-        .split_once(':')
-        .map_or((requested, None), |(a, m)| (a, Some(m)));
-    let (selected, model) = if requested.is_empty() && explicit.is_none() {
-        (Some(rotation::select(&store, &base)?), None)
+    let selected = if requested.is_empty() {
+        Some(rotation::select(&store, &base)?)
     } else {
         let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        let model = launch::model(worker, explicit)?;
         if ac_agents::agent(requested).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
             return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
         }
-        (None, model)
+        None
     };
     let named = match &selected {
         None if ac_agents::account::start_binds_its_login(requested)? => {
@@ -117,7 +113,7 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
                 credits: credits.as_ref(),
                 automatic: false,
             };
-            facts.admit(agent, named.as_ref(), false)?
+            facts.admit(agent, named.as_ref())?
         }
     };
     let delivery = overlord::capabilities(&base)
@@ -126,7 +122,7 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     let supported = ac_agents::worker::worker(agent).is_none_or(|worker| {
         worker.delivery_supported(
             selected.as_ref().map(|s| s.binding.opencode_db()),
-            model.as_deref(),
+            admitted.model(),
         )
     });
     if delivery == Some(false) || (delivery == Some(true) && !supported) {
@@ -157,9 +153,6 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     if let Some(binding) = &named {
         record["account_binding"] = serde_json::to_value(binding)?;
-    }
-    if let Some(model) = model {
-        record["model"] = json!(model);
     }
     let tail = prompt_tail(&view, task, &slug);
     let key = store.join(format!("credentials/{name}.key"));
@@ -238,7 +231,6 @@ fn enter(name: &str) -> Result<()> {
             return Err(error);
         }
     };
-    // Keep the parent's slot root stable even when AC_SLOTS is relative.
     let snapshot = launch::entry_quotas(&record);
     let mut provider_key = None;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
@@ -306,11 +298,15 @@ fn enter(name: &str) -> Result<()> {
             let overlord_socket = std::env::var_os("OVERLORD_SOCK");
             let root = pi_root.as_deref().ok_or("Pi start has no verified root")?;
             launch::ensure_pi_hardware_cursor(root, &start.cwd)?;
+            let model = record["model"]
+                .as_str()
+                .ok_or("Pi needs a model in Settings")?;
             launch::configure_pi_environment(
                 &mut command,
                 pi_limit.as_deref(),
                 root,
                 overlord_socket.as_deref(),
+                model,
             );
         }
         let pi_credential = match (record["agent"] == "pi", provider_key) {
@@ -371,19 +367,31 @@ fn enter(name: &str) -> Result<()> {
     } else {
         Value::Null
     };
-    let credits = admission::read_credits(store_path, agent_name);
+    let credits = if is_peer && admission::uses_credits(agent_name) {
+        binding.as_ref().map(machines::live_credits)
+    } else {
+        admission::read_credits(store_path, agent_name)
+    };
     let admitted = if is_peer {
         let path = seat::agents_path().ok();
-        let (allowance, _) = admission::decide(
+        let models: Vec<_> = record["model"]
+            .as_str()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        admission::decide(
             agent_name,
             binding.as_ref(),
             path.as_deref(),
             rotation::accounts(&snap),
             credits.as_ref(),
             admission::now_ms(),
-            pair.is_some(),
-        )?;
-        admission::admit(agent_name, rotation_generated::Switch::On, allowance)
+            &models,
+        )
+        .and_then(|(allowances, _)| {
+            let on = rotation_generated::Switch::On;
+            admission::admit(agent_name, on, &models, &allowances)
+        })
     } else {
         let settings = store_path
             .ok_or_else(|| "Start store is missing from worker record".to_owned())
@@ -398,13 +406,20 @@ fn enter(name: &str) -> Result<()> {
             credits: credits.as_ref(),
             automatic: record["seat_start"] == true,
         };
-        facts.admit(agent_name, binding.as_ref(), pair.is_some())
+        facts.admit(agent_name, binding.as_ref())
     };
+    let admitted: Result<_> = admitted.map_err(Into::into).and_then(|admitted| {
+        if admitted.model() == record["model"].as_str() {
+            Ok(admitted)
+        } else {
+            Err("The model to start changed in Settings or allowance during setup".into())
+        }
+    });
     let admitted = match admitted {
         Ok(admitted) => admitted,
-        Err(refusal) => {
-            record_not_started(refusal.reason.clone())?;
-            return Err(refusal.into());
+        Err(error) => {
+            record_not_started(error.to_string())?;
+            return Err(error);
         }
     };
     let spawned = admission::spawn_cli(&admitted, &mut command);

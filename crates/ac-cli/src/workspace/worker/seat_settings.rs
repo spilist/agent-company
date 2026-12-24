@@ -2,6 +2,7 @@ use super::Result;
 use crate::workspace::types::{Command, Request};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub(crate) struct Settings {
@@ -9,6 +10,7 @@ pub(crate) struct Settings {
     /// The entries as the commander wrote them, `CLI` or `CLI@HOST`. Private, so that every
     /// reader asks which CLIs are skipped on one named machine instead of comparing raw text.
     skip: Vec<String>,
+    pub models: BTreeMap<String, Vec<String>>,
     pub version: u64,
 }
 
@@ -26,13 +28,17 @@ impl Settings {
         Self {
             enabled: true,
             skip: skip.iter().map(|s| (*s).to_owned()).collect(),
-            version: 0,
+            ..Self::default()
         }
     }
 
     /// The entries as stored, for the switch itself and its display only.
     pub(crate) fn entries(&self) -> &[String] {
         &self.skip
+    }
+
+    pub(crate) fn models_for(&self, cli: &str) -> &[String] {
+        self.models.get(cli).map_or(&[], Vec::as_slice)
     }
 
     /// The CLIs skipped on HOST, as plain CLI names.
@@ -102,6 +108,19 @@ fn setting(db: &Connection, key: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
+const SKIP: &str = "seat_loop_skip_";
+const MODEL: &str = "seat_loop_model/";
+
+pub(crate) fn seed(db: &Connection) -> Result<()> {
+    for (model, place) in ac_agents::worker::FIRST_MODELS {
+        db.execute(
+            "INSERT OR IGNORE INTO workspace_settings(key,value) VALUES(?1,?2)",
+            params![format!("{MODEL}{model}"), place],
+        )?;
+    }
+    Ok(())
+}
+
 fn store(db: &Connection, key: &str, value: i64) -> Result<()> {
     db.execute(
         "INSERT INTO workspace_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -113,16 +132,26 @@ fn store(db: &Connection, key: &str, value: i64) -> Result<()> {
 pub(crate) fn settings(db: &Connection) -> Result<Settings> {
     let enabled = setting(db, "seat_loop_enabled")?.unwrap_or(0) != 0;
     let version = setting(db, "seat_loop_version")?.unwrap_or(0).max(0) as u64;
-    let mut skip: Vec<String> = skip_keys(db)?
+    let mut skip: Vec<String> = keys(db, SKIP)?
         .into_iter()
         .filter(|(_, value)| *value != 0)
-        .filter_map(|(key, _)| key.strip_prefix("seat_loop_skip_").map(str::to_owned))
+        .filter_map(|(key, _)| key.strip_prefix(SKIP).map(str::to_owned))
         .collect();
     skip.sort();
     skip.dedup();
+    let mut models = BTreeMap::<_, Vec<_>>::new();
+    for (key, place) in keys(db, MODEL)? {
+        if let Some((cli, model)) = key[MODEL.len()..].split_once('/').filter(|_| place != 0) {
+            models
+                .entry(cli.to_owned())
+                .or_default()
+                .push(model.to_owned());
+        }
+    }
     Ok(Settings {
         enabled,
         skip,
+        models,
         version,
     })
 }
@@ -228,10 +257,11 @@ pub(crate) fn known_cli(name: &str) -> bool {
     ac_agents::worker::worker(name).is_some()
 }
 
-fn skip_keys(db: &Connection) -> Result<Vec<(String, i64)>> {
-    let mut stmt =
-        db.prepare("SELECT key, value FROM workspace_settings WHERE key LIKE 'seat_loop_skip_%'")?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+fn keys(db: &Connection, prefix: &str) -> Result<Vec<(String, i64)>> {
+    let mut stmt = db.prepare(
+        "SELECT key, value FROM workspace_settings WHERE key GLOB ?1||'*' ORDER BY value",
+    )?;
+    let rows = stmt.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?)))?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .map_err(Into::into)
 }
@@ -240,6 +270,7 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     let Command::SeatLoop {
         enabled,
         skip,
+        models,
         reason,
         expected,
     } = &request.command
@@ -275,6 +306,23 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     if skip.len() != skip.iter().collect::<std::collections::HashSet<_>>().len() {
         return Err("The skip list must not repeat a CLI".into());
     }
+    for (cli, list) in models.iter().flatten() {
+        if !known_cli(cli) {
+            return Err(format!("Unknown CLI {cli} in seat-loop models").into());
+        }
+        if cli == "pi" && list.is_empty() {
+            return Err("Pi needs at least one model".into());
+        }
+        for model in list {
+            let name = model.to_ascii_lowercase();
+            if cli == "agy" && (name.contains("neon") || name.contains("carbon")) {
+                return Err("agy cannot use Neon or Carbon models".into());
+            }
+            if !super::launch::plain(model) || list.iter().filter(|m| *m == model).count() > 1 {
+                return Err(format!("Invalid or repeated model {model:?} for {cli}").into());
+            }
+        }
+    }
     let version = setting(db, "seat_loop_version")?.unwrap_or(0).max(0) as u64;
     if *expected != version {
         return Err(
@@ -283,15 +331,23 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
         );
     }
     store(db, "seat_loop_enabled", i64::from(*enabled))?;
-    for (key, _) in skip_keys(db)? {
+    for (key, _) in keys(db, SKIP)? {
         store(db, &key, 0)?;
     }
     for name in skip {
-        store(db, &format!("seat_loop_skip_{name}"), 1)?;
+        store(db, &format!("{SKIP}{name}"), 1)?;
+    }
+    for (cli, list) in models.iter().flatten() {
+        for (key, _) in keys(db, &format!("{MODEL}{cli}/"))? {
+            store(db, &key, 0)?;
+        }
+        for (place, model) in (1..).zip(list) {
+            store(db, &format!("{MODEL}{cli}/{model}"), place)?;
+        }
     }
     store(db, "seat_loop_version", (expected + 1) as i64)?;
     Ok(
-        serde_json::json!({"enabled": enabled, "skip": skip, "reason": reason, "version": expected + 1}),
+        serde_json::json!({"enabled": enabled, "skip": skip, "models": models, "reason": reason, "version": expected + 1}),
     )
 }
 

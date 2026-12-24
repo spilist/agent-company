@@ -25,6 +25,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
             free_blocked: &|_| None,
             account: &|_| None,
             credits: &|_| None,
+            models: &Default::default(),
         },
     )
     .map(|(c, _, _)| c)
@@ -130,6 +131,12 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
         }))
         .unwrap()
     };
+    let models: std::collections::BTreeMap<String, Vec<String>> = [(
+        "pi".to_owned(),
+        vec!["deepseek/deepseek-v4.1-flash-eco".to_owned()],
+    )]
+    .into_iter()
+    .collect();
     let pick = |bound: &str, reading: Option<super::super::machines::credit::Reading>| {
         let mut available = |entry: &Entry| entry.agent == "pi" && entry.account == bound;
         let account = |agent: &str| (agent == "pi").then(|| "opengateway:listed".into());
@@ -147,6 +154,7 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
                 free_blocked: &|_| None,
                 account: &account,
                 credits: &credits,
+                models: &models,
             },
         )
     };

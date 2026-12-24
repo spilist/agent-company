@@ -68,6 +68,33 @@ fn quota_boundary_peer_positive_after_login_restore() { peer_entry(Case::Positiv
 #[test]
 fn quota_boundary_peer_age() { peer_entry(Case::Expire); }
 
+#[test]
+fn the_survey_board_reservation_and_launch_read_the_allowance_of_the_listed_models() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    crate::seat_tick_test::discovery::install(&peer.root, &peer.stand, "agy");
+    let at = time();
+    let windows = |left: u64| json!([{"label":"5h","remaining":left,"resets_at":at / 1000 + 600},{"label":"7d","remaining":left,"resets_at":at / 1000 + 600}]);
+    peer.stand.quotas(json!({"accounts":[{"id":"google:1a40d318853e04e906f7","provider":"google","gemini":true,
+        "updated_at":at,"windows":windows(0),"other_windows":windows(70)}]}));
+    peer.stand.set(vec![pane("%5", "shell", "", "running", json!({"pid":77,"started":5,"cwd":peer.slot().join("tree")}))]);
+    let choose = |models: Value, expected: u64| {
+        w.apply(&format!("models-{expected}"), "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"models":{"agy":models},"reason":"Fixture models","expected":expected}));
+        let survey = success(peer.worker(&w).arg("survey").output().unwrap());
+        fs::write(w.store.join("worker-peers.json"), json!({"fixture": survey}).to_string()).unwrap();
+        (machine(&w, "agy")["availability"].clone(), peer.step(&w)["reserve"].clone())
+    };
+    let (board, refused) = choose(json!(["gemini-helium-high"]), 0);
+    assert_eq!(board, "Quota exhausted");
+    assert_eq!((&refused["reason"], &refused["fit"]), (&json!("ineligible"), &json!(false)), "{refused}");
+    assert!(ledger(&w).is_empty());
+    let (board, started) = choose(json!(["gemini-helium-high", "claude-sonnet-5-5-high"]), 1);
+    assert_eq!(board, "Fit");
+    assert_eq!((&started["act"], &started["agent"]), (&json!("started"), &json!("agy")), "{started}");
+    let record: Value = serde_json::from_slice(&fs::read(peer.slot().join("tree/.worker/.ac/worker.json")).unwrap()).unwrap();
+    assert_eq!(record["model"], "claude-sonnet-5-5-high");
+}
+
 pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
     let view = w.show();
     let hosts = view["seat"]["machines"].as_array().unwrap();

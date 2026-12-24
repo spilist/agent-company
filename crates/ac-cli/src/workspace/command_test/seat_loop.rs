@@ -85,6 +85,13 @@ fn setting(w: &Workspace, key: &str) -> i64 {
 fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     let w = Workspace::new();
     assert_eq!(setting(&w, "seat_loop_enabled"), 0);
+    for list in [json!(["gemini-neon"]), json!(["a", "b", "a"])] {
+        w.reject(
+            "seat-bad-models",
+            "commander",
+            json!({"operation":"seat_loop","enabled":true,"skip":[],"models":{"agy":list},"reason":"Bad model","expected":0}),
+        );
+    }
 
     w.reject(
         "seat-not-commander",
@@ -161,6 +168,22 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 0);
     assert_eq!(setting(&w, "seat_loop_version"), 3);
+}
+
+#[test]
+fn a_changed_model_list_survives_a_restart_and_leaves_the_other_seeded_lists() {
+    let mut w = Workspace::new();
+    w.apply(
+        "models",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":[],"models":{"claude":["opus","sonnet"],"agy":["gemini-helium-high"]},"reason":"Choose models","expected":0}),
+    );
+    w.stop();
+    w.start();
+    let models = w.show()["seat"]["models"].clone();
+    assert_eq!(models["claude"], json!(["opus", "sonnet"]));
+    assert_eq!(models["agy"], json!(["gemini-helium-high"]));
+    assert_eq!(models["pi"], json!(["deepseek/deepseek-v4.1-flash-santa"]));
 }
 
 #[path = "machine_facts.rs"]

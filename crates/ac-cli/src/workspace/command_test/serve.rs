@@ -135,8 +135,6 @@ impl Workspace {
         server.env("CODEX_HOME", root.join("codex-home"));
         if root.join("discovery").exists() {
             server.env_remove("AC_WORKER_AGENTS");
-            server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
-            server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
             fixture_bin = Some(root.join("bin"));
         } else if root.join("agents.json").exists() {
             server.env("AC_WORKER_AGENTS", root.join("agents.json"));
@@ -212,6 +210,9 @@ impl Workspace {
             };
             self.endpoint = format!("http://127.0.0.1:{port}/agent-company");
             self.server = Some(child);
+            let db = rusqlite::Connection::open(self.store.join("journal.sqlite3")).unwrap();
+            db.execute_batch("INSERT OR IGNORE INTO workspace_settings(key,value) VALUES
+                ('seat_loop_model/opencode/opencode/custom-free',1),('seat_loop_model/opencode/opencode-go/custom',2)").unwrap();
             return;
         }
         let _ = child.kill();

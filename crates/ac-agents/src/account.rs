@@ -17,7 +17,7 @@ pub use agy::LoginRequired;
 mod go_store;
 pub use go_store::GO_METERS;
 mod pi;
-pub use pi::{CREDITS_URL, MODEL};
+pub use pi::CREDITS_URL;
 mod route;
 mod route_schema;
 mod shell;

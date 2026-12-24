@@ -157,7 +157,7 @@ To opt in, set absolute paths to trusted, noninteractive review executables in a
 - Approve its access to private task requirements and report evidence, model, credentials and cost ceiling first.
 - Run exactly the named provider, never an alias for another, in a fresh foreground session.
 - Enforce read-only tools, disable project configuration, keep credentials outside the checkout and never run candidate code.
-- Take three arguments: a private prompt file, the integration commit and the provider name. The working directory is a temporary checkout of that integration, and only HOME, PATH and LANG are passed on.
+- Take four arguments: a private prompt file, the integration commit, the provider name and the chosen model, which is empty when Settings lists none for that CLI. The working directory is a temporary checkout of that integration, and only HOME, PATH and LANG are passed on.
 - Print one JSON object with `head`, `provider`, `verdict` (`pass`, `block` or `defer`) and `detail`, concrete evidence of at most 2000 bytes. Return `defer` for unread scope that can change the verdict.
 
 ### When a review does not pass

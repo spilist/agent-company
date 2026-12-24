@@ -2,6 +2,7 @@
   import { onDestroy, type Snippet } from 'svelte';
   import SettingsModal from '../../vendor/overlord/web/src/SettingsModal.svelte';
   import { loadLocalSettings, pushSettingsToHosts, saveLocalSettings, type AppSettings } from '../../vendor/overlord/web/src/settings';
+  import Notice from './Notice.svelte';
   import PushSettings from './PushSettings.svelte';
   import SettingRow from './SettingRow.svelte';
   import ViewportReading from './ViewportReading.svelte';
@@ -27,7 +28,7 @@
   const loose = $derived((seat?.skip ?? []).filter(entry => { const host = entry.split('@')[1]; return !(host ? machines.some(m => m.host === host && !unnamed(m)) : every.agents.some(a => a.name === entry)); }));
   const status = (id: string, said = '') => ({ said, saving: edits.saving?.id === id, failed: edits.failed(id) });
   const step = (limit: number) => void edits.save('limit', limit, `goal limit ${limit}`, { operation: 'wip', limit });
-  function saveSeat(id: string, value: boolean, what: string, next: { enabled?: boolean; skip?: string[] }) {
+  function saveSeat(id: string, value: boolean, what: string, next: { enabled?: boolean; skip?: string[]; models?: Record<string, string[]> }) {
     const { enabled, skip, version: expected } = seat!;
     void edits.save(id, value, what, { operation: 'seat_loop', enabled, skip, ...next, expected });
   }
@@ -60,6 +61,12 @@
               <summary><span>{all ? 'Every machine' : m.host}<small>{m.agents.some(a => !off(a.name)) ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
               {#each m.agents as a (a.name)}{@const entry = all ? a.name : `${a.name}@${m.host}`}{@const fixed = !all && skip.includes(a.name)}{@const why = verdict({ ...a, availability: a.availability === 'Skipped' ? 'Fit' : a.availability }, undefined)[0]}
                 {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => { edits.removed = [...edits.removed, ...within(entry)]; saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))); }, fixed, ` on ${m.host}`)}
+                {#if all}{@const id = `models ${a.name}`}{@const list = (seat.models?.[a.name] ?? []).join(', ')}
+                  <div class="models">
+                    {#if edits.failed(id)}<Notice id="setting-not-saved" tag="small" class="failed">{edits.failed(id)}</Notice>{:else}<small>Models, first choice first</small>{/if}
+                    <textarea aria-label={`Models for ${a.label}`} rows={Math.ceil(list.length / 34) || 1} value={list} placeholder={a.name === 'opencode' ? 'None, so no automatic start' : a.name === 'pi' ? 'At least one is needed' : 'CLI default'} readonly={locked} autocapitalize="off" autocomplete="off" spellcheck="false" onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} onchange={e => saveSeat(id, true, `${a.name} models`, { models: { [a.name]: e.currentTarget.value.split(',').map(model => model.trim()).filter(Boolean) } })}></textarea>
+                  </div>
+                {/if}
               {/each}
             </details>
           {/if}
@@ -99,6 +106,9 @@
   .company-settings > :global(* + *) { margin-top: var(--g3); padding-top: var(--g3); border-top: 1px solid var(--line); }
   .company-settings :global(summary) { display: flex; align-items: center; gap: var(--g2); min-height: var(--tap); cursor: pointer; }
   .company-settings :global(details > :not(summary)) { margin-left: var(--g7); }
+  .models { display: grid; gap: var(--g1); padding-bottom: var(--g3); }
+  .models textarea { min-height: var(--tap); padding: var(--g2); font-size: 16px; line-height: 1.4; resize: none; }
+  .models :global(.failed) { font-size: var(--fs-ui); color: var(--err); }
   .company-settings :global(p) { margin: var(--g2) 0; }
   small { display: block; margin-top: var(--g0); font-size: var(--fs-ui); color: var(--dim); }
   @media (max-width: 650px), (pointer: coarse) { :global(.settings-backdrop .settings-dialog.settings-dialog :is(button, select, input)) { min-width: var(--tap); min-height: var(--tap); } }

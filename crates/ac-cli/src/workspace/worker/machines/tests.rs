@@ -186,6 +186,8 @@ fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
 #[test]
 fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     let at = now();
+    let pair = ["opencode/a-free".to_owned(), "opencode-go/a".to_owned()];
+    let model = ["deepseek/listed".to_owned()];
     let reading = |free: bool| -> Reading {
         let mut value = json!({"profile":"recognized","observer":true,"configured":true,
             "quota":{"positive":false,"updated_at":at,"reset_at":null}});
@@ -194,8 +196,8 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         }
         serde_json::from_value(value).unwrap()
     };
-    assert!(!reading(false).fit("opencode", false, true, at));
-    assert!(reading(true).fit("opencode", false, true, at));
+    assert!(!reading(false).fit("opencode", &pair, false, true, at));
+    assert!(reading(true).fit("opencode", &pair, false, true, at));
     assert!(
         !serde_json::to_value(reading(false))
             .unwrap()
@@ -206,13 +208,13 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     let old: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
         "configured":true,"quota":{"positive":true,"updated_at":at,"reset_at":null}}))
     .unwrap();
-    assert!(!old.fit("opencode", false, true, at));
-    assert!(old.fit("codex", false, true, at));
+    assert!(!old.fit("opencode", &pair, false, true, at));
+    assert!(old.fit("codex", &[], false, true, at));
     let expired: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
         "configured":true,"quota":{"positive":true,"updated_at":at-2_000_000,"reset_at":null}}))
     .unwrap();
-    assert!(!expired.fit("codex", false, true, at));
-    assert!(!reading(true).fit("codex", false, true, at));
+    assert!(!expired.fit("codex", &[], false, true, at));
+    assert!(!reading(true).fit("codex", &[], false, true, at));
     let pi = |balance: Option<i64>| -> Reading {
         let credits = balance.map(|amount| {
             json!({
@@ -232,9 +234,18 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         .unwrap()
     };
     let funded = pi(Some(1000));
-    assert!(funded.fit("pi", false, true, at));
-    assert!(!pi(Some(0)).fit("pi", false, true, at));
-    assert!(!pi(None).fit("pi", false, true, at));
+    assert!(funded.fit("pi", &model, false, true, at));
+    assert!(!pi(Some(0)).fit("pi", &model, false, true, at));
+    assert!(!pi(None).fit("pi", &model, false, true, at));
+    let mut credit = pi(Some(0));
+    let snapshot = credit.credits.as_mut().unwrap().snapshot.as_mut().unwrap();
+    snapshot.model_credits.push(credit::ModelCredit {
+        models: vec!["other/*".into()],
+        remaining_micros: 1000,
+        expires_at: at + 60_000,
+    });
+    assert!(!credit.fit("pi", &model, false, true, at));
+    assert!(credit.fit("pi", &["other/model".to_owned()], false, true, at));
     let survey = |agents: serde_json::Value| -> Survey {
         serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
     };
@@ -247,7 +258,7 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
             .is_empty()
     );
     assert_eq!(
-        availability("opencode", Some(&old), false, true, at, false),
+        availability("opencode", Some(&old), &pair, false, true, at),
         "No free-first model pair"
     );
 }

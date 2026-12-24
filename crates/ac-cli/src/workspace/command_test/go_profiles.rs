@@ -123,8 +123,6 @@ fn route(w: &Workspace) -> Value {
             "AC_OVERLORD",
             fs::read_to_string(root.join("overlord")).unwrap(),
         )
-        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
         .env("AC_SLOTS", root.join("slots"))
         .env("HOME", root)
         .env("PATH", root.join("bin"))
