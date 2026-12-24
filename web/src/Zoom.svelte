@@ -1,5 +1,6 @@
 <script lang="ts">
   import { wikiAddress } from './wikiLinks.ts';
+  import { firstLine } from './messageText.ts';
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
@@ -18,7 +19,6 @@
     return [...reports, ...pages].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   });
   const ago = (at: string) => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
-  const firstLine = (text: string) => text.trim().split('\n')[0].replace(/\s+/g, ' ').trim();
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>

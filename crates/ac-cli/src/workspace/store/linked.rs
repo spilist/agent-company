@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn an_open_conversation_keeps_its_decisions_grounds_and_its_task_whole() {
         let long = "g".repeat(800);
-        let question = |id: &str, thread: &str| json!({"id": id, "thread": thread, "state": "answered", "body": long, "body_html": long, "grounds": long, "grounds_html": format!("<p>{long}</p>")});
+        let question = |id: &str, thread: &str| json!({"id": id, "thread": thread, "state": "answered", "body": long, "grounds": long, "grounds_html": format!("<p>{long}</p>")});
         let page = |thread: &str| json!({"thread": thread, "decisions": [{"question_body": long, "answer_body": long}]});
         let task = |id: &str| json!({"id": id, "mission": "m", "sorties": [], "reports": [{"id": "r1", "summary": long, "evidence": []}, {"id": "r2", "summary": long, "evidence": []}]});
         let mut value = json!({

@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
 pub(super) use view::published;
-pub use view::{markdown, markdown_grounds, project, verbatim};
+pub use view::{markdown, markdown_grounds, project};
 pub(in crate::workspace) use view::{read, read_proposal};
 
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {

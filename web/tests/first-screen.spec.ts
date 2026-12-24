@@ -55,7 +55,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
-      await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
+      await expect(detail.locator('.prose li')).toHaveText(['Review the installation log', 'Check the path', 'Keep evidence', 'Contact the owner']);
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByLabel('Your answer', { exact: true })).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
@@ -1491,7 +1491,7 @@ test('a newer tap wins over Recent or Links still loading inside a goal', async 
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha } = await twoGoals(f, browser);
-    for (const [name, next] of [['Recent', 'Boards and decisions'], ['Links', 'Tokens']] as const) {
+    for (const [name, next] of [['Recent', 'Boards and decisions'], ['Links', 'Capacity']] as const) {
       const page = await context.newPage();
       await f.openAuthenticated(page, goalPath(alpha.mission));
       await expect(heading(page, 'Alpha works')).toBeVisible();
@@ -1506,7 +1506,7 @@ test('a newer tap wins over Recent or Links still loading inside a goal', async 
       await page.waitForTimeout(500);
       await expect(heading(page, 'Alpha works')).toHaveCount(1);
       await expect(page.locator('section.links')).toHaveCount(0);
-      if (next === 'Tokens') await expect(tab(next)).toHaveAttribute('aria-expanded', 'true');
+      if (next === 'Capacity') await expect(tab(next)).toHaveAttribute('aria-expanded', 'true');
       else await tab(next).tap();
       await expect(tab('Recent')).toHaveAttribute('aria-pressed', 'false');
       await page.close();

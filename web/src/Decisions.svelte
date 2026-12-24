@@ -1,6 +1,8 @@
 <script lang="ts">
   import DecisionHistory from './DecisionHistory.svelte';
   import DecisionPush from './DecisionPush.svelte';
+  import Message from './Message.svelte';
+  import { firstLine, oneLine } from './messageText.ts';
   import DecisionSubject from './DecisionSubject.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, untrack, type Snippet } from 'svelte';
@@ -54,12 +56,13 @@
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}
     {@const since = rootSince(question)}
-    {@const excerpt = question.body.split('\n', 1)[0].slice(0, 100)}
+    {@const excerpt = firstLine(question.body).slice(0, 100)}
     {@const whole = !!grounds && opened.includes(question.id)}
     <article class="decision board-card" data-decision={question.id}>
-      <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
+      {#if whole}<div class="ask whole"><Message text={question.body} {data} {root} /></div>
+      {:else}<p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{oneLine(question.body).slice(excerpt.length)}</p>{/if}
       <DecisionSubject {root} {data} {question} />
-      <a class="grounds" class:fold={whole} {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
+      <a class="grounds" class:fold={whole} {href} aria-describedby={whole ? undefined : `preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
         ? inside(e, () => { const was = whole; opened = was ? opened.filter(id => id !== question.id) : [...opened, question.id]; follow?.(question, !was); })
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}

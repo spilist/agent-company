@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import InputStatus from './InputStatus.svelte';
   import Composer from './Composer.svelte';
+  import { oneLine } from './messageText.ts';
   import { inputStatus, written } from './input-status.ts';
   import { actorName, frameOf, isLandingRecord, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
   let { details, data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { details?: Snippet; data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
@@ -40,7 +41,7 @@
       const local = pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id;
       const recent = data.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).at(-1);
       const title = threadTitle(data, thread);
-      const hasDetail = !!thread.interpretation || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
+      const hasDetail = !!thread.interpretation || (!!recent && (oneLine(recent.body) !== title || Array.from(title).length > 24));
       const height = local || kept(thread.id) || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
       place(thread.id, { x: (index % columns) * 246, y: 0, height });
     }
@@ -79,7 +80,7 @@
       {@const title = threadTitle(data, thread)}
       {@const messages = data.comments.filter(c => c.thread === thread.id && !isLandingRecord(c))}
       {@const recent = messages.at(-1)}
-      {@const normalized = recent?.body.trim().replace(/\s+/g, ' ') ?? ''}
+      {@const normalized = oneLine(recent?.body ?? '')}
       {@const rawPrefix = Array.from(title).slice(0, 24).join('')}
       {@const wordBreak = rawPrefix.lastIndexOf(' ')}
       {@const titlePrefix = rawPrefix.length < title.length && wordBreak >= 12 ? rawPrefix.slice(0, wordBreak) : rawPrefix}

@@ -1,3 +1,4 @@
+import { oneLine } from './messageText.ts';
 import type { Publication } from './workspace.ts';
 
 export function rememberReading(root: string, token: string, id: string, digest: string) {
@@ -34,5 +35,5 @@ export function excerpt(page: Publication) {
   const template = document.createElement('template');
   template.innerHTML = page.html;
   const prose = template.content.querySelector('p, li, blockquote') ?? template.content;
-  return prose.textContent?.trim().split('\n')[0] || page.decisions?.[0]?.question_body || 'No preview available';
+  return prose.textContent?.trim().split('\n')[0] || oneLine(page.decisions?.[0]?.question_body ?? '') || 'No preview available';
 }
