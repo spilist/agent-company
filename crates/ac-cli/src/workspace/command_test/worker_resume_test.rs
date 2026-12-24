@@ -363,6 +363,22 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     assert_eq!(answered(owner.wake(&w, &stand, &root))["act"], "idle");
 }
 
+#[test]
+fn resume_tick_follows_a_new_main_without_a_restart() {
+    let (w, _stand, root) = fixture();
+    let project = project(&root, "First");
+    let picked = prepare(&w, &root, &project, "Resume");
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
+    join(&w, "next-main");
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("revoke-main", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Rotate main"}));
+    w.apply("commission-next", "commander", json!({"operation":"commission","role":"main","sessions":["next-main"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Rotate main"}));
+    w.apply("bind-next", "next-main", json!({"operation":"bind","commission":"commission-next","generation":0,"session":"next-main","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    w.apply("end-old-grant", "commander", json!({"operation":"revoke","grant":"old-grant","reason":"The session ended"}));
+    w.apply("answer-next", "next-main", json!({"operation":"comment","thread":TASK,"body":"Go on"}));
+    until("the new main's resume tick returns the wait", || (phase(&w) == "ready").then_some(()));
+}
+
 fn grant_live(w: &Workspace, grant: &str) -> bool {
     w.show()["grants"]
         .as_array()

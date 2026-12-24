@@ -3,7 +3,6 @@ use crate::slots;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::{
-    fs,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -136,20 +135,6 @@ pub(super) fn available(view: &Value, main: &str, db: &Connection) -> Result<(Ve
     }
     let blocked = before > 0 && list.is_empty();
     Ok((list, blocked))
-}
-
-pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<PathBuf> {
-    let names_main = |path: &Path| {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|value| value.split_once(':').map(|(name, _)| name == main))
-            .unwrap_or(false)
-    };
-    if names_main(key) {
-        return Some(key.to_path_buf());
-    }
-    let fallback = store.join("credentials").join(format!("{main}.key"));
-    names_main(&fallback).then_some(fallback)
 }
 
 pub(super) fn free_slots() -> Result<usize> {

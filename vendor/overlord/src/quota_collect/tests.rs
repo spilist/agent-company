@@ -77,8 +77,8 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
                 {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.5, "reset_time": "2026-12-19T02:42:00Z"}
             ]},
             {"name": "Claude and GPT models", "buckets": [
-                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.1},
-                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.2}
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.1, "reset_time": "2026-12-25T21:42:00Z"},
+                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.2, "reset_time": "2026-12-19T02:42:00Z"}
             ]}
         ]}}
     });
@@ -89,6 +89,10 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
     assert_eq!(windows[0]["remaining"].as_f64().unwrap().round(), 98.0);
     assert_eq!(windows[1]["label"], "5h");
     assert_eq!(windows[1]["remaining"].as_f64().unwrap().round(), 50.0);
+    assert_eq!(
+        out["other_windows"][0]["remaining"].as_f64().unwrap().round(),
+        10.0
+    );
     assert_eq!(out["error"], Value::Null);
     assert!(!out.to_string().contains("account-private"));
 }

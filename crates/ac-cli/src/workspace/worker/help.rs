@@ -1,4 +1,4 @@
-pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:MODEL]] TARGET
+pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
        ac worker list
        ac worker install-pi
        ac worker shortcut HOST CWD PROVIDER_SESSION queue|steer
@@ -9,7 +9,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
        ac worker survey
        ac worker cron STATE ENDPOINT KEY REPOSITORY [CLI[,CLI...]]
-       ac worker pull STORE ENDPOINT KEY --host HOST
+       ac worker pull STORE ENDPOINT --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
        ac worker merged
        ac worker integrations STORE [--check]
@@ -36,10 +36,9 @@ finish from the same HOST. peer is one tick on that peer: it follows every worke
 each on its own, then with a free slot reserves a task through COMMAND and starts a rotated CLI
 beside TARGET; its STORE keeps only started workers' keys and its rotation cursor.
 list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
-MODEL overrides AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
-requires the pair AC_WORKER_FREE_MODEL_OPENCODE (opencode/NAME-free) and
-AC_WORKER_MODEL_OPENCODE (opencode-go/NAME), checks that OpenCode lists them before claiming a
-slot and enables Go only on a fresh positive balance.
+Settings holds each CLI's models in order; a start uses the first one whose allowance is left.
+Automatic OpenCode needs the pair opencode/NAME-free, opencode-go/NAME there, checks that OpenCode
+lists them before claiming a slot and enables Go only on a fresh positive balance.
 start claims a work slot labelled NAME in the checkout of the repository TASK belongs to, as this
 machine's repositories.json maps it, whatever the directory it runs in, records the start in the slot,
 asks the overlord daemon at AC_OVERLORD for a window beside pane TARGET and types this program's

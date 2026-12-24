@@ -1,12 +1,11 @@
 use super::*;
 use crate::workspace::{authority, credentials, lifecycle};
-use std::fs;
 
 pub(in crate::workspace::landing) fn authorized(
     db: &Connection,
     root: &Path,
     actor: &str,
-    key: &Path,
+    token: &str,
     work: &Work,
 ) -> Result<bool> {
     let current: bool = db.query_row(
@@ -14,8 +13,7 @@ pub(in crate::workspace::landing) fn authorized(
             params![work.task, work.report], |r| r.get(0))?;
     Ok(current
         && lifecycle::main_session(db)?.as_deref() == Some(actor)
-        && credentials::authenticate(root, fs::read_to_string(key)?.trim())?.as_deref()
-            == Some(actor)
+        && credentials::authenticate(root, token)?.as_deref() == Some(actor)
         && authority::find(
             db,
             actor,
@@ -32,14 +30,14 @@ pub(in crate::workspace::landing) fn unresolved(check: &Value) -> bool {
 pub(in crate::workspace::landing) fn bind_authorized(
     root: &Path,
     actor: &str,
-    key: &Path,
+    token: &str,
     work: &Work,
     base: &str,
     head: &str,
 ) -> Result<bool> {
     let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
     let tx = crate::journal::store::begin(&mut db)?;
-    if !authorized(&tx, root, actor, key, work)? {
+    if !authorized(&tx, root, actor, token, work)? {
         return Err("Publication authority changed before binding".into());
     }
     bind(&tx, work, base, head)?;

@@ -95,7 +95,7 @@ The settings file must load as plain assignments in both Bash and the service ma
     [[ "$path" =~ ^/[a-zA-Z0-9._/-]+$ ]] || exit 1
   done
 
-  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?AC_LANDING_' "$AC_SETTINGS"; then
+  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?AC_LANDING_(PROVIDER|GITHUB_REPO|GITHUB_SLUG|GITHUB_CHECKOUT|MANAGED_INSTALL|LANES)=' "$AC_SETTINGS"; then
     exit 1
   else
     test "$?" = 1 || exit 1
@@ -103,7 +103,7 @@ The settings file must load as plain assignments in both Bash and the service ma
 
   printf '%s\n' '' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
     AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
-    "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS" || exit 1
+    >> "$AC_SETTINGS" || exit 1
 
   systemctl --user restart agent-company-workspace.service || exit 1
   "$AC" workspace look "$ENDPOINT" "$KEY"
@@ -157,7 +157,7 @@ To opt in, set absolute paths to trusted, noninteractive review executables in a
 - Approve its access to private task requirements and report evidence, model, credentials and cost ceiling first.
 - Run exactly the named provider, never an alias for another, in a fresh foreground session.
 - Enforce read-only tools, disable project configuration, keep credentials outside the checkout and never run candidate code.
-- Take three arguments: a private prompt file, the integration commit and the provider name. The working directory is a temporary checkout of that integration, and only HOME, PATH and LANG are passed on.
+- Take four arguments: a private prompt file, the integration commit, the provider name and the chosen model, which is empty when Settings lists none for that CLI. The working directory is a temporary checkout of that integration, and only HOME, PATH and LANG are passed on.
 - Print one JSON object with `head`, `provider`, `verdict` (`pass`, `block` or `defer`) and `detail`, concrete evidence of at most 2000 bytes. Return `defer` for unread scope that can change the verdict.
 
 ### When a review does not pass

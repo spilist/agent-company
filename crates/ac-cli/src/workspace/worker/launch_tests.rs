@@ -1,50 +1,6 @@
 use super::*;
 
 #[test]
-fn model_is_one_argument_even_when_the_cli_has_a_default() {
-    for worker in ac_agents::worker::WORKERS {
-        if worker.name == "pi" {
-            continue;
-        }
-        for value in ["first", "second model"] {
-            let chosen = model(worker, Some(value)).unwrap();
-            let (tree, prompt) = (Path::new("/tree"), Path::new("/prompt"));
-            let start = worker.start(tree, prompt, chosen.as_deref(), Some("named"));
-            assert_eq!(start.argv.iter().filter(|a| *a == "--model").count(), 1);
-            assert_eq!(start.argv[2], value);
-            let profile: Vec<_> = start.argv[3..5].iter().collect();
-            let declared = worker.profile_arg.is_some();
-            assert_eq!(profile == ["--profile", "named"], declared);
-            assert_eq!(start.argv.contains(&"named".into()), declared);
-        }
-    }
-    let opencode = ac_agents::worker::worker("opencode").unwrap();
-    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None, None);
-    assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
-    assert!(model(opencode, Some("-x")).is_err());
-    let pi = ac_agents::worker::worker("pi").unwrap();
-    assert_eq!(model(pi, None).unwrap().as_deref(), Some(PI_MODEL));
-    assert_eq!(
-        model(pi, Some(PI_MODEL)).unwrap().as_deref(),
-        Some(PI_MODEL)
-    );
-    assert!(model(pi, Some("another/model")).is_err());
-    let start = pi.start(
-        Path::new("/tree"),
-        Path::new("/prompt"),
-        Some(PI_MODEL),
-        None,
-    );
-    assert_eq!(start.argv.iter().filter(|arg| *arg == "--model").count(), 1);
-    assert!(
-        start
-            .argv
-            .windows(2)
-            .any(|pair| pair == ["--provider", "opengateway"])
-    );
-}
-
-#[test]
 fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let free = "opencode/deepseek-v4.1-flash-free";
     let go = "opencode-go/deepseek-v4.1-flash";
@@ -69,9 +25,6 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
         assert_eq!(config["model"], free);
         assert_eq!(config["small_model"], free);
     }
-    // A record from an older release names one Go model and no pair: it is refused, not guessed.
-    let old = json!({"agent":"opencode","model":"opencode-go/kimi-k3","account_binding":{"opencode_db":true}});
-    assert!(begin(&old, Path::new("/tree"), Path::new("/files")).is_err());
     let mut record = json!({"agent":"opencode","model":free,"go_model":go,"go_fallback":false,
                             "account_binding":{"opencode_db":true}});
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
@@ -79,10 +32,6 @@ fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     assert_eq!(parsed.unwrap(), pair);
     record["account_binding"]["opencode_db"] = json!(false);
     record["go_fallback"] = json!(true);
-    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
-    assert_eq!(&start.argv[1..3], ["--model", free]);
-    assert_eq!(parsed.unwrap(), pair);
-    record["free_exhausted"] = json!(true);
     let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
     assert_eq!(parsed.unwrap(), pair);
@@ -113,11 +62,17 @@ fn pi_worker_marker_and_concurrency_reach_the_spawned_environment() {
         Some("2"),
         Path::new("/managed/pi"),
         Some(std::ffi::OsStr::new("/custom/overlord.sock")),
+        "deepseek/test",
     );
     let output = command.output().unwrap();
     assert!(output.status.success());
     let environment = String::from_utf8(output.stdout).unwrap();
     assert!(environment.lines().any(|line| line == "AC_WORKER_PI=1"));
+    assert!(
+        environment
+            .lines()
+            .any(|line| line == "AC_PI_MODEL=deepseek/test")
+    );
     assert!(
         environment
             .lines()
@@ -220,7 +175,8 @@ fn prepare_turn_wires_turn_env_and_keeps_pi_key_on_the_socket() {
     let agy = super::super::admission::admit(
         "agy",
         rotation_generated::Switch::On,
-        rotation_generated::Allowance::Left,
+        &["gemini-helium-high".into()],
+        &[rotation_generated::Allowance::Left],
     )
     .unwrap();
     let mut agy_argv = vec!["agy".into(), "-p".into(), "LINE".into()];
@@ -237,7 +193,8 @@ fn prepare_turn_wires_turn_env_and_keeps_pi_key_on_the_socket() {
     let pi = super::super::admission::admit(
         "pi",
         rotation_generated::Switch::On,
-        rotation_generated::Allowance::Left,
+        &["deepseek/test".into()],
+        &[rotation_generated::Allowance::Left],
     )
     .unwrap();
     let mut pi_argv = vec!["pi".into(), "-p".into(), "LINE".into()];

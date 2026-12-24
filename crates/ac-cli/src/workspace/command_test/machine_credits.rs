@@ -17,7 +17,7 @@ fn server_projects_per_machine_pi_credits_from_surveys() {
         "snapshot": {
             "currency":"USD","balance_micros":12340000,"credit_limit_micros":0,
             "available_balance_micros":12340000,
-            "model_credits":[{"remaining_micros":5000000,"expires_at":at + 60000}],
+            "model_credits":[{"models":["deepseek/*"],"remaining_micros":5000000,"expires_at":at + 60000}],
             "key_status":"active","suspension_reason":null,
             "spending_limit":{"enforcement":"hard","daily":null,"weekly":null,"monthly":null,"as_of":at - 1000}
         }

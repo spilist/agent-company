@@ -13,12 +13,17 @@ use std::{
 #[derive(Debug, Clone)]
 pub(in crate::workspace) struct Admitted {
     cli: String,
+    model: Option<String>,
     _sealed: (),
 }
 
 impl Admitted {
     pub(in crate::workspace) fn cli(&self) -> &str {
         &self.cli
+    }
+
+    pub(in crate::workspace) fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 }
 
@@ -62,7 +67,15 @@ impl Facts<'_> {
         &self,
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
-        opencode_pair: bool,
+    ) -> std::result::Result<Admitted, CliRefusal> {
+        self.admit_unpaused(cli, binding, |_| false)
+    }
+
+    pub(in crate::workspace) fn admit_unpaused(
+        &self,
+        cli: &str,
+        binding: Option<&ac_agents::account::Binding>,
+        paused: impl Fn(Option<&str>) -> bool,
     ) -> std::result::Result<Admitted, CliRefusal> {
         let (state, skip, switch_err) = switch_state(self.settings, self.automatic, self.base);
         let switch = if state == Switch::On && skip.iter().any(|name| name == cli) {
@@ -70,16 +83,34 @@ impl Facts<'_> {
         } else {
             state
         };
-        let (allowance, _) = decide(
+        let models = self.settings.map_or(&[][..], |s| s.models_for(cli));
+        let (mut allowances, _) = decide(
             cli,
             binding,
             super::seat::agents_path().ok().as_deref(),
             rotation::accounts(self.quotas),
             self.credits,
             now_ms(),
-            opencode_pair,
+            models,
         )?;
-        admit(cli, switch, allowance).map_err(|r| r.with_detail(switch_err))
+        apply_pauses(models, &mut allowances, paused);
+        admit(cli, switch, models, &allowances).map_err(|r| r.with_detail(switch_err))
+    }
+}
+
+pub(super) fn apply_pauses(
+    models: &[String],
+    allowances: &mut [Allowance],
+    paused: impl Fn(Option<&str>) -> bool,
+) {
+    if allowances.len() == models.len() {
+        for (model, allowance) in models.iter().zip(allowances) {
+            if paused(Some(model)) {
+                *allowance = Allowance::Exhausted;
+            }
+        }
+    } else if paused(models.first().map(String::as_str)) {
+        allowances.fill(Allowance::Exhausted);
     }
 }
 
@@ -90,8 +121,8 @@ pub(super) fn decide(
     accounts: &[Value],
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
-    opencode_pair: bool,
-) -> std::result::Result<(Allowance, Allowance), CliRefusal> {
+    models: &[String],
+) -> std::result::Result<(Vec<Allowance>, Allowance), CliRefusal> {
     let found = binding
         .is_none()
         .then(|| rotation::discovered_binding(cli).ok())
@@ -123,18 +154,20 @@ pub(super) fn decide(
             reason,
         });
     }
-    let reading = read_allowance(cli, account, accounts, credits, now_ms);
+    let [quota, other] = ac_agents::worker::worker(cli)
+        .and_then(|spec| rotation::matching_account(accounts, account?, spec.provider))
+        .map_or([None, None], |row| rotation::model_quotas(row, now_ms));
     let free = cli == "opencode"
-        && (binding.is_none()
-            || opencode_pair
-            || ac_agents::worker::worker(cli).is_some_and(|spec| {
-                super::launch::automatic(spec).is_ok_and(|(_, pair)| pair.is_some())
-            }));
-    let allowance = match free || (unreadable && listed) {
-        true => Allowance::Uncounted,
-        false => reading,
+        && (binding.is_none() || models.first().is_some_and(|m| m.starts_with("opencode/")));
+    let evidence = Evidence {
+        uncounted: free || (unreadable && listed),
+        quota: quota.as_ref(),
+        other: other.as_ref(),
+        credits,
     };
-    Ok((allowance, reading))
+    let allowances = evidence.allowances(cli, models, now_ms);
+    let reading = evidence.allowance(cli, None, now_ms);
+    Ok((allowances, reading))
 }
 
 pub(in crate::workspace) fn verdict_reason(verdict: CliVerdict, cli: Option<&str>) -> String {
@@ -158,12 +191,18 @@ pub(in crate::workspace) fn verdict_reason(verdict: CliVerdict, cli: Option<&str
 pub(in crate::workspace) fn admit(
     cli: &str,
     switch: Switch,
-    allowance: Allowance,
+    models: &[String],
+    allowances: &[Allowance],
 ) -> std::result::Result<Admitted, CliRefusal> {
-    let verdict = rules::admit_cli(switch, allowance);
+    let first = rules::first_model(allowances).map(|i| i as usize);
+    let verdict = rules::admit_cli(
+        switch,
+        first.map_or(Allowance::Exhausted, |i| allowances[i]),
+    );
     if verdict == CliVerdict::Allow {
         Ok(Admitted {
             cli: cli.to_owned(),
+            model: first.and_then(|i| models.get(i)).cloned(),
             _sealed: (),
         })
     } else {
@@ -179,14 +218,6 @@ pub(in crate::workspace) fn peer_switch(skip: &[String], cli: &str) -> Switch {
         Switch::Skipped
     } else {
         Switch::On
-    }
-}
-
-pub(in crate::workspace::worker) fn allowance_of(positive: Option<bool>) -> Allowance {
-    match positive {
-        Some(true) => Allowance::Left,
-        Some(false) => Allowance::Exhausted,
-        None => Allowance::Unreadable,
     }
 }
 
@@ -213,23 +244,45 @@ pub(in crate::workspace) fn uses_credits(cli: &str) -> bool {
     ac_agents::worker::turn(cli).is_some_and(|spec| spec.credits)
 }
 
-pub(in crate::workspace) fn read_allowance(
-    cli: &str,
-    account: Option<&str>,
-    accounts: &[Value],
-    credits: Option<&machines::credit::Reading>,
-    now_ms: u64,
-) -> Allowance {
-    let positive = if uses_credits(cli) {
-        credits.and_then(|reading| reading.has_balance(now_ms))
-    } else {
-        ac_agents::worker::worker(cli).and_then(|spec| {
-            rotation::matching_account(accounts, account?, spec.provider)
-                .and_then(|row| rotation::observed(row, now_ms))
-                .map(|quota| quota.positive)
-        })
-    };
-    allowance_of(positive)
+pub(super) fn is_gemini(model: Option<&str>) -> bool {
+    model.is_none_or(|m| m.to_ascii_lowercase().contains("gemini"))
+}
+
+pub(super) struct Evidence<'a> {
+    pub uncounted: bool,
+    pub quota: Option<&'a rotation::Quota>,
+    pub other: Option<&'a rotation::Quota>,
+    pub credits: Option<&'a machines::credit::Reading>,
+}
+
+impl Evidence<'_> {
+    pub(super) fn allowances(&self, cli: &str, models: &[String], now_ms: u64) -> Vec<Allowance> {
+        if self.uncounted {
+            vec![Allowance::Uncounted]
+        } else if models.is_empty() {
+            vec![self.allowance(cli, None, now_ms)]
+        } else {
+            let read = |model: &String| self.allowance(cli, Some(model), now_ms);
+            models.iter().map(read).collect()
+        }
+    }
+
+    fn allowance(&self, cli: &str, model: Option<&str>, now_ms: u64) -> Allowance {
+        let positive = if uses_credits(cli) {
+            self.credits.and_then(|c| c.has_balance(model, now_ms))
+        } else {
+            let gemini = is_gemini(model);
+            self.other
+                .filter(|_| !gemini)
+                .or(self.quota)
+                .and_then(|q| q.fresh(now_ms).then_some(q.positive))
+        };
+        match positive {
+            Some(true) => Allowance::Left,
+            Some(false) => Allowance::Exhausted,
+            None => Allowance::Unreadable,
+        }
+    }
 }
 
 pub(in crate::workspace) fn quotas(base: Option<&str>) -> Value {

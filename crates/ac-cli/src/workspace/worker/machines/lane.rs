@@ -1,4 +1,4 @@
-use super::{Profile, Reading, routed, rules};
+use super::{Profile, Reading, rules::CliVerdict};
 use ac_agents::account::{Binding, label};
 use serde::{Deserialize, Serialize};
 
@@ -33,16 +33,16 @@ impl Lane {
 pub(super) fn availability(
     agent: &str,
     read: Option<&Reading>,
+    models: &[String],
     skipped: bool,
     current: bool,
     at: u64,
-    fit: bool,
 ) -> &'static str {
     let Some(r) = read else { return "No reading" };
     if r.service_missing(current, at) {
         return "CLI not found by the service";
     }
-    if fit {
+    if r.fit(agent, models, skipped, current, at) {
         return "Fit";
     }
     if !current {
@@ -63,20 +63,21 @@ pub(super) fn availability(
         Profile::Keyless => return "Provider key not set",
         Profile::Unchosen => return "Profile not chosen",
     }
-    if !rules::route_ready(routed(agent), r.free) {
+    if !r.routable(agent, models) {
         return "No free-first model pair";
     }
     if r.lane(agent).is_some_and(|l| !l.readable && !l.listed) {
         return "Profile not allowed";
     }
-    match (r.configured, r.observer, &r.quota) {
+    let allowance = r.admit(agent, models, skipped, at).map_err(|e| e.verdict);
+    match (r.configured, r.observer, allowance) {
         (None, _, _) => "Unreadable configuration",
         (Some(false), _, _) => "Disabled, account mismatch or invalid model",
         (_, None, _) => "Observer unknown",
         (_, Some(false), _) => "Observer unavailable",
-        (_, _, None) => "Quota unknown",
-        (_, _, Some(q)) if !q.fresh(at) => "Quota expired",
-        (_, _, Some(q)) if !q.positive => "Quota exhausted",
+        (_, _, Err(CliVerdict::Exhausted)) => "Quota exhausted",
+        (_, _, Err(_)) if r.quota.is_some() => "Quota expired",
+        (_, _, Err(_)) => "Quota unknown",
         _ => "Unavailable",
     }
 }

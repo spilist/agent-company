@@ -65,7 +65,10 @@ fn arrival_passed(w: &Workspace, name: &str, base: &str) {
                     .ok()
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
                     .is_some_and(|row| {
-                        row["report"] == report && row["base"] == base && row["verdict"] == "pass"
+                        row["report"] == report
+                            && row["base"] == base
+                            && row["verdict"] == "pass"
+                            && row["model"].as_str().is_some_and(|model| !model.is_empty())
                     })
         })
     });
