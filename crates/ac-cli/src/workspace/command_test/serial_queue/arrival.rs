@@ -33,6 +33,7 @@ pub(super) fn setup(root: &Path, repo: &Path) {
     git(&["add", "."]);
     git(&["commit", "-qm", "base"]);
     git(&["push", "origin", "main"]);
+    crate::delivery::worker_helpers::opencode_login(root);
     fs::write(
         root.join(".claude.json"),
         r#"{"oauthAccount":{"accountUuid":"account-private"}}"#,
@@ -43,29 +44,9 @@ pub(super) fn setup(root: &Path, repo: &Path) {
 pub(super) fn overlord(w: &Workspace) -> super::super::Overlord {
     let stand = super::super::Overlord::start(w, vec![]);
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-    stand.quotas(json!({"accounts":[{"id":"claude:1a40d318853e04e906f7","provider":"claude","updated_at":now,"windows":[{"remaining":75}]}]}));
+    stand.quotas(json!({"accounts":[{"id":"claude:1a40d318853e04e906f7","provider":"claude","updated_at":now,"windows":[{"remaining":75}]},
+        {"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}]}]}));
     stand
-}
-
-pub(super) fn start_with_pi(w: &mut Workspace) {
-    let path = w.store.join("worker-local.json");
-    let _ = fs::remove_file(&path);
-    let pending = w.directory.path().join("arrival-awaits-pi-reading");
-    fs::write(&pending, "").unwrap();
-    w.start();
-    let root = w.directory.path();
-    wait(root, "initial survey", || path.exists());
-    let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-    let survey = json!({"host":"host-a","checked_at":at,"agents":{"pi":{
-        "profile":"recognized","observer":true,"configured":true,"quota":null,
-        "credits":{"observed_at":at,"error":null,"snapshot":{
-            "currency":"USD","balance_micros":1000000,"credit_limit_micros":0,
-            "available_balance_micros":1000000,"model_credits":[],
-            "key_status":"active","suspension_reason":null,"spending_limit":null
-        }}
-    }}});
-    fs::write(path, json!([survey, []]).to_string()).unwrap();
-    fs::remove_file(pending).unwrap();
 }
 
 impl Workspace {
@@ -86,7 +67,7 @@ impl Workspace {
             "author" => server.env("AC_LANDING_ARRIVAL_CODEX", &adapter),
             "" => server
                 .env("AC_LANDING_ARRIVAL_CLAUDE", &adapter)
-                .env("AC_LANDING_ARRIVAL_PI", &adapter),
+                .env("AC_LANDING_ARRIVAL_OPENCODE", &adapter),
             _ => panic!("unexpected arrival fixture"),
         };
     }
@@ -200,7 +181,7 @@ fn blocker_on_combined_tree_returns_before_any_publication() {
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);
     let task = "ws-request-task";
-    start_with_pi(&mut w);
+    w.start();
     wait(&root, "arrival blocker returned", || {
         w.show()["comments"].as_array().unwrap().iter().any(|c| {
             c["thread"] == task
@@ -254,7 +235,7 @@ fn changed_caller_before_effect(phase: &str, already_published: usize) {
     git(&["push", "origin", "next"]);
     git(&["switch", "-q", "main"]);
     fs::write(root.join("advance-on"), phase).unwrap();
-    start_with_pi(&mut w);
+    w.start();
     let retried = || {
         w.show()["comments"].as_array().unwrap().iter().any(|c| {
             c["thread"] == "ws-request-task"
@@ -290,7 +271,7 @@ fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
         let mut w = pending("reject-arrival");
         let root = w.directory.path().to_owned();
         fs::write(root.join("pause-block-fetch"), "").unwrap();
-        start_with_pi(&mut w);
+        w.start();
         wait(&root, "blocker fetch", || {
             root.join("fetch-paused").exists()
         });
@@ -351,7 +332,7 @@ fn base_move_during_block_fetch_leaves_no_stale_repair() {
     let root = w.directory.path().to_owned();
     let repo = root.join("builtin-checkout");
     fs::write(root.join("pause-block-fetch"), "").unwrap();
-    start_with_pi(&mut w);
+    w.start();
     wait(&root, "blocker fetch", || {
         root.join("fetch-paused").exists()
     });
