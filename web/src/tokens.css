@@ -124,8 +124,8 @@
   --space-safe: max(var(--g1), var(--sb));
   --space-dock: calc(var(--g3) + var(--sb));
   --width-fold: 30px;
-  --width-quota-label: 110px;
-  --width-machine: 56px;
+  --width-capacity-label: 116px;
+  --width-percent: 4ch;
   --width-tokens: min(320px, 100vw - var(--width-rail) - var(--sl) - var(--sr));
   --width-sidebar: 340px;
   --width-rail: 46px;
@@ -160,6 +160,8 @@
   --width-skeleton-short: 38%;
   --note-shadow: 2px 3px 5px oklch(0 0 0 / .22);
 }
+
+.capacity { --ui-scale: 1.2; }
 
 .board-stack {
   --space-board-left: var(--g7);

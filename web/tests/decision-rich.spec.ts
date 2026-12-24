@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { stood } from './comment-fixture.ts';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, workspaceTest } from './workspace-fixture.ts';
+import { oneLine, readMessage } from '../src/messageText.ts';
 
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
   test.setTimeout(120000);
@@ -263,3 +264,69 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 2]] as const
     } finally { await phone.close(); await f.close(); }
   });
 }
+
+test('a message keeps what a person typed and reads only clear marks', () => {
+  const literal = ['#123 확인', 'spawn_slot_child 와 __init__.py, _private_', 'src/*.ts, lib/*.ts', 'crates/**/*.rs 와 web/**', '*.rs, *.ts', 'f(*args, **kwargs)', '2*3*4 = 24', '$HOME 과 $PATH', 'C:\\_work\\new',
+    '2026. 12. 24. 회의', '2026. 계획', '1) 첫째', '+ cargo build', '제목\n=====', 'arr[0](x)', '[x](javascript:alert(1))', '![그림](shot.png)', '[[ -f a ]]', '>>> print(1)', '  들여쓴 줄\n    더 들여쓴 줄\n끝', '<script>alert(1)</script> <b>굵게</b>',
+    'C:\\src\\*.ts', 'C:\\*.ts 와 D:\\*.ts', '\\*별표\\*', '[](https://example.org)', '[x](https://example.org "제목")', '> 90%', '> -3.5', '- 5°C', '01. 서울', '1000 USD\n- 100 USD\n= 900 USD', '$1000\n- $100\n= $900', "find . -name '*test*'", 'grep "*foo*"', '2**10 ' + '긴 글 '.repeat(30) + '끝', '****1234****'];
+  for (const text of literal) {
+    expect(readMessage(text), text).toEqual([{ t: 'p', c: [{ t: 'text', v: text }] }]);
+    expect(oneLine(text), text).toBe(text.trim().replace(/\s+/g, ' '));
+  }
+  for (const [text, preview] of [['| a | b |\n|---|---|\n| **1** | 2 |', 'a · b 1 · 2'], ['1. [ ] 서울\n2. [x] 부산', '1. ☐ 서울 2. ☑ 부산'], ['> 인용\n> 90%', '인용 90%'],
+    ['## C #', 'C #'], ['```\n**a**\n```', '**a**'], ['[안내](docs/A.md) [값](a/b)', '안내 [값](a/b)']]) expect(oneLine(text), text).toBe(preview);
+  for (const text of ['**확인했습니다.** 다음', '**말:** 다음', '**확인했습니다.**다음', '이것은**중요**합니다', '**“말”**은 **`코드`**를', '**/srv/a** 와 **읽기**/**쓰기**']) {
+    const [block] = readMessage(text);
+    expect(block.t === 'p' && block.c.filter(n => n.t === 'strong').length, text).toBeGreaterThan(0);
+    expect(oneLine(text), text).toBe(text.replace(/\*\*|`/g, ''));
+  }
+  expect(readMessage('3. 셋\n5. 다섯')).toMatchObject([{ t: 'list', items: [{ n: 3 }, { n: 5 }] }]);
+  expect(readMessage('표:\n| a | b |\n|---|---|\n| 1 | 2 | 3 |').map(b => b.t)).toEqual(['p', 'table']);
+  expect(readMessage('| a | b |\n|---|---|\n| 1 | 2 |\ngit log | head')).toMatchObject([{ t: 'table' }, { t: 'p', c: [{ t: 'text', v: 'git log | head' }] }]);
+  expect(readMessage('> 90%\n> 기준')).toMatchObject([{ t: 'p', c: [{ t: 'text', v: '> 90%' }] }, { t: 'quote' }]);
+  expect(readMessage('>\n> 인용').map(b => b.t)).toEqual(['quote']);
+  expect(oneLine('## 순서\n[설명서](https://example.com) 와 `a_b`')).toBe('순서 설명서 와 a_b');
+  const heavy = '**`['.repeat(16_000);
+  expect(readMessage(heavy)).toEqual([{ t: 'p', c: [{ t: 'text', v: heavy }] }]);
+});
+
+workspaceTest('a sent message is drawn safely, scrolls inside itself on a phone and is edited as written', async ({ page, workspace: f }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const body = '**확인했습니다.** 다음\n둘째 줄\n\n## 순서\n- docs/Development.md\n- `docs/Roadmap.md`\n\n| ' + '긴이름 | '.repeat(12) + '\n|' + '---|'.repeat(12) + '\n\n```sh\n' + 'x'.repeat(300) + '\ndocs/Install.md\n```\n\n<img src=x onerror="window.injected=1"> [여기](https://example.com/a) [나쁨](javascript:window.injected=1)';
+  const created = await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: null });
+  await f.openAuthenticated(page, '/agent-company/other/' + created.result.thread);
+  const message = page.locator('.message').first(), prose = message.locator('.prose');
+  await expect(page.locator('.pane > h2')).toHaveText(/^확인했습니다\. 다음 둘째 줄/);
+  await expect(prose.locator('strong')).toHaveText('확인했습니다.');
+  await expect(prose.locator('li')).toHaveText(['docs/Development.md', 'docs/Roadmap.md']);
+  await expect(prose.locator('a[data-reader]')).toHaveText(['docs/Development.md', 'docs/Roadmap.md', 'docs/Install.md']);
+  await expect(prose.locator('a:not([data-reader])')).toHaveAttribute('href', 'https://example.com/a');
+  await expect(prose).toContainText('<img src=x onerror="window.injected=1"> 여기 [나쁨](javascript:window.injected=1)');
+  await expect(prose.locator('img, script')).toHaveCount(0);
+  expect(await page.evaluate(() => 'injected' in window)).toBe(false);
+  expect(await prose.locator('p').first().innerText()).toBe('확인했습니다. 다음\n둘째 줄');
+  for (const wide of [prose.locator('pre'), prose.locator('.table')]) expect(await wide.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => [document.documentElement, document.querySelector('.pane-body')!].map(el => el.scrollWidth - el.clientWidth))).toEqual([0, 0]);
+  await message.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(message.getByRole('textbox', { name: 'Edit message', exact: true })).toHaveValue(body);
+});
+
+workspaceTest.describe('a question and its grounds', () => {
+  workspaceTest.use({ workspaceSessions: ['fixture-codex', 'fixture-claude'] });
+  workspaceTest('show types, HTML and line ends as written', async ({ page, workspace: f }) => {
+    const body = 'Use Vec<T> here?\n<b>둘째</b> 줄\n\n1. [ ] **서울**\n2. [x] 부산';
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: '질문', session: null })).result.thread as string;
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Yes'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Vec<T> <i>raw</i>\n\n**근거**', images: [] });
+    await f.openAuthenticated(page);
+    const card = page.locator('[data-decision]');
+    await expect(card.locator('.ask')).toHaveText('Use Vec<T> here? <b>둘째</b> 줄 1. ☐ 서울 2. ☑ 부산');
+    await card.locator('a.grounds').click();
+    const shown = page.locator('[data-decision-target]').first();
+    expect(await shown.locator('.prose p').first().innerText()).toBe('Use Vec<T> here?\n<b>둘째</b> 줄');
+    await expect(shown.locator('.prose strong').first()).toHaveText('서울');
+    await expect(shown.locator('ol > li').first()).toHaveCSS('list-style-type', 'decimal');
+    await expect(shown.locator('.grounds-html')).toContainText('Vec<T> <i>raw</i>');
+    await expect(shown.locator('.grounds-html i, .prose b')).toHaveCount(0);
+  });
+});

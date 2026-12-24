@@ -1,5 +1,5 @@
 // Sample records for the specimen page at /agent-company/design/. Nothing here is read from a store or sent to one.
-import { ATLAS_ROWS } from '../../vendor/overlord/web/src/design-fixtures';
+import { AGENTS } from '../../vendor/overlord/web/src/design-agents';
 import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Thread, Workspace } from './workspace.ts';
 
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -67,22 +67,45 @@ export const ATLAS: Workspace = {
 };
 export const ATLAS_NOW = Date.parse('2026-12-11T12:42:00.000Z');
 const waiting = (id: string, thread: string, recorded_at: string, body: string, options: string[]): Question => ({ ...question(5, 'yours', options), id, thread, recorded_at, body });
-function sampleMachine(host: string, local: boolean, states: string[]): Machine {
-  const agents = states.map((availability, index): Machine['agents'][number] => {
-    const name = ATLAS_ROWS[index].s.agent;
-    const label = name[0].toUpperCase() + name.slice(1);
-    return { name, label, availability, profile: availability === 'CLI not found' ? 'missing' : 'recognized', pickup: 'off', last: null, test: null };
-  });
-  return { host, local, fresh: true, checked_at: ATLAS_NOW, agents };
+const sampleName = ({ agent }: { agent: string }): [name: string, label: string] => [agent, agent[0]!.toUpperCase() + agent.slice(1)];
+const first = sampleName(AGENTS[0]), second = sampleName(AGENTS[1]);
+type SampleAgent = [name: string, label: string, availability: string, profile?: Machine['agents'][number]['profile']];
+function sampleMachine(host: string, age: number, agents: SampleAgent[], load?: number): Machine {
+  const checked_at = ATLAS_NOW - age, fresh = age < 1_200_000;
+  return { host, local: host === 'build-workstation', fresh, checked_at,
+    facts: { observed_at: checked_at, fresh, mobility: load ? 'fixed' : 'portable', power: null, charging: null, intent: 'absent', server: null, load_per_mille: load, cpus: 36 },
+    agents: agents.map(([name, label, availability, profile = 'recognized']) => ({ name, label, availability: fresh ? availability : 'Stale or clock mismatch', profile, pickup: 'off', last: null, test: null })) };
 }
 export const ATLAS_MACHINES: Workspace = {
   ...ATLAS,
-  seat: { enabled: false, reason: null, skip: [], version: 0, machines: [
-    sampleMachine('local', true, ['Quota exhausted', 'Fit']),
-    sampleMachine('laptop', false, ['CLI not found', 'CLI not found by the service']),
-    { host: 'office-macbook', local: false, fresh: false, checked_at: null, agents: [] },
+  seat: { enabled: true, reason: null, skip: [], version: 0, machines: [
+    sampleMachine('build-workstation', 240_000, [['pi', 'Pi', 'Skipped'], [...second, 'Quota exhausted'], [...first, 'Fit'], ['opencode', 'OpenCode', 'Fit'], ['agy', 'agy', 'Fit'], ['muse', 'Muse', 'Quota unknown']], 430),
+    sampleMachine('design-studio-macbook-pro-16', 420_000, [[...second, 'Quota exhausted'], [...first, 'Fit', 'login_required'], ['agy', 'agy', 'CLI not found', 'missing']]),
+    sampleMachine('travel-laptop', 4 * 86_400_000, [[...second, 'Fit'], [...first, 'Fit']]),
+    sampleMachine('spare-mini', 9 * 3_600_000, [['pi', 'Pi', 'Fit'], [...second, 'Fit']]),
   ] },
 };
+const resets = (hours: number) => Math.floor(ATLAS_NOW / 1000 + hours * 3600);
+export const ATLAS_LIMITS = {
+  updated_at: ATLAS_NOW,
+  accounts: [
+    { id: '0', provider: 'google', cli: 'agy', source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 91.2, resets_at: resets(4.3) }, { label: '7d', remaining: 43.46061944961548, resets_at: resets(53) }] },
+    { id: '1', provider: second[0], cli: second[0], number: 1, source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, banked: 2, banked_expiries: [resets(121), resets(300)], windows: [{ label: '5h', remaining: 62, resets_at: resets(2.4) }, { label: '7d', remaining: 0, resets_at: resets(77) }] },
+    { id: '2', provider: second[0], cli: second[0], number: 2, source: 'Shared', current: false, updated_at: ATLAS_NOW - 5 * 3_600_000, windows: [{ label: '7d', remaining: 71, resets_at: resets(100) }] },
+    { id: '3', provider: first[0], cli: first[0], number: 1, source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 78, resets_at: resets(1.2) }, { label: '7d', remaining: 29, resets_at: resets(110) }] },
+    { id: '4', provider: 'go', cli: 'opencode', source: 'Local', current: true, updated_at: ATLAS_NOW - 420_000, windows: [{ label: '5h', remaining: 100, resets_at: resets(5) }, { label: '7d', remaining: 88, resets_at: resets(130) }, { label: 'month', remaining: 64, resets_at: resets(410) }] },
+    { id: '5', provider: 'muse', cli: 'muse', source: 'Local', current: false, updated_at: ATLAS_NOW - 420_000, windows: [], error: 'Local collection failed' },
+  ],
+  credits: [{ host: 'build-workstation', cli: 'pi', checked_at: ATLAS_NOW - 240_000, fresh: true, observed_at: ATLAS_NOW - 240_000, error: null, snapshot: {
+    currency: 'USD', balance_micros: 181_202_951, credit_limit_micros: null, available_balance_micros: 181_202_951, model_credits: [], key_status: 'active', suspension_reason: null, spending_limit: null } }],
+};
+const pane = (n: number, agent: string, state: string) => ({ pane: `%${n}`, target: `work:${n}.0`, agent, cwd: '/work/project', state, pending_questions: 0 });
+export const ATLAS_HOSTS = [
+  { name: 'build-workstation', sessions: [pane(1, first[0], 'working'), pane(2, first[0], 'working'), pane(3, first[0], 'working'), pane(4, second[0], 'working'), pane(5, 'opencode', 'working'), pane(6, second[0], 'needs_you'), pane(7, 'shell', 'working')] },
+  { name: 'design-studio-macbook-pro-16', sessions: [pane(1, first[0], 'idle'), pane(2, 'shell', 'idle')] },
+  { name: 'travel-laptop', sessions: null },
+  { name: 'spare-mini', sessions: null },
+];
 
 export const ATLAS_STACK: Workspace = {
   ...ATLAS,

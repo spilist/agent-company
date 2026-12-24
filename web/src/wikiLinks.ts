@@ -1,4 +1,5 @@
 import { inferPage } from './repository.generated.ts';
+import { oneLine } from './messageText.ts';
 import { labelOf } from './boardScope.ts';
 import { addressOf, placeOf, threadTitle, type Listing, type Question } from './workspace.ts';
 
@@ -10,7 +11,7 @@ export function conversation(data: Listing, root: string, id: string, question?:
   const label = thread ? undefined : labelOf(data, id);
   if (!thread && !label) return;
   const query = question ? `?decision=${encodeURIComponent(question)}` : '?conversation';
-  return { title: thread ? threadTitle(data, thread) : label!.title, href: addressOf(data, root, thread ? placeOf(data, thread) : label!.board, id) + query };
+  return { title: thread ? threadTitle(data, thread) : oneLine(label!.title), href: addressOf(data, root, thread ? placeOf(data, thread) : label!.board, id) + query };
 }
 
 export function mentions(data: Listing, root: string, text: string, explicit = false) {

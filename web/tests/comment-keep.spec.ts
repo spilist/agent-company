@@ -155,7 +155,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
       const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
       await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
     });
-    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    const tokens = page.getByRole('button', { name: 'Capacity', exact: true });
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(tokens).toBeVisible();
     await expect(link).toHaveCount(0);
@@ -436,8 +436,7 @@ for (const width of [390, 1280]) {
         await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat, panes } });
       });
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(page.getByRole('button', { name: 'Tokens', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Machines', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Capacity', exact: true })).toBeVisible();
       expect(await controls()).toEqual(['Close conversation']);
       await expect(owner.getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
       linked = true;

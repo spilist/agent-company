@@ -3,6 +3,7 @@ import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 import { mergeDecisions, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
+import { firstLine, oneLine } from './messageText.ts';
 import type { GoalOutcome } from './outcome.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
@@ -21,7 +22,7 @@ export function outcomeSummary(data: Pick<Workspace, 'message_outcomes'>, id: st
   return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
 }
 export function outcomeText(data: Workspace, kind: string, reference: string) {
-  return kind === 'work' ? parentTitle(data, { kind: 'task', id: reference }) : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
+  return kind === 'work' ? parentTitle(data, { kind: 'task', id: reference }) : kind === 'resolved' ? actorName(data, reference) : oneLine(data.comments.find(c => c.id === reference)?.body ?? reference);
 }
 export const isControllerNotice = (comment: Pick<Comment, 'actor' | 'id'>) => comment.actor === 'controller' && (comment.id.startsWith('premortem-') || comment.id.startsWith('duty-occurrence-'));
 export const attachments = (images: ImageRef[]) => images.length ? {
@@ -51,7 +52,7 @@ export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { body_preview?: boolean; recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; rule_changes_html?: string; rule_table?: boolean; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
+export interface Question { body_preview?: boolean; recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; rule_changes_html?: string; rule_table?: boolean; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 export const askedOf = (question: Question, message?: Comment) => question.body_preview && message && !message.preview ? message.body : question.body;
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
@@ -89,7 +90,7 @@ export interface WaitWeek {
 export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
-  facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null } | null;
+  facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null; load_per_mille?: number; cpus?: number } | null;
   agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
   members?: MachineMember[];
 }
@@ -384,9 +385,9 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (frame) return frame.title;
   if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
-  if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
+  if (first?.body) return oneLine(first.body, 95);
   const label = data.labels?.threads.find(t => t.id === thread.id)?.title;
-  if (label) return label;
+  if (label) return oneLine(label);
   const target = thread.target;
   if (target.kind === 'task' || target.kind === 'mission') return parentTitle(data, target);
   if (target.kind === 'session') return actorName(data, target.id);
@@ -412,7 +413,7 @@ export function lastWords(data: Workspace, thread: Thread): { who: string; at: s
   const last = data.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).at(-1);
   const closed = last && data.questions.find(q => q.id === last.id)?.withdrawal;
   if (closed) return { who: actorName(data, closed.actor), at: closed.recorded_at, line: `Withdrawn · ${closed.reason.trim().split('\n')[0]}` };
-  return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
+  return last && { who: actorName(data, last.actor), at: last.recorded_at, line: firstLine(last.body) };
 }
 export function latestReport(data: Workspace, taskId: string) {
   const task = data.journal.tasks.find(t => t.id === taskId);

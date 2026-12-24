@@ -2,6 +2,7 @@
   import { type Snippet, onDestroy, tick, untrack } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import ComposerFrame from './ComposerFrame.svelte';
+  import Message from './Message.svelte';
   import { boundary, keyboardDock, keyboardSurface, moveCaret } from './keyboard.svelte.ts';
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
@@ -370,13 +371,13 @@
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />
           <div class="acts"><button type="button" disabled={!revision.trim() && !editComposing && !item.command.images?.length} onclick={() => void revise()}>Save</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
         {:else}
-          <p class="prose">{item.command.body}</p>
+          <div class="prose"><Message text={item.command.body ?? ''} /></div>
           <div class="acts"><button type="button" disabled={locked} onclick={() => { editInput?.flush(); editing = item.id; revision = item.command.body; }}>Edit</button><button type="button" disabled={locked} onclick={() => void remove(item)}>Delete</button></div>
         {/if}
         {#if item.command.images?.length}<div class="thumbs">{#each item.command.images as id}{@render thumb(id)}{/each}</div>{/if}
       </div>
     {/each}
-    {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
+    {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><div class="prose"><Message text={arriving.body} /></div>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<Notice id="composer-removed" class="undo" revision={removedRevision} onclear={() => removed = null}>Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></Notice>{/if}
   </div>{/if}
   {@render recovery?.()}

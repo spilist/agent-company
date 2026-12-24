@@ -241,7 +241,6 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
             for key in [
                 "basis",
                 "response_basis",
-                "body_html",
                 "grounds_html",
                 "rule_changes",
                 "rule_changes_html",

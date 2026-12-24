@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AGENTS } from './design-agents';
   import AgentIcon from './AgentIcon.svelte';
   import FlipLine from './FlipLine.svelte';
   import QuotaBar from './QuotaBar.svelte';
@@ -14,16 +15,6 @@
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   let flipIndex = $state(0);
   let sampleScale = $state(1);
-
-  const AGENTS = [
-    { agent: 'claude', label: 'Claude', account: 0 },
-    { agent: 'codex', label: 'Codex #1', account: 1 },
-    { agent: 'codex', label: 'Codex #2', account: 2 },
-    { agent: 'agy', label: 'Agy', account: 0 },
-    { agent: 'pi', label: 'Pi', account: 0 },
-    { agent: 'go', label: 'Go', account: 0 },
-    { agent: 'shell', label: 'Shell', account: 0 },
-  ] as const;
 
   function copyVar(name: string): void {
     void navigator.clipboard?.writeText(`var(${name})`).catch(() => {});
