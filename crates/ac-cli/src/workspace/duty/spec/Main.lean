@@ -6,6 +6,13 @@ rust_module rules where
   emit_fn sampleLimit
   emit_fn sampleStart
   emit_fn budgetStep
+  emit_fn staleSeconds
+  emit_fn healthyAge
+  emit_type PerfLevel
+  emit_fn PerfLevel.stored
+  emit_fn aggregateLevel
+  emit_fn staleAge
+  emit_fn stale
   emit_fn defaultUnknownSeconds
   emit_fn maximumUnknownSeconds
   emit_fn defaultSettleSeconds
