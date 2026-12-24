@@ -16,7 +16,11 @@ pub(super) fn local(tree: &Path) -> Option<(String, String, usize)> {
         let (sha, _) = line.strip_prefix("Reviewed upstream `")?.split_once('`')?;
         valid(sha).then(|| sha.to_owned())
     })?;
-    let git = |args: &[&str]| super::git(tree, args).ok();
+    let git = |args: &[&str]| {
+        let out = Command::new("git").arg("-C").arg(tree).args(args).output();
+        let out = out.ok().filter(|o| o.status.success())?;
+        String::from_utf8(out.stdout).ok()
+    };
     let base = git(&[
         "log",
         "-1",
