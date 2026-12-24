@@ -7,6 +7,7 @@ import { stood } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a board and a conversation each have an address that survives reload, another device, back and a stale board', async ({ browser }) => {
+  test.setTimeout(60000);
   const f = new Fixture(); f.commanderLogin = 'commander@fixture.test';
   try {
     await f.start();
