@@ -223,8 +223,9 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', new RegExp(`/ac/mission(:|%3A)${large}$`));
       await big.getByRole('link', { name: 'First use works' }).click();
-      const conditionsOf = p.locator('.zoom .conds li');
+      const conditionsOf = p.locator('.zoom .conditions li');
       await expect(conditionsOf).toHaveCount(2 + 11 * 12 + 1);
+      await p.locator('.zoom summary', { hasText: 'finished or cancelled' }).click();
       await conditionsOf.last().scrollIntoViewIfNeeded();
       await expect(conditionsOf.last().locator('[data-square]')).toBeInViewport();
     }

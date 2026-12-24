@@ -10,16 +10,18 @@
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { amending } from './compose.generated.ts';
-  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, clock, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, unseen, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; unseen?: (message: Comment) => Attachment | undefined; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  import { actorName, isLandingRecord, isSystemNote, messageOutcomes, outcomeText, outcomeSummary, pressed, clock, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  let { report, reports = new Map(), root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, unseen, send, disabled, loadImage, loadEvidence, visit }: { report?: Snippet<[Comment]>; reports?: ReadonlyMap<string, unknown>; links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; unseen?: (message: Comment) => Attachment | undefined; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
-  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
+  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
   const recorded = $derived(comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, value })).sort((a, b) => a.value.recorded_at.localeCompare(b.value.recorded_at)));
   const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
   const seen = new Set<string>();
   let round = $state(0);
   const drawn = $derived.by(() => { void round; return entries.filter((entry, at) => (reading || at >= entries.length - 8 || seen.has(entry.key)) && seen.add(entry.key)); });
+  const noted = (entry: typeof entries[number]) => entry.kind === 'message' && isSystemNote(entry.value);
+  const runs = $derived(drawn.reduce<(typeof entries)[]>((all, entry) => { const run = all.at(-1); if (run && noted(entry) && noted(run[0]!)) run.push(entry); else all.push([entry]); return all; }, []));
   $effect(() => { if (drawn.length < entries.length) requestAnimationFrame(() => setTimeout(() => { for (const { key } of entries) seen.add(key); round++; })); });
   let editing = $state('');
   let editingDigest = $state('');
@@ -53,7 +55,7 @@
   }
   let known: Set<string> | undefined;
   $effect(() => {
-    const keys = new Set(recorded.filter(e => !isLandingRecord(e.value)).map(e => e.key));
+    const keys = new Set(recorded.filter(e => !isSystemNote(e.value)).map(e => e.key));
     if (known && [...keys].some(key => !known!.has(key))) arrived();
     known = keys;
   });
@@ -73,10 +75,9 @@
     </form>
   {/if}
 {/snippet}
-<section aria-label="Conversation" class="conversation">
-  {#if covers(data, thread.id) && !outgoing.length && !data.comments.some(c => c.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
-  {#each drawn as entry (entry.key)}
-    {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />{:else}
+{#snippet row(entry: typeof entries[number])}
+    {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />
+    {:else if entry.kind === 'message' && reports.has(`ws-${entry.value.id}`)}<div data-entry={entry.key} {@attach unseen?.(entry.value)}>{@render report?.(entry.value)}</div>{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
     <article class="message" data-entry={entry.key} data-decision-target={question?.id} data-preview={entry.kind === 'message' && entry.value.preview === true ? 'true' : undefined} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
       class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}
@@ -109,6 +110,12 @@
     {/if}
     </article>
     {/if}
+{/snippet}
+<section aria-label="Conversation" class="conversation">
+  {#if covers(data, thread.id) && !outgoing.length && !data.comments.some(c => c.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+  {#each runs as run (run[0]!.key)}
+    {#if noted(run[0]!) && !(run.length === 1 && isLandingRecord(run[0]!.value as Comment))}<details class="notes"><summary>{run.length === 1 ? 'System note' : `${run.length} system notes`} · {clock((run.at(-1)!.value as Comment).recorded_at)}</summary>{#each run as entry (entry.key)}{@render row(entry)}{/each}</details>
+    {:else}{@render row(run[0]!)}{/if}
   {/each}
 </section>
 <style>
@@ -118,9 +125,10 @@
   .outcome-badge[data-outcome='none'] { color: var(--dim); font-weight: 400; background: transparent; }
   .outcome-badge[data-outcome='declined'] { color: var(--need); background: var(--need-bg); }
   .promise { border-left: 2px solid var(--line-strong); padding-left: var(--g3); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .notes { padding: var(--g2) 0; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); color: var(--fg-muted); }.notes > summary { cursor: pointer; line-height: 1.5; }
   .message { margin: 0; padding: var(--g2) 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: var(--g3); }.uncovered { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: var(--g2) 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: var(--g2); }
   .message-menu { position: relative; margin-left: auto; }.message-menu summary { display: block; list-style: none; cursor: pointer; font-size: var(--fs-read); padding: 0 var(--g3); }.message-menu summary::-webkit-details-marker { display: none; }.message-menu > summary::before { content: none; }.source { position: absolute; right: 0; z-index: 5; width: var(--width-source); padding: var(--g4); background: var(--bg); border: 1px solid var(--line-strong); box-shadow: var(--popover-shadow); overflow-wrap: anywhere; }.source p { margin: var(--g2) 0; }
   .record .source { position: static; max-width: 100%; }.record summary { width: var(--tap); margin-left: auto; }
   .edited { color: var(--fg-muted); font-weight: 600; }.edit { background: none; color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); padding: 0 var(--g1); }.amend :global(textarea) { min-height: 72px; font-size: var(--fs-read); margin: var(--g1) 0; }.acts { display: flex; gap: var(--g2); }.acts button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.original { font-size: var(--fs-ui); color: var(--dim); }.original .prose { font-size: var(--fs-body); color: var(--fg-muted); border-left: 2px solid var(--line-strong); padding-left: var(--g3); margin: var(--g0) 0 var(--g1); }
-  @media (max-width: 650px), (pointer: coarse) { .meta { align-items: center; row-gap: 0; }.message-menu summary { display: grid; place-items: center; }.edit { margin-left: auto; }.edit + .message-menu { margin-left: 0; }.outcome-badge { order: 1; flex-basis: 100%; margin: 0; padding: 0; line-height: var(--g8); }.edit, .acts button, .message-menu summary { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); }.original summary { min-height: var(--tap); display: flex; align-items: center; gap: var(--g1); } }
+  @media (max-width: 650px), (pointer: coarse) { .notes > summary { min-height: var(--tap); display: flex; align-items: center; gap: var(--g1); }.meta { align-items: center; row-gap: 0; }.message-menu summary { display: grid; place-items: center; }.edit { margin-left: auto; }.edit + .message-menu { margin-left: 0; }.outcome-badge { order: 1; flex-basis: 100%; margin: 0; padding: 0; line-height: var(--g8); }.edit, .acts button, .message-menu summary { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); }.original summary { min-height: var(--tap); display: flex; align-items: center; gap: var(--g1); } }
 </style>
