@@ -109,6 +109,11 @@ def outage (active silent lasted settled : Bool) : Change :=
 
 theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by rfl
 
+theorem an_outage_begins_once_lasting_and_ends_once_settled (lasted settled : Bool) :
+    outage false true lasted settled = (if lasted then .begin .unknown else .none) ∧
+    outage true false lasted settled = (if settled then .finish else .none) := by
+  cases lasted <;> cases settled <;> decide
+
 /-- Whether an occurrence has an owner: the session its reporter's check file names, unless that
 session is unknown to the workspace, is gone, or is main. -/
 def owner (named known gone main : Bool) : Bool := named && known && !gone && !main
