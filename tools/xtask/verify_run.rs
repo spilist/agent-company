@@ -1,7 +1,7 @@
 use super::{
     Result, ac, ci, clean_tree, clippy, command, context_with, docs, document_checks, env, formal,
-    format_rust, generated, hook, isolation, main_receiver, overlord, passed, phase, pins, prepare,
-    reuse, run, rust_parts, rust_tests, structural_checks, suites, together, web,
+    format_rust, generated, hook, isolation, main_receiver, overlap::all, overlord, passed, phase,
+    pins, prepare, reuse, run, rust_parts, rust_tests, structural_checks, web,
 };
 use std::{fs, path::Path, process::Stdio, time::Instant};
 
@@ -88,51 +88,12 @@ pub(super) fn lease_fd() -> i32 {
 }
 
 pub(super) fn suite_budget() -> (bool, usize) {
-    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
-    let threads = generated::parallel_rust(cpus);
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let set = env::var("RUST_TEST_THREADS").ok();
-    if generated::overlap_suites(set.is_some(), threads) {
-        let workers = threads + generated::browser_workers();
-        return (true, workers as usize * suites::SHARES);
+    if generated::overlap_suites(set.is_some(), cpus as u64) {
+        return (true, cpus * super::suites::SHARES);
     }
     (false, set.and_then(|n| n.parse().ok()).unwrap_or(6))
-}
-
-fn verify_checks(binary: &str) -> Result {
-    phase("Lean", formal::build)?;
-    phase("Generated freshness", || formal::each("check-generated"))?;
-    phase("CI plan self-test", ci::local_cases)?;
-    let models = || phase("TLC models and broken variants", || formal::models(true));
-    let checks = || {
-        main_receiver::cases()?;
-        phase("Hook tests", || hook::test(false))?;
-        phase("Context hook", || context_with(binary))?;
-        phase("Clippy", clippy)?;
-        web::checks_with(binary)
-    };
-    if suite_budget().0 {
-        // TLC reads checked-in models and has private scratch space per JVM.
-        together(checks, models)
-    } else {
-        models()?;
-        checks()
-    }
-}
-
-fn verify_suites() -> Result {
-    let (overlap, budget) = suite_budget();
-    let daemon = || phase("Native daemon", || overlord::prepare(false));
-    if !cfg!(target_os = "linux") {
-        phase("Rust tests", || rust_tests(&[]))?;
-        web::playwright(false)?;
-        daemon()?;
-    } else if overlap {
-        together(|| rust_parts::local(budget, &[]), daemon)?;
-    } else {
-        rust_parts::local(budget, &[])?;
-        daemon()?;
-    }
-    phase("Native worker observers", || overlord::observers(false))
 }
 
 fn described(binary: &str, hosted: bool) -> Result {
@@ -147,30 +108,80 @@ pub(super) fn verify_docs(hosted: bool) -> Result {
     described(&binary, hosted)
 }
 
+fn prepared(overlap: bool) -> Result<(String, Vec<rust_parts::Built>)> {
+    let (mut binary, mut built) = (String::new(), Vec::new());
+    let builds = || {
+        binary = phase("ac binary", ac)?;
+        let tests = || {
+            if cfg!(target_os = "linux") {
+                built = rust_parts::built()?;
+            }
+            Ok(())
+        };
+        let documents = || {
+            phase("Documentation", || document_checks(&binary))?;
+            described(&binary, false)
+        };
+        let web = || web::builds();
+        all(
+            overlap,
+            vec![Box::new(tests), Box::new(documents), Box::new(web)],
+        )
+    };
+    let proofs = || {
+        phase("Lean", formal::build)?;
+        phase("Generated freshness", || formal::each("check-generated"))
+    };
+    all(overlap, vec![Box::new(builds), Box::new(proofs)])?;
+    Ok((binary, built))
+}
+
+fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Built>) -> Result {
+    let tests = || {
+        if cfg!(target_os = "linux") {
+            return rust_parts::local(budget, built, &[]);
+        }
+        phase("Rust tests", || rust_tests(&[]))?;
+        web::playwright(false)
+    };
+    let daemon = || {
+        phase("Native daemon", || overlord::prepare(false))?;
+        phase("Native worker observers", || overlord::observers(false))
+    };
+    let checks = || {
+        phase("CI plan self-test", ci::local_cases)?;
+        main_receiver::cases()?;
+        phase("Hook tests", || hook::test(false))?;
+        phase("Web lint and check", || web::lints(binary))?;
+        phase("Context hook", || context_with(binary))?;
+        phase("Clippy", clippy)
+    };
+    all(
+        overlap && cfg!(target_os = "linux"),
+        vec![Box::new(tests), Box::new(daemon), Box::new(checks)],
+    )
+}
+
 pub(super) fn verify_local() -> Result {
-    phase("Isolation", || isolation(false))?;
     let slot = super::slot()?;
     if slot {
         prepare::own_tools()?;
         prepare::tools_share()?;
     }
+    phase("Isolation", || isolation(false))?;
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     if slot {
         phase("Web dependencies", prepare::web)?;
     }
-    let binary = phase("ac binary", ac)?;
-    let documents = || {
-        phase("Documentation", || document_checks(&binary))?;
-        described(&binary, false)
+    let (overlap, budget) = suite_budget();
+    // TLC reads checked-in models and has private scratch space per JVM.
+    let models = || phase("TLC models and broken variants", || formal::models(true));
+    let rest = || {
+        let (binary, built) = prepared(overlap)?;
+        tested(overlap, budget, &binary, built)
     };
-    if suite_budget().0 {
-        together(|| verify_checks(&binary), documents)?;
-    } else {
-        documents()?;
-        verify_checks(&binary)?;
-    }
-    verify_suites()?;
+    all(overlap, vec![Box::new(rest), Box::new(models)])?;
     if !cfg!(target_os = "linux") {
         eprintln!("Passed {}", reuse::full_scope());
     }

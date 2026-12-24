@@ -21,7 +21,7 @@ fn start(home: &Path, args: &[&str], input: &[u8], stdout: Stdio) -> Child {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    let _ = child.stdin.take().unwrap().write_all(input);
     child
 }
 

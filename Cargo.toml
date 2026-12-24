@@ -15,3 +15,16 @@ all = "warn"
 
 [profile.dev]
 debug = 1
+
+[profile.dev.package]
+aho-corasick.opt-level = 2
+hashbrown.opt-level = 2
+libsqlite3-sys.opt-level = 2
+memchr.opt-level = 2
+miniz_oxide.opt-level = 2
+regex-automata.opt-level = 2
+rusqlite.opt-level = 2
+serde_core.opt-level = 2
+serde_json.opt-level = 2
+sha2.opt-level = 2
+zstd-sys.opt-level = 2

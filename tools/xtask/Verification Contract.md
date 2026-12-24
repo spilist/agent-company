@@ -49,24 +49,25 @@ A child that explicitly closes inherited descriptors is outside this guarantee.
 The non-Linux path serializes full verification with its single machine lock and its children do not inherit the lease descriptor.
 A run whose tree changes while it waits stops instead of certifying another tree.
 
-With ten or more CPUs, checks and suites overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
+With ten or more CPUs, the steps overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
+[Proofs run beside the builds](verify_run.rs#prepared), and Clippy, web lint and the daemon beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
+The first step that fails [stops every other step and its descendants](overlap.rs#all) and is the last line of the output. A step's new launches fail once stopping begins; its descendants are stopped, killed and reaped before the lane is released. The Rust and browser tests are one step, which fails after its last check.
+A model that was stopped keeps neither a pass nor a failure.
+Off Linux the tests, daemon and lint still run one after another.
 
 Files under `ac-verify/` in the shared Git directory hold timings and reuse marks and can be deleted.
 
 ## Order and shares
 
-On Linux each launcher sends every file and connection call through one strace process, so all tests inside it wait on a single tracer.
-[Local verification](rust_parts.rs#checks) therefore starts each process test in its own launcher, and each [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+[Local verification](rust_parts.rs#checks) starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+A part holds about fourteen tests, because a longer file would run on alone after everything else and each launcher costs several seconds of browser start.
 Every check runs even after another failed. A failed one prints its whole output.
-A successful exit is not enough. Each selected spec file must [report a test under its own path](suites.rs#reported), and the names all parts of a Rust binary report must cover its selected tests that are not ignored.
-The run fails and names whatever is missing.
+The test tool's own listing is the only statement of what must run. Browser discovery runs inside the same sandbox as the tests, and is skipped when no spec is selected. Results are compared with that listing as a multiset, including counts, so a missing test, an extra test or a test run twice fails in [one place](suites.rs#gaps).
+A lane has two shares for each CPU. A process test takes one share, a unit-test part two and a browser part four with its server. The [scheduler cases](suites.rs#cases) exercise a reachable mixed queue and a narrow lane.
+The test runner is set with Cargo's host target key on the command line, so a developer's target runner configuration cannot replace it and no separate target directory is built.
 
-The proven rule counts one busy worker for each CPU.
-A process test waits for half its time, so it takes half a worker's place, and an eleven-CPU lane runs fourteen of them beside four browser workers.
-Browser tests missed their 10 and 30 second limits when ten browser workers ran at once on a busy machine.
-They keep to the proven four while any other test waits, and [take up to eight](suites.rs#Queue::next) once only they are left.
-
-Local test builds also [optimize the few libraries](../test-profile.toml) that take the most time in process tests.
+The [root manifest](../../Cargo.toml) optimizes the few libraries that take the most time in process tests, for `ac` and its tests alike.
+Both use one profile, target folder and feature set, so `ac` is compiled once. A test build with its own target or profile compiles everything again and makes a finished slot too large to keep.
 
 The landing queue tests ask their server for a pass every half second through `AC_LANDING_PASS_MILLIS`.
 The setting can only shorten the interval, and an installed service keeps two seconds.
@@ -127,9 +128,17 @@ The run summary shows each phase's time; overlapping rows must not be added toge
 
 ## Isolation
 
-On Linux the [launcher](../isolated.rs#supervise) enforces isolation with namespaces and stops a command after 20 minutes.
-Its trace also names a forbidden path, port or client, but can miss an indirect one.
+On Linux the [launcher](../isolated.rs#sandbox) enforces isolation with namespaces and stops a command after 20 minutes.
+A run also fails when processes outlive its test for three seconds.
+
+The namespace has its own network, an empty home and `/tmp`, no `/run`, a read-only checkout and stubs for `ac`, `overlord` and `tmux`, so an attempt on the operator's state changes nothing.
+The hosted Rust jobs also [trace](../isolated.rs#audit) every file and connection call and fail when a test tries, though the trace can miss an indirect attempt.
+They build a pinned strace, because releases before 7.4 can [end a run early when a traced process is killed](https://github.com/strace/strace/issues/433).
+Local runs and the hosted browser tests leave that out, because the tracer took half the CPU of the process tests and a third of the browser tests'.
+A Rust test that tries and then passes on a fallback is therefore found by the hosted run, before a merge.
+
 The lane lock alone cannot prove cleanup because the launcher closes the lease descriptor before executing Bubblewrap.
+A cancellation probe starts a step that keeps spawning children while holding an inherited lock, and verifies that the cancelled step releases it.
 Tests that deliberately connect to a closed port still depend on nobody reusing it before the refusal. Check the observed endpoint if a refusal assertion fails.
 
 On other systems the [portable mode](../isolated/portable.rs) only redirects paths and settings into a private folder and fails when the checkout changes.
