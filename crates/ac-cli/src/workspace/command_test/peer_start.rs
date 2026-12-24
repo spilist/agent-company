@@ -86,7 +86,6 @@ fn host_command(w: &Workspace, host: &str) -> Vec<String> {
         "pull".into(),
         w.store.display().to_string(),
         w.endpoint.clone(),
-        w.credential(MAIN).display().to_string(),
         "--host".into(),
         host.into(),
     ]
@@ -126,6 +125,19 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
     assert_eq!(answer(&w, "peer-b", discover("peer-b"))["act"], "idle", "the switch is off");
     switch(&w, "on", true, &["muse@peer-b"], 0);
+    // A forced command installed with a key still works; the path is never read.
+    let mut old = host_command(&w, "peer-b");
+    old.insert(old.len() - 2, "/no/such/former-main.key".into());
+    let mut child = Command::new(&old[0])
+        .args(&old[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let request = discover("peer-b").to_string();
+    child.stdin.take().unwrap().write_all(request.as_bytes()).unwrap();
+    assert_eq!(success(child.wait_with_output().unwrap())["act"], "idle");
     refused(&w, "peer-b", discover("peer-c"));
     refused(&w, "peer-x", discover("peer-x"));
     // Both answer at once for the one ready task; the controller seat lock serializes them.

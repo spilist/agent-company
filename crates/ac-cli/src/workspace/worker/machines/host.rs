@@ -385,7 +385,6 @@ pub(super) fn starter(root: &Path, name: &str) -> Option<String> {
 pub(in crate::workspace::worker) fn serve(
     root: &Path,
     endpoint: &str,
-    _key: &Path,
     host: &str,
 ) -> Result<Value> {
     let reply = answer(root, endpoint, host);

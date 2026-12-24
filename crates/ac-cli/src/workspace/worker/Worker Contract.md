@@ -584,7 +584,7 @@ Use it before reporting that a machine cannot be reached, and quote its line for
 - An agent pane that no session is registered for carries `missing`, read from the same observation: that no workspace session has its provider session, or that Overlord has no session ID for it yet; that an approximate identity would refuse input even after registration; that machine's settings for the CLI, or that none are current.
   A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
   The commander sees the same list in an opened machine in Capacity.
-- `settings.peer_request` is how that machine's worker loop last asked the controller, with its time and `age_seconds`: `ok`, or the `problem` the controller answered, such as a key that is not the current main's.
+- `settings.peer_request` is how that machine's worker loop last asked the controller, with its time and `age_seconds`: `ok`, or the `problem` the controller answered, such as a main whose credential file is missing from the store.
   It is absent for a machine that never asked, and is kept only while this machine's own survey lists that machine.
   A machine whose slots are all busy, or whose network is held, does not ask, so an age of more than two minutes shows only that the loop is quiet: busy, held and stopped cannot be told apart from it; a refusal newer than the request and younger than two minutes shows it alive.
   `settings.peer_refusal` is the last read the controller refused one of that machine's workers, such as a peer too old to clean up a cancelled worker; it keeps its own time because the same tick goes on to ask for work successfully.
@@ -675,7 +675,7 @@ The peer never holds a main or administration key or another machine's login: it
 Enroll a peer once:
 
 1. List it in the controller's Overlord roster and map the repository on the peer as for a local start.
-2. On the controller, restrict an SSH key that the peer holds to one command with the peer's roster name as HOST, for example `command="ac worker pull STORE ENDPOINT MAIN_KEY --host HOST",restrict` in `authorized_keys`, under the workspace service's environment.
+2. On the controller, restrict an SSH key that the peer holds to one command with the peer's roster name as HOST, for example `command="ac worker pull STORE ENDPOINT --host HOST",restrict` in `authorized_keys`, under the workspace service's environment.
    HOST is the trust boundary: the controller refuses a survey that names another host, and only HOST can register or finish what HOST reserved.
 3. On the peer, run one tick every thirty seconds, for example from a user systemd timer or LaunchAgent, under the worker's own PATH, HOME and `AC_OVERLORD`.
    STORE is a private directory on the peer for started workers' keys and its rotation cursor, ENDPOINT is the workspace as the peer reaches it, and TARGET is a live local tmux pane.
@@ -690,7 +690,7 @@ A lost TARGET pane, for example after tmux restarts, makes every start fail unti
 
 An installation may instead run the tick from the controller, which opens the SSH connection to the peer, starts `ac worker peer` there and relays each request to `ac worker pull --host HOST` locally.
 Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository, so the next main cannot find them here: `ac worker pull` acts with the current main's credential from the store, and the relieve skill (`.agents/skills/relieve/SKILL.md`) has the incoming main list these files at handover.
-A relay that passes a former main's key shows as that machine's `peer_request` problem in the [reading](#every-machine-in-one-reading), and a peer executable too old for this controller as its `peer_refusal`.
+A relay or forced command that still passes a key keeps working, because the key is not read; a peer executable too old for this controller shows as that machine's `peer_refusal` in the [reading](#every-machine-in-one-reading).
 
 After enrollment the commander's **Automatic starts** switch, skip list and the landing backlog are the only controls.
 The switch for one peer is a skip entry `CLI@HOST`, which reaches that peer as the plain CLI name in its next reservation reply, so no file on the peer is edited; see [every machine in one reading](#every-machine-in-one-reading).
@@ -758,7 +758,7 @@ The board names a task held by a peer, with the worker, host and time, or by a l
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
 
 ```sh
-echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT MAIN_KEY --host HOST
+echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT --host HOST
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.

@@ -9,7 +9,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
        ac worker survey
        ac worker cron STATE ENDPOINT KEY REPOSITORY [CLI[,CLI...]]
-       ac worker pull STORE ENDPOINT KEY --host HOST
+       ac worker pull STORE ENDPOINT --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
        ac worker merged
        ac worker integrations STORE [--check]
