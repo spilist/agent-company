@@ -67,7 +67,6 @@ impl Facts<'_> {
         &self,
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
-        opencode_pair: bool,
     ) -> std::result::Result<Admitted, CliRefusal> {
         let (state, skip, switch_err) = switch_state(self.settings, self.automatic, self.base);
         let switch = if state == Switch::On && skip.iter().any(|name| name == cli) {
@@ -75,106 +74,20 @@ impl Facts<'_> {
         } else {
             state
         };
-        let models = self
-            .settings
-            .ok()
-            .map(|settings| settings.models_for(cli))
-            .unwrap_or_default();
-        let (allowances, _) = match self.settings {
-            Ok(_) => decide(
-                cli,
-                binding,
-                super::seat::agents_path().ok().as_deref(),
-                rotation::accounts(self.quotas),
-                self.credits,
-                now_ms(),
-                opencode_pair,
-                &models,
-            )?,
-            Err(_) => (
-                vec![Allowance::Unreadable; models.len().max(1)],
-                Allowance::Unreadable,
-            ),
-        };
-        admit(cli, switch, &models, &allowances).map_err(|r| r.with_detail(switch_err))
+        let models = self.settings.map_or(&[][..], |s| s.models_for(cli));
+        let (allowances, _) = decide(
+            cli,
+            binding,
+            super::seat::agents_path().ok().as_deref(),
+            rotation::accounts(self.quotas),
+            self.credits,
+            now_ms(),
+            models,
+        )?;
+        admit(cli, switch, models, &allowances).map_err(|r| r.with_detail(switch_err))
     }
 }
 
-pub(in crate::workspace) fn model_group(cli: &str, model: &str) -> Option<&'static str> {
-    if cli != "agy" {
-        return None;
-    }
-    let model = model.to_ascii_lowercase();
-    if model.contains("gemini") {
-        Some("Gemini Models")
-    } else if ["claude", "sonnet", "opus", "gpt", "codex"]
-        .iter()
-        .any(|part| model.contains(part))
-    {
-        Some("Claude and GPT models")
-    } else {
-        None
-    }
-}
-
-pub(super) fn model_allowance(
-    cli: &str,
-    model: &str,
-    account: Option<&str>,
-    accounts: &[Value],
-    credits: Option<&machines::credit::Reading>,
-    now_ms: u64,
-) -> Allowance {
-    if uses_credits(cli) {
-        return allowance_of(credits.and_then(|reading| reading.allows_model(model, now_ms)));
-    }
-    let Some(spec) = ac_agents::worker::worker(cli) else {
-        return Allowance::Unreadable;
-    };
-    let Some(row) = account.and_then(|id| rotation::matching_account(accounts, id, spec.provider))
-    else {
-        return Allowance::Unreadable;
-    };
-    if cli == "claude" {
-        let Some(general) = rotation::observed(row, now_ms) else {
-            return Allowance::Unreadable;
-        };
-        if !general.positive {
-            return Allowance::Exhausted;
-        }
-        if let Some(keys) = row["model_windows"].as_object()
-            && let Some(key) = keys
-                .keys()
-                .find(|key| model == key.as_str() || model.contains(key.as_str()))
-        {
-            return match rotation::observed_model(row, key, now_ms) {
-                Some(quota) if quota.positive => Allowance::Left,
-                Some(_) => Allowance::Exhausted,
-                None => Allowance::Unreadable,
-            };
-        }
-        return Allowance::Left;
-    }
-    if cli == "agy" {
-        let Some(group) = model_group(cli, model) else {
-            return Allowance::Unreadable;
-        };
-        if !row["groups"][group].is_null() {
-            return match rotation::observed_group(row, group, now_ms) {
-                Some(quota) if quota.positive => Allowance::Left,
-                Some(_) => Allowance::Exhausted,
-                None => Allowance::Unreadable,
-            };
-        }
-        if group == "Gemini Models" {
-            return allowance_of(rotation::observed(row, now_ms).map(|quota| quota.positive));
-        }
-        return Allowance::Unreadable;
-    }
-    allowance_of(rotation::observed(row, now_ms).map(|quota| quota.positive))
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) fn decide(
     cli: &str,
     binding: Option<&ac_agents::account::Binding>,
@@ -182,7 +95,6 @@ pub(super) fn decide(
     accounts: &[Value],
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
-    opencode_pair: bool,
     models: &[String],
 ) -> std::result::Result<(Vec<Allowance>, Allowance), CliRefusal> {
     let found = binding
@@ -216,26 +128,16 @@ pub(super) fn decide(
             reason,
         });
     }
-    let reading = read_allowance(cli, account, accounts, credits, now_ms);
+    let read = |model| read_allowance(cli, model, account, accounts, credits, now_ms);
+    let reading = read(None);
     let free = cli == "opencode"
-        && (binding.is_none()
-            || opencode_pair
-            || models
-                .first()
-                .is_some_and(|model| model.starts_with("opencode/")));
-    let allowance = match free || (unreadable && listed) {
-        true => Allowance::Uncounted,
-        false => reading,
-    };
-    let allowances = if models.is_empty() {
-        vec![allowance]
-    } else if free || (unreadable && listed) {
-        vec![Allowance::Uncounted; models.len()]
+        && (binding.is_none() || models.first().is_some_and(|m| m.starts_with("opencode/")));
+    let allowances = if free || (unreadable && listed) {
+        vec![Allowance::Uncounted]
+    } else if models.is_empty() {
+        vec![reading]
     } else {
-        models
-            .iter()
-            .map(|model| model_allowance(cli, model, account, accounts, credits, now_ms))
-            .collect()
+        models.iter().map(|model| read(Some(model))).collect()
     };
     Ok((allowances, reading))
 }
@@ -264,42 +166,21 @@ pub(in crate::workspace) fn admit(
     models: &[String],
     allowances: &[Allowance],
 ) -> std::result::Result<Admitted, CliRefusal> {
-    if cli == "pi" && models.is_empty() {
-        return Err(CliRefusal {
-            verdict: CliVerdict::QuotaUnreadable,
-            reason: "Pi needs a model in Settings".to_owned(),
-        });
-    }
-    let defaults = [Allowance::Unreadable];
-    let allowances = if allowances.is_empty() {
-        &defaults[..]
-    } else {
-        allowances
-    };
-    let admission = rules::admit_cli(switch, allowances);
-    if admission.verdict == CliVerdict::Allow {
-        let model = if models.is_empty() {
-            None
-        } else {
-            Some(
-                models
-                    .get(admission.index as usize)
-                    .cloned()
-                    .ok_or_else(|| CliRefusal {
-                        verdict: CliVerdict::QuotaUnreadable,
-                        reason: format!("No model selected for {cli}"),
-                    })?,
-            )
-        };
+    let first = rules::first_model(allowances).map(|i| i as usize);
+    let verdict = rules::admit_cli(
+        switch,
+        first.map_or(Allowance::Exhausted, |i| allowances[i]),
+    );
+    if verdict == CliVerdict::Allow {
         Ok(Admitted {
             cli: cli.to_owned(),
-            model,
+            model: first.and_then(|i| models.get(i)).cloned(),
             _sealed: (),
         })
     } else {
         Err(CliRefusal {
-            verdict: admission.verdict,
-            reason: verdict_reason(admission.verdict, Some(cli)),
+            verdict,
+            reason: verdict_reason(verdict, Some(cli)),
         })
     }
 }
@@ -345,17 +226,18 @@ pub(in crate::workspace) fn uses_credits(cli: &str) -> bool {
 
 pub(in crate::workspace) fn read_allowance(
     cli: &str,
+    model: Option<&str>,
     account: Option<&str>,
     accounts: &[Value],
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
 ) -> Allowance {
     let positive = if uses_credits(cli) {
-        credits.and_then(|reading| reading.has_balance(now_ms))
+        credits.and_then(|reading| reading.has_balance(model, now_ms))
     } else {
         ac_agents::worker::worker(cli).and_then(|spec| {
             rotation::matching_account(accounts, account?, spec.provider)
-                .and_then(|row| rotation::observed(row, now_ms))
+                .and_then(|row| rotation::model_quota(row, model, now_ms))
                 .map(|quota| quota.positive)
         })
     };

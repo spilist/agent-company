@@ -4,7 +4,7 @@ use super::{
     Connection, Controller, Reservation, Result, Survey, Value, json, ledger, lifecycle, named,
     named_row, on_roster, open, params, resume, rules, seat, seat_settings,
 };
-use crate::workspace::worker::{generated, outcome, prompt_tail, repository};
+use crate::workspace::worker::{generated, launch, outcome, prompt_tail, repository};
 
 const TRIGGER: &str = "peer";
 
@@ -157,10 +157,10 @@ impl Controller<'_> {
             let checked = survey.checked_at;
             let current =
                 rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-            let fit = survey
-                .agents
-                .iter()
-                .any(|(agent, reading)| reading.fit(agent, skipped.contains(agent), current, time));
+            let fit = survey.agents.iter().any(|(agent, reading)| {
+                launch::pair(agent, self.settings.models_for(agent)).is_ok()
+                    && reading.fit(agent, skipped.contains(agent), current, time)
+            });
             if generated::seat_act(self.settings.enabled, landing, free > 0, true)
                 != generated::SeatAct::Start
                 || !rules::peer_start(

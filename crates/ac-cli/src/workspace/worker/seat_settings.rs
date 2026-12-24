@@ -10,31 +10,8 @@ pub(crate) struct Settings {
     /// The entries as the commander wrote them, `CLI` or `CLI@HOST`. Private, so that every
     /// reader asks which CLIs are skipped on one named machine instead of comparing raw text.
     skip: Vec<String>,
-    #[serde(default)]
     pub models: BTreeMap<String, Vec<String>>,
     pub version: u64,
-}
-
-pub(crate) fn default_models() -> BTreeMap<String, Vec<String>> {
-    [
-        ("agy", vec!["claude-sonnet-5-6", "gemini-helium-high"]),
-        ("claude", vec!["sonnet"]),
-        (
-            "pi",
-            vec![
-                "deepseek/deepseek-v4.1-flash-santa",
-                "deepseek/deepseek-v4.1-flash-eco",
-            ],
-        ),
-    ]
-    .into_iter()
-    .map(|(cli, models)| {
-        (
-            cli.to_owned(),
-            models.into_iter().map(str::to_owned).collect(),
-        )
-    })
-    .collect()
 }
 
 /// One stored entry as its CLI and the machine it is limited to, if any.
@@ -51,8 +28,7 @@ impl Settings {
         Self {
             enabled: true,
             skip: skip.iter().map(|s| (*s).to_owned()).collect(),
-            models: default_models(),
-            version: 0,
+            ..Self::default()
         }
     }
 
@@ -61,8 +37,8 @@ impl Settings {
         &self.skip
     }
 
-    pub(crate) fn models_for(&self, cli: &str) -> Vec<String> {
-        self.models.get(cli).cloned().unwrap_or_default()
+    pub(crate) fn models_for(&self, cli: &str) -> &[String] {
+        self.models.get(cli).map_or(&[], Vec::as_slice)
     }
 
     /// The CLIs skipped on HOST, as plain CLI names.
@@ -132,31 +108,14 @@ fn setting(db: &Connection, key: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
-fn setting_text(db: &Connection, key: &str) -> Result<Option<String>> {
-    Ok(db
-        .query_row(
-            "SELECT document FROM workspace_models WHERE key=?1",
-            [key],
-            |r| r.get::<_, Option<String>>(0),
-        )
-        .optional()?
-        .flatten())
-}
-
-fn store_text(db: &Connection, key: &str, value: &str) -> Result<()> {
-    db.execute(
-        "INSERT INTO workspace_models(key,document) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET document=excluded.document",
-        params![key, value],
-    )?;
-    Ok(())
-}
+const SKIP: &str = "seat_loop_skip_";
+const MODEL: &str = "seat_loop_model/";
 
 pub(crate) fn seed(db: &Connection) -> Result<()> {
-    if setting_text(db, "seat_loop_models")?.is_none() {
-        store_text(
-            db,
-            "seat_loop_models",
-            &serde_json::to_string(&default_models())?,
+    for (model, place) in ac_agents::worker::FIRST_MODELS {
+        db.execute(
+            "INSERT OR IGNORE INTO workspace_settings(key,value) VALUES(?1,?2)",
+            params![format!("{MODEL}{model}"), place],
         )?;
     }
     Ok(())
@@ -173,17 +132,22 @@ fn store(db: &Connection, key: &str, value: i64) -> Result<()> {
 pub(crate) fn settings(db: &Connection) -> Result<Settings> {
     let enabled = setting(db, "seat_loop_enabled")?.unwrap_or(0) != 0;
     let version = setting(db, "seat_loop_version")?.unwrap_or(0).max(0) as u64;
-    let mut skip: Vec<String> = skip_keys(db)?
+    let mut skip: Vec<String> = keys(db, SKIP)?
         .into_iter()
         .filter(|(_, value)| *value != 0)
-        .filter_map(|(key, _)| key.strip_prefix("seat_loop_skip_").map(str::to_owned))
+        .filter_map(|(key, _)| key.strip_prefix(SKIP).map(str::to_owned))
         .collect();
     skip.sort();
     skip.dedup();
-    let models = match setting_text(db, "seat_loop_models")? {
-        Some(text) => serde_json::from_str(&text)?,
-        None => default_models(),
-    };
+    let mut models = BTreeMap::<_, Vec<_>>::new();
+    for (key, place) in keys(db, MODEL)? {
+        if let Some((cli, model)) = key[MODEL.len()..].split_once('/').filter(|_| place != 0) {
+            models
+                .entry(cli.to_owned())
+                .or_default()
+                .push(model.to_owned());
+        }
+    }
     Ok(Settings {
         enabled,
         skip,
@@ -293,10 +257,11 @@ pub(crate) fn known_cli(name: &str) -> bool {
     ac_agents::worker::worker(name).is_some()
 }
 
-fn skip_keys(db: &Connection) -> Result<Vec<(String, i64)>> {
-    let mut stmt =
-        db.prepare("SELECT key, value FROM workspace_settings WHERE key LIKE 'seat_loop_skip_%'")?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+fn keys(db: &Connection, prefix: &str) -> Result<Vec<(String, i64)>> {
+    let mut stmt = db.prepare(
+        "SELECT key, value FROM workspace_settings WHERE key GLOB ?1||'*' ORDER BY value",
+    )?;
+    let rows = stmt.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?)))?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .map_err(Into::into)
 }
@@ -341,28 +306,20 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     if skip.len() != skip.iter().collect::<std::collections::HashSet<_>>().len() {
         return Err("Seat-loop skip list must not repeat a CLI".into());
     }
-    if let Some(models) = models {
-        for (cli, list) in models {
-            if !known_cli(cli) {
-                return Err(format!("Unknown CLI {cli} in seat-loop models").into());
-            }
-            if cli == "agy"
-                && list.iter().any(|m| {
-                    let m = m.to_ascii_lowercase();
-                    m.contains("neon") || m.contains("carbon")
-                })
-            {
+    for (cli, list) in models.iter().flatten() {
+        if !known_cli(cli) {
+            return Err(format!("Unknown CLI {cli} in seat-loop models").into());
+        }
+        if cli == "pi" && list.is_empty() {
+            return Err("Pi needs at least one model".into());
+        }
+        for model in list {
+            let name = model.to_ascii_lowercase();
+            if cli == "agy" && (name.contains("neon") || name.contains("carbon")) {
                 return Err("agy cannot use Neon or Carbon models".into());
             }
-            for model in list {
-                if model.is_empty()
-                    || model.trim() != model
-                    || model.starts_with('-')
-                    || model.chars().any(char::is_control)
-                    || model.len() > 256
-                {
-                    return Err(format!("Invalid model {model:?} for {cli}").into());
-                }
+            if !super::launch::plain(model) {
+                return Err(format!("Invalid model {model:?} for {cli}").into());
             }
         }
     }
@@ -374,19 +331,23 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
         );
     }
     store(db, "seat_loop_enabled", i64::from(*enabled))?;
-    for (key, _) in skip_keys(db)? {
+    for (key, _) in keys(db, SKIP)? {
         store(db, &key, 0)?;
     }
     for name in skip {
-        store(db, &format!("seat_loop_skip_{name}"), 1)?;
+        store(db, &format!("{SKIP}{name}"), 1)?;
     }
-    let stored = models
-        .clone()
-        .unwrap_or_else(|| settings(db).map(|s| s.models).unwrap_or_default());
-    store_text(db, "seat_loop_models", &serde_json::to_string(&stored)?)?;
+    for (cli, list) in models.iter().flatten() {
+        for (key, _) in keys(db, &format!("{MODEL}{cli}/"))? {
+            store(db, &key, 0)?;
+        }
+        for (place, model) in (1..).zip(list) {
+            store(db, &format!("{MODEL}{cli}/{model}"), place)?;
+        }
+    }
     store(db, "seat_loop_version", (expected + 1) as i64)?;
     Ok(
-        serde_json::json!({"enabled": enabled, "skip": skip, "models": stored, "reason": reason, "version": expected + 1}),
+        serde_json::json!({"enabled": enabled, "skip": skip, "models": models, "reason": reason, "version": expected + 1}),
     )
 }
 

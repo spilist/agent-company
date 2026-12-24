@@ -211,24 +211,8 @@ impl Workspace {
             self.endpoint = format!("http://127.0.0.1:{port}/agent-company");
             self.server = Some(child);
             let db = rusqlite::Connection::open(self.store.join("journal.sqlite3")).unwrap();
-            let mut models: std::collections::BTreeMap<String, Vec<String>> = db
-                .query_row(
-                    "SELECT document FROM workspace_models WHERE key='seat_loop_models'",
-                    [],
-                    |row| row.get::<_, String>(0),
-                )
-                .ok()
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or_default();
-            models.insert(
-                "opencode".into(),
-                vec!["opencode/custom-free".into(), "opencode-go/custom".into()],
-            );
-            db.execute(
-                "INSERT INTO workspace_models(key,document) VALUES('seat_loop_models',?1) ON CONFLICT(key) DO UPDATE SET document=excluded.document",
-                [serde_json::to_string(&models).unwrap()],
-            )
-            .unwrap();
+            db.execute_batch("INSERT OR IGNORE INTO workspace_settings(key,value) VALUES
+                ('seat_loop_model/opencode/opencode/custom-free',1),('seat_loop_model/opencode/opencode-go/custom',2)").unwrap();
             return;
         }
         let _ = child.kill();

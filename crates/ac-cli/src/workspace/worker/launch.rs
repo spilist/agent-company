@@ -162,7 +162,7 @@ pub(super) fn configure_pi_credential(
     })
 }
 
-fn plain(value: &str) -> bool {
+pub(super) fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.trim() == value
         && !value.starts_with('-')
@@ -340,13 +340,14 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
     overlord::quotas(record["quota_base"].as_str()?).ok()
 }
 
-pub(super) fn pair(models: &[String]) -> Result<Option<Pair>> {
-    if models.len() == 2
-        && (models[0].starts_with("opencode/") || models[1].starts_with("opencode-go/"))
-    {
-        return Pair::parse(&models[0], &models[1]).map(Some);
+pub(super) fn pair(cli: &str, models: &[String]) -> Result<Option<Pair>> {
+    match models {
+        _ if cli != "opencode" => Ok(None),
+        [free, go] => Pair::parse(free, go).map(Some),
+        _ => {
+            Err("Automatic OpenCode needs opencode/NAME-free, opencode-go/NAME in Settings".into())
+        }
     }
-    Ok(None)
 }
 
 pub(super) fn entry_config(
@@ -383,15 +384,10 @@ pub(super) fn begin(
 ) -> Result<(ac_agents::Start, Option<Pair>)> {
     let worker = ac_agents::worker::worker(admitted.cli()).ok_or("AGENT is not a known agent")?;
     let model = admitted.model();
-    if worker.name == "pi" && model.is_none() {
-        return Err("Pi needs a model in Settings".into());
-    }
     let profile = record["account_binding"]["route"]["profile"].as_str();
     let prompt = files.join("prompt.txt");
-    if worker.name == "opencode"
-        && !record["account_binding"].is_null()
-        && record["go_model"].is_string()
-    {
+    if worker.name == "opencode" && !record["account_binding"].is_null() {
+        // An automatic start opens only the recorded pair, whatever the global configuration says.
         let pair = Pair::parse(
             model.unwrap_or_default(),
             record["go_model"].as_str().unwrap_or_default(),

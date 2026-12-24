@@ -416,41 +416,9 @@ pub enum CliVerdict {
     QuotaUnreadable,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pick {
-    pub index: u64,
-    pub allowance: Allowance,
-    pub found: bool,
-    pub unreadable: bool,
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn pick_model(allowances: &[Allowance]) -> Pick {
-    allowances.iter().fold(Pick { index: 0, allowance: Allowance::Exhausted, found: false, unreadable: false }, |state, &allowance| (if state.found {
-        state
-    } else if (allowance == Allowance::Left) || (allowance == Allowance::Uncounted) {
-        Pick { index: state.index, allowance, found: true, unreadable: state.unreadable }
-    } else {
-        Pick { index: state.index.checked_add(1).expect("a number past a u64"), allowance: state.allowance, found: state.found, unreadable: state.unreadable || (allowance == Allowance::Unreadable) }
-    }))
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn picked_allowance(pick: &Pick) -> Allowance {
-    if pick.found {
-        pick.allowance
-    } else if pick.unreadable {
-        Allowance::Unreadable
-    } else {
-        Allowance::Exhausted
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn cli_verdict(switch: Switch, allowance: Allowance) -> CliVerdict {
+pub fn admit_cli(switch: Switch, allowance: Allowance) -> CliVerdict {
     match switch {
         Switch::Unreadable => CliVerdict::SettingsUnreadable,
         Switch::Off => CliVerdict::Off,
@@ -466,23 +434,10 @@ pub fn cli_verdict(switch: Switch, allowance: Allowance) -> CliVerdict {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub struct Admission {
-    pub verdict: CliVerdict,
-    pub index: u64,
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn admission_of(switch: Switch, pick: &Pick) -> Admission {
-    Admission { verdict: cli_verdict(switch, picked_allowance(pick)), index: pick.index }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn admit_cli(switch: Switch, allowances: &[Allowance]) -> Admission {
-    admission_of(switch, &pick_model(allowances))
+pub fn first_model(allowances: &[Allowance]) -> Option<u64> {
+    allowances.iter().position(|&a| !(a == Allowance::Exhausted)).map(|index| index as u64)
 }
 
 /// The paid Go model of the pair opens as the free model's fallback only with a known
@@ -803,28 +758,6 @@ impl crate::test_lean::Case for CliVerdict {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for Pick {
-    fn read(value: &serde_json::Value) -> Self {
-        Self { index: crate::test_lean::Case::read(&value[0]), allowance: crate::test_lean::Case::read(&value[1]), found: crate::test_lean::Case::read(&value[2]), unreadable: crate::test_lean::Case::read(&value[3]) }
-    }
-    fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.index), crate::test_lean::Case::show(&self.allowance), crate::test_lean::Case::show(&self.found), crate::test_lean::Case::show(&self.unreadable)])
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for Admission {
-    fn read(value: &serde_json::Value) -> Self {
-        Self { verdict: crate::test_lean::Case::read(&value[0]), index: crate::test_lean::Case::read(&value[1]) }
-    }
-    fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.verdict), crate::test_lean::Case::show(&self.index)])
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 impl crate::test_lean::Case for Walk {
     fn read(value: &serde_json::Value) -> Self {
         Self { passed: crate::test_lean::Case::read(&value[0]), first: crate::test_lean::Case::read(&value[1]), after: crate::test_lean::Case::read(&value[2]) }
@@ -872,11 +805,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "reading_fresh" => reading_fresh(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
-        "pick_model" => pick_model(&<Vec<Allowance>>::read(&args[0])).show(),
-        "picked_allowance" => picked_allowance(&<Pick>::read(&args[0])).show(),
-        "cli_verdict" => cli_verdict(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "admission_of" => admission_of(Case::read(&args[0]), &<Pick>::read(&args[1])).show(),
-        "admit_cli" => admit_cli(Case::read(&args[0]), &<Vec<Allowance>>::read(&args[1])).show(),
+        "admit_cli" => admit_cli(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "first_model" => first_model(&<Vec<Allowance>>::read(&args[0])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "free_limit_fallback" => free_limit_fallback(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

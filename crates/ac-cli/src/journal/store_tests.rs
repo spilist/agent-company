@@ -36,7 +36,6 @@ fn a_store_from_each_recent_schema_reaches_the_same_tables_and_keeps_its_rows() 
         (27, &recent[..1]),
         (28, &recent[..1]),
         (29, &[][..]),
-        (30, &[][..]),
     ] {
         let mut db = rusqlite::Connection::open_in_memory().unwrap();
         super::begin(&mut db).unwrap().commit().unwrap();

@@ -125,6 +125,13 @@ fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
         assert!(!output.status.success());
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
+    w.apply(
+        "no-pair",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":[],"models":{"opencode":[]},"reason":"No pair","expected":0}),
+    );
+    let missing = attempt(None);
+    assert!(missing.contains("OpenCode is unavailable"), "{missing}");
     let mismatched = attempt(Some(json!([{"agent":"opencode","account":"go:another","enabled":true}])));
     assert!(
         mismatched.contains("disabled or its login does not match"),
@@ -134,7 +141,7 @@ fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
     w.apply(
         "skip",
         "commander",
-        json!({"operation":"seat_loop","enabled":false,"skip":["opencode"],"reason":"Fixture skip","expected":0}),
+        json!({"operation":"seat_loop","enabled":false,"skip":["opencode"],"reason":"Fixture skip","expected":1}),
     );
     let skipped = attempt(None);
     assert!(skipped.contains("OpenCode is skipped"), "{skipped}");

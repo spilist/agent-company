@@ -7,7 +7,6 @@ use super::{
 use crate::{journal::Journal, storage, workspace::types::Session};
 use ac_agents::{account::RouteProblem, worker::WORKERS};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -106,10 +105,6 @@ struct Reading {
     route: Option<Lane>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     credits: Option<credit::Reading>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    groups: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    model_windows: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -200,9 +195,12 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
         let quota = local
             .filter(|_| profile == Profile::Recognized)
-            .and_then(|a| rotation::observed(a, checked_at));
-        let groups = local.and_then(|a| a.get("groups").cloned());
-        let model_windows = local.and_then(|a| a.get("model_windows").cloned());
+            .and_then(|a| {
+                [Some("other"), None]
+                    .into_iter()
+                    .filter_map(|model| rotation::model_quota(a, model, checked_at))
+                    .max_by_key(|quota| quota.positive)
+            });
         // A failed refresh can retain older windows and their timestamp.
         let missing_cli_at = local
             .filter(|a| a["error"] == missing)
@@ -218,8 +216,6 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
                 free,
                 route,
                 credits,
-                groups,
-                model_windows,
             },
         );
     }
@@ -279,8 +275,6 @@ struct Agent {
     configured: Option<bool>,
     /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
-    model: Option<String>,
-    model_note: Option<String>,
     availability: &'static str,
     last: Option<history::Work>,
     test: Option<history::Work>,
@@ -350,7 +344,11 @@ pub(crate) fn project(
     std::iter::once((here, local))
         .chain(remote)
         .enumerate()
-        .map(|(i, (host, survey))| {
+        .map(|(i, (host, mut survey))| {
+            if let Some(read) = survey.as_mut().and_then(|s| s.agents.get_mut("opencode")) {
+                read.free &=
+                    super::launch::pair("opencode", status.seat.models_for("opencode")).is_ok();
+            }
             let local = i == 0;
             let checked_at = survey.as_ref().map(|s| s.checked_at);
             let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, time, None));
@@ -380,10 +378,6 @@ pub(crate) fn project(
                         .cloned()
                         .unwrap_or_default();
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
-                    let (model, model_note) = read
-                        .filter(|_| fresh)
-                        .map(|r| r.models_state(name, &status.seat.models_for(name), time))
-                        .unwrap_or((None, Some("Not read yet".to_owned())));
                     Agent {
                         running: records.running,
                         unmatched: records.unmatched,
@@ -393,8 +387,6 @@ pub(crate) fn project(
                         route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
-                        model,
-                        model_note,
                         availability: availability(name, read, skipped, fresh, time, fit),
                         last: records.last,
                         test: records.test,

@@ -26,8 +26,7 @@ fn launch(store: &Path, [endpoint, target, base]: [&str; 3], reply: &Value) -> R
     let checkout = repositories::checkout(&slug)
         .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
     let skip: Vec<String> = serde_json::from_value(reply["skip"].clone())?;
-    let models: std::collections::BTreeMap<String, Vec<String>> =
-        serde_json::from_value(reply["models"].clone()).unwrap_or_default();
+    let models = serde_json::from_value(reply["models"].clone())?;
     let selected = rotation::select_with(store, base, &models, &|| Ok(skip.clone()))?;
     let mut record = json!({"task":task,"agent":selected.agent,"peer":true,"peer_store":store});
     record["account_binding"] = serde_json::to_value(&selected.binding)?;

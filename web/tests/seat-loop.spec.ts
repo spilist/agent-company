@@ -290,6 +290,7 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
     const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
     write('worker-peers.json', { laptop, server });
+    await f.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], models: { opencode: ['opencode/custom-free', 'opencode-go/custom'] }, reason: 'Free pair', expected: 0 });
     await page.clock.install();
     await f.connect(page);
     await f.say(page);
@@ -421,7 +422,7 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await nextPoll(page);
     await expect(row('laptop')).toContainText('not found by Overlord');
     await expect(cell('local', 'agy')).toContainText('not installed');
-    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 1 });
     await nextPoll(page);
     write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
     await nextPoll(page);
@@ -648,56 +649,34 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
   } finally { await f.close(); }
 });
 
-
-test('each CLI row shows its model and one tap edits the ordered list', async ({ browser }, info) => {
+test('one field per CLI saves its ordered models and shows a refusal', async ({ browser }, info) => {
   const f = new Fixture();
   try {
     await f.start();
-    const at = Date.now();
-    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: at, reset_at: null } };
-    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'local', checked_at: at, agents: { claude: ready, agy: ready } }, []]));
-    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], models: {
-      claude: ['sonnet'], agy: ['claude-sonnet-5-6', 'gemini-helium-high'],
-      pi: ['deepseek/deepseek-v4.1-flash-santa', 'deepseek/deepseek-v4.1-flash-eco'],
-      opencode: ['opencode/custom-free', 'opencode-go/custom'],
-    }, reason: 'Models', expected: 0 });
-    for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: Date.now(), reset_at: null } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'local', checked_at: Date.now(), agents: Object.fromEntries(['pi', 'codex', 'claude', 'muse', 'opencode', 'agy'].map(name => [name, ready])) }, []]));
+    for (const [width, height, touch] of [[1280, 800, false], [390, 844, true]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       try {
         await f.openAuthenticated(page);
-        const gear = page.getByRole('button', { name: 'Settings', exact: true });
-        if (touch) await gear.tap(); else await gear.click();
-        const modal = dialog(page);
-        await expect(modal).toBeVisible();
-        if (!await modal.getByRole('button', { name: 'Models for Claude' }).first().isVisible()) {
-          await modal.locator('summary').filter({ hasText: 'Every machine' }).click();
-        }
-        const model = modal.getByRole('button', { name: 'Models for Claude' }).first();
-        await expect(model).toContainText('sonnet');
-        await model.click();
-        await expect(modal.getByRole('textbox', { name: 'Model 1 for Claude' }).first()).toHaveValue('sonnet');
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const modal = dialog(page), field = modal.getByRole('textbox', { name: 'Models for agy' });
+        await modal.locator('summary').filter({ hasText: 'Every machine' }).click();
+        await expect(field).toHaveValue('claude-sonnet, gemini-helium-high');
         await shot(page, info, `models-${width}`);
-        if (touch) {
-          const small = await modal.locator('.models-editor').evaluate(el => Array.from(el.querySelectorAll('button,input')).filter(c => { const r = c.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map(c => c.outerHTML.slice(0, 90)));
-          expect(small).toEqual([]);
-          const input = modal.getByRole('textbox', { name: 'Model 1 for Claude' }).first();
-          expect(await input.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
-          const box = await modal.locator('.models-editor').boundingBox();
-          await input.fill('sonnet-very-long-model-name');
-          expect(await modal.locator('.models-editor').boundingBox()).toEqual(box);
-        }
-        if (!touch) {
-          const sent = commands(page);
-          await modal.getByRole('textbox', { name: 'Model 1 for Claude' }).first().fill('sonnet-2');
-          await modal.getByRole('button', { name: 'Save models' }).first().click();
-          await expect.poll(() => sent.at(-1)).toEqual({ operation: 'seat_loop', enabled: true, skip: [], models: {
-            claude: ['sonnet-2'], agy: ['claude-sonnet-5-6', 'gemini-helium-high'],
-            pi: ['deepseek/deepseek-v4.1-flash-santa', 'deepseek/deepseek-v4.1-flash-eco'],
-            opencode: ['opencode/custom-free', 'opencode-go/custom'],
-          }, reason: 'Settings: claude models', expected: 1 });
-          await expect.poll(async () => (await f.state()).seat?.models?.claude).toEqual(['sonnet-2']);
-        }
+        if (!touch) continue;
+        const sent = commands(page);
+        await field.fill('gemini-neon');
+        await field.press('Enter');
+        await expect(modal.getByText('agy cannot use Neon or Carbon models', { exact: false })).toBeVisible();
+        await shot(page, info, `models-refused-${width}`);
+        await field.fill('gemini-helium-high,claude-sonnet');
+        await field.press('Enter');
+        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet']);
+        expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet'] } });
+        expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        expect(await field.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
       } finally { await context.close(); }
     }
   } finally { await f.close(); }

@@ -14,27 +14,7 @@ inductive CliVerdict where
   | allow | off | skipped | settingsUnreadable | exhausted | quotaUnreadable
   deriving Repr, DecidableEq
 
-structure Pick where
-  index : Nat
-  allowance : Allowance
-  found : Bool
-  unreadable : Bool
-  deriving Repr, DecidableEq
-
-def pickModel (allowances : List Allowance) : Pick :=
-  allowances.foldl (fun state allowance =>
-    if state.found then state
-    else if allowance == .left || allowance == .uncounted then
-      { state with allowance := allowance, found := true }
-    else
-      { state with index := state.index + 1, unreadable := state.unreadable || allowance == .unreadable })
-    { index := 0, allowance := .exhausted, found := false, unreadable := false }
-
-def pickedAllowance (pick : Pick) : Allowance :=
-  if pick.found then pick.allowance
-  else if pick.unreadable then .unreadable else .exhausted
-
-def cliVerdict (switch : Switch) (allowance : Allowance) : CliVerdict :=
+def admitCli (switch : Switch) (allowance : Allowance) : CliVerdict :=
   match switch with
   | .unreadable => .settingsUnreadable
   | .off => .off
@@ -45,21 +25,16 @@ def cliVerdict (switch : Switch) (allowance : Allowance) : CliVerdict :=
     | .exhausted => .exhausted
     | .unreadable => .quotaUnreadable
 
-structure Admission where
-  verdict : CliVerdict
-  index : Nat
-  deriving Repr, DecidableEq
+theorem admit_cli_allow_iff (s : Switch) (a : Allowance) :
+    admitCli s a = .allow ↔ s = .on ∧ (a = .left ∨ a = .uncounted) := by
+  cases s <;> cases a <;> decide
 
-def admissionOf (switch : Switch) (pick : Pick) : Admission :=
-  { verdict := cliVerdict switch (pickedAllowance pick), index := pick.index }
+def firstModel (allowances : List Allowance) : Option Nat :=
+  allowances.findIdx? fun a => !(a == .exhausted)
 
-def admitCli (switch : Switch) (allowances : List Allowance) : Admission :=
-  admissionOf switch (pickModel allowances)
-
-theorem unreadable_models_never_allow (s : Switch) :
-    (admitCli s [.unreadable]).verdict ≠ .allow := by cases s <;> decide
-
-theorem exhausted_model_falls_to_the_next_one (s : Switch) :
-    (admitCli s [.exhausted, .left]).index = 1 := by cases s <;> decide
+theorem first_model_skips_only_exhausted (a : Allowance) (rest : List Allowance) :
+    firstModel (a :: rest) =
+      if a = .exhausted then (firstModel rest).map (· + 1) else some 0 := by
+  cases a <;> simp [firstModel, List.findIdx?_cons] <;> decide
 
 end AcRotation

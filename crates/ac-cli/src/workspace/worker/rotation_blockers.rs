@@ -26,11 +26,14 @@ pub(super) fn free_blocked(
     {
         return Some(reason.clone());
     }
-    let (binding, _pair) = bindings.get(agent)?;
-    if agent == "opencode"
-        && let Err(error) = binding.verify(PROVIDER_KEYS)
-    {
-        return Some(format!("OpenCode login verification failed: {error}"));
+    let (binding, pair) = bindings.get(agent)?;
+    if agent == "opencode" {
+        if let Err(error) = binding.verify(PROVIDER_KEYS) {
+            return Some(format!("OpenCode login verification failed: {error}"));
+        }
+        if pair.is_none() {
+            return Some("an OpenCode free route needs its configured model pair".to_owned());
+        }
     }
     None
 }

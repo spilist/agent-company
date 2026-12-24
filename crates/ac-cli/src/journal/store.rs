@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 30;
+pub(crate) const SCHEMA_VERSION: u32 = 29;
 pub(super) const GOAL_OUTCOMES_VERSION: usize = 29;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
@@ -62,7 +62,6 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             ),
             "PRAGMA user_version = 28;",
             super::outcomes::SCHEMA,
-            "CREATE TABLE IF NOT EXISTS workspace_models (key TEXT PRIMARY KEY, document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 30;",
         ],
     )?;
     if previous < GOAL_OUTCOMES_VERSION {

@@ -221,7 +221,7 @@ pub(super) fn tick(
             credits: credits.as_ref(),
             automatic: true,
         };
-        let admitted = facts.admit(cli, Some(&account), false)?;
+        let admitted = facts.admit(cli, Some(&account))?;
         Ok((admitted, account, secret))
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());

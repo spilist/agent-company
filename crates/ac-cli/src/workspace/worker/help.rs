@@ -36,9 +36,9 @@ finish from the same HOST. peer is one tick on that peer: it follows every worke
 each on its own, then with a free slot reserves a task through COMMAND and starts a rotated CLI
 beside TARGET; its STORE keeps only started workers' keys and its rotation cursor.
 list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
-Settings holds the ordered models of each CLI beside its switch; the first allowed model is used.
-A CLI with no models uses its own default; Pi needs a model. OpenCode's stored pair, when present,
-is checked before claiming a slot and Go opens only on a fresh positive balance.
+Settings holds each CLI's models in order; a start uses the first one whose allowance is left.
+Automatic OpenCode needs the pair opencode/NAME-free, opencode-go/NAME there, checks that OpenCode
+lists them before claiming a slot and enables Go only on a fresh positive balance.
 start claims a work slot labelled NAME in the checkout of the repository TASK belongs to, as this
 machine's repositories.json maps it, whatever the directory it runs in, records the start in the slot,
 asks the overlord daemon at AC_OVERLORD for a window beside pane TARGET and types this program's

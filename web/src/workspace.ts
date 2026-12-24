@@ -75,7 +75,7 @@ export interface MachineWork { task: string; report: string; reported_at: string
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null; load_per_mille?: number; cpus?: number } | null;
-  agents: { name: string; label: string; model?: string | null; model_note?: string | null; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; skipped?: boolean; last: MachineWork | null; test: MachineWork | null }[];
+  agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; skipped?: boolean; last: MachineWork | null; test: MachineWork | null }[];
   members?: MachineMember[];
 }
 export interface MachineMember {

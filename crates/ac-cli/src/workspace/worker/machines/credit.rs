@@ -19,6 +19,7 @@ pub(in crate::workspace::worker) enum Error {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::workspace::worker) struct ModelCredit {
+    #[serde(default)]
     pub models: Vec<String>,
     pub remaining_micros: i64,
     pub expires_at: u64,
@@ -90,50 +91,35 @@ impl Reading {
         rules::reading_fresh(self.observed_at, now, None)
     }
 
-    fn usable_snapshot(&self, now: u64) -> Option<&Snapshot> {
+    pub(in crate::workspace::worker) fn has_balance(
+        &self,
+        model: Option<&str>,
+        now: u64,
+    ) -> Option<bool> {
         if self.error.is_some() || !self.fresh(now) {
             return None;
         }
         let snapshot = self.snapshot.as_ref()?;
-        Some(snapshot).filter(|s| {
-            s.key_status == KeyStatus::Active
-                && !s.spending_limit.as_ref().is_some_and(|limit| {
-                    limit.enforcement == Enforcement::Hard
-                        && [&limit.daily, &limit.weekly, &limit.monthly]
-                            .into_iter()
-                            .flatten()
-                            .any(|w| w.remaining_micros <= 0)
-                })
-        })
-    }
-
-    pub(in crate::workspace::worker) fn has_balance(&self, now: u64) -> Option<bool> {
-        if self.error.is_some() || !self.fresh(now) {
-            return None;
-        }
-        if self.usable_snapshot(now).is_none() {
+        if snapshot.key_status != KeyStatus::Active {
             return Some(false);
         }
-        let snapshot = self.snapshot.as_ref()?;
+        if let Some(limit) = &snapshot.spending_limit
+            && limit.enforcement == Enforcement::Hard
+            && [&limit.daily, &limit.weekly, &limit.monthly]
+                .into_iter()
+                .flatten()
+                .any(|w| w.remaining_micros <= 0)
+        {
+            return Some(false);
+        }
         Some(
             snapshot.available_balance_micros > 0
-                || snapshot
-                    .model_credits
-                    .iter()
-                    .any(|c| c.remaining_micros > 0 && c.expires_at > now),
+                || snapshot.model_credits.iter().any(|c| {
+                    c.remaining_micros > 0
+                        && c.expires_at > now
+                        && model.is_none_or(|m| c.models.iter().any(|p| applies(p, m)))
+                }),
         )
-    }
-
-    pub(in crate::workspace::worker) fn allows_model(&self, model: &str, now: u64) -> Option<bool> {
-        let snapshot = self.usable_snapshot(now)?;
-        if snapshot.available_balance_micros > 0 {
-            return Some(true);
-        }
-        Some(snapshot.model_credits.iter().any(|credit| {
-            credit.remaining_micros > 0
-                && credit.expires_at > now
-                && credit.models.iter().any(|pattern| applies(pattern, model))
-        }))
     }
 
     fn failed(observed_at: u64, error: Error) -> Self {

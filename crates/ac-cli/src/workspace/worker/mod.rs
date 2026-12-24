@@ -76,12 +76,6 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
-    let (requested, explicit) = requested
-        .split_once(':')
-        .map_or((requested, None), |(a, m)| (a, Some(m)));
-    if explicit.is_some() {
-        return Err("The model is set in Settings; name the CLI alone".into());
-    }
     let selected = if requested.is_empty() {
         Some(rotation::select(&store, &base)?)
     } else {
@@ -119,7 +113,7 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
                 credits: credits.as_ref(),
                 automatic: false,
             };
-            facts.admit(agent, named.as_ref(), false)?
+            facts.admit(agent, named.as_ref())?
         }
     };
     let delivery = overlord::capabilities(&base)
@@ -159,9 +153,6 @@ fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     }
     if let Some(binding) = &named {
         record["account_binding"] = serde_json::to_value(binding)?;
-    }
-    if let Some(model) = admitted.model() {
-        record["model"] = json!(model);
     }
     let tail = prompt_tail(&view, task, &slug);
     let key = store.join(format!("credentials/{name}.key"));
@@ -269,13 +260,13 @@ fn enter(name: &str) -> Result<()> {
         Value::Null
     };
     let credits = admission::read_credits(store_path, agent_name);
-    let pair_flag = record["go_model"].is_string();
+    let models: Vec<String> = record["model"]
+        .as_str()
+        .map(str::to_owned)
+        .into_iter()
+        .collect();
     let admitted = if is_peer {
         let path = seat::agents_path().ok();
-        let models: Vec<String> = record["model"]
-            .as_str()
-            .map(|m| vec![m.to_owned()])
-            .unwrap_or_default();
         let (allowances, _) = admission::decide(
             agent_name,
             binding.as_ref(),
@@ -283,7 +274,6 @@ fn enter(name: &str) -> Result<()> {
             rotation::accounts(&snap),
             credits.as_ref(),
             admission::now_ms(),
-            pair_flag,
             &models,
         )?;
         admission::admit(
@@ -298,7 +288,11 @@ fn enter(name: &str) -> Result<()> {
             .and_then(|s| {
                 crate::storage::read_database(&s.join("journal.sqlite3")).map_err(|e| e.to_string())
             })
-            .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()));
+            .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()))
+            .map(|mut settings| {
+                settings.models.insert(agent_name.to_owned(), models);
+                settings
+            });
         let facts = admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
             base: base_url.as_deref(),
@@ -306,7 +300,7 @@ fn enter(name: &str) -> Result<()> {
             credits: credits.as_ref(),
             automatic: record["seat_start"] == true,
         };
-        facts.admit(agent_name, binding.as_ref(), pair_flag)
+        facts.admit(agent_name, binding.as_ref())
     };
     let admitted = match admitted {
         Ok(admitted) => admitted,

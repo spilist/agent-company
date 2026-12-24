@@ -2,10 +2,10 @@
   import { onDestroy, type Snippet } from 'svelte';
   import SettingsModal from '../../vendor/overlord/web/src/SettingsModal.svelte';
   import { loadLocalSettings, pushSettingsToHosts, saveLocalSettings, type AppSettings } from '../../vendor/overlord/web/src/settings';
+  import Notice from './Notice.svelte';
   import PushSettings from './PushSettings.svelte';
   import SettingRow from './SettingRow.svelte';
   import ViewportReading from './ViewportReading.svelte';
-  import Notice from './Notice.svelte';
   import { verdict } from './readiness.ts';
   import type { SettingEdits } from './settingEdits.svelte.ts';
   import { chooseTheme, storedTheme, themeKept, type Theme } from './theme';
@@ -30,29 +30,7 @@
   const step = (limit: number) => void edits.save('limit', limit, `goal limit ${limit}`, { operation: 'wip', limit });
   function saveSeat(id: string, value: boolean, what: string, next: { enabled?: boolean; skip?: string[]; models?: Record<string, string[]> }) {
     const { enabled, skip, version: expected } = seat!;
-    const command = next.models
-      ? { operation: 'seat_loop', enabled, skip, ...next, models: { ...seat!.models, ...next.models }, expected }
-      : { operation: 'seat_loop', enabled, skip, ...next, expected };
-    void edits.save(id, value, what, command);
-  }
-  let editing = $state('');
-  let draft = $state<string[]>([]);
-  function editModels(key: string, cli: string) {
-    editing = editing === key ? '' : key;
-    draft = [...(seat?.models?.[cli] ?? [])];
-  }
-  function saveModels(cli: string, key: string) {
-    const list = draft.map(m => m.trim()).filter(Boolean);
-    const id = `${key}-models`;
-    const { enabled, skip, version: expected } = seat!;
-    void edits.save(id, true, `${cli} models`, { operation: 'seat_loop', enabled, skip, models: { ...seat!.models, [cli]: list }, expected });
-  }
-  function moveModel(index: number, step: number) {
-    const next = [...draft];
-    const at = index + step;
-    if (at < 0 || at >= next.length) return;
-    [next[index], next[at]] = [next[at]!, next[index]!];
-    draft = next;
+    void edits.save(id, value, what, { operation: 'seat_loop', enabled, skip, ...next, expected });
   }
   const within = (entry: string) => seat!.skip.filter(e => e.startsWith(`${entry}@`));
   const put = (entry: string, listed: boolean) => ({ skip: listed ? [...seat!.skip.filter(e => !within(entry).includes(e)), entry] : seat!.skip.filter(e => e !== entry) });
@@ -69,30 +47,6 @@
   <SettingRow {title} {...status(id, said)}><button type="button" role="switch" aria-label={title + host} aria-checked={shown} disabled={locked || fixed} onclick={act}>{shown ? 'On' : 'Off'}</button></SettingRow>
 {/snippet}
 
-{#snippet models(cli: string, label: string, current: string | null | undefined, note: string | null | undefined, key: string, disabled: boolean)}
-  {@const id = `${key}-models`}
-  <button type="button" class="model-button" aria-label={`Models for ${label}`} disabled={locked || disabled} onclick={() => editModels(key, cli)}>{current ?? note ?? 'CLI default'}</button>
-  {#if editing === key}
-    <div class="models-editor" role="group" aria-label={`Ordered models for ${label}`}>
-      <p class="model-note">{note ?? (current ? 'Model in use' : 'Ordered models')}</p>
-      {#each draft as value, index (index)}
-        <div class="model-row">
-          <input aria-label={`Model ${index + 1} for ${label}`} value={value} oninput={e => { draft[index] = e.currentTarget.value; draft = [...draft]; }} placeholder="CLI default" />
-          <button type="button" aria-label={`Move ${index + 1} up for ${label}`} disabled={locked || index === 0} onclick={() => moveModel(index, -1)}>↑</button>
-          <button type="button" aria-label={`Move ${index + 1} down for ${label}`} disabled={locked || index === draft.length - 1} onclick={() => moveModel(index, 1)}>↓</button>
-          <button type="button" aria-label={`Remove model ${index + 1} for ${label}`} disabled={locked || disabled} onclick={() => { draft = draft.filter((_, i) => i !== index); }}>×</button>
-        </div>
-      {/each}
-      <div class="model-actions">
-        <button type="button" disabled={locked || disabled} onclick={() => { draft = [...draft, '']; }}>Add model</button>
-        <button type="button" disabled={locked || disabled} onclick={() => saveModels(cli, key)}>Save models</button>
-        <button type="button" disabled={locked} onclick={() => { editing = ''; }}>Done</button>
-      </div>
-      {#if edits.failed(id)}<Notice id="setting-not-saved" tag="small" class="failed">{edits.failed(id)}</Notice>{/if}
-    </div>
-  {/if}
-{/snippet}
-
 <SettingsModal {settings} syncNote={kept ? 'Kept on this device' : 'Not all kept: lasts until this page closes'} desktop={wide} showPush={false} showTheme={false} onchange={change} {onclose}>
   <div class="company-settings">
     {@render notice()}
@@ -106,15 +60,13 @@
             <details bind:open={() => edits.opened[m.host] ?? (!all && machines.length === 1), open => edits.opened[m.host] = open}>
               <summary><span>{all ? 'Every machine' : m.host}<small>{m.agents.some(a => !off(a.name)) ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
               {#each m.agents as a (a.name)}{@const entry = all ? a.name : `${a.name}@${m.host}`}{@const fixed = !all && skip.includes(a.name)}{@const why = verdict({ ...a, availability: a.availability === 'Skipped' ? 'Fit' : a.availability }, undefined)[0]}
-                {@const shown = edits.saving?.id === entry ? !!edits.saving.value : !off(a.name)}
-                <div class="cli-row">
-                  <SettingRow title={a.label} {...status(entry, fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '')}>
-                    <div class="cli-controls">
-                      {@render models(a.name, a.label, a.model, a.model_note, entry, fixed)}
-                      <button type="button" role="switch" aria-label={a.label + ` on ${m.host}`} aria-checked={shown} disabled={locked || fixed} onclick={() => { edits.removed = [...edits.removed, ...within(entry)]; saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))); }}>{shown ? 'On' : 'Off'}</button>
-                    </div>
-                  </SettingRow>
-                </div>
+                {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => { edits.removed = [...edits.removed, ...within(entry)]; saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))); }, fixed, ` on ${m.host}`)}
+                {#if all}{@const id = `models ${a.name}`}{@const list = (seat.models?.[a.name] ?? []).join(', ')}
+                  <div class="models">
+                    {#if edits.failed(id)}<Notice id="setting-not-saved" tag="small" class="failed">{edits.failed(id)}</Notice>{:else}<small>Models, first choice first</small>{/if}
+                    <textarea aria-label={`Models for ${a.label}`} rows={list.length > 34 ? 2 : 1} value={list} placeholder={a.name === 'opencode' ? 'None, so no automatic start' : 'CLI default'} readonly={locked} autocapitalize="off" autocomplete="off" spellcheck="false" onkeydown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} onchange={e => saveSeat(id, true, `${a.name} models`, { models: { [a.name]: e.currentTarget.value.split(',').map(model => model.trim()).filter(Boolean) } })}></textarea>
+                  </div>
+                {/if}
               {/each}
             </details>
           {/if}
@@ -154,16 +106,9 @@
   .company-settings > :global(* + *) { margin-top: var(--g3); padding-top: var(--g3); border-top: 1px solid var(--line); }
   .company-settings :global(summary) { display: flex; align-items: center; gap: var(--g2); min-height: var(--tap); cursor: pointer; }
   .company-settings :global(details > :not(summary)) { margin-left: var(--g7); }
-  .cli-row { display: grid; gap: var(--g0); }
-  .cli-row :global(.row) { min-height: var(--tap); }
-  .cli-controls { display: flex; align-items: center; gap: var(--g1); flex-wrap: nowrap; justify-content: flex-end; }
-  .model-button { font-size: 16px; line-height: 1.3; text-align: start; min-height: var(--tap); max-inline-size: var(--width-capacity-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .models-editor { grid-column: 1 / -1; display: grid; gap: var(--g1); padding: var(--g1) 0 var(--g2); }
-  .model-note { margin: 0; color: var(--dim); font-size: var(--fs-ui); }
-  .model-row { display: flex; gap: var(--g1); align-items: center; }
-  .model-row input { flex: 1; min-width: 0; font-size: 16px; min-height: var(--tap); padding-inline: var(--g2); }
-  .model-row button, .model-actions button { min-height: var(--tap); min-width: var(--tap); }
-  .model-actions { display: flex; flex-wrap: wrap; gap: var(--g1); }
+  .models { display: grid; gap: var(--g1); padding-bottom: var(--g3); }
+  .models textarea { min-height: var(--tap); padding: var(--g2); font-size: 16px; line-height: 1.4; resize: none; }
+  .models :global(.failed) { font-size: var(--fs-ui); color: var(--err); }
   .company-settings :global(p) { margin: var(--g2) 0; }
   small { display: block; margin-top: var(--g0); font-size: var(--fs-ui); color: var(--dim); }
   @media (max-width: 650px), (pointer: coarse) { :global(.settings-backdrop .settings-dialog.settings-dialog :is(button, select, input)) { min-width: var(--tap); min-height: var(--tap); } }

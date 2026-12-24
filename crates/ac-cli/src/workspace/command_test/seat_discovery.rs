@@ -140,13 +140,10 @@ fn finish(
     let mut card =
         json!({"id":id,"provider":provider,"updated_at":now,"windows":windows,"gemini":cli=="agy"});
     if cli == "agy" {
-        card["groups"] = json!({
-            "Claude and GPT models": [
-                {"label":"7d","remaining":0,"resets_at":now / 1000 + 600},
-                {"label":"5h","remaining":0,"resets_at":now / 1000 + 600}
-            ],
-            "Gemini Models": windows.clone()
-        });
+        card["other_windows"] = json!([
+            {"label":"7d","remaining":0,"resets_at":now / 1000 + 600},
+            {"label":"5h","remaining":90,"resets_at":now / 1000 + 600}
+        ]);
     }
     accounts.push(card);
     stand.quotas(json!({"accounts":accounts}));
@@ -269,7 +266,6 @@ fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
     assert_eq!(row["recognized"], true);
     assert_eq!(row["observer"], true);
     assert_eq!(row["delivery"], true);
-    assert!(row["model_error"].is_string());
     assert_eq!(list(root)["recognized"], false);
     stand.extensions(vec![json!({"id":"opencode","kind":"agent","builtin":false,"enabled":true,"missing_requires":[]})]);
     assert_eq!(list(&bin)["observer"], false);
