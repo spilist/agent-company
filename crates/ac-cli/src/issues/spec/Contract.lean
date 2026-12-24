@@ -147,12 +147,10 @@ theorem listed_entry_is_a_present_unmarked_note (present : Bool) (facts : Facts)
   exact accepted.1
 
 theorem listed_unmarked_note_is_admitted (facts : Facts) (unmarked : facts.design = false) :
-    admitsNote true true facts = true := by
-  simp [admitsNote, noteRules, NoteRule.holds, unmarked]
+    admitsNote true true facts = true := by simp [admitsNote, noteRules, NoteRule.holds, unmarked]
 
 theorem absent_unlisted_path_is_admitted (facts : Facts) :
-    admitsNote false false facts = true := by
-  simp [admitsNote, noteRules, NoteRule.holds]
+    admitsNote false false facts = true := by rfl
 
 theorem complete_work_is_admitted :
     admits ⟨true, true, false, false, false, false, false, false, false, false, true, false, true⟩ = true := by decide
@@ -190,8 +188,7 @@ def check (facts : Facts) : List String :=
   (rules.filter fun rule => !rule.holds facts).map fun rule => rule.remedy ++ " See " ++ rule.reference ++ "."
 
 theorem a_draft_is_admitted_exactly_when_nothing_is_told (facts : Facts) :
-    check facts = [] ↔ admits facts = true := by
-  simp [check, admits, List.filter_eq_nil_iff]
+    check facts = [] ↔ admits facts = true := by simp [check, admits, List.filter_eq_nil_iff]
 
 def noteKey : String := "profile"
 
