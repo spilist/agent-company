@@ -352,7 +352,7 @@ Set these in the server's environment:
 - `AC_SEAT_TARGET`: a live local pane. Check it after tmux restarts.
 - `AC_SLOT_COUNT`: how many workers the machine may hold.
 
-The commander turns it on in **Settings → Seat loop**.
+The commander turns it on in **Settings → Automatic starts**.
 Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
 
 To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`.

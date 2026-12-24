@@ -137,6 +137,4 @@
     :global(.frame:has(+ .keyboard)) .toolbar { padding-bottom: var(--g1); }
     .side.menu { position: absolute; inset: 0; z-index: 25; }
   }
-  /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
-  @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }
 </style>
