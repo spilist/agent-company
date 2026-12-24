@@ -274,7 +274,11 @@ fn ask_validates_subject_and_replaces_only_when_it_changes() {
     }
     success(send("plain", &["Proceed?"]));
     let args = ["Proceed?", "--about", "thread:ws-request-task"];
-    success(send("related", &args));
+    assert!(!send("unnamed", &args).status.success());
+    success(send(
+        "related",
+        &[&args[..], &["--supersedes", "plain"]].concat(),
+    ));
     success(send("again", &args));
     let state = w.show();
     let questions = state["questions"].as_array().unwrap();
@@ -332,7 +336,16 @@ fn option_order_changes_the_decision() {
     assert_eq!(board["questions"][0]["options"], original);
 
     conflict(send("q1", "No", "Yes"));
-    let second = success(send("q2", "No", "Yes"));
+    let args = [
+        "Pick one?",
+        "--option",
+        "No",
+        "--option",
+        "Yes",
+        "--supersedes",
+        "q1",
+    ];
+    let second = success(ask(&w, THREAD, "worker-a", Some("q2"), &args));
     let board = w.show();
     let rows = board["questions"].as_array().unwrap();
     assert_eq!(rows.len(), 2);

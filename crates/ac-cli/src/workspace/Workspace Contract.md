@@ -370,7 +370,7 @@ A written answer without an alternative is still accepted.
 **Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
 **Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
 A conversation holds at most one unsettled question across all respondents.
-Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`.
+A question still awaiting an answer is replaced only by a request that names it in `supersedes`; a different question without it is refused. A stale one is replaced without being named.
 Group choices in one question only when they are the same decision with the same authority and basis; ask independent ones in separate conversations.
 An explicit `supersedes` names the last question in this conversation and can also correct its answer, preserving the original answer.
 On older stores the next question in the same conversation also closes an unanswered predecessor that lacks an explicit successor, even after the new question is answered.

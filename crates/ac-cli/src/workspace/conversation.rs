@@ -208,9 +208,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 }
                 match replacement {
                     Replacement::Refuse => {
-                        return Err(
-                            "Replace only the last eligible question in this conversation".into(),
-                        );
+                        return Err(format!(
+                            "Question {id} is the last one here ({}). Name it as supersedes to replace it while it is open, or ask in another conversation",
+                            serde_json::to_value(existing.state)?.as_str().unwrap_or_default()
+                        )
+                        .into());
                     }
                     Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
                     Replacement::Replace => replaces = Some(id),
