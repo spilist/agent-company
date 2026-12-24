@@ -448,13 +448,13 @@ for (const width of [390, 1280]) {
   });
 }
 
+test.describe('a slow phone', () => { test.use({ locale: 'en-US', viewport: { width: 390, height: 844 }, isMobile: true });
 test('a late first view stays usable alone, and native then virtual letters survive slow handlers', async ({ page }) => {
   test.setTimeout(60000);
   const f = await started(page);
   const frames = (page: Page) => page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   try {
-    const reads: string[] = [];
-    let delay = 0;
+    const reads: string[] = []; let delay = 0;
     await page.route('**/api/state', async route => {
       const view = route.request().headers()['ac-view'];
       reads.push(view);
@@ -497,4 +497,4 @@ test('a late first view stays usable alone, and native then virtual letters surv
     await frames(page);
     await expect(field).toHaveValue('abh');
   } finally { await f.close(); }
-});
+}); });

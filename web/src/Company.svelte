@@ -1,14 +1,12 @@
 <script lang="ts">
-  import { rowsOf } from './goals.ts';
   import { actorName, addressOf, placeOf, type Workspace } from './workspace.ts';
   let { data, root, vocabulary }: { data: Workspace; root: string; vocabulary?: string } = $props();
   type Work = { task: string; title: string; thread: string | null };
   type Holder = { who: string; now: string; tasks?: Work[]; none?: boolean };
-  const works = $derived(data.goals.flatMap(goal => rowsOf(data, goal).map(row => ({ ...row, phase: goal.work.find(w => w.task === row.task)?.phase }))));
   const main = $derived(data.main_brief?.main_session ?? null);
   const mine = $derived(data.actor === 'commander');
   const reports = (count: number) => `${count} ${count === 1 ? 'report' : 'reports'} to judge`;
-  const judged = (by: string) => works.filter(w => w.phase === 'reported' && w.word === 'Waiting' && w.holder === by);
+  const judged = (by: string) => (data.waiting ?? []).flatMap(w => w.kind === 'work' && w.phase === 'reported' && w.session === by && !w.queued && !w.held ? [w] : []);
   function linked(id: string | null) {
     const thread = data.threads.find(t => t.id === id);
     return thread && addressOf(data, root, placeOf(data, thread), thread.id);
@@ -32,7 +30,7 @@
     return { who: by ? actorName(data, by) : 'Unknown', now: host ? `on ${host}` : `no current reading names the ${by ? 'machine' : 'worker'}`, tasks: [work] };
   }
   const roles = $derived.by(() => {
-    const running = works.filter(w => w.phase === 'running').map(member);
+    const running = data.goals.flatMap(goal => goal.work).filter(w => w.phase === 'running').map(w => member({ task: w.task, title: w.title, thread: w.task }));
     return [
       { label: 'Commander', duty: 'Sets intent and decides what is reserved to a person.', holders: [commander()] },
       { label: 'Operations officer', duty: 'Coordinates the work and judges the reports made to it.', holders: [officer()] },
