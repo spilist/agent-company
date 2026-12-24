@@ -1,35 +1,17 @@
 use super::{
-    Receipt, Result, SelectionReceipt, generated,
-    lineage::Selection,
+    Receipt, Result, generated,
     snapshot::Snapshot,
     sources::{self, Incoming},
 };
 use crate::storage::{create_directory, database, transaction};
 use rusqlite::{OptionalExtension, params};
 use std::{
-    collections::HashSet,
     fs::File,
     path::{Path, PathBuf},
 };
 
 pub fn import(agent: &str, root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
-    ingest(root, &read_snapshots(agent, paths)?, None)
-}
-
-pub fn select(
-    agent: &str,
-    root: &Path,
-    expected: Option<&str>,
-    paths: &[PathBuf],
-) -> Result<SelectionReceipt> {
-    let snapshots = read_snapshots(agent, paths)?;
-    let selection = Selection::resolve(&snapshots)?;
-    let imports = ingest(root, &snapshots, Some((&selection, expected)))?;
-    Ok(SelectionReceipt {
-        session: selection.session,
-        head: selection.head,
-        imports,
-    })
+    ingest(root, &read_snapshots(agent, paths)?)
 }
 
 fn read_snapshots(agent: &str, paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
@@ -39,11 +21,7 @@ fn read_snapshots(agent: &str, paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
         .collect()
 }
 
-fn ingest(
-    root: &Path,
-    snapshots: &[Snapshot],
-    selection: Option<(&Selection, Option<&str>)>,
-) -> Result<Vec<Receipt>> {
+fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
     create_directory(root)?;
     let archive = root.join("sources");
     create_directory(&archive)?;
@@ -52,7 +30,7 @@ fn ingest(
     let transaction = transaction(
         &mut connection,
         "conversation",
-        &[include_str!("schema.sql"), include_str!("selection.sql")],
+        &[include_str!("schema.sql"), "PRAGMA user_version = 2;"],
     )?;
     transaction.execute_batch(include_str!("occurrence_lookup.sql"))?;
     transaction.execute_batch(sources::SCHEMA)?;
@@ -62,25 +40,6 @@ fn ingest(
     if !super::reader::names_agents(&transaction)? {
         transaction.execute_batch("ALTER TABLE snapshots ADD COLUMN agent TEXT")?;
     }
-    let action = if let Some((selected, expected)) = selection {
-        let current: Option<String> = transaction
-            .query_row(
-                "SELECT snapshot FROM conversation_heads WHERE session_id = ?1",
-                [&selected.session],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let action = generated::classify_head(
-            current.as_deref() == Some(&selected.head),
-            current.as_deref() == expected,
-        );
-        if action == generated::HeadAction::Conflict {
-            return Err(format!("conversation head changed; expected {}, found {}; inspect it before selecting again", expected.unwrap_or("none"), current.as_deref().unwrap_or("none")).into());
-        }
-        Some(action)
-    } else {
-        None
-    };
     let mut receipts = Vec::new();
     let mut created = sources::Created::default();
     for snapshot in snapshots {
@@ -88,7 +47,7 @@ fn ingest(
         transaction.execute(
             "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
-            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records.len())?, i64::try_from(snapshot.events.len())?, snapshot.agent],
+            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
         )?;
         let mut inserted = 0;
         let mut replayed = 0;
@@ -150,33 +109,6 @@ fn ingest(
             "INSERT INTO source_heads (path, snapshot) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET snapshot = excluded.snapshot",
             params![snapshot.path, snapshot.digest],
         )?;
-    }
-    if action == Some(generated::HeadAction::Select)
-        && let Some((selected, _)) = selection
-    {
-        transaction.execute(
-            "INSERT INTO conversation_heads (session_id, snapshot) VALUES (?1, ?2)
-             ON CONFLICT(session_id) DO UPDATE SET snapshot = excluded.snapshot",
-            params![selected.session, selected.head],
-        )?;
-        transaction.execute(
-            "DELETE FROM conversation_selection WHERE session_id = ?1",
-            [&selected.session],
-        )?;
-        let mut seen = HashSet::new();
-        for (snapshot, line) in &selected.occurrences {
-            let sequence: i64 = transaction.query_row(
-                "SELECT event_sequence FROM occurrences WHERE snapshot = ?1 AND line = ?2",
-                params![snapshot, i64::try_from(*line)?],
-                |row| row.get(0),
-            )?;
-            if seen.insert(sequence) {
-                transaction.execute(
-                    "INSERT INTO conversation_selection (session_id, position, event_sequence) VALUES (?1, ?2, ?3)",
-                    params![selected.session, i64::try_from(seen.len())?, sequence],
-                )?;
-            }
-        }
     }
     created.keep();
     transaction.commit().map_err(|error| {

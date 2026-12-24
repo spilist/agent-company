@@ -39,10 +39,6 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
         "127.0.0.1:4817",
         "--overlord",
         "http://127.0.0.1:9",
-        "--cli",
-        "codex",
-        "--account",
-        "codex2",
     ]);
     assert!(ok, "init writes the file: {stdout}");
     let written = std::fs::read_to_string(&file).unwrap();
@@ -81,7 +77,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     std::fs::write(&file, changed + extra).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(!ok, "drift fails the check: {stdout}");
-    for key in ["AC_ORIGIN", "ENDPOINT", "PEER_ORIGIN"] {
+    for key in ["AC_ORIGIN", "ENDPOINT"] {
         assert!(
             stdout.contains(&format!("MISMATCH {key}")),
             "check names {key}: {stdout}"
@@ -121,10 +117,6 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
         "operator@example.com",
         "--main",
         "host1",
-        "--cli",
-        "claude,codex",
-        "--account",
-        "default",
     ]);
     assert!(ok, "init keeps unknown lines: {stdout}");
     let kept = std::fs::read_to_string(&installed).unwrap();
@@ -197,9 +189,7 @@ fn init_check_ignores_a_machine_without_the_resume_tick() {
         !stdout.contains("resume tick") && !stdout.contains("AC_WORKER_RESUME_KEY"),
         "a machine that does not run the resume tick passes: {stdout}"
     );
-    assert!(!stdout.contains("MISSING KEY CLIS") && !stdout.contains("MISSING KEY ACCOUNT"));
     let written = std::fs::read_to_string(&file).unwrap();
-    assert!(!written.contains("CLIS=") && !written.contains("ACCOUNT="));
     std::fs::write(
         &file,
         format!("{written}AC_WORKER_RESUME_KEY=/tmp/nomodifier\n"),

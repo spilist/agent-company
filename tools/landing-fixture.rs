@@ -266,11 +266,6 @@ fn main() {
         && let Some(root) = env::var_os("SERIAL_FIXTURE")
     {
         let root = Path::new(&root);
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
-        while root.join("arrival-awaits-pi-reading").exists() {
-            assert!(std::time::Instant::now() < until);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
         let pause = root.join("pause-block-fetch");
         if pause.exists()
             && fs::read_dir(root.join("store"))

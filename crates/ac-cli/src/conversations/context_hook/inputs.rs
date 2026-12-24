@@ -45,9 +45,7 @@ pub(super) fn input_page(db: &Connection, session: &str, after: i64) -> Result<V
     } else {
         None
     };
-    Ok(
-        json!({"session":session,"membership":"unknown; consult the selected source lineage","entries":rows,"next_after":next}),
-    )
+    Ok(json!({"session":session,"membership":"unknown","entries":rows,"next_after":next}))
 }
 
 pub(super) fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize) -> Result<Value> {
@@ -67,6 +65,6 @@ pub(super) fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize
         None
     };
     Ok(
-        json!({"session":session,"id":id,"offset_chars":offset,"text":chunk,"next_offset_chars":next,"membership":"unknown; consult the selected source lineage"}),
+        json!({"session":session,"id":id,"offset_chars":offset,"text":chunk,"next_offset_chars":next,"membership":"unknown"}),
     )
 }

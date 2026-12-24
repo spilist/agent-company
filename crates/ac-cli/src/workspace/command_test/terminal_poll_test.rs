@@ -70,16 +70,10 @@ fn partial(archive: bool, mixed: bool) {
 }
 
 #[test]
-fn only_partial_tail() {
-    partial(true, false);
-}
-#[test]
-fn mixed_tail() {
-    partial(true, true);
-}
-#[test]
-fn first_import_with_partial_tail() {
-    partial(false, false);
+fn partial_tail_variants() {
+    for (archive, mixed) in [(true, false), (true, true), (false, false)] {
+        partial(archive, mixed);
+    }
 }
 
 #[test]

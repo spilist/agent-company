@@ -275,9 +275,5 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
 }
 
 #[cfg(test)]
-#[path = "scope_labels_oracle.rs"]
-pub(super) mod oracle;
-
-#[cfg(test)]
 #[path = "scope_tests.rs"]
 mod tests;

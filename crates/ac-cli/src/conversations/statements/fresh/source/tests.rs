@@ -1,6 +1,6 @@
 use super::super::super::tests::{SESSION, shape, write_rows};
 use super::*;
-use crate::conversations::read;
+use crate::conversations::history as read;
 
 #[test]
 fn changed_source_or_archive_head_is_not_current() {

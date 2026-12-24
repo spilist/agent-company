@@ -1,5 +1,5 @@
 use super::{
-    Receipt, Result, import, markdown, read,
+    Receipt, Result, history as read, import,
     test_support::{SESSION, containers, counts, message, stored, write_log},
 };
 use rusqlite::Connection;
@@ -60,7 +60,7 @@ impl Archive {
 }
 
 #[test]
-fn exact_content_short_replies_and_question_context_survive_replay_and_export() {
+fn exact_content_short_replies_and_question_context_survive_replay() {
     let archive = Archive::new();
     let exact = "  preserve\r\n\u{00e9} and e\u{0301}\n```\n## literal heading\n  ";
     let mut records = vec![message(0, "user", "environment"), message(1, "user", exact)];
@@ -113,7 +113,6 @@ fn exact_content_short_replies_and_question_context_survive_replay_and_export() 
         (2, 6, 5)
     );
     assert_eq!(nearby.entries[1].event.id, "question-2");
-    assert!(markdown(&conversation).contains(&format!("````text\n{exact}\n````")));
     assert!(read(&archive.store, SESSION, Some("absent")).is_err());
 }
 
@@ -364,7 +363,6 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         ("claude-session", 4, 0)
     );
     let view = read(&archive.store, "claude-session", None).unwrap();
-    assert_eq!((view.view, view.head.as_deref()), ("archive", None));
     let events: Vec<_> = view.entries.iter().map(|entry| &entry.event).collect();
     let seen: Vec<_> = events
         .iter()
@@ -382,7 +380,6 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
     assert_eq!(events[0].record["payload"], typed);
     assert_eq!(json!(events[0].content), text("keep  the\ttabs"));
     assert_eq!(json!(events[2].content), text("ok"));
-    assert!(markdown(&view).contains("which?"));
     let cited = |event: &str| {
         archive
             .cited("claude-session", event, &receipt.snapshot)

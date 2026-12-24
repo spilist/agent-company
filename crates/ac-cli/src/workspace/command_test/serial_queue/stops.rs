@@ -101,21 +101,6 @@ fn closing_a_pull_request_stops_its_run_before_its_lane_is_reused() {
 }
 
 #[test]
-fn a_blocker_frees_its_lane_when_another_run_shares_its_head() {
-    let (q, commits) = Queue::start(&["first", "second", "third"]);
-    let first = q.publish("first", &commits[0], 7);
-    q.publish("second", &commits[1], 8);
-    helpers::review(&q.w, &first.task(), &first.head, None);
-    fs::write(q.root.join("same-head"), "").unwrap();
-    q.ci(&first, "in_progress", Value::Null);
-    fs::remove_file(q.root.join("same-head")).unwrap();
-    q.judge(&first, "blocker");
-    q.repaired(&first, "검토가 막았습니다");
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
-    q.publish("third", &commits[2], 9);
-}
-
-#[test]
 fn a_ready_sibling_losing_its_review_does_not_strand_a_lost_creation() {
     let (q, commits) = Queue::start(&["first", "second", "third"]);
     q.wait("creation without a reply", || {

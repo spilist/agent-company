@@ -313,7 +313,7 @@ A conversation has a stable ID, typed target, context revision, route generation
 Targets are tasks, missions, documents, sessions or the stable main role; several conversations may share one stable target key.
 Each `discuss` creates a distinct thread, while old task conversation identities remain unchanged.
 Document context contains a logical ID, reference, observed version and optional quoted anchor.
-A context update preserves the target key, checks the observed revision and retains the prior context in an append-only record.
+A context update preserves the target key, checks the observed revision and updates the context.
 There is no automatic filesystem watcher.
 New conversations without an explicit receiver follow main; session boards naturally address their named session.
 Main-routing provenance is separate from effective session identity, and historical routes are not inferred or rewritten.
@@ -731,9 +731,7 @@ Schema 12 reduces a delivery attempt to when it was sent and seen, as the [deliv
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
-Schema 21 added the `workspace_terminal_openings` table; nothing reads or writes it any more.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
-Schema 28 added the `workspace_issue_watches` table; nothing reads or writes it any more.
 Schema 29 adds the `mission_outcomes` table, records `legacy` for each goal the earlier rule had closed, and keeps the last retro's journal position as `retro_effect_sequence`.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 Do not run old standalone tools on the upgraded store; schema version alone does not fence all old readers or key creation.

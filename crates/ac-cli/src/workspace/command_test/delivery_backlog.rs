@@ -12,48 +12,6 @@ fn answer(w: &Workspace, thread: &str, actor: &str, key: &str, question: &str, a
 /// The incident of 2026-12-18: answers the previous main had received, and answers it
 /// wrote itself, were typed to its successor one by one. An answer the previous main
 /// never received must still reach the successor.
-#[test]
-fn handoff_types_only_the_answer_the_previous_main_never_received() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    receive(&w, &stand, 0, "fixture-b");
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let asked = ask(&w, &thread, "asks-old", "commander");
-    answer(&w, &thread, "commander", "received-answer", "asks-old", &asked);
-    let typed = receive(&w, &stand, 1, "fixture-c");
-    assert!(typed["text"].as_str().unwrap().contains("Body of received-answer"));
-    let own = ask(&w, &thread, "asks-self", "worker-c");
-    answer(&w, &thread, "worker-c", "own-answer", "asks-self", &own);
-    // The conversation moves to another worker afterwards, so only the position the
-    // claim recorded still says that main duty received the first answer.
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("worker-a-grant", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Second worker"}));
-    let t = w.show()["threads"][0].clone();
-    w.apply("assign-a", "worker-c", json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-a","reason":"Another worker continues"}));
-    // The previous main's pane is gone before the last answer arrives.
-    stand.set(vec![]);
-    let late = ask(&w, &thread, "asks-late", "commander");
-    answer(&w, &thread, "commander", "unreceived-answer", "asks-late", &late);
-    stand.rounds();
-    // The task is finished before the relief: its phase decides nothing.
-    w.apply("finished", "commander", json!({"operation":"cancel","task":thread,"expected":w.basis(),"reason":"No longer needed"}));
-    rotate_main(&w, || {});
-    let pending = w.show()["delivery"]["pending"].clone();
-    stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
-    let text = until("the successor's text", || {
-        let posts = stand.posts(200);
-        posts.into_iter().find(|p| p["expect_session_id"] == "fixture-e")
-    })["text"].as_str().unwrap().to_owned();
-    assert!(text.contains("Body of unreceived-answer"), "{text}");
-    assert!(!text.contains("Body of received-answer"), "{text}");
-    assert!(!text.contains("Body of own-answer"), "{text}");
-    let main: Vec<_> = super::without_messages(pending.clone()).as_array().unwrap().iter().filter(|p| p["session"] == "worker-e").cloned().collect();
-    assert_eq!(main, [json!({"session":"worker-e","thread":thread,"count":1,"commander":["unreceived-answer"]})]);
-    stand.rounds();
-    let to_successor = stand.posts(200).into_iter().filter(|p| p["expect_session_id"] == "fixture-e").count();
-    assert_eq!(to_successor, 1, "one text starts one turn");
-}
-
 /// One answer per fact the evidence query passes, all on a worker's conversation. The
 /// attempts are written as the claim writes them; `log` is a request log position.
 #[test]

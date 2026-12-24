@@ -25,9 +25,7 @@ crates/ac-cli/src/workspace/command_test/settings.rs	tailnet	a8c2e382460f6ea69f2
 crates/ac-cli/src/workspace/command_test/settings.rs	tailnet	ed4f3d38b64827fc3ac59b1d7f71e4a38ba3a69f73af79f476dd832f33bff7b2	main
 crates/ac-cli/src/workspace/command_test/settings.rs	tailnet	eea7ab2b4f27b28470f15504d04cad64951f6e62fbe3c910ee7e6f0bb7368153	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	2a661af00e4c78630ba249d44ccd1383a7050a2db7d88ee84759cd20f3562b19	main
-crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	c115351b4f15cdb7a6ebc54640b87177ec947ac267abc9c0b2cd33e247c7cbfa	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	9fc916ef2819e2e9d731e8d993ff23869bba1c21179d4c0d4da0694ac02793f5	main
-crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	c115351b4f15cdb7a6ebc54640b87177ec947ac267abc9c0b2cd33e247c7cbfa	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	df201f864528cde55d28d30998f7c9f60935fa8d28fc738f745b6c6033f81665	main
 crates/ac-cli/src/workspace/command_test/worker.rs	email	1ba17500045a675c94e3cc43fc62126f48772a432f0fa619f39279285a6c7824	main
 crates/ac-cli/src/workspace/landing/github_publish.rs	email	499ee351c7e4edd6b1a1fe13a2bab5df7614370ace58247f457d897165b14bec	main
@@ -43,7 +41,6 @@ crates/ac-cli/src/workspace/settings.rs	machine	72c31696e0aac67414fda73960b41e78
 crates/ac-cli/src/workspace/settings.rs	machine	795f6ca611e512f7b821ede3f378a69710b74deb933a67d4a72c687518c42d7e	main
 crates/ac-cli/src/workspace/settings.rs	machine	84ac0797995f5e070851ad5b616b293a1d1469ef6ec39778c35e72172c2383e8	main
 crates/ac-cli/src/workspace/settings.rs	machine	d0a10f96f57f6967996f0900c29a4bfbe5b99060986b1db32ec77eb34e3e5c98	main
-crates/ac-cli/src/workspace/settings.rs	machine	d1ea1a31770acb2affa5b7e13c8b6afb2f30175ac2145408380b6aae55db1ff3	main
 crates/ac-cli/src/workspace/settings.rs	tailnet	1c80b45bf01add045c7181297c859b2fd412021be5da4aaa033afd97c904f55c	main
 crates/ac-cli/src/workspace/settings.rs	tailnet	402f9ad4f1e03db264e11a58d3e3304793e35a8077a3179404166a50eb6cac3c	main
 crates/ac-cli/src/workspace/settings.rs	tailnet	5eb0db48ab2398fb480503609c217d023540ce75ab7241c19b011b2956f6329d	main
@@ -54,7 +51,6 @@ crates/ac-cli/src/workspace/settings.rs	tailnet	b892029973235e1aba56bfeb523aeefd
 crates/ac-cli/src/workspace/settings.rs	tailnet	c16bae22f206ed74ecb956e57721e2c08206cd7e65bac22ce4c6100d5ccd4e6d	main
 crates/ac-cli/src/workspace/settings.rs	tailnet	c16bae22f206ed74ecb956e57721e2c08206cd7e65bac22ce4c6100d5ccd4e6d	main
 crates/ac-cli/src/workspace/settings.rs	tailnet	d0a10f96f57f6967996f0900c29a4bfbe5b99060986b1db32ec77eb34e3e5c98	main
-crates/ac-cli/src/workspace/settings.rs	tailnet	d1ea1a31770acb2affa5b7e13c8b6afb2f30175ac2145408380b6aae55db1ff3	main
 crates/ac-cli/src/workspace/settings_write.rs	machine	031d6cade3cc63ee74b9ebd93233b7710fe404a5c026a1cc891f8b869b31271a	main
 crates/ac-cli/src/workspace/settings_write.rs	machine	3aad95d6f40e4868e941b4cca59301de234b98c5241d6317008ab9bdace3387f	main
 crates/ac-cli/src/workspace/settings_write.rs	tailnet	031d6cade3cc63ee74b9ebd93233b7710fe404a5c026a1cc891f8b869b31271a	main

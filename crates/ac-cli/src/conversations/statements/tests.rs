@@ -1,6 +1,6 @@
 use super::{plain, statements};
 use crate::{
-    conversations::{Receipt, history, import, read, test_support::delivery_store},
+    conversations::{Receipt, history, import, test_support::delivery_store},
     workspace::origin::Sender,
 };
 use rusqlite::Connection;
@@ -214,7 +214,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     ];
     let receipt = import_rows(&store, &log, &rows);
     assert_eq!(receipt.inserted, 17);
-    let archived = read(&store, SESSION, Some("attached")).unwrap();
+    let archived = history(&store, SESSION, Some("attached")).unwrap();
     let attached = &archived.entries[2].event;
     assert_eq!(
         (attached.id.as_str(), attached.origin.as_str()),
