@@ -115,7 +115,7 @@ fn a_turn_and_all_it_starts_run_with_no_new_privs() {
     let out = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "cron-supervise"])
         .arg(directory.path().join("group"))
-        .args(["sh", "-c", "grep ^NoNewPrivs: /proc/self/status"])
+        .args(["grep", "^NoNewPrivs:", "/proc/self/status"])
         .output()
         .unwrap();
     assert!(out.status.success());
