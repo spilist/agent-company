@@ -1,31 +1,9 @@
 use super::{Conversation, Entry, Event, Result, Source};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::Connection;
 use std::path::Path;
 
 pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
     time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()
-}
-
-pub(crate) fn exact_index(db: &Connection) -> Result<bool> {
-    let definition: Option<String> = db
-        .query_row(
-            "SELECT sql FROM sqlite_schema WHERE type='index' AND name='occurrence_exact_source'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match definition.as_deref() {
-        None => Ok(false),
-        Some("CREATE INDEX occurrence_exact_source ON occurrences(event_sequence, snapshot)") => {
-            Ok(true)
-        }
-        Some(_) => Err("Conversation occurrence index has an unexpected definition".into()),
-    }
-}
-
-pub(crate) fn names_agents(db: &Connection) -> Result<bool> {
-    let column = "SELECT count(*) FROM pragma_table_info('snapshots') WHERE name = 'agent'";
-    Ok(db.query_row(column, [], |row| row.get(0))?)
 }
 
 pub fn history(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
@@ -33,17 +11,17 @@ pub fn history(root: &Path, session: &str, around: Option<&str>) -> Result<Conve
 }
 
 fn open(root: &Path) -> Result<Connection> {
-    let path = root.join("conversations.sqlite3");
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
-    Ok(Connection::open_with_flags(path, flags)?)
+    Ok(crate::storage::read_database(
+        &root.join("conversations.sqlite3"),
+    )?)
 }
 
-fn supported(db: &Connection) -> Result<u32> {
+fn supported(db: &Connection) -> Result<()> {
     let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !matches!(version, 1 | 2) {
+    if !matches!(version, 2 | 3) {
         return Err(format!("unsupported conversation schema version {version}").into());
     }
-    Ok(version)
+    Ok(())
 }
 
 type Log = (Option<String>, Option<String>);
@@ -70,23 +48,14 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
         return Ok(Vec::new());
     }
     said.sort_by_cached_key(|(_, event)| instant(&event.timestamp));
-    let (log, same) = match names_agents(&db)? {
-        true => (
-            "agent, original_path",
-            "s.agent IS ?2 AND s.original_path IS ?3",
-        ),
-        false => ("NULL, NULL", "?2 IS ?3"),
-    };
     let logs = db
-        .prepare(&format!(
-            "SELECT DISTINCT {log} FROM snapshots WHERE session_id = ?1"
-        ))?
+        .prepare("SELECT DISTINCT agent, original_path FROM snapshots WHERE session_id = ?1")?
         .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<Vec<Log>>>()?;
-    let mut holds = db.prepare(&format!(
+    let mut holds = db.prepare(
         "SELECT 1 FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot
-         WHERE o.event_sequence = ?1 AND {same}"
-    ))?;
+         WHERE o.event_sequence = ?1 AND s.agent IS ?2 AND s.original_path IS ?3",
+    )?;
     said.into_iter()
         .map(|(sequence, event)| {
             let mut of = Vec::new();
@@ -110,16 +79,13 @@ fn read_view(root: &Path, session: &str, around: Option<&str>) -> Result<Convers
     let rows = query.query_map([session], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
-    let named = names_agents(&transaction)?;
     let mut entries = Vec::new();
     for row in rows {
         let (sequence, encoded) = row?;
         let event: Event = serde_json::from_str(&encoded)?;
-        let mut sources = transaction.prepare(if named {
-            "SELECT o.snapshot, o.line, s.agent FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line"
-        } else {
-            "SELECT snapshot, line, NULL FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line"
-        })?;
+        let mut sources = transaction.prepare(
+            "SELECT o.snapshot, o.line, s.agent FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line",
+        )?;
         let sources = sources
             .query_map([sequence], |row| {
                 Ok(Source {

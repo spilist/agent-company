@@ -1,11 +1,8 @@
-use super::{
-    Receipt, Result, generated,
-    snapshot::Snapshot,
-    sources::{self, Incoming},
-};
-use crate::storage::{create_directory, database, transaction};
-use rusqlite::{OptionalExtension, params};
+use super::{Receipt, Result, generated, snapshot::Snapshot, sources};
+use crate::storage::{create_directory, database};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{
+    collections::HashMap,
     fs::File,
     path::{Path, PathBuf},
 };
@@ -27,30 +24,14 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
     create_directory(&archive)?;
     File::open(root)?.sync_all()?;
     let mut connection = database(&root.join("conversations.sqlite3"))?;
-    let transaction = transaction(
-        &mut connection,
-        "conversation",
-        &[include_str!("schema.sql"), "PRAGMA user_version = 2;"],
-    )?;
-    transaction.execute_batch(include_str!("occurrence_lookup.sql"))?;
-    transaction.execute_batch(sources::SCHEMA)?;
-    if !super::reader::exact_index(&transaction)? {
-        return Err("Conversation occurrence index has an unexpected definition".into());
-    }
-    if !super::reader::names_agents(&transaction)? {
-        transaction.execute_batch("ALTER TABLE snapshots ADD COLUMN agent TEXT")?;
-    }
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    prepare(&transaction)?;
     let mut receipts = Vec::new();
     let mut created = sources::Created::default();
     for snapshot in snapshots {
-        let placement = place(&transaction, &archive, snapshot, &mut created)?;
-        transaction.execute(
-            "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
-            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
-        )?;
         let mut inserted = 0;
         let mut replayed = 0;
+        let mut lines = Vec::new();
         for (line, event) in &snapshot.events {
             let encoded = serde_json::to_string(event)?;
             let previous: Option<(i64, String)> = transaction
@@ -86,10 +67,24 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
                     ).into());
                 }
             };
-            transaction.execute(
-                "INSERT INTO occurrences (snapshot, line, event_sequence) VALUES (?1, ?2, ?3) ON CONFLICT(snapshot, line) DO NOTHING",
-                params![snapshot.digest, i64::try_from(*line)?, sequence],
-            )?;
+            lines.push((sequence, i64::try_from(*line)?));
+        }
+        let placement = place(&transaction, &archive, snapshot, &lines, &mut created)?;
+        transaction.execute(
+            "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
+            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
+        )?;
+        if placement.action != generated::StoreAction::Known
+            || adds_only_here(&transaction, placement.container, snapshot, &lines)?
+        {
+            for (sequence, line) in &lines {
+                transaction.execute(
+                    "INSERT INTO event_lines (event_sequence, container, line, since) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since",
+                    params![sequence, placement.container, line, i64::try_from(snapshot.records)?],
+                )?;
+            }
         }
         receipts.push(Receipt {
             session: snapshot.session.clone(),
@@ -116,51 +111,141 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
             "SQLite commit outcome is unknown ({error}); inspect the store or retry the same inputs"
         )
     })?;
+    let _ = reclaim(&connection);
     Ok(receipts)
 }
 
-/// Stores a snapshot in the container of its source's latest import, after that source's originals.
+fn prepare(db: &Connection) -> Result<()> {
+    match db.pragma_query_value(None, "user_version", |row| row.get(0))? {
+        0 => db.execute_batch(concat!(
+            include_str!("schema.sql"),
+            include_str!("containers.sql")
+        ))?,
+        2 => {
+            db.execute_batch(concat!(
+                "ALTER TABLE occurrences RENAME TO listed_occurrences;",
+                include_str!("containers.sql"),
+                "INSERT INTO event_lines (event_sequence, container, line, since)
+                 SELECT o.event_sequence, l.container, o.line, s.records
+                 FROM snapshots s
+                 CROSS JOIN stored_snapshots l ON l.digest = s.digest
+                 CROSS JOIN listed_occurrences o ON o.snapshot = s.digest
+                 WHERE true
+                 ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since;"
+            ))?;
+            let same = "SELECT NOT EXISTS (
+                SELECT 1 FROM snapshots s
+                LEFT JOIN stored_snapshots l ON l.digest = s.digest
+                WHERE l.digest IS NULL
+            ) AND NOT EXISTS (
+                SELECT 1 FROM listed_occurrences o
+                LEFT JOIN snapshots s ON s.digest = o.snapshot
+                LEFT JOIN stored_snapshots l ON l.digest = o.snapshot
+                WHERE s.digest IS NULL OR l.digest IS NULL
+            ) AND (SELECT count(*) FROM occurrences) = (SELECT count(*) FROM listed_occurrences)";
+            if !db.query_row(same, [], |row| row.get(0))? {
+                return Err("The recorded snapshots do not follow from their containers; the conversation store is unchanged".into());
+            }
+            db.execute_batch("DROP TABLE listed_occurrences")?;
+        }
+        3 => (),
+        version => return Err(format!("Unsupported conversation schema version {version}").into()),
+    }
+    Ok(())
+}
+
+fn reclaim(db: &Connection) -> rusqlite::Result<()> {
+    let mostly_free =
+        "SELECT freelist_count * 2 > page_count FROM pragma_freelist_count, pragma_page_count";
+    if db.query_row(mostly_free, [], |row| row.get(0))? {
+        db.execute_batch("VACUUM")?;
+    }
+    Ok(())
+}
+
 fn place(
-    db: &rusqlite::Connection,
+    db: &Connection,
     archive: &Path,
     snapshot: &Snapshot,
+    lines: &[(i64, i64)],
     created: &mut sources::Created,
 ) -> Result<sources::Placement> {
-    let container = |head: &str| {
-        db.query_row(
-            "SELECT container FROM stored_snapshots WHERE digest = ?1",
-            [head],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
-    };
-    let head: Option<(String, String)> = db
+    let target = db
         .query_row(
-            "SELECT s.digest, s.original_path FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot WHERE h.path = ?1",
+            "SELECT l.container FROM source_heads h JOIN stored_snapshots l ON l.digest = h.snapshot WHERE h.path = ?1",
             [&snapshot.path],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
-        .optional()?;
-    let target = match &head {
-        Some((head, source)) => {
-            if container(head)?.is_none() {
-                sources::adopt(db, archive, source, created).map_err(|error| {
-                    format!(
-                        "{}: earlier snapshot {head} is not in a container and its original file cannot be used ({error}); restore it before importing",
-                        snapshot.path
-                    )
-                })?;
-            }
-            container(head)?
-        }
-        None => None,
-    };
+        .optional()?
+        .map(|id| Result::Ok((id, listings_hold(db, id, snapshot, lines)?)))
+        .transpose()?;
     sources::store(
         db,
         archive,
         target,
         &snapshot.digest,
-        &Incoming::Bytes(&snapshot.bytes),
+        &snapshot.bytes,
         created,
     )
+}
+
+fn listings_hold(
+    db: &Connection,
+    container: i64,
+    snapshot: &Snapshot,
+    lines: &[(i64, i64)],
+) -> Result<bool> {
+    let records = i64::try_from(snapshot.records)?;
+    let mut listed = listed_since(db, container)?;
+    let next = next_records(db, container, &snapshot.digest, records)?;
+    let others_keep = lines.iter().all(|line| {
+        let since = listed.remove(line);
+        next.is_none_or(|next| since.is_some_and(|since| since <= next))
+    });
+    Ok(others_keep && listed.values().all(|since| *since > records))
+}
+
+fn adds_only_here(
+    db: &Connection,
+    container: i64,
+    snapshot: &Snapshot,
+    lines: &[(i64, i64)],
+) -> Result<bool> {
+    let same_adapter: bool = db.query_row(
+        "SELECT agent = ?2 FROM snapshots WHERE digest = ?1",
+        params![snapshot.digest, snapshot.agent],
+        |row| row.get(0),
+    )?;
+    let records = i64::try_from(snapshot.records)?;
+    let Some(next) = next_records(db, container, &snapshot.digest, records)? else {
+        return Ok(same_adapter);
+    };
+    let listed = listed_since(db, container)?;
+    Ok(same_adapter
+        && lines
+            .iter()
+            .all(|line| listed.get(line).is_some_and(|since| *since <= next)))
+}
+
+fn next_records(
+    db: &Connection,
+    container: i64,
+    digest: &str,
+    records: i64,
+) -> Result<Option<i64>> {
+    Ok(db.query_row(
+        "SELECT min(s.records) FROM stored_snapshots l JOIN snapshots s ON s.digest = l.digest
+         WHERE l.container = ?1 AND s.records >= ?2 AND s.digest <> ?3",
+        params![container, records, digest],
+        |row| row.get(0),
+    )?)
+}
+
+fn listed_since(db: &Connection, container: i64) -> Result<HashMap<(i64, i64), i64>> {
+    Ok(db
+        .prepare("SELECT event_sequence, line, since FROM event_lines WHERE container = ?1")?
+        .query_map([container], |row| {
+            Ok(((row.get(0)?, row.get(1)?), row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?)
 }
