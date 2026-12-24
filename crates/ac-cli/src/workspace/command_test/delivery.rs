@@ -285,6 +285,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let with = |own: Vec<Value>| [strangers.clone(), own].concat();
     let (mut w, stand, thread) = started(strangers.clone());
     assert_eq!(w.show()["files"], "https://overlord.test/f/fixture");
+    assert_eq!(w.show()["overlord"], "https://overlord.test");
     for (panes, word, detail) in [
         (vec![], "unmatched", ""),
         (vec![own("working", json!({}))], "busy", "working"),
@@ -417,10 +418,7 @@ fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repea
     sql(&w, EXPIRE);
     stand.set(vec![own(json!({"latest_request":both}))]);
     until("a text seen late", || seen(&w, 3).then_some(()));
-    assert!(
-        !seen(&w, 2),
-        "only the latest attempt of a session is watched"
-    );
+    assert!(!seen(&w, 2), "only the latest attempt is watched");
 }
 
 #[test]

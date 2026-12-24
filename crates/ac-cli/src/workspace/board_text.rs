@@ -341,14 +341,15 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
 
     let ids: std::collections::HashSet<_> =
         closed.iter().filter_map(|t| t["id"].as_str()).collect();
-    let (terminal, active): (Vec<_>, Vec<_>) = array(&view["threads"])
+    let active: Vec<_> = array(&view["threads"])
         .iter()
         .filter(|t| bound_task(t))
-        .partition(|t| {
-            t["target"]["id"]
+        .filter(|t| {
+            !t["target"]["id"]
                 .as_str()
                 .is_some_and(|id| ids.contains(id))
-        });
+        })
+        .collect();
     let bound = format!(
         r#"[.journal.tasks[] | select({done}) | .id] as $term | .threads[] | select(.session and .target.kind == "task")"#
     );
@@ -388,69 +389,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         )
     });
 
-    let panes = view["panes"].as_object();
-    // The main pane can outlive every task on it. Without its identity no other role is certain.
-    if panes.is_none() {
-        lines.push(format!(
-            "sessions unclosed 기록 없음 (panes not observed) {}",
-            drill(".panes")
-        ));
-    }
-    if let Some(main) = main {
-        let retired = terminal.into_iter().filter(|t| t["session"] != main);
-        let other = format!(
-            ".main_brief.main_session as $m | .panes as $panes | {bound} | select($m and .session != $m and {target})"
-        );
-        if let Some(map) = panes {
-            fn key(t: &Value) -> &str {
-                t["id"].as_str().unwrap_or("")
-            }
-            let (unclosed, unknown): (Vec<_>, Vec<_>) =
-                retired.partition(|t| map.contains_key(key(t)));
-            let pane = |t: &&Value| map[key(t)]["pane"].as_str();
-            let shown: std::collections::BTreeSet<_> = unclosed.iter().filter_map(pane).collect();
-            let present = "(.id as $th | $panes | has($th))";
-            let visible = format!("{other} | select({present})");
-            lines.push(format!("sessions unclosed {} threads {} sessions pane {} (terminal task, pane live, main excluded) {}",
-                unclosed.len(), sessions_of(&unclosed), shown.len(), drill(&visible)));
-            item_lines(&mut lines, &unclosed, &visible, TEXT_CAP, |t| {
-                format!(
-                    "unclosed {} session {} {} {}",
-                    text(&t["target"]["id"]),
-                    text(&t["session"]),
-                    text(&t["id"]),
-                    pane(t).unwrap_or("기록 없음")
-                )
-            });
-            lines.push(format!(
-                "sessions unknown {} threads (terminal task, pane not shown, main excluded) {}",
-                unknown.len(),
-                drill(&format!("{other} | select({present} | not)"))
-            ));
-        } else {
-            lines.push(format!(
-                "sessions unknown {} threads (terminal task, pane not observed, main excluded) {}",
-                retired.count(),
-                drill(&other)
-            ));
-        }
-    } else {
-        let source = drill(".main_brief.main_session");
-        if panes.is_some() {
-            lines.push(format!(
-                "sessions unclosed 기록 없음 (main unknown) {source}"
-            ));
-        }
-        lines.push(format!(
-            "sessions unknown 기록 없음 (main unknown) {source}"
-        ));
-    }
-    let observed = panes.map_or("기록 없음".to_owned(), |map| {
-        let shown: std::collections::BTreeSet<_> =
-            map.values().filter_map(|v| v["pane"].as_str()).collect();
-        format!("{} live ({} thread keys)", shown.len(), map.len())
-    });
-    lines.push(format!("panes {observed} {}", drill(".panes")));
     let machines = view["seat"]["machines"]
         .as_array()
         .map_or("기록 없음".to_owned(), |list| list.len().to_string());
