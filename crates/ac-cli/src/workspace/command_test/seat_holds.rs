@@ -105,7 +105,7 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
     .unwrap();
     seat_loop::held_after(&w, &stand, "landing", invalid_key);
     assert_eq!(w.show()["seat"]["failing"], "act", "a slot is free");
-    std::fs::write(w.credential(STARTER), "broken").unwrap();
+    std::fs::write(w.credential(STARTER), format!("{STARTER}:broken\n")).unwrap();
     let damaged = "authenticate main: Invalid credential file; restore or rotate it explicitly";
     let view = seat_loop::held_after(&w, &stand, invalid_key, damaged);
     assert_eq!(view["seat"]["failing"], "act");
