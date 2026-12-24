@@ -510,7 +510,7 @@ test.describe('push notification open', () => {
       await expect(edit).toHaveValue('Unsaved edit that must survive!?');
       failed.resolve();
       await expect(status).toHaveCount(0);
-      await expect(page.locator('[data-notice="workspace-disconnected"]')).toBeVisible();
+      await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
       await expect(pane).toBeVisible();
       await expect(frame).toBeVisible();
       await expect(frame).toHaveJSProperty('inert', false);
@@ -709,6 +709,7 @@ test.describe('push notification open', () => {
       await sent;
       held.resolve();
       await expect.poll(() => reads).toBe(2);
+      await page.clock.runFor(12_000);
       await expect(pane.locator('form[aria-label="Message composer"]').getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
       await page.unroute('**/api/state');
     } finally { await f.close(); }
