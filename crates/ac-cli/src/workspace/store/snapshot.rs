@@ -1,8 +1,8 @@
 use super::{comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
-    perf::Phase, promises, push, readings, repositories, retro, schedule, stats, store::history,
-    threads, types::*, wiki, wip, worker,
+    perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, threads,
+    types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -397,9 +397,6 @@ fn project(
         let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
         wiki::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
     }
-    let stats = (detail || task.is_some())
-        .then(|| stats::shown(tx, root, &journal, (&every, all_asked)))
-        .transpose()?;
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
     let links = match kind {
         SnapshotKind::Look | SnapshotKind::First => Vec::new(),
@@ -462,7 +459,6 @@ fn project(
         boards,
         links,
         repositories,
-        stats,
         schedules: schedule::project(tx, session.is_none() && viewer == Some("commander"))?,
         journal,
         sessions: mains.named(sessions),

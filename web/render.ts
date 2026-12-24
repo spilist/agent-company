@@ -1,40 +1,13 @@
-import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
 import { globSync, readFileSync } from 'node:fs';
-import { layout, type Projection } from './src/layout.ts';
-import { parse, compile } from 'svelte/compiler';
-import { render } from 'svelte/server';
+import { parse } from 'svelte/compiler';
 
-const [, , mode, input = `build/${mode}.json`, output = `dist/${mode}.html`] = process.argv;
-if (mode === 'styles') styles();
-else if (mode === 'company') {
-  const data: Projection = JSON.parse(await readFile(input, 'utf8'));
-  await renderPage('Company', { data, graphs: data.views.map(layout) });
-} else throw new Error('Expected company or styles.');
-
-async function renderPage(name: string, props: Record<string, unknown>) {
-  const filename = `src/${name}.svelte`;
-  const component = compile(await readFile(filename, 'utf8'), { filename, generate: 'server', css: 'external' });
-  if (component.warnings.length) throw new Error(component.warnings.map(w => `${w.code}: ${w.message}`).join('\n'));
-  await mkdir('build', { recursive: true });
-  const directory = await mkdtemp(resolve('build/render-'));
-  try {
-    const built = `${directory}/${name}.js`;
-    await writeFile(built, component.js.code);
-    const { default: Page } = await import(pathToFileURL(resolve(built)).href);
-    const { body, head } = render(Page, { props });
-    const tokens = await readFile('src/tokens.css', 'utf8');
-    await mkdir(resolve(output, '..'), { recursive: true });
-    await writeFile(output, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${head}<style>${tokens}${component.css?.code ?? ''}</style></head><body>${body}</body></html>`);
-    console.log(output);
-  } finally { await rm(directory, { recursive: true, force: true }); }
-}
+if (process.argv[2] !== 'styles') throw new Error('Expected styles.');
+styles();
 
 // Let Svelte locate declarations and dynamic styles. Rust checks their values.
 function styles() {
   const rows: unknown[] = [];
-  for (const file of globSync('src/**/*.{svelte,css}', { exclude: ['src/Company.svelte'] })) {
+  for (const file of globSync('src/**/*.{svelte,css}')) {
     const source = readFileSync(file, 'utf8');
     const css = file.endsWith('.css');
     const tree = parse(css ? `<style>${source}</style>` : source, { modern: true });

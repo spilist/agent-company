@@ -19,8 +19,8 @@ The command writes nothing; invalid input produces no projection.
 The Lean model proves that a projected edge is unchanged from a declared edge, has both endpoints selected, and that every declared internal edge is retained.
 The visibility predicate is translated from its Lean definition and compared with it over every sample by the domain's single rule comparison.
 
-YAML parsing, reference validation, serialization, natural-language truth, Dagre layout and Svelte rendering are outside those proofs.
-Boundary tests cover malformed and changed inputs; the [Svelte view](../../../../web/Structure.md) checks actual rendered navigation, escaping and source changes in a browser.
+YAML parsing, reference validation, serialization, natural-language truth and Svelte rendering are outside those proofs.
+Boundary tests cover malformed and changed inputs. The board's [Organisation](../../../../web/src/Company.svelte) list repeats only the role labels and links the vocabulary for their meaning.
 The model proves no runtime authority, task ownership, completion or event-delivery property.
 
 ## Concept map

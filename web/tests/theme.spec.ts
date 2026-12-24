@@ -60,6 +60,11 @@ test('the specimen page shows either mode from its address and links to overlord
   await expect(page.getByRole('link', { name: 'Overlord atlas' })).toHaveAttribute('href', 'https://overlord.test/design?theme=dark');
   await page.getByRole('link', { name: 'Post-its', exact: true }).click();
   expect(page.url()).toContain('theme=dark');
+  await page.goto(`${f.origin}/agent-company/?links`);
+  await page.getByRole('link', { name: 'Design atlas', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('You must look', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await context.close();
 });
 

@@ -52,7 +52,6 @@ function measure(page: Page) {
     });
     // Localized dates can look like ratios. A detached clone also loses
     // rendered line breaks, letting counts in unrelated rows supply evidence.
-    clone.querySelectorAll('code[data-schedule]').forEach(el => el.replaceWith(' '));
     clone.querySelectorAll<HTMLTimeElement>('time[datetime]').forEach(el => {
       if (Number.isFinite(Date.parse(el.dateTime))) el.replaceWith(' ');
     });

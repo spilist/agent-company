@@ -75,6 +75,7 @@ After a repair, run the affected checks again.
 | One domain under `crates/ac-cli/src` | `cargo xtask test DOMAIN`, such as `slots` or `workspace/duty` |
 | A Lean contract | `cargo xtask generate`, then `cargo xtask test DOMAIN` |
 | A TLA+ model | `cargo xtask model-check` |
+| How a screen looks | Its area in the [design atlas](<design/Workspace Visual Language.md>) at desktop and phone width |
 | Web code | `cargo xtask web-verify`; `cargo xtask web-lint` for style and notices only |
 | One Rust test | `cargo xtask formal` once, then `cargo xtask rust-test --test TARGET NAME` or `--lib NAME` |
 | Overlord or a native observer | `cargo xtask worker-observers` |
@@ -175,7 +176,6 @@ No shipped control carries the marker today, so the rule is exercised only by it
 A defect no measurement can decide goes in the [review lens](<../crates/ac-cli/src/workspace/landing/Landing Review Lens.md>).
 
 To see your own change, build its page with `cargo xtask workspace-view` and [serve it](../web/Workspace.md#run-locally) with a temporary store.
-`cargo xtask company-view` renders the [structure](../web/Structure.md) view.
 
 ## Versions
 
