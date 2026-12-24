@@ -124,7 +124,6 @@ pub fn main_key(root: &Path) -> Result<Option<(String, PathBuf)>> {
         }
         Err(error) => return Err(error.into()),
     };
-    // `ac workspace key` keeps an existing file, so a bad one is moved aside first.
     let secret = value.strip_prefix(&format!("{session}:"));
     if !secret.is_some_and(valid) {
         return Err(format!(

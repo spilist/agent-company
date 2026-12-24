@@ -59,9 +59,8 @@ pub fn run(args: &[String]) -> Result<()> {
         ["land", endpoint, key, task, pr, mode, options @ ..] => {
             landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode, options)?
         }
-        // A forced command installed earlier still names a key here; it is never read.
         ["pull", store, endpoint, "--host", host]
-        | ["pull", store, endpoint, _, "--host", host] => {
+        | ["pull", store, endpoint, _unread_key, "--host", host] => {
             machines::host::serve(Path::new(store), endpoint, host)?
         }
         ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {

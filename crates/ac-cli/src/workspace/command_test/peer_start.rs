@@ -116,44 +116,17 @@ fn refused(w: &Workspace, name: &str, request: Value) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+#[path = "peer_keys.rs"]
+mod keys;
 #[path = "peer_offers.rs"]
 mod offers;
 use offers::{discover, ledger, nominate, thread};
-
-#[test]
-fn a_bad_main_credential_names_the_command_that_creates_it() {
-    let w = controller(&["peer-b"], &[]);
-    let path = w.credential(MAIN);
-    let create = format!("`ac workspace key {} {MAIN}`", w.store.canonicalize().unwrap().display());
-    for (content, says) in [(None, "does not exist"), (Some("someone:else"), "move it aside")] {
-        fs::remove_file(&path).unwrap_or_default();
-        if let Some(content) = content {
-            fs::write(&path, content).unwrap();
-        }
-        let error = refused(&w, "peer-b", discover("peer-b"));
-        assert!(error.contains(says), "{error}");
-        assert!(error.replace(&w.store.display().to_string(), &w.store.canonicalize().unwrap().display().to_string()).contains(&create), "{error}");
-    }
-}
 
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
     assert_eq!(answer(&w, "peer-b", discover("peer-b"))["act"], "idle", "the switch is off");
     switch(&w, "on", true, &["muse@peer-b"], 0);
-    // A forced command installed with a key still works; the path is never read.
-    let mut old = host_command(&w, "peer-b");
-    old.insert(old.len() - 2, "/no/such/former-main.key".into());
-    let mut child = Command::new(&old[0])
-        .args(&old[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let request = discover("peer-b").to_string();
-    child.stdin.take().unwrap().write_all(request.as_bytes()).unwrap();
-    assert_eq!(success(child.wait_with_output().unwrap())["act"], "offers");
     refused(&w, "peer-b", discover("peer-c"));
     refused(&w, "peer-x", discover("peer-x"));
     // Both answer at once for the one ready task; the controller seat lock serializes them.

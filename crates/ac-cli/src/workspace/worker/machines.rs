@@ -150,7 +150,6 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     for spec in WORKERS {
         let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
-        // One read: the key that passed verification is the one whose credit is read.
         let verified = binding
             .as_ref()
             .ok()
