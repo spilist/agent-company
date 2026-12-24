@@ -12,6 +12,7 @@
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
   const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
+  let terminalOpen = $state(false);
   const basis = (o: TerminalOutcome) => {
     const record = o.kind === 'commissioned' ? 'commission' :
       o.kind === 'request_reference' || o.kind === 'prior_reference' ? 'task' :
@@ -134,12 +135,6 @@
     </section>
   {/if}
   {#if data.own_messages && !groups.relays.length && !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
-  {#if terminalRows.length}
-    <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event} data-outcomes={t.outcomes.length}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
-  {/if}
-  {#if data.terminal}
-    <Notice id="recent-terminal-freshness" class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}{logs.some(r => r.log === 'changed') ? ' A terminal log changed after it was archived, so the archived words are shown until it is read again.' : ''}{logs.some(r => r.log === 'unverified') ? ' A terminal log could not be checked against the archive yet.' : ''}{terminalRows.length ? ' Outcomes come only from recorded goals and commissions that cite the exact words; answers, refusals and not-yet are not recorded for terminal words.' : ''}</Notice>
-  {/if}
   {#if groups.opened.length}
     <section aria-label="Conversations started by you"><h3>Started by you</h3>{#each groups.opened as item (item.id)}{@render card(item, 'opened')}{/each}</section>
   {/if}
@@ -152,10 +147,17 @@
       {#each groups.finished as item (item.id)}{@render card(item, 'finished', true)}{/each}
     </details>
   {/if}
+  {#if terminalRows.length}
+    <details class="finished" bind:open={terminalOpen}><summary>Said in the terminal · {terminalRows.length}</summary>{#if terminalOpen}{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event} data-outcomes={t.outcomes.length}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}{/if}</details>
+  {/if}
+  {#if data.terminal}
+    <Notice id="recent-terminal-freshness" class="muted" data-terminal-fresh>{data.terminal.read_through ? `Terminal words shown up to ${when.format(new Date(data.terminal.read_through))}.` : 'No terminal words loaded.'}{data.terminal.captured_later === null ? ' Newer ones could not be counted.' : data.terminal.captured_later ? ` ${data.terminal.captured_later} newer input${data.terminal.captured_later === 1 ? '' : 's'} not shown yet.` : ''}{data.terminal.unread.length ? ` Could not read ${data.terminal.unread.length} earlier main session${data.terminal.unread.length === 1 ? '' : 's'}.` : ''}{logs.some(r => r.log === 'changed') ? ' A terminal log changed after it was archived, so the archived words are shown until it is read again.' : ''}{logs.some(r => r.log === 'unverified') ? ' A terminal log could not be checked against the archive yet.' : ''}{terminalRows.length ? ' Outcomes come only from recorded goals and commissions that cite the exact words; answers, refusals and not-yet are not recorded for terminal words.' : ''}</Notice>
+  {/if}
 </section>
 
 <style>
   .quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-ui); }
+  .recent-view > :global(.muted) { padding-inline: var(--g4); }
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }
   .recent { padding: var(--g2) var(--g4); border-bottom: 1px solid var(--line); display: grid; gap: var(--g1); min-width: 0; }
