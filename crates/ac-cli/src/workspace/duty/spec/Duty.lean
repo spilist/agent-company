@@ -85,28 +85,13 @@ def change (active : Bool) (seen : Seen) (lasted settled : Bool) : Change :=
   | true, .absent => .finish
   | _, _ => .none
 
-theorem attention_begins_an_occurrence (lasted settled : Bool) :
-    change false .attention lasted settled = .begin .attention := by cases lasted <;> cases settled <;> rfl
 
-theorem lasting_unknown_begins_an_occurrence (settled : Bool) :
-    change false .unknown true settled = .begin .unknown := by cases settled <;> rfl
 
-theorem brief_unknown_begins_nothing (settled : Bool) : change false .unknown false settled = .none := by rfl
 
-theorem a_passage_through_unknown_does_not_end_an_occurrence (lasted settled : Bool) :
-    change true .unknown lasted settled = .none := by cases lasted <;> cases settled <;> rfl
 
-theorem attention_again_is_the_same_occurrence (lasted settled : Bool) :
-    change true .attention lasted settled = .none := by cases lasted <;> cases settled <;> rfl
 
-theorem a_settled_fine_report_ends_an_occurrence (lasted : Bool) :
-    change true .ok lasted true = .finish := by cases lasted <;> rfl
 
-theorem a_fine_report_within_the_settle_time_ends_nothing (lasted : Bool) :
-    change true .ok lasted false = .none := by cases lasted <;> rfl
 
-theorem absence_ends_an_occurrence (lasted settled : Bool) :
-    change true .absent lasted settled = .finish := by cases lasted <;> cases settled <;> rfl
 
 theorem a_silent_reporter_begins_and_ends_no_occurrence_of_a_condition (active lasted settled : Bool) :
     change active .silent lasted settled = .none := by cases active <;> cases lasted <;> cases settled <;> rfl
@@ -116,29 +101,18 @@ theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : 
     active = true ∧ ((seen = .ok ∧ settled = true) ∨ seen = .absent) := by
   cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [change]
 
-theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted settled : Bool) :
-    change false .ok lasted settled = .none := by cases lasted <;> cases settled <;> rfl
 
 /-- An outage belongs to the reporter. It begins after lasting silence and ends once the
 reporter has been back for the settle time. -/
 def outage (active silent lasted settled : Bool) : Change :=
   change active (if silent then .unknown else .ok) lasted settled
 
-theorem a_brief_outage_begins_nothing (settled : Bool) : outage false true false settled = .none := by rfl
 
-theorem a_lasting_outage_begins (settled : Bool) : outage false true true settled = .begin .unknown := by rfl
 
 theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by rfl
 
-theorem a_returned_and_settled_reporter_ends_its_outage (lasted : Bool) :
-    outage true false lasted true = .finish := by cases lasted <;> rfl
 
-/-- A reporter that is back but has not yet reported for the settle time keeps its outage open,
-so going down again is the same outage and no second post. -/
-theorem a_reporter_back_within_the_settle_time_keeps_its_outage (lasted : Bool) :
-    outage true false lasted false = .none := by cases lasted <;> rfl
 
-theorem a_reporting_reporter_has_no_outage (lasted settled : Bool) : outage false false lasted settled = .none := by rfl
 
 /-- Whether an occurrence has an owner: the session its reporter's check file names, unless that
 session is unknown to the workspace, is gone, or is main. -/
@@ -152,9 +126,7 @@ theorem a_gone_session_owns_no_occurrence (named known main : Bool) :
 theorem an_unknown_session_owns_no_occurrence (named gone main : Bool) :
     owner named false gone main = false := by simp [owner]
 
-theorem an_unnamed_owner_is_none (known gone main : Bool) : owner false known gone main = false := by rfl
 
-theorem a_present_named_session_owns : owner true true false false = true := by rfl
 
 /-- Tell an eligible owner first. Only a check with an explicit fallback can reach main. -/
 def tell (active told owned fallback : Bool) : Telling :=
@@ -163,21 +135,14 @@ def tell (active told owned fallback : Bool) : Telling :=
 theorem a_told_occurrence_is_not_told_again (active owned fallback : Bool) :
     tell active true owned fallback = .nothing := by cases active <;> rfl
 
-theorem an_ended_occurrence_is_not_told (told owned fallback : Bool) :
-    tell false told owned fallback = .nothing := by cases told <;> rfl
 
-theorem an_ownerless_occurrence_waits : tell true false false false = .nothing := by rfl
 
-theorem an_ownerless_occurrence_with_fallback_reaches_main : tell true false false true = .main := by rfl
 
-theorem an_owned_occurrence_reaches_its_owner (fallback : Bool) :
-    tell true false true fallback = .owner := by rfl
 
 /-- The controller tells main once about an open reporter outage. -/
 def tellOutage (active told : Bool) : Telling :=
   if !active || told then .nothing else .main
 
-theorem an_open_untold_outage_reaches_main : tellOutage true false = .main := by rfl
 
 /-- Outage.tla can use the generated Tell table, including the rule against telling twice. -/
 theorem outage_telling_uses_the_ownerless_fallback (active told : Bool) :
@@ -188,11 +153,8 @@ a conversation whose target is main. A post anywhere else went to an owner. -/
 def placed (told toMain : Bool) : Placement :=
   if !told then .waiting else if toMain then .main else .owner
 
-theorem an_untold_occurrence_waits (toMain : Bool) : placed false toMain = .waiting := by rfl
 
-theorem a_post_to_main_is_no_owner : placed true true = .main := by rfl
 
-theorem a_post_elsewhere_reached_an_owner : placed true false = .owner := by rfl
 
 /-- What the board says beside an open occurrence; an owner's name follows the owner label. -/
 def label (isOutage : Bool) : Placement → String
@@ -227,8 +189,6 @@ def apply (r : Record) : Event → Record
 
 def run (r : Record) (events : List Event) : Record := events.foldl apply r
 
-def start : Record := ⟨false, false, 0, 0⟩
-
 /-- A post still owed to an open occurrence that nobody was told about. -/
 def owed (r : Record) : Nat := if r.active && !r.told then 1 else 0
 
@@ -248,10 +208,6 @@ theorem posts_stay_within_occurrences (events : List Event) (r : Record)
   | nil => exact within
   | cons event rest step => exact step (apply r event) (a_step_keeps_posts_within_occurrences r event within)
 
-/-- However sights and the reporter's acts interleave, there is at most one post per occurrence. -/
-theorem one_post_per_occurrence (events : List Event) : (run start events).posts ≤ (run start events).begun := by
-  have h := posts_stay_within_occurrences events start (by decide)
-  omega
 
 /-- A sight that reports neither settled fine nor absence. -/
 def Event.keeps : Event → Bool

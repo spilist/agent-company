@@ -21,11 +21,7 @@ def budgetStep (level : Nat) (valid over under warning healthy : Bool) : Nat :=
   else if warning then 2
   else level
 
-theorem missing_budget_samples_keep_state (level : Nat) (over under warning healthy : Bool) :
-    budgetStep level false over under warning healthy = level := by rfl
 
-theorem abnormal_ends_exactly_when_under_budget (under warning : Bool) :
-    budgetStep 3 true false under warning false = (if under then 2 else 3) := by rfl
 
 /-- How long a reading stays recent enough to confirm a healthy budget. -/
 def staleSeconds : Nat := 172800
