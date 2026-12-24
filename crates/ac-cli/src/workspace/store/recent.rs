@@ -17,9 +17,7 @@ const ABOUT: &str = "coalesce(
          (SELECT latest_body FROM delivery_posts c WHERE thread=said.thread AND actor<>'controller'";
 const ANSWER: &str = "WITH links AS (SELECT o.source,o.reference,r.sequence AS made,p.id IS NOT NULL AS vow
              FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id LEFT JOIN workspace_promises p ON p.id=o.reference
-             WHERE o.kind IN ('answered','declined')
-         UNION ALL SELECT p.source,p.resolution,r.sequence,0 FROM workspace_promises p JOIN workspace_requests r ON r.key=p.resolution
-             WHERE p.evidence IS NULL)
+             WHERE o.kind IN ('answered','declined'))
      SELECT c.id,c.latest_body,coalesce(e.sequence,r.sequence) AS version,
             (SELECT max(version) FROM workspace_answer_reads WHERE comment='' OR (actor=?1 AND comment=c.id)),substr(c.latest_digest,1,12)";
 const POSTS: &str = "FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
@@ -166,7 +164,7 @@ fn answer(
          WHERE {MESSAGE} AND NOT {RELAY} AND c.actor NOT IN (?1,'controller') AND c.thread=?2
              AND c.id NOT IN (SELECT id FROM workspace_questions) AND c.id NOT IN (SELECT id FROM workspace_answers)
              AND (l.made IS NOT NULL OR (r.sequence>?4 AND r.sequence<?5 AND c.id NOT IN (SELECT reference FROM workspace_message_outcomes WHERE kind IN ('answered','declined'))
-                 AND c.id NOT IN (SELECT resolution FROM workspace_promises WHERE resolution IS NOT NULL)
+                 AND c.id NOT IN (SELECT resolution FROM workspace_promises WHERE evidence IS NOT NULL OR (resolution IS NOT NULL AND source<>?3))
                  AND json_extract(r.request,'$.command.request_reply') IS NOT 1))
          UNION ALL SELECT o.source,'Closed: '||o.reason,r.sequence,
              (SELECT max(version) FROM workspace_answer_reads WHERE comment='' OR (actor=?1 AND comment=o.source)),
