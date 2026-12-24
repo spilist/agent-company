@@ -306,12 +306,7 @@ fn start(
     if let Some(hold) = network::hold(store) {
         return Ok(hold);
     }
-    let (mut survey, _) = super::survey_with(base, false)?;
-    if let Some(credits) = super::local_credits(store, "pi")
-        && let Some(pi) = survey.agents.get_mut("pi")
-    {
-        pi.credits = Some(credits);
-    }
+    let (survey, _) = super::survey_with(base)?;
     let request = json!({"op":"discover","survey":survey,"free_slots":free});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {

@@ -68,7 +68,6 @@ impl Facts<'_> {
         &self,
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
-        uncounted: bool,
     ) -> std::result::Result<Admitted, CliRefusal> {
         let (state, skip, switch_err) = switch_state(self.settings, self.automatic, self.base);
         let switch = if state == Switch::On && skip.iter().any(|name| name == cli) {
@@ -76,24 +75,67 @@ impl Facts<'_> {
         } else {
             state
         };
-        let allowance = if uncounted {
-            Allowance::Uncounted
-        } else {
-            let found = binding
-                .is_none()
-                .then(|| rotation::discovered_binding(cli).ok())
-                .flatten();
-            let account = binding.or(found.as_ref()).map(|b| b.account());
-            read_allowance(
-                cli,
-                account,
-                rotation::accounts(self.quotas),
-                read_credits(self.store, cli).as_ref(),
-                now_ms(),
-            )
-        };
+        let (allowance, _) = decide(
+            cli,
+            binding,
+            super::seat::agents_path().ok().as_deref(),
+            rotation::accounts(self.quotas),
+            read_credits(self.store, cli).as_ref(),
+            now_ms(),
+        )?;
         admit(cli, switch, allowance).map_err(|r| r.with_detail(switch_err))
     }
+}
+
+pub(super) fn decide(
+    cli: &str,
+    binding: Option<&ac_agents::account::Binding>,
+    path: Option<&Path>,
+    accounts: &[Value],
+    credits: Option<&machines::credit::Reading>,
+    now_ms: u64,
+) -> std::result::Result<(Allowance, Allowance), CliRefusal> {
+    let found = binding
+        .is_none()
+        .then(|| rotation::discovered_binding(cli).ok())
+        .flatten();
+    let binding = binding.or(found.as_ref());
+    let unreadable = cli != "pi" && binding.is_some_and(rotation::usage_unreadable);
+    let entries = match path.map(rotation::configured).transpose() {
+        Err(error) if unreadable => {
+            return Err(CliRefusal {
+                verdict: CliVerdict::SettingsUnreadable,
+                reason: error.to_string(),
+            });
+        }
+        entries => entries.ok().flatten().flatten(),
+    };
+    let listed = entries.as_ref().is_some_and(|entries| {
+        binding.is_some_and(|b| rotation::names_account(entries, cli, b.account()))
+    });
+    if !listed && (entries.is_some() || unreadable) {
+        let reason = if unreadable {
+            "another provider bills the profile, so ac cannot read its usage; nothing was started"
+                .to_owned()
+        } else {
+            format!("{cli} is not named in this machine's worker-agents.json")
+        };
+        return Err(CliRefusal {
+            verdict: CliVerdict::QuotaUnreadable,
+            reason,
+        });
+    }
+    let reading = read_allowance(cli, binding.map(|b| b.account()), accounts, credits, now_ms);
+    let free = cli == "opencode"
+        && (binding.is_none()
+            || ac_agents::worker::worker(cli).is_some_and(|spec| {
+                super::launch::automatic(spec).is_ok_and(|(_, pair)| pair.is_some())
+            }));
+    let allowance = match free || (unreadable && listed) {
+        true => Allowance::Uncounted,
+        false => reading,
+    };
+    Ok((allowance, reading))
 }
 
 pub(in crate::workspace) fn verdict_reason(verdict: CliVerdict, cli: Option<&str>) -> String {
@@ -207,12 +249,6 @@ pub(in crate::workspace) fn read_credits(
         .flatten()
 }
 
-pub(in crate::workspace) fn unlisted_detail(cli: &str) -> String {
-    format!(
-        "another provider bills the profile, so ac cannot read its usage, and no {cli} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
-    )
-}
-
 pub(in crate::workspace) fn spawn_cli(
     _admitted: &Admitted,
     command: &mut Command,
@@ -251,18 +287,6 @@ impl Stop {
 pub(super) struct Admission {
     pub(super) skipped: Vec<String>,
     pub(super) stop: Option<Stop>,
-    local: Option<Vec<rotation::Entry>>,
-}
-
-impl Admission {
-    pub(super) fn admits(&self, cli: &str) -> bool {
-        self.stop.is_none()
-            && !self.skipped.iter().any(|name| name == cli)
-            && self.local.as_ref().is_none_or(|entries| {
-                rotation::discovered_binding(cli)
-                    .is_ok_and(|binding| rotation::names_account(entries, cli, binding.account()))
-            })
-    }
 }
 
 pub(super) fn here(settings: Result<Settings>) -> Admission {
@@ -291,20 +315,16 @@ pub(super) fn here(settings: Result<Settings>) -> Admission {
                 .or_else(|| super::machines::overloaded_now().then_some(Stop::Overloaded))
         }
     };
-    Admission {
-        skipped,
-        stop,
-        local: None,
-    }
+    Admission { skipped, stop }
 }
 
 pub(super) fn wake(settings: Result<Settings>) -> Admission {
     let mut admission = here(settings);
-    if admission.stop.is_none() {
-        match super::seat::agents_path().and_then(|path| rotation::configured(&path)) {
-            Ok(local) => admission.local = local,
-            Err(error) => admission.stop = Some(Stop::Unreadable(error.to_string())),
-        }
+    if admission.stop.is_none()
+        && let Err(error) =
+            super::seat::agents_path().and_then(|path| rotation::configured(&path).map(|_| ()))
+    {
+        admission.stop = Some(Stop::Unreadable(error.to_string()));
     }
     admission
 }

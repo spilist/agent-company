@@ -266,23 +266,25 @@ pub(super) fn tick(
             store: Some(state),
             automatic: true,
         };
-        facts.admit(cli, None, false)
+        facts.admit(cli, None)
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
     let usable = |cli: &str| {
-        admission.admits(cli)
-            && on_path(cli)
-            && !super::cron_limit::limited(state, cli, now)
-            && gate(Ok(current), cli, &snap)
-                .map_err(|r| gate_reasons.borrow_mut().push(r.reason))
-                .is_ok()
+        let allowed = match gate(Ok(current), cli, &snap) {
+            Ok(_) => true,
+            Err(refusal) => {
+                gate_reasons.borrow_mut().push(refusal.reason);
+                false
+            }
+        };
+        allowed && on_path(cli) && !super::cron_limit::limited(state, cli, now)
     };
     let refused = |admission: &super::admission::Admission,
                    none: &'static str,
                    extra: Option<String>| {
         json!({
             "act": admission.stop.as_ref().map_or(none, Stop::act),
-            "reason": admission.stop.as_ref().map(Stop::says).or(extra), "skipped": admission.skipped,
+            "reason": extra.or_else(|| admission.stop.as_ref().map(Stop::says)), "skipped": admission.skipped,
             "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
             "route_return": early, "opened": opened,
         })
@@ -335,7 +337,7 @@ pub(super) fn tick(
         .unwrap_or_default();
     stopped.retain(|s| live.iter().any(|now| now.sortie == s.sortie));
     let work = !stopped.is_empty() || !tasks.is_empty();
-    let admitted = (work && admission.admits(cli)).then(|| {
+    let admitted = (work && admission.stop != Some(Stop::Overloaded)).then(|| {
         let fresh = super::admission::quotas(base_url.as_deref());
         gate(now.as_ref().map_err(|e| e.to_string().into()), cli, &fresh)
     });

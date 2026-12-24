@@ -82,15 +82,6 @@ pub(super) fn discovered_binding(agent: &str) -> Result<Binding> {
     Ok(binding)
 }
 
-pub(super) fn named_binding(agent: &str) -> Result<(Binding, bool, bool)> {
-    let binding = discovered_binding(agent)?;
-    let unreadable = usage_unreadable(&binding) && agent != "pi";
-    let listed = unreadable
-        && configured(&seat::agents_path()?)?
-            .is_some_and(|entries| names_account(&entries, agent, binding.account()));
-    Ok((binding, unreadable, listed))
-}
-
 pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
     overlord::observes(caps, spec)
         && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
@@ -234,18 +225,10 @@ pub(super) fn select_with(
                         b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                     })
             };
-            let uncounted = |agent: &str| {
-                let bound = bindings.get(agent);
-                let free = bound.is_some_and(|(_, (_, pair))| pair.is_some());
-                let unreadable = agent != "pi" && bound.is_some_and(|(b, _)| usage_unreadable(b));
-                let listed = config.as_ref().is_some_and(|entries| {
-                    bound.is_some_and(|(b, _)| names_account(entries, agent, b.account()))
-                });
-                free || (unreadable && listed)
-            };
             let blocked =
                 |agent: &str| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings);
             let account = |agent: &str| bindings.get(agent).map(|(b, _)| b.account().to_string());
+            let binding = |agent: &str| bindings.get(agent).map(|(b, _)| b);
             let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
             choose_with(
                 store,
@@ -254,7 +237,7 @@ pub(super) fn select_with(
                 skips,
                 Probe {
                     available: &mut available,
-                    uncounted: &uncounted,
+                    binding: &binding,
                     free_blocked: &blocked,
                     account: &account,
                     credits: &credits,
@@ -369,7 +352,7 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
 
 struct Probe<'a> {
     available: &'a mut dyn FnMut(&Entry) -> bool,
-    uncounted: &'a dyn Fn(&str) -> bool,
+    binding: &'a dyn Fn(&str) -> Option<&'a Binding>,
     free_blocked: &'a dyn Fn(&str) -> Option<String>,
     account: &'a dyn Fn(&str) -> Option<String>,
     credits: &'a dyn Fn(&str) -> Option<super::machines::credit::Reading>,
@@ -412,21 +395,33 @@ fn choose_with(
         .map(|entry| {
             use rotation_generated::{Allowance, Switch};
             let switch = super::admission::peer_switch(&skip, &entry.agent);
-            let reading = super::admission::read_allowance(
+            let gate = super::admission::decide(
                 &entry.agent,
-                Some(&entry.account),
+                (probe.binding)(&entry.agent),
+                Some(path),
                 accounts,
                 (probe.credits)(&entry.agent).as_ref(),
                 now,
             );
+            let (allowance, reading) = match gate {
+                Ok(reading) => reading,
+                Err(refusal) => {
+                    if switch == Switch::On {
+                        match refusal.verdict {
+                            rotation_generated::CliVerdict::QuotaUnreadable => unknown += 1,
+                            _ => exhausted += 1,
+                        }
+                    }
+                    return rotation_generated::Candidate {
+                        id: entry.agent.clone(),
+                        enabled: switch == Switch::On,
+                        available: false,
+                    };
+                }
+            };
             if reading == Allowance::Left {
                 positive.insert(entry.agent.clone());
             }
-            let allowance = if (probe.uncounted)(&entry.agent) {
-                Allowance::Uncounted
-            } else {
-                reading
-            };
             let admitted = super::admission::admit(&entry.agent, switch, allowance);
             let admits = admitted.is_ok();
             if switch == Switch::On && !admits {

@@ -2,8 +2,18 @@ use super::*;
 use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn binding(home: &Path, agent: &str, account: &str) -> Binding {
+    serde_json::from_value(json!({"agent":agent,"account":account,"home":home})).unwrap()
+}
+
 fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
     let mut available = |_: &Entry| true;
+    let bindings = [
+        ("claude", binding(store, "claude", "a")),
+        ("codex", binding(store, "codex", "b")),
+        ("muse", binding(store, "muse", "c")),
+    ];
+    let binding = |agent: &str| bindings.iter().find(|(n, _)| *n == agent).map(|(_, b)| b);
     choose_with(
         store,
         path,
@@ -11,7 +21,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
         || Ok(vec![]),
         Probe {
             available: &mut available,
-            uncounted: &|_| false,
+            binding: &binding,
             free_blocked: &|_| None,
             account: &|_| None,
             credits: &|_| None,
@@ -80,14 +90,8 @@ fn simultaneous_starters_share_cursor() {
 }
 
 #[test]
-fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_positive() {
+fn pair_entry_enables_go_only_when_listed_and_positive() {
     let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("config.json");
-    fs::write(
-        &config,
-        r#"[{"agent":"opencode","account":"go:a","enabled":true}]"#,
-    )
-    .unwrap();
     let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let go = |remaining: [u64; 3]| {
         json!({"accounts":[{"id":"go:a","provider":"go","updated_at":now,"windows":[
@@ -96,43 +100,13 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
     };
     let exhausted = go([0, 30, 50]);
     let positive = go([70, 30, 50]);
-    let stale = {
-        let mut stale = positive.clone();
-        stale["accounts"][0]["updated_at"] = json!(now - 1_300_000);
-        stale
-    };
-    // Automatic OpenCode requires a model pair. Observe the quota bit passed to goFallback.
-    let pick = |quotas: &Value| {
-        let mut available = |_: &Entry| true;
-        let uncounted = |a: &str| a == "opencode";
-        choose_with(
-            dir.path(),
-            &config,
-            quotas,
-            || Ok(vec![]),
-            Probe {
-                available: &mut available,
-                uncounted: &uncounted,
-                free_blocked: &|_| None,
-                account: &|_| None,
-                credits: &|_| None,
-            },
-        )
-    };
-    for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
-        assert!(!pick(quotas).unwrap().1);
-    }
-    let (_, selected, _) = pick(&positive).unwrap();
-    let listed = rotation_generated::go_fallback(true, selected);
     let pair = launch::Pair::parse("opencode/custom-free", "opencode-go/custom").unwrap();
-    let binding =
-        serde_json::from_value(json!({"agent":"opencode","account":"go:a","home":dir.path()}))
-            .unwrap();
-    let entry = |snapshot| pair.entry_config(&binding, listed, Some(snapshot));
-    assert_eq!(entry(&positive), pair.config(true));
-    assert_eq!(entry(&exhausted), pair.config(false));
-    fs::write(&config, "[]").unwrap();
-    assert!(pick(&exhausted).is_err());
+    let binding = binding(dir.path(), "opencode", "go:a");
+    let entry =
+        |listed: bool, snapshot: &Value| pair.entry_config(&binding, listed, Some(snapshot));
+    assert_eq!(entry(true, &positive), pair.config(true));
+    assert_eq!(entry(true, &exhausted), pair.config(false));
+    assert_eq!(entry(false, &positive), pair.config(false));
 }
 
 #[test]
@@ -160,6 +134,8 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
         let mut available = |entry: &Entry| entry.agent == "pi" && entry.account == bound;
         let account = |agent: &str| (agent == "pi").then(|| "opengateway:listed".into());
         let credits = |agent: &str| (agent == "pi").then(|| reading.clone()).flatten();
+        let bindings = [("pi", binding(dir.path(), "pi", bound))];
+        let binding = |agent: &str| bindings.iter().find(|(n, _)| *n == agent).map(|(_, b)| b);
         choose_with(
             dir.path(),
             &config,
@@ -167,7 +143,7 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
             || Ok(vec![]),
             Probe {
                 available: &mut available,
-                uncounted: &|_| false,
+                binding: &binding,
                 free_blocked: &|_| None,
                 account: &account,
                 credits: &credits,

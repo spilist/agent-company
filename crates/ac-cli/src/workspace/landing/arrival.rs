@@ -315,7 +315,7 @@ fn review(
             store: Some(store),
             automatic: false,
         };
-        let admitted = match facts.admit(provider, None, false) {
+        let admitted = match facts.admit(provider, None) {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 attempts.push(json!({"provider":provider,"route":cmd,"result":"refused","reason":refusal.reason}));

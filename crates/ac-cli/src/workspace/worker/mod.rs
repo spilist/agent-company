@@ -138,7 +138,7 @@ fn start(
     };
     let named = match &selected {
         None if ac_agents::account::start_binds_its_login(requested)? => {
-            Some(rotation::named_binding(requested)?)
+            Some(rotation::discovered_binding(requested)?)
         }
         _ => None,
     };
@@ -146,9 +146,6 @@ fn start(
     let admitted = match &selected {
         Some(selected) => selected.admitted.clone(),
         None => {
-            let (b, unreadable, listed) = named
-                .as_ref()
-                .map_or((None, false, false), |(b, u, l)| (Some(b), *u, *l));
             let settings = crate::storage::read_database(&store.join("journal.sqlite3"))
                 .map_err(|e| e.to_string())
                 .and_then(|db| seat_settings::settings(&db).map_err(|e| e.to_string()));
@@ -164,9 +161,7 @@ fn start(
                 store: Some(&store),
                 automatic,
             };
-            facts.admit(agent, b, unreadable && listed).map_err(|r| {
-                r.with_detail((unreadable && !listed).then(|| admission::unlisted_detail(agent)))
-            })?
+            facts.admit(agent, named.as_ref())?
         }
     };
     let delivery = overlord::capabilities(&base)
@@ -207,7 +202,7 @@ fn start(
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);
     }
-    if let Some((binding, _, _)) = &named {
+    if let Some(binding) = &named {
         record["account_binding"] = serde_json::to_value(binding)?;
     }
     if let Some(model) = model {
@@ -423,35 +418,22 @@ fn enter(name: &str) -> Result<()> {
     let base_url = base()
         .ok()
         .or_else(|| record["quota_base"].as_str().map(str::to_owned));
-    let unreadable = binding
-        .as_ref()
-        .is_some_and(|b| rotation::usage_unreadable(b) && agent_name != "pi");
-    let listed = unreadable
-        && seat::agents_path()
-            .and_then(|p| rotation::configured(&p))
-            .ok()
-            .flatten()
-            .zip(binding.as_ref())
-            .is_some_and(|(e, b)| rotation::names_account(&e, agent_name, b.account()));
-    let uncounted = (agent_name == "opencode" && pair.is_some()) || (unreadable && listed);
-    let snap = if !uncounted && agent_name != "pi" {
+    let snap = if agent_name != "pi" {
         admission::quotas(base_url.as_deref())
     } else {
         Value::Null
     };
     let admitted = if is_peer {
-        let allowance = if uncounted {
-            rotation_generated::Allowance::Uncounted
-        } else {
-            let credits = admission::read_credits(store_path, agent_name);
-            admission::read_allowance(
-                agent_name,
-                binding.as_ref().map(|b| b.account()),
-                rotation::accounts(&snap),
-                credits.as_ref(),
-                admission::now_ms(),
-            )
-        };
+        let path = seat::agents_path().ok();
+        let credits = admission::read_credits(store_path, agent_name);
+        let (allowance, _) = admission::decide(
+            agent_name,
+            binding.as_ref(),
+            path.as_deref(),
+            rotation::accounts(&snap),
+            credits.as_ref(),
+            admission::now_ms(),
+        )?;
         admission::admit(agent_name, rotation_generated::Switch::On, allowance)
     } else {
         let settings = store_path
@@ -467,7 +449,7 @@ fn enter(name: &str) -> Result<()> {
             store: store_path,
             automatic: record["seat_start"] == true,
         };
-        facts.admit(agent_name, binding.as_ref(), uncounted)
+        facts.admit(agent_name, binding.as_ref())
     };
     let admitted = match admitted {
         Ok(admitted) => admitted,
