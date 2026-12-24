@@ -21,7 +21,7 @@ pub const ARRIVAL_PROVIDERS: [&str; 5] = ["codex", "claude", "pi", "opencode", "
 
 pub const FIRST_MODELS: [(&str, i64); 5] = [
     ("claude/sonnet", 1),
-    ("agy/claude-sonnet", 1),
+    ("agy/claude-sonnet-5-5-high", 1),
     ("agy/gemini-helium-high", 2),
     ("pi/deepseek/deepseek-v4.1-flash-santa", 1),
     ("pi/deepseek/deepseek-v4.1-flash-eco", 2),

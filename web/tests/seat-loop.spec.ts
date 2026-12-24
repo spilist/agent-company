@@ -663,7 +663,7 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         const modal = dialog(page), field = modal.getByRole('textbox', { name: 'Models for agy' });
         await modal.locator('summary').filter({ hasText: 'Every machine' }).click();
-        await expect(field).toHaveValue('claude-sonnet, gemini-helium-high');
+        await expect(field).toHaveValue('claude-sonnet-5-5-high, gemini-helium-high');
         await shot(page, info, `models-${width}`);
         if (!touch) continue;
         const sent = commands(page);
@@ -671,10 +671,10 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
         await field.press('Enter');
         await expect(modal.getByText('agy cannot use Neon or Carbon models', { exact: false })).toBeVisible();
         await shot(page, info, `models-refused-${width}`);
-        await field.fill('gemini-helium-high,claude-sonnet');
+        await field.fill('gemini-helium-high,claude-sonnet-5-5-high');
         await field.press('Enter');
-        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet']);
-        expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet'] } });
+        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']);
+        expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet-5-5-high'] } });
         expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         expect(await field.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
       } finally { await context.close(); }
