@@ -274,7 +274,10 @@ fn ask_validates_subject_and_replaces_only_when_it_changes() {
     }
     success(send("plain", &["Proceed?"]));
     let args = ["Proceed?", "--about", "thread:ws-request-task"];
-    assert!(!send("unnamed", &args).status.success());
+    let unnamed = send("unnamed", &args);
+    assert!(!unnamed.status.success());
+    let err = String::from_utf8_lossy(&unnamed.stderr);
+    assert!(err.contains("plain") && err.contains("supersedes"), "{err}");
     success(send(
         "related",
         &[&args[..], &["--supersedes", "plain"]].concat(),

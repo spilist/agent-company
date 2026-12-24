@@ -1,4 +1,4 @@
-use super::board::generated::{self as board, Replacement};
+use super::board::generated::{self as board, Asking, Replacement};
 use super::{Result, authority, generated::Facts, operations, threads, types::*, wiki};
 use crate::journal::{self, Command as JournalCommand, Request as JournalRequest};
 use rusqlite::{Connection, params};
@@ -208,11 +208,29 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 }
                 match replacement {
                     Replacement::Refuse => {
-                        return Err(format!(
-                            "Question {id} is the last one here ({}). Name it as supersedes to replace it while it is open, or ask in another conversation",
-                            serde_json::to_value(existing.state)?.as_str().unwrap_or_default()
-                        )
-                        .into());
+                        let state = serde_json::to_value(existing.state)?
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned();
+                        let message = match (supersedes.as_deref(), existing.state) {
+                            (None, _) => format!(
+                                "Question {id} is the last one here ({state}). Name it as supersedes to replace it while it is open, or ask in another conversation"
+                            ),
+                            (Some(named), Asking::Withdrawn | Asking::Superseded)
+                                if named == id =>
+                            {
+                                format!(
+                                    "Question {id} is already {state}; omit supersedes to ask a new question here"
+                                )
+                            }
+                            (Some(_), Asking::Withdrawn | Asking::Superseded) => format!(
+                                "Question {id} is the last one here ({state}); omit supersedes to ask a new question here"
+                            ),
+                            (Some(_), _) => format!(
+                                "Question {id} is the last one here ({state}); name {id} as supersedes to replace it"
+                            ),
+                        };
+                        return Err(message.into());
                     }
                     Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
                     Replacement::Replace => replaces = Some(id),
