@@ -215,6 +215,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
         const expected = pending ? [...desk ? [affected, pickup] : [], ...reports.slice(1), ...late.slice(0, desk ? 3 : 2)] : [...reports, pickup, ...desk ? late : []];
         await expect.poll(() => card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
         expect((await card.locator('[data-count]').allInnerTexts()).map(parseFloat)).toEqual(pending ? [0, 2, 2, 3, 0] : [3, 4, 0]);
+        await expect(card.getByText(/\d+ more on the goal board/)).toHaveText(expected.length < 7 ? [`${7 - expected.length} more on the goal board`] : []);
         await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
       }
     }
@@ -252,7 +253,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await p.goto(`${f.origin}/agent-company/`);
       await f.whole(p);
       const pending = p.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator(`[data-goal="${small}"]`);
-      await expect(pending).toContainText('Awaiting goal outcome');
+      await expect(pending.locator('[data-outcome]')).toHaveText('Awaiting goal outcome');
     }
     const smallGoal = (await f.state()).goals.find(g => g.mission === small)!;
     await f.apply('commander', { operation: 'conclude_goal', mission: small, mission_revision: 1, work_key: smallGoal.work_key!, outcome: 'achieved', reason: 'The board is readable again.', evidence: [{ reference: 'browser fixture', observation: 'Checked the accepted result.' }] });
@@ -492,7 +493,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     const mission = (await f.state()).goals.find(g => g.work.some(w => w.task === reported))!.mission;
     const card = page.locator(`main [data-goal="${mission}"]`);
     await card.locator('button.counts').click();
-    await expect(card.locator(`[data-turn="${reported}"]`)).toHaveAttribute('data-state', 'waiting');
+    await expect(card.locator(`[data-turn="${reported}"][data-state="waiting"]`)).toContainText(/^On hold/);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -748,7 +749,10 @@ test('a failed scheduled check reads as uncertain without the previous sample on
       const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
       const card = goals.locator(`[data-goal="${mission}"]`);
       await card.locator('button.counts').click();
-      await expect(card).toContainText('No completed check · the last check failed or did not finish');
+      await expect(card.locator('[data-check]')).toHaveText('No completed check · the last check failed or did not finish');
+      await expect(card.locator('[data-check]')).toHaveAttribute('data-check', 'uncertain');
+      await expect(card.locator('[data-check-item]')).toHaveCount(0);
+      await expect(card).not.toContainText(/advice then|Last checked/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
   } finally { await f.close(); }

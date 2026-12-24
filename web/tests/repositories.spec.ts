@@ -538,7 +538,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(blog).toContainText('No open goal');
       const lag = page.locator(`.goals [data-turn="${t.lag}"]`);
       await page.locator('.goals button.counts').last().click();
-      await expect(lag).toHaveCount(1);
+      await expect(page.locator(`main [data-task="${t.lag}"], main [data-turn="${t.lag}"]`)).toHaveCount(1);
       await expect(lag).toContainText(/^Checking.*Claude worker/);
       const other = region(page, 'Everything else whiteboard'), fold = other.locator('details');
       const [label, count] = await fold.evaluate(el => [el.querySelector('summary span')?.textContent, el.querySelectorAll('.notes a').length] as const);
