@@ -115,8 +115,8 @@ Each source log is stored once, as a container that imports only append to; a sn
 length into it with its SHA-256. A receipt's `stored` says what the import did: known (already
 recorded), refer or by_length (the container already holds these bytes), extend (added_bytes were
 appended), open (first container of this source) or apart (the bytes do not continue container
-apart_from, or its file holds other bytes past what this database recorded, so they were stored
-whole in a new one and nothing was mixed). An import hashes the
+apart_from, its file holds other bytes past what this database recorded, or its snapshots would list
+other events than their imports selected, so they were stored whole in a new one). An import hashes the
 source once and does not read the container; migrate-sources --check reads everything back.
 
 migrate-sources without an option, or with --check, writes nothing: it reads every snapshot,

@@ -245,7 +245,7 @@ fn fresh(db: &Connection, archive: &Path) -> Result<i64> {
 pub fn store(
     db: &Connection,
     archive: &Path,
-    target: Option<i64>,
+    target: Option<(i64, bool)>,
     digest: &str,
     incoming: &[u8],
     created: &mut Created,
@@ -261,10 +261,10 @@ pub fn store(
     }
     let length = incoming.len() as u64;
     let held = target
-        .map(|id| container(db, id).map(|(stored, digest)| (id, stored, digest)))
+        .map(|(id, joins)| container(db, id).map(|(stored, digest)| (id, stored, digest, joins)))
         .transpose()?;
     let (stored, agreed, past, on_disk) = match &held {
-        Some((id, stored, stored_digest)) => {
+        Some((id, stored, stored_digest, joins)) => {
             let path = container_path(archive, *id);
             let on_disk = available(&path)?;
             let end = on_disk.min(length);
@@ -274,7 +274,8 @@ pub fn store(
                         &incoming[usize::try_from(*stored)?..usize::try_from(end)?],
                     );
             let past = generated::past_of(on_disk, *stored, tail);
-            let agreed = past != Past::Missing
+            let agreed = *joins
+                && past != Past::Missing
                 && agrees(archive, *id, *stored, stored_digest, digest, incoming)?;
             (*stored, agreed, past, on_disk)
         }

@@ -395,6 +395,34 @@ fn a_crafted_import_under_another_name_cannot_change_the_reading_of_an_earlier_s
 }
 
 #[test]
+fn every_snapshot_lists_what_its_own_import_selected_whichever_adapter_came_first() {
+    let meta = json!({"type": "session_meta", "payload": {"id": "thread"}});
+    let typed = shape("typed", "owned", 1, "a session on this row");
+    let long = [meta, typed, json!({"type": "mode", "mode": "normal"})];
+    for order in [
+        [("codex", 3, 0), ("claude", 2, 1), ("claude", 3, 0)],
+        [("claude", 2, 1), ("codex", 3, 0), ("codex", 2, 1)],
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let (store, log) = (root.path().join("store"), root.path().join("log.jsonl"));
+        let listed = order.map(|(agent, rows, listed)| {
+            write_rows(&log, &long[..rows]);
+            let import = import(agent, &store, std::slice::from_ref(&log)).unwrap();
+            (import[0].stored, import[0].snapshot.clone(), listed)
+        });
+        assert_eq!([0, 1, 2].map(|at| listed[at].0), ["open", "apart", "known"]);
+        let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
+        let count = "SELECT count(*) FROM occurrences WHERE snapshot = ?1";
+        for (_, snapshot, listed) in listed {
+            let found: i64 = archive
+                .query_row(count, [&snapshot], |row| row.get(0))
+                .unwrap();
+            assert_eq!(found, listed, "{order:?}");
+        }
+    }
+}
+
+#[test]
 fn the_adapter_recorded_on_the_cited_snapshot_decides_whether_its_row_is_a_source() {
     let root = tempfile::tempdir().unwrap();
     let (store, log) = (root.path().join("store"), root.path().join("rollout.jsonl"));

@@ -2,6 +2,7 @@ use super::{Receipt, Result, generated, snapshot::Snapshot, sources};
 use crate::storage::{create_directory, database};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::{
+    collections::HashMap,
     fs::File,
     path::{Path, PathBuf},
 };
@@ -28,14 +29,9 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
     let mut receipts = Vec::new();
     let mut created = sources::Created::default();
     for snapshot in snapshots {
-        let placement = place(&transaction, &archive, snapshot, &mut created)?;
-        transaction.execute(
-            "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
-            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
-        )?;
         let mut inserted = 0;
         let mut replayed = 0;
+        let mut lines = Vec::new();
         for (line, event) in &snapshot.events {
             let encoded = serde_json::to_string(event)?;
             let previous: Option<(i64, String)> = transaction
@@ -71,11 +67,22 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
                     ).into());
                 }
             };
-            transaction.execute(
-                "INSERT INTO event_lines (event_sequence, container, line, since) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since",
-                params![sequence, placement.container, i64::try_from(*line)?, i64::try_from(snapshot.records)?],
-            )?;
+            lines.push((sequence, i64::try_from(*line)?));
+        }
+        let placement = place(&transaction, &archive, snapshot, &lines, &mut created)?;
+        transaction.execute(
+            "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
+            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
+        )?;
+        if placement.action != generated::StoreAction::Known {
+            for (sequence, line) in &lines {
+                transaction.execute(
+                    "INSERT INTO event_lines (event_sequence, container, line, since) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since",
+                    params![sequence, placement.container, line, i64::try_from(snapshot.records)?],
+                )?;
+            }
         }
         receipts.push(Receipt {
             session: snapshot.session.clone(),
@@ -158,6 +165,7 @@ fn place(
     db: &Connection,
     archive: &Path,
     snapshot: &Snapshot,
+    lines: &[(i64, i64)],
     created: &mut sources::Created,
 ) -> Result<sources::Placement> {
     let target = db
@@ -166,7 +174,9 @@ fn place(
             [&snapshot.path],
             |row| row.get(0),
         )
-        .optional()?;
+        .optional()?
+        .map(|id| Result::Ok((id, listings_hold(db, id, i64::try_from(snapshot.records)?, lines)?)))
+        .transpose()?;
     sources::store(
         db,
         archive,
@@ -175,4 +185,29 @@ fn place(
         &snapshot.bytes,
         created,
     )
+}
+
+fn listings_hold(
+    db: &Connection,
+    container: i64,
+    records: i64,
+    lines: &[(i64, i64)],
+) -> Result<bool> {
+    let next: Option<i64> = db.query_row(
+        "SELECT min(s.records) FROM stored_snapshots l JOIN snapshots s ON s.digest = l.digest
+         WHERE l.container = ?1 AND s.records >= ?2",
+        [container, records],
+        |row| row.get(0),
+    )?;
+    let mut listed = db
+        .prepare("SELECT event_sequence, line, since FROM event_lines WHERE container = ?1")?
+        .query_map([container], |row| {
+            Ok(((row.get(0)?, row.get(1)?), row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<HashMap<(i64, i64), i64>>>()?;
+    let earlier_keep = lines.iter().all(|line| {
+        let since = listed.remove(line);
+        next.is_none_or(|next| since.is_some_and(|since| since <= next))
+    });
+    Ok(earlier_keep && listed.values().all(|since| *since > records))
 }
