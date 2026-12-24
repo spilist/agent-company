@@ -19,7 +19,7 @@ const ANSWER: &str = "WITH links AS (SELECT o.source,o.reference,r.sequence AS m
              FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id LEFT JOIN workspace_promises p ON p.id=o.reference
              WHERE o.kind IN ('answered','declined')
          UNION ALL SELECT p.source,p.resolution,r.sequence,0 FROM workspace_promises p JOIN workspace_requests r ON r.key=p.resolution
-             WHERE p.evidence IS NULL)
+             JOIN workspace_requests v ON v.key=p.id WHERE p.evidence IS NULL AND v.sequence>?4)
      SELECT c.id,c.latest_body,coalesce(e.sequence,r.sequence) AS version,
             (SELECT max(version) FROM workspace_answer_reads WHERE comment='' OR (actor=?1 AND comment=c.id)),substr(c.latest_digest,1,12)";
 const POSTS: &str = "FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id

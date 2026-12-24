@@ -358,4 +358,11 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
         (&now["work"], &now["promises"]),
         (&Value::Null, &Value::Null)
     );
+    w.apply(
+        "now-reply",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Done.","in_reply_to":"intent"}),
+    );
+    w.apply("stale", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"again","evidence":null,"reason":"Asked otherwise."}));
+    assert_eq!(row("intent")["answer"]["id"], "now-reply");
 }
