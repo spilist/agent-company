@@ -321,7 +321,9 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
     for label in required {
         let mut same = windows.iter().filter(|w| w["label"] == *label);
         let first = same.next()?;
-        if same.next().is_some() || (provider != Some("go") && first["resets_at"].as_u64()? == 0) {
+        let dated =
+            first["resets_at"].as_u64().is_some_and(|at| at > 0) || first["remaining"] == 0.0;
+        if same.next().is_some() || (provider != Some("go") && !dated) {
             return None;
         }
     }
@@ -349,8 +351,7 @@ pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
 }
 
 pub(super) fn model_quotas(account: &Value, now: u64) -> [Option<Quota>; 2] {
-    let windows = account["other_windows"].as_array();
-    let other = windows.filter(|w| !w.is_empty()).map(|windows| {
+    let other = account["other_windows"].as_array().map(|windows| {
         let mut account = account.clone();
         account["windows"] = windows.clone().into();
         observed(&account, now).unwrap_or_default()

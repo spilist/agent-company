@@ -14,6 +14,7 @@ struct Workspace {
     store: PathBuf,
     endpoint: String,
     server: Option<Child>,
+    no_resume: Option<std::fs::File>,
     http: ureq::Agent,
 }
 fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
@@ -346,7 +347,6 @@ impl Drop for Workspace {
         self.stop();
     }
 }
-
 #[path = "command_test/builtin_github_test.rs"]
 mod builtin_github_test;
 #[path = "command_test/conversation.rs"]

@@ -95,6 +95,19 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
     );
     assert_eq!(out["error"], Value::Null);
     assert!(!out.to_string().contains("account-private"));
+    let mut other = |buckets: Value| {
+        let mut payload = payload.clone();
+        payload["command"]["data"]["groups"][1]["buckets"] = buckets;
+        parse_google_payload(&mut out, &payload);
+        out["other_windows"].clone()
+    };
+    let empty = |name: &str| json!({"name": name, "remaining_fraction": 0, "reset_time": null});
+    let spent = other(json!([
+        empty("Weekly Limit Remaining"),
+        empty("Five Hour Limit Remaining")
+    ]));
+    assert_eq!(spent.as_array().unwrap().len(), 2);
+    assert_eq!(other(json!([empty("Weekly Limit Remaining")])), json!([]));
 }
 
 #[test]

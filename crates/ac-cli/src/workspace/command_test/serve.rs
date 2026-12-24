@@ -89,7 +89,12 @@ impl Workspace {
             server.env("XDG_STATE_HOME", state.trim());
         }
         server.env("AC_WORKER_LOADAVG_FILE", root.join("loadavg"));
-        if root.join("resume-enabled").exists() {
+        self.no_resume = None;
+        if !root.join("resume-enabled").exists() {
+            let lock = std::fs::File::create(self.store.join("worker-resume.lock")).unwrap();
+            lock.lock().unwrap();
+            self.no_resume = Some(lock);
+        } else {
             server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");
         }

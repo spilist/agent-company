@@ -32,17 +32,16 @@ fn google_bucket_window(item: &Value, label: &str) -> Option<Value> {
     window(label, Some(100.0 * (1.0 - remaining)), reset)
 }
 
-fn named_group<'a>(groups: &'a Value, wanted: &str) -> Option<&'a Value> {
+fn named_groups<'a>(groups: &'a Value, wanted: &str) -> Vec<&'a Value> {
     let all = groups
         .as_array()
         .map_or_else(|| std::slice::from_ref(groups), Vec::as_slice);
-    let mut matches = all.iter().filter(|g| {
+    let named = |g: &&Value| {
         g["name"]
             .as_str()
             .is_some_and(|name| name.trim().eq_ignore_ascii_case(wanted))
-    });
-    let group = matches.next()?;
-    matches.next().is_none().then_some(group)
+    };
+    all.iter().filter(named).collect()
 }
 
 fn group_windows(group: &Value) -> Option<Vec<Value>> {
@@ -51,7 +50,8 @@ fn group_windows(group: &Value) -> Option<Vec<Value>> {
     for item in group["buckets"].as_array()? {
         let label = bucket_label(group, item);
         let window = google_bucket_window(item, label)?;
-        if !labels.insert(label) || window["resets_at"].as_u64().is_none_or(|t| t == 0) {
+        let dated = window["resets_at"].as_u64().is_some_and(|t| t > 0);
+        if !labels.insert(label) || !dated && window["remaining"] != 0.0 {
             return None;
         }
         windows.push(window);
@@ -60,10 +60,14 @@ fn group_windows(group: &Value) -> Option<Vec<Value>> {
 }
 
 pub(super) fn parse_google_payload(out: &mut Value, value: &Value) {
-    let windows = |name| named_group(&value["command"]["data"]["groups"], name).and_then(group_windows);
-    if let Some(gemini) = windows("Gemini Models") {
+    let windows = |name| match named_groups(&value["command"]["data"]["groups"], name)[..] {
+        [] => None,
+        [group] => Some(group_windows(group).unwrap_or_default()),
+        _ => Some(Vec::new()),
+    };
+    if let Some(gemini) = windows("Gemini Models").filter(|w| !w.is_empty()) {
         out["windows"] = Value::Array(gemini);
-        out["other_windows"] = json!(windows("Claude and GPT models").unwrap_or_default());
+        out["other_windows"] = json!(windows("Claude and GPT models"));
     } else {
         out["windows"] = json!([]);
         out["error"] = json!("usage unavailable");

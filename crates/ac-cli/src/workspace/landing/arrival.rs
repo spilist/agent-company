@@ -266,7 +266,7 @@ fn run_adapter(
             command.env(name, v);
         }
     }
-    bounded_for(command, &[], Duration::from_secs(90))
+    bounded_for(command, &[], Duration::from_secs(300))
 }
 
 fn review(

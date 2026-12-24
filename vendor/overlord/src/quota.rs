@@ -169,8 +169,9 @@ struct SharedAccount {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     gemini: bool,
     windows: Vec<SharedWindow>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    other_windows: Vec<SharedWindow>,
+    /// Absent when the collector knows no second allowance, empty when it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_windows: Option<Vec<SharedWindow>>,
     banked: Option<u64>,
     #[serde(default, alias = "bankedExpiresAt")]
     banked_expires_at: Option<u64>,
@@ -184,12 +185,14 @@ fn sanitized(value: &Value) -> Option<Value> {
     let mut a: SharedAccount = serde_json::from_value(value.clone()).ok()?;
     // Browsers relay "no error" as an empty string; rank it like a peer's null.
     a.error = a.error.filter(|e| !e.is_empty());
+    let other = a.other_windows.as_deref().unwrap_or_default();
     if a.id.len() > 100
         || !matches!(a.provider.as_str(), "codex" | "claude" | "google" | "go")
-        || a.windows.len() > 32
+        || a.windows.len() + other.len() > 32
         || a.banked_expiries.len() > 1000
         || a.windows
             .iter()
+            .chain(other)
             .any(|w| w.label.len() > 100 || !w.remaining.is_finite() || !(0.0..=100.0).contains(&w.remaining))
     {
         return None;
