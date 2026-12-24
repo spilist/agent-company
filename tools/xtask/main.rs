@@ -270,7 +270,9 @@ fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
     runner.extend_from_slice(wrapper);
     let runner = serde_json::to_string(&runner)?;
-    cmd.args(["--config", &format!("target.{host}.runner={runner}")]);
+    for target in [host, "'cfg(all())'"] {
+        cmd.args(["--config", &format!("target.{target}.runner={runner}")]);
+    }
     let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
     cmd.env("RUST_TEST_THREADS", threads);
     Ok(cmd)
