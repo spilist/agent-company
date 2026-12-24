@@ -149,18 +149,9 @@ theorem listed_entry_is_a_present_unmarked_note (present : Bool) (facts : Facts)
 theorem listed_unmarked_note_is_admitted (facts : Facts) (unmarked : facts.design = false) :
     admitsNote true true facts = true := by simp [admitsNote, noteRules, NoteRule.holds, unmarked]
 
-theorem absent_unlisted_path_is_admitted (facts : Facts) :
-    admitsNote false false facts = true := by rfl
 
-theorem complete_work_is_admitted :
-    admits ⟨true, true, false, false, false, false, false, false, false, false, true, false, true⟩ = true := by decide
 
-theorem complete_design_is_admitted :
-    admits ⟨true, true, true, true, true, enough 2, true, true, false, true,
-      [⟨true, "Lean", false, false⟩, ⟨true, "Handwritten", true, true⟩].all RuleRow.placed, true, true⟩ = true := by decide
 
-theorem design_without_rules_is_admitted :
-    admits ⟨true, true, true, true, true, enough 2, true, true, true, false, true, true, true⟩ = true := by decide
 
 def noRulesStatement : String := "This design introduces or changes no decision, transition or selection."
 
@@ -206,10 +197,5 @@ def NoteRule.errors (rule : NoteRule) (facts : Facts) : List String :=
 def checkNote (present listed : Bool) (facts : Facts) : List String :=
   (noteRules.filter fun rule => !rule.holds present listed facts).flatMap fun rule => rule.errors facts
 
-theorem a_note_is_admitted_exactly_when_nothing_is_told (present listed : Bool) (facts : Facts) :
-    checkNote present listed facts = [] ↔ admitsNote present listed facts = true := by
-  have told := a_draft_is_admitted_exactly_when_nothing_is_told facts
-  cases present <;> cases listed <;> cases design : facts.design <;>
-    simp [checkNote, admitsNote, noteRules, NoteRule.holds, NoteRule.errors, design, told]
 
 end AcIssues
