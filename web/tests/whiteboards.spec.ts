@@ -74,8 +74,8 @@ test('boards retain their layout, conditions and conversations through zoom and 
     const root = `${f.origin}/agent-company/`;
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('heading', { level: 1, name: 'First use works' })).toBeVisible();
-    await expect(page.locator('.conds li')).toHaveCount(3);
-    await expect(page.locator('.conds li').nth(1)).toContainText('The cause is named.');
+    await expect(page.locator('.zoom .conditions li')).toHaveCount(3);
+    await expect(page.locator('.zoom .conditions li').nth(1)).toContainText('The cause is named.');
     await expect(page.locator('.doing').first()).toContainText('Observe the journey');
     await expect(page.getByRole('button', { name: /^Open conversation:/ }).first()).toBeVisible();
     const thread = (await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === first)!.id;

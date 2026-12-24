@@ -815,6 +815,7 @@ test.describe('conversation document links on a phone', () => {
       await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${thread}`);
       const card = pane.getByRole('article', { name: /^Report: / });
       // The summary and the evidence both name it.
+      await card.getByText(/^Evidence · /).click();
       const named = card.locator('.prose, .evidence').getByRole('link', { name: 'docs/Development.md', exact: true });
       await expect(named).toHaveCount(2);
       for (const index of [0, 1]) {
@@ -884,6 +885,7 @@ test.describe('conversation document links on a phone', () => {
       const target = `https://overlord.test/f/fixture?file=${encodeURIComponent(path)}&line=12&from=`;
       await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+      await pane.getByText(/^Evidence · /).click();
       const evidence = pane.locator('.report-card .evidence').filter({ hasText: reference });
       await expect(evidence.getByRole('link', { name: reference, exact: true })).toHaveAttribute('href', new RegExp(`^${target.replace(/[?]/g, '\\?')}`));
       await expect(evidence.getByRole('link', { name: 'Architecture', exact: true })).toHaveCount(0);
