@@ -29,7 +29,7 @@ def docsOnly (pull run known nonempty plain : Bool) : Bool :=
 /-- If no path is needed, even an unknown diff cannot alter either decision. -/
 theorem paths_irrelevant (pull run skip known nonempty plain changed : Bool)
     (unused : ciInspect pull run skip = false) :
-    docsOnly pull run known nonempty plain = false ∧ ciSeed skip changed = false := by simp_all [AcDocs.ciInspect, AcDocs.ciSeed, AcDocs.docsOnly]
+    docsOnly pull run known nonempty plain = false ∧ ciSeed skip changed = false := by grind [AcDocs.ciInspect, AcDocs.ciSeed, AcDocs.docsOnly]
 
 def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
   success || (skipped && (!run || (docsProfile && !docsJob)))
@@ -107,7 +107,7 @@ def occurrences (line : String) (lines : List String) : Nat :=
   (lines.filter (· == line)).length
 
 theorem occurrences_eq_count (line : String) (lines : List String) :
-    occurrences line lines = lines.count line := by simp [occurrences, List.count_eq_length_filter]
+    occurrences line lines = lines.count line := by grind [AcDocs.occurrences]
 
 def commentsAccept (lines record : List String) : Bool :=
   lines.all fun line => occurrences line lines ≤ occurrences line record
@@ -125,7 +125,7 @@ theorem comments_accept_iff (lines record : List String) :
 
 theorem comments_accept_removal (lines fewer record : List String)
     (accepted : commentsAccept lines record = true) (removed : fewer.Sublist lines) :
-    commentsAccept fewer record = true := by grind [AcDocs.commentsAccept, AcDocs.comments_accept_iff]
+    commentsAccept fewer record = true := by grind [AcDocs.commentsAccept, AcDocs.occurrences]
 
 theorem comments_accept_no_record (lines : List String) :
     commentsAccept lines [] = true ↔ lines = [] := by

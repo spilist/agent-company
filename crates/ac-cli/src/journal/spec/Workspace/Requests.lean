@@ -18,7 +18,7 @@ theorem a_key_replays_exactly_a_question_that_only_read_again
 
 theorem a_changed_decision_never_replays (question : Bool) (request command : List String)
     (field : String) (changed : field ∈ command) (decided : field ≠ "basis" ∧ field ≠ "supersedes") :
-    replays question request command = false := by grind [AcWorkspace.replays, AcWorkspace.a_key_replays_exactly_a_question_that_only_read_again]
+    replays question request command = false := by grind [AcWorkspace.replays]
 
 
 

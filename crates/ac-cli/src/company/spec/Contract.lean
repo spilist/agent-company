@@ -16,11 +16,11 @@ theorem projection_preserves_declared_relation (selected : List String) (edges :
 
 theorem projection_has_both_endpoints (selected : List String) (edges : List Edge)
     (edge : Edge) (shown : edge ∈ project selected edges) :
-    edge.source ∈ selected ∧ edge.target ∈ selected := by simp_all [AcCompany.project, AcCompany.visible]
+    edge.source ∈ selected ∧ edge.target ∈ selected := by grind [AcCompany.project, AcCompany.visible]
 
 theorem projection_keeps_every_internal_relation (selected : List String) (edges : List Edge)
     (edge : Edge) (declared : edge ∈ edges)
     (source : edge.source ∈ selected) (target : edge.target ∈ selected) :
-    edge ∈ project selected edges := by simp_all [AcCompany.project, AcCompany.visible]
+    edge ∈ project selected edges := by grind [AcCompany.project, AcCompany.visible]
 
 end AcCompany

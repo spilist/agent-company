@@ -123,7 +123,7 @@ theorem only_its_author_amends_a_message (facts : Guard → Bool) (other : facts
 
 
 theorem assessment_requires_authority (facts : Guard → Bool) (h : allowed .assess facts = true) :
-    facts .assess = true := by simp_all [AcWorkspace.allowed, AcWorkspace.required]
+    facts .assess = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
 theorem a_session_alone_cannot_assess (facts : Guard → Bool) (noGrant : facts .assess = false) :
     allowed .assess facts = false := by simp [allowed, required, noGrant]

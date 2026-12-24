@@ -114,10 +114,10 @@ def inferred (base : List Edge) : List Edge :=
   known ++ known.filterMap inverse
 
 theorem compose_respects_scope (left right : Edge) (h : composable left right = true) :
-    left.scope = right.scope := by simp_all [AcDocs.Relations.composable, AcDocs.Relations.transitive]
+    left.scope = right.scope := by grind [AcDocs.Relations.composable, AcDocs.Relations.policy]
 
 theorem compose_respects_endpoint (left right : Edge) (h : composable left right = true) :
-    left.target = right.source := by simp_all [AcDocs.Relations.composable, AcDocs.Relations.transitive]
+    left.target = right.source := by grind [AcDocs.Relations.composable, AcDocs.Relations.policy]
 
 theorem supports_does_not_chain (left right : Edge) (h : left.kind = "supports") :
     composable left right = false := by simp [composable, transitive, policy, vocabulary, Kind.name, Kind.transitive, h]

@@ -114,7 +114,7 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
 
 theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
     (unavailable : c.available = false) (offCursor : some c.id ≠ last) :
-    choose last (c :: rest) = choose last rest := by grind [AcRotation.choose, AcRotation.finish]
+    choose last (c :: rest) = choose last rest := by grind [AcRotation.choose]
 
 theorem disabled_singleton_is_not_selected (last : Option String) (c : Candidate)
     (disabled : c.enabled = false) : choose last [c] = none := by simp [choose, finish, disabled]

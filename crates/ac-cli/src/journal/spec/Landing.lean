@@ -214,7 +214,7 @@ def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool
 theorem parked_never_selected (empty earlier : Bool) (p q : Nat) : serialPrefer true empty p q earlier = false := by simp [serialPrefer]
 
 theorem higher_priority_wins_both_orders (a b : Bool) (p q : Nat) (h : q < p) :
-    serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by simp [serialPrefer, h, Nat.not_lt.mpr (Nat.le_of_lt h), Nat.ne_of_lt h]
+    serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by simp [AcLanding.serialPrefer]; omega
 
 
 theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)

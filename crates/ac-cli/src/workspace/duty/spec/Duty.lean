@@ -94,7 +94,7 @@ def change (active : Bool) (seen : Seen) (lasted settled : Bool) : Change :=
 
 
 theorem a_silent_reporter_begins_and_ends_no_occurrence_of_a_condition (active lasted settled : Bool) :
-    change active .silent lasted settled = .none := by cases active <;> cases lasted <;> cases settled <;> rfl
+    change active .silent lasted settled = .none := by simp [AcDuty.change]
 
 theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : Seen) (lasted settled : Bool)
     (ended : change active seen lasted settled = .finish) :
@@ -349,7 +349,7 @@ def hidden (code : Nat) : Bool := hiddenRanges.any fun (low, high) => low ≤ co
 predicate must accept, even for code points between the handwritten ranges. -/
 def hiddenPoints := hiddenRanges.flatMap fun (lo, hi) => List.range' lo (hi + 1 - lo)
 
-theorem hidden_iff_listed (code : Nat) : hidden code = true ↔ code ∈ hiddenPoints := by simp [AcDuty.hidden, AcDuty.hiddenPoints, AcDuty.hiddenRanges]; omega
+theorem hidden_iff_listed (code : Nat) : hidden code = true ↔ code ∈ hiddenPoints := by grind [AcDuty.hidden, AcDuty.hiddenPoints]
 theorem separators_overrides_and_zero_width_space_are_hidden :
     hidden 0x2028 = true ∧ hidden 0x2029 = true ∧ hidden 0x202E = true ∧ hidden 0x200B = true := by decide
 

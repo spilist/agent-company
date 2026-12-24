@@ -20,7 +20,7 @@ def counterexamplesCovered (required observed : List String) : Bool :=
 
 theorem each_counterexample_is_addressed (required observed : List String)
     (covered : counterexamplesCovered required observed = true) :
-    observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by simp_all [AcJournal.addressed, AcJournal.counterexamplesCovered]
+    observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by grind [AcJournal.addressed, AcJournal.counterexamplesCovered]
 
 /-- A wait names the tasks it depends on. It is released exactly when it names at least one and each
 named task is accepted now with the requirements, consumer and mission revision it had when named: a
@@ -117,7 +117,7 @@ theorem a_command_is_refused_exactly_when_it_takes_no_step (s : State) (i : Inpu
     exact ⟨_, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
 
 theorem successful_step_has_current_tokens (s next : State) (i : Input)
-    (h : step s i = some next) : s.revision = i.revision ∧ s.generation = i.generation := by simp_all [AcJournal.advance, AcJournal.allowed, AcJournal.bump, AcJournal.limit, AcJournal.step, AcJournal.tokensMatch]
+    (h : step s i = some next) : s.revision = i.revision ∧ s.generation = i.generation := by grind [AcJournal.advance, AcJournal.allowed, AcJournal.limit, AcJournal.step, AcJournal.tokensMatch]
 
 theorem successful_step_checks_every_guard (s next : State) (i : Input)
     (h : step s i = some next) (g : Guard) (required : g ∈ (Action.rule i.action).guards) :

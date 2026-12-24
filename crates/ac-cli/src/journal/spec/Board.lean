@@ -204,7 +204,7 @@ def wikiOutstanding (completed published : Bool) : Bool := completed && !publish
 /-- Whether a new proposal is needed: outstanding without a current proposal; this only hides the action. -/
 def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
 theorem an_outstanding_wiki_is_cleared_by_publication (completed : Bool) : wikiOutstanding completed true = false := by simp [wikiOutstanding]
-theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by cases outstanding <;> cases proposed <;> simp [needsNewProposal]
+theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by simp [AcBoard.needsNewProposal]
 
 def assessing (consumer questionOpen held queued : Bool) (phase : Phase) : Bool :=
   consumer && turnNext held queued (pulseTurn false questionOpen phase) phase == .assess
