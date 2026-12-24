@@ -225,6 +225,12 @@ theorem a_message_joins_exactly_while_room_and_bytes_last (sizes : List Nat) :
     · have none : batch left room (size :: rest) = 0 := by simp [batch]; omega
       simp [none]; omega
 
+theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
+    (heading index : Nat) (sizes : List Nat) :
+    index < selected heading sizes ↔
+      index < 50 ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ 12288 - heading :=
+  a_message_joins_exactly_while_room_and_bytes_last sizes _ _ index
+
 /-- A hook moment carries input only when no subagent raised it. -/
 def momentary (subagent : Bool) : Bool := !subagent
 

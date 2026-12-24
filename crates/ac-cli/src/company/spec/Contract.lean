@@ -3,6 +3,7 @@ namespace AcCompany
 structure Edge where
   source : String
   target : String
+  label : String
   deriving DecidableEq, BEq
 
 def visible (selected : List String) (source target : String) : Bool :=
