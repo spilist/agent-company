@@ -149,8 +149,10 @@ fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand
     );
     assert_eq!(view["delivery"]["pending"], json!([]));
     stand.answers(None);
-    stand.rounds();
-    assert_eq!(stand.posts(200), Vec::<Value>::new(), "nothing is typed");
+    say(&w, "commander", &thread, "next");
+    let typed = stand.post(200, 0);
+    let text = typed["text"].as_str().unwrap();
+    assert!(text.contains("> next") && !text.contains("> Fixed"), "{text}");
 }
 
 #[test]

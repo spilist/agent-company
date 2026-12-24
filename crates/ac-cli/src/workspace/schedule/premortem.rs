@@ -83,7 +83,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let prior = latest(db)?.unwrap_or_default();
     let prior_cursor = prior["outcome_cursor"].as_i64().unwrap_or(0);
     let cursor = outcomes::last_sequence(&journal.outcomes);
-    let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"outcome_cursor":cursor,"goals":{},"reports":{},"checks":{},"departures":{},"unconcluded":{}});
+    let mut sample = json!({"at":journal.observed_at,"outcome_cursor":cursor,"goals":{},"reports":{},"checks":{},"departures":{},"unconcluded":{}});
     let applied = outcomes::grouped(&journal.outcomes, &journal.tasks);
     let mut risks = 0;
     for goal in goals {
@@ -283,9 +283,8 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
         }
         sample["goals"][id] = json!({
             "source":mission.source,"revision":mission.revision,"closed":goal.closed,
-            "outcome":goal.outcome,"outcome_at":outcome.map(|row| &row.recorded_at),"outcome_seq":outcome.map(|row| row.seq),
+            "outcome":goal.outcome,
             "previous":before,"accepted":goal.met,"latest_acceptance":accepted,
-            "previous_acceptance":previous["latest_acceptance"],
             "previous_open":previous["open"],"open":open,
             "next":"Main to compare the last assessment and report evidence with the original, verify product effect and identify the next unmet condition or recorded wait"
         });

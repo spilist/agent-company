@@ -1,6 +1,17 @@
-use super::{Built, Value, daily, fs, items, json, judge, report, review, switch};
+use super::{Built, Value, daily, fs, items, json, judge, report, switch};
 use sha2_10::{Digest, Sha256};
 use std::{io::Write, path::Path};
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
 
 fn item(name: &str, kind: &'static str, text: &str, from: &str, to: &str) -> items::Item {
     let start = text.find(from).unwrap();
@@ -74,7 +85,7 @@ fn every_mutant_is_judged_and_only_an_active_one_survives_or_dies() {
     assert_eq!(errors[0]["result"], "error:no-test-ran");
     let summary = json!({"attempted":0,"expected_count":1,"survivors":[],"errors":[]});
     let none = json!({"survivors":[]});
-    let ok = report::publish(None, None, summary, &none, &[], json!({})).unwrap();
+    let ok = report::publish(None, None, summary, &none, &[]).unwrap();
     assert!(!ok, "fewer ran than were generated");
 }
 
@@ -108,7 +119,7 @@ fn a_mutant_that_does_not_compile_fails_the_run_until_the_registry_gives_its_rea
         let summary =
             json!({"attempted":2,"expected_count":2,"survivors":[],"errors":[],"invalid":rows});
         let data = json!({"survivors":[],"invalid":listed});
-        let ok = report::publish(Some(&path), None, summary, &data, &[], json!({})).unwrap();
+        let ok = report::publish(Some(&path), None, summary, &data, &[]).unwrap();
         let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         (ok, saved)
     };
@@ -148,7 +159,6 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
             summary,
             &json!({"survivors":rows}),
             names,
-            json!({"subject":"mutation test review","level":"ok","summary":""}),
         )
         .unwrap();
         let mut saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -188,18 +198,23 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
     let row = json!([{"mutant":survivors[0],"reason":"fixture"}]);
     let (ok, first) = publish(survivors, json!([]));
     assert!(!ok);
-    assert_eq!(first["command"]["readings"][4]["summary"], "Unlisted.");
+    assert_eq!(first["command"]["readings"][3]["summary"], "Unlisted.");
     let (ok, mixed) = publish(&both, row.clone());
     assert!(!ok);
     let readings = &mixed["command"]["readings"];
-    assert_eq!(readings[4]["summary"], "Registered.");
-    assert_eq!(readings[5]["summary"], "Unlisted.");
-    assert_ne!(readings[4]["subject"], readings[5]["subject"]);
+    assert_eq!(readings[3]["summary"], "Registered.");
+    assert_eq!(readings[4]["summary"], "Unlisted.");
+    assert_ne!(readings[3]["subject"], readings[4]["subject"]);
     let (ok, second) = publish(survivors, row.clone());
     assert!(ok);
     assert_ne!(first["key"], second["key"]);
     assert!(!publish(&[], row).0);
     assert!(!publish(survivors, json!([{"mutant":survivors[0],"reason":" "}])).0);
+    let many: Vec<String> = (0..60).map(|n| format!("m{n}")).collect();
+    let capped = publish(&many, json!([])).1;
+    let readings = capped["command"]["readings"].as_array().unwrap();
+    assert_eq!(readings.len(), 50);
+    assert_eq!(readings[49]["subject"], "mutation survivors overflow");
 }
 
 fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {
@@ -213,7 +228,7 @@ fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {
             None => fs::remove_file(path).unwrap(),
         }
     }
-    let git = |args: &[&str]| review::git(dir, args).unwrap().trim().to_owned();
+    let git = |args: &[&str]| git(dir, args).trim().to_owned();
     git(&["add", "-A"]);
     git(&[
         "-c",
@@ -228,207 +243,10 @@ fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {
 }
 
 #[test]
-fn many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run() {
-    let names: Vec<String> = (0..60).map(|n| format!("m{n}")).collect();
-    let rows: Vec<_> = names
-        .iter()
-        .map(|n| json!({"mutant":n,"reason":"fixture"}))
-        .collect();
-    let dir = tempfile::tempdir().unwrap();
-    let request = dir.path().join("request.json");
-    let unknown = json!({"subject":"mutation test review","level":"unknown","summary":"Test review not observed: x."});
-    let summary = json!({"attempted":60,"expected_count":60,"survivors":names,"errors":[]});
-    let ok = report::publish(
-        None,
-        Some(&request),
-        summary,
-        &json!({"survivors":rows}),
-        &names,
-        unknown.clone(),
-    )
-    .unwrap();
-    assert!(ok);
-    let body: Value = serde_json::from_slice(&fs::read(&request).unwrap()).unwrap();
-    let readings = body["command"]["readings"].as_array().unwrap();
-    assert_eq!(readings.len(), 50);
-    assert_eq!(readings[3], unknown);
-}
-
-#[test]
-fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit() {
-    let dir = tempfile::tempdir().unwrap();
-    let dir = dir.path();
-    review::git(dir, &["init", "-q"]).unwrap();
-    let test =
-        |name: &str, assertion: &str| format!("#[test]\nfn {name}() {{\n    {assertion};\n}}\n");
-    let paid = test("pays_once", "assert_eq!(pay(1), 1)");
-    let again = test("pays_once_again", "assert_eq!(pay(1), 1)");
-    let helper = |assertion: &str| format!("pub fn check() {{\n    {assertion};\n}}\n");
-    let day1 = commit(
-        dir,
-        &[
-            ("src/a.rs", Some(&paid)),
-            ("src/gone.rs", Some(&test("leaves", "assert!(left())"))),
-            ("src/pay.rs", Some("fn pay() {}\n")),
-            ("src/pay_test/helpers.rs", Some(&helper("assert!(paid())"))),
-            ("tools/hook.rs", Some(&helper("assert!(hooked())"))),
-            ("tools/unit_cases.rs", Some("fn case() {}\n")),
-        ],
-    );
-    let outside = tempfile::tempdir().unwrap();
-    let registry = outside.path().join("registry.json");
-    let record = json!({"test_review":{"reviewed":day1,"history":[]}});
-    fs::write(&registry, serde_json::to_vec(&record).unwrap()).unwrap();
-    let read = || -> Value { serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap() };
-    let at = |registry: &Value| review::review(dir, registry, "HEAD");
-    let (reading, detail, _) = at(&read());
-    assert_eq!(
-        (reading["level"].as_str(), detail["state"].as_str()),
-        (Some("ok"), Some("unchanged"))
-    );
-    assert!(
-        reading["summary"]
-            .as_str()
-            .unwrap()
-            .contains("No test candidates detected")
-    );
-    // Next day: a duplicate arrives beside the test it repeats, a test file goes, a helper, a
-    // self-test runner and a case table without test markers change, and plain source changes.
-    let day2 = commit(
-        dir,
-        &[
-            ("src/a.rs", Some(&format!("{paid}{again}"))),
-            ("src/gone.rs", None),
-            (
-                "spec/Delivery-AckLatest.cfg",
-                Some("INVARIANT HeldWasGiven\n"),
-            ),
-            ("src/pay.rs", Some("fn pay() { }\n")),
-            (
-                "src/pay_test/helpers.rs",
-                Some(&helper("assert!(paid_once())")),
-            ),
-            ("tools/hook.rs", Some(&helper("assert!(hooked_once())"))),
-            ("tools/unit_cases.rs", Some("fn case() { }\n")),
-        ],
-    );
-    let (reading, detail, _) = at(&read());
-    assert_eq!(reading["level"], "attention");
-    assert_eq!(
-        detail["files"],
-        json!([
-            {"file":"src/a.rs","status":"M","tests_added":1,"tests_removed":0},
-            {"file":"src/gone.rs","status":"D","tests_added":0,"tests_removed":1},
-            {"file":"src/pay_test/helpers.rs","status":"M","tests_added":0,"tests_removed":0},
-            {"file":"tools/hook.rs","status":"M","tests_added":0,"tests_removed":0},
-            {"file":"tools/unit_cases.rs","status":"M","tests_added":0,"tests_removed":0}
-        ])
-    );
-    assert!(
-        reading["summary"]
-            .as_str()
-            .unwrap()
-            .contains("+1 -1 markers")
-    );
-    assert_eq!(detail["source_edits"]["commits"], 2);
-    assert!(detail["source_edits"].get("repeat").is_none());
-    // A restart over the same state reads the same.
-    assert_eq!(at(&read()).0, reading);
-    // Only an explicit review with a reason moves the reviewed commit.
-    for reason in [" ", "--to"] {
-        assert!(review::advance(dir, &registry, reason, "HEAD", "day2").is_err());
-    }
-    assert_eq!(read()["test_review"]["reviewed"], day1);
-    // What cannot be read is never "no change", and its cause stays one accepted line.
-    let odd = format!("{}\n\u{200e}ü", "é".repeat(400));
-    for reviewed in [
-        json!(""),
-        json!("0123456789abcdef0123456789abcdef01234567"),
-        json!(odd),
-        Value::Null,
-    ] {
-        let (reading, _, _) = at(&json!({"test_review":{"reviewed":reviewed}}));
-        let summary = reading["summary"].as_str().unwrap();
-        assert_eq!(reading["level"], "unknown", "{reviewed}");
-        let hidden = |c: char| c.is_control() || crate::workspace::duty::generated::hidden(c);
-        assert!(
-            summary.chars().count() <= 280 && !summary.chars().any(hidden),
-            "{summary}"
-        );
-    }
-    // Reviewing: the duplicate goes and a real case is added; a review may stop at a named commit,
-    // so what merged after the reader looked stays listed.
-    let twice = test("pays_twice", "assert_eq!(pay(2), 2)");
-    let day3 = commit(dir, &[("src/a.rs", Some(&format!("{paid}{twice}")))]);
-    let later = commit(dir, &[("src/a.rs", Some(&format!("{paid}{twice}{again}")))]);
-    let reason = "Removed pays_once_again: pays_once makes the same proof; kept pays_twice.";
-    assert!(review::advance(dir, &registry, reason, &later, "day3").is_ok());
-    fs::write(&registry, serde_json::to_vec(&record).unwrap()).unwrap();
-    let written = review::advance(dir, &registry, reason, &day3, "day3").unwrap();
-    assert_eq!(written, read());
-    assert_eq!(read()["test_review"]["reviewed"], day3);
-    assert_eq!(
-        read()["test_review"]["history"],
-        json!([{"from":day1,"to":day3,"date":"day3","files":5,"reason":reason}])
-    );
-    let (reading, detail, _) = at(&read());
-    assert_eq!(reading["level"], "attention");
-    assert_eq!(detail["files"][0]["tests_added"], 1);
-    assert_eq!(
-        detail["source_edits"]["repeat"],
-        json!({"path":"src/a.rs","edits":3,"latest":later})
-    );
-    assert!(
-        reading["summary"]
-            .as_str()
-            .unwrap()
-            .contains("last reviewed day3")
-    );
-    // The range up to the reviewed commit itself is clear.
-    let (reading, detail, _) = review::review(dir, &read(), &day3);
-    assert_eq!(
-        (reading["level"].as_str(), detail["state"].as_str()),
-        (Some("ok"), Some("unchanged"))
-    );
-    // A review cannot go back before the reviewed commit, nor leave the checked-out history.
-    assert!(review::advance(dir, &registry, reason, &day2, "day3").is_err());
-    let side = review::git(
-        dir,
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=fixture",
-            "commit-tree",
-            &format!("{day3}^{{tree}}"),
-            "-p",
-            &day3,
-            "-m",
-            "side",
-        ],
-    )
-    .unwrap();
-    assert!(review::advance(dir, &registry, reason, side.trim(), "day3").is_err());
-    assert_eq!(read()["test_review"]["reviewed"], day3);
-    // It recurs the next day, in a browser spec too, and is shown again until reviewed.
-    let spec = "test('no banner', async ({ page }) => {\n  await expect(page.getByText('Banner')).not.toBeVisible();\n});\n";
-    commit(dir, &[("web/tests/pay.spec.ts", Some(spec))]);
-    let (reading, detail, _) = at(&read());
-    assert_eq!(reading["level"], "attention");
-    let files: Vec<_> = detail["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["file"].as_str().unwrap())
-        .collect();
-    assert_eq!(files, ["src/a.rs", "web/tests/pay.spec.ts"]);
-}
-
-#[test]
 fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    review::git(dir, &["init", "-q"]).unwrap();
+    git(dir, &["init", "-q"]);
     let up = "b2e8dea0c40836a9b906d8920f774793a762879d";
     let notes =
         |day: &str, extra: &str| format!("# Notes\n\nReviewed upstream `{up}` on {day}.\n{extra}");

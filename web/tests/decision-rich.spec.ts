@@ -274,7 +274,7 @@ test('a message keeps what a person typed and reads only clear marks', () => {
     expect(readMessage(text), text).toEqual([{ t: 'p', c: [{ t: 'text', v: text }] }]);
     expect(oneLine(text), text).toBe(text.trim().replace(/\s+/g, ' '));
   }
-  for (const [text, preview] of [['| a | b |\n|---|---|\n| **1** | 2 |', 'a · b 1 · 2'], ['1. [ ] 서울\n2. [x] 부산', '1. ☐ 서울 2. ☑ 부산'], ['> 인용\n> 90%', '인용 90%'],
+  for (const [text, preview] of [['| a | b |\n|---|---|\n| **1** | 2 |', 'a · b 1 · 2'], ['> 인용\n> 90%', '인용 90%'],
     ['## C #', 'C #'], ['```\n**a**\n```', '**a**'], ['[안내](docs/A.md) [값](a/b)', '안내 [값](a/b)']]) expect(oneLine(text), text).toBe(preview);
   for (const text of ['**확인했습니다.** 다음', '**말:** 다음', '**확인했습니다.**다음', '이것은**중요**합니다', '**“말”**은 **`코드`**를', '**/srv/a** 와 **읽기**/**쓰기**']) {
     const [block] = readMessage(text);

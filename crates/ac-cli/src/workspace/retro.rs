@@ -448,7 +448,7 @@ fn publish(tx: &Connection, start: &str, end: &str, at: &str) -> Result<()> {
         ],
         &format!(
             "\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
-            summary::test_review(tx)?
+            summary::exchange(tx)?
         ),
         &key,
         r.omitted,

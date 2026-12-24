@@ -16,7 +16,11 @@ pub(super) fn local(tree: &Path) -> Option<(String, String, usize)> {
         let (sha, _) = line.strip_prefix("Reviewed upstream `")?.split_once('`')?;
         valid(sha).then(|| sha.to_owned())
     })?;
-    let git = |args: &[&str]| super::review::git(tree, args).ok();
+    let git = |args: &[&str]| {
+        let out = Command::new("git").arg("-C").arg(tree).args(args).output();
+        let out = out.ok().filter(|o| o.status.success())?;
+        String::from_utf8(out.stdout).ok()
+    };
     let base = git(&[
         "log",
         "-1",
@@ -50,7 +54,7 @@ pub(super) fn level(head: Option<&str>, reviewed: &str, local: usize) -> &'stati
 }
 
 pub(super) fn said(head: Option<&str>, reviewed: &str, base: &str, local: usize) -> String {
-    let short = super::review::short;
+    let short = super::short;
     let upstream = match head {
         None => "Could not read overlord main",
         Some(h) if h != reviewed => "New overlord commits to review",

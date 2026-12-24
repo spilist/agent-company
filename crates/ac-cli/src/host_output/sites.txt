@@ -6,8 +6,8 @@ docs/length.rs	git_output:1ea2a631	local docs check; committed text is measured
 docs/public/mod.rs	git:86d95850 read_objects:511ff0aa	the queue runs this check; its failures name only the Git subcommand and matches print only their kind
 docs/sources.rs	git:25f29654	local docs check; errors print in the invoking terminal
 issues/github.rs	invoke:d2d82d5e	local issues CLI; errors print in the invoking terminal and are not stored
+mutation/daily.rs	local:d135d01b	failures are dropped; only a commit id and a file count reach the board reading
 mutation/mod.rs	output:e099c84a	local mutation check; errors print in the invoking terminal
-mutation/review.rs	git:174980f1	local mutation check; errors print in the invoking terminal
 mutation/switch.rs	build:12ee478c	local mutation check; compiler errors go to the terminal, service log and local report; board readings hold only names and counts
 slots/git.rs	git_logged:a5ada130	git stdout returns to callers that parse ids and paths; a failure is a HostFailure
 slots/trust.rs	machine:d3c77682	hostname stays in the local slot trust state

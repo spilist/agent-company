@@ -41,7 +41,7 @@ fn every_field_of_the_page_answer_changes_the_tag() -> crate::workspace::Result<
     let (_, shown) =
         store::conditional_snapshot(root.path(), selection, "board", Some(revision), |_| false)?;
     let mut view = serde_json::to_value(shown.unwrap())?;
-    for name in ["files", "overlord", "panes", "scope", "read_publications"] {
+    for name in ["files", "overlord", "scope", "read_publications"] {
         view[name] = json!("shown");
     }
     let before = page(&view);
