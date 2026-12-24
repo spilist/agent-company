@@ -101,6 +101,5 @@
   .company-settings :global(details > :not(summary)) { margin-left: var(--g7); }
   .company-settings :global(p) { margin: var(--g2) 0; }
   small { display: block; margin-top: var(--g0); font-size: var(--fs-ui); color: var(--dim); }
-  :global(.settings-backdrop .settings-dialog.settings-dialog) { font-family: var(--sans); }
   @media (max-width: 650px), (pointer: coarse) { :global(.settings-backdrop .settings-dialog.settings-dialog :is(button, select, input)) { min-width: var(--tap); min-height: var(--tap); } }
 </style>
