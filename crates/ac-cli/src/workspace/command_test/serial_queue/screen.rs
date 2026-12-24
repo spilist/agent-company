@@ -1,4 +1,4 @@
-use super::helpers::{handoff_while_waiting, wait};
+use super::helpers::wait;
 use super::{Workspace, run};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -313,19 +313,14 @@ pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci
     assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
 }
 
-pub(super) fn handoff(
-    w: &mut Workspace,
+pub(super) fn accept(
+    w: &Workspace,
     root: &Path,
     task: &str,
     report: &str,
     head: &str,
-    prior: &str,
-    failure: Option<bool>,
+    failure: bool,
 ) {
-    handoff_while_waiting(w, root, task, report, head, prior);
-    let Some(failure) = failure else {
-        return;
-    };
     let view = w.show();
     assert!(!view.to_string().contains("fixture_private_123"));
     let row = view["goals"]

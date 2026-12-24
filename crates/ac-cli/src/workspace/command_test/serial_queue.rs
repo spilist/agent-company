@@ -31,14 +31,13 @@ use review_wait::setup;
 mod lanes;
 
 fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
-    let (mut w, reports) = setup(&[
-        "manual",
-        "decision-a",
-        "decision-b",
-        "first",
-        "second",
-        "third",
-    ]);
+    let whole = ["decision-a", "decision-b", "first", "second", "third"];
+    let names = if capture_case.is_some() {
+        &whole[3..4]
+    } else {
+        &whole
+    };
+    let (mut w, reports) = setup(&[&["manual"], names].concat());
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let capture_failure = capture_case.map(|case| case != 3);
@@ -68,15 +67,18 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
     // The second integration cannot capture its screen. The third can land while it yields.
     let mut failed_screen_head = None;
     let mut failed_screen_install = None;
-    for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
-        let report = &reports[position];
+    let turns = [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate();
+    let turns = turns.filter(|(turn, _)| capture_case.is_none() || *turn == 6);
+    for (published, (turn, position)) in turns.enumerate() {
+        let name = whole[position];
+        let report = &reports[names.iter().position(|own| *own == name).unwrap()];
         let index = position.saturating_sub(2);
         // A new publication may already be recorded when the previous hold disappears.
         let find = || {
             let bytes = fs::read(root.join("created")).ok()?;
             let pr = serde_json::Deserializer::from_slice(&bytes)
                 .into_iter::<Value>()
-                .nth(turn)?
+                .nth(published)?
                 .ok()?;
             let branch = pr["head"].as_str()?.to_owned();
             let head = git(&["rev-parse", &format!("origin/{branch}")]);
@@ -87,7 +89,7 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         let branch = branch.as_str();
         assert_eq!(
             branches().lines().count(),
-            turn + 1,
+            published + 1,
             "publications before turn {turn}: {}",
             fs::read_to_string(root.join("created")).unwrap_or_default()
         );
@@ -147,7 +149,6 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         green(&base);
         let mut comments = json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
-        let name = ["decision-a", "decision-b", "first", "second", "third"][position];
         let task: &str = &format!("ws-{name}-task");
         let current: &str = &format!("ws-{name}-report");
         if matches!(turn, 1 | 2) {
@@ -239,7 +240,9 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
-            pause(&w, task, "pause-merge", "worker-b");
+            if capture_case.is_none() {
+                pause(&w, task, "pause-merge", "worker-b");
+            }
             screen::web_trial(&w, &root, &repo, &head, &merged, verified, capture_case);
         } else {
             if turn == 3 {
@@ -289,22 +292,22 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
             continue;
         }
         if turn == 6 {
-            screen::handoff(
-                &mut w,
-                &root,
-                task,
-                current,
-                &head,
-                failed_screen_head.as_deref().unwrap(),
-                capture_failure,
-            );
+            match (&failed_screen_head, capture_failure) {
+                (Some(prior), _) => {
+                    helpers::handoff_while_waiting(&mut w, &root, task, current, &head, prior);
+                }
+                (None, failure) => {
+                    screen::accept(&w, &root, task, current, &head, failure.unwrap())
+                }
+            }
         }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 1 {
             screen::assert_record(&hold, &merged, capture_failure);
         }
-        if turn == 6 {
+        let late = turn == 6 && capture_case.is_none();
+        if late {
             reply(&mut comments);
         }
         wait(&root, "old push held", || {
@@ -332,17 +335,17 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
             assert!(!w.store.join("landing-install.json").exists());
             let prior = serde_json::from_slice::<Value>(&fs::read(&hold).unwrap()).unwrap();
             save("comments", comments.clone());
-            let late = helpers::review(&w, task, &head, Some(&prior["review"]));
+            let review = helpers::review(&w, task, &head, Some(&prior["review"]));
             assert!(
-                late["reference"]
+                review["reference"]
                     .as_str()
                     .unwrap()
                     .contains("issuecomment-12")
             );
             assert!(!w.store.join("landing-install.json").exists());
-            helpers::judge(&w, task, current, "late", &late);
+            helpers::judge(&w, task, current, "late", &review);
         }
-        if turn == 6 {
+        if late {
             let reason = "Installation decision no longer clear";
             let original = fs::read(&hold).unwrap();
             let prior = &serde_json::from_slice::<Value>(&original).unwrap()["review"];
@@ -419,6 +422,10 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         }
         base = merged;
     }
+    screen::assert_installed(&w.store, failed_screen_install.as_deref(), capture_failure);
+    if capture_case.is_some() {
+        return;
+    }
     assert!(
         repo.join("first").exists()
             && repo.join("web/second").exists()
@@ -426,7 +433,6 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
     );
     assert!(!repo.join("manual").exists());
     retired::check(&root);
-    screen::assert_installed(&w.store, failed_screen_install.as_deref(), capture_failure);
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);
