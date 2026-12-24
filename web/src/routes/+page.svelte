@@ -465,7 +465,7 @@
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} zoom={zoomTo} />
       {:else if scope && zoomed !== scope}<h1>{zoomedBoard?.title}</h1><p class="muted">Loading this board…</p>{:else}
-        {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => { drop(); filesRepo = repo; }}>Files</button></div>{/if}
+        {#if repo && repository?.checkout && data.actor === 'commander'}<button type="button" class="files" onclick={() => { drop(); filesRepo = repo; }}>Files</button>{/if}
         {#if !zoomedBoard}
           {#if repo}<div class="repo-heading"><a href={root} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); company(); }}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
           <Decisions bind:this={fullDecisions} fresh={wholeNow} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
