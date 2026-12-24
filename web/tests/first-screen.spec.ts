@@ -746,7 +746,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       const sample = {
         at,
         goals: { [mission]: { open: {} }, [over]: { open: { finished: {} } } },
-        checks: { s1: { goal: mission, task, state: 'paused', since: new Date((now - 14400) * 1000).toISOString(), next: 'Respect the recorded wait and check its release', pause: { hold: 'Awaiting finance approval', by: 'fixture-codex' }, latest_main_comment: null } },
+        checks: { s1: { goal: mission, task, state: 'paused', since: new Date((now - 14400) * 1000).toISOString(), next: 'On hold until its recorded wait ends', pause: { hold: 'Awaiting finance approval', by: 'fixture-codex' }, latest_main_comment: null } },
         reports: {},
         departures: {},
       };
@@ -774,7 +774,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       const item = card.locator(`[data-check-item="${task}"]`);
       await expect(item).toContainText('paused · held by main: Awaiting finance approval');
       await expect(item.locator('[data-check-changed]')).toBeVisible();
-      await expect(item).toContainText('changed since this check · advice then: Respect the recorded wait and check its release');
+      await expect(item).toContainText('changed since this check · advice then: On hold until its recorded wait ends');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
   } finally { await f.close(); }
@@ -889,7 +889,7 @@ test('the last check keeps every hold accessible without calling a progress chec
         await expect(card(busy).locator('[data-check-changed]')).toHaveCount(0);
         const item = card(busy).locator('[data-check-item]', { hasText: `Parcel ${number}` });
         await expect(item).toContainText(`held by main: Waiting for approval ${number}`);
-        await expect(item).toContainText('next: Respect the recorded wait and check its release');
+        await expect(item).toContainText('next: On hold until its recorded wait ends');
         await item.getByRole('link', { name: 'evidence' }).click();
         await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Parcel ' + number);
       } finally { await page.close(); }

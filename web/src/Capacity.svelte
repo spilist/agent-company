@@ -202,7 +202,7 @@
 </div></div>
 
 <style>
-  .capacity { container-type: inline-size; padding: var(--g3) var(--g4); font: var(--fs-ui)/1.5 var(--mono); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+  .capacity { container-type: inline-size; padding: var(--g3) var(--g4); font-size: var(--fs-ui); line-height: 1.5; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
   .columns { display: grid; gap: var(--g3); }
   section { min-width: 0; }
   h3, p, ul { margin: 0; padding: 0; font: inherit; list-style: none; }

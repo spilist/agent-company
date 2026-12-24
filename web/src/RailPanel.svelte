@@ -97,6 +97,6 @@
   @media (max-width: 650px) { .rail-panel { max-height: min(60dvh, 520px); } }
   .rail-panel[hidden] { display: none; }
   .rail-panel :global(.line) { margin: 0; }
-  p, .rail-panel > :global(.notice-item), .rail-panel > details { padding: var(--g2) var(--g4); font: var(--fs-ui)/1.5 var(--mono); color: var(--dim); }
+  p, .rail-panel > :global(.notice-item), .rail-panel > details { padding: var(--g2) var(--g4); font-size: var(--fs-ui); line-height: 1.5; color: var(--dim); }
   summary { cursor: pointer; }
 </style>
