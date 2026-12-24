@@ -306,62 +306,19 @@ fn upgrade_does_not_reverse_an_assignment_made_after_the_worker_ended() {
         let current = thread(&w, &task);
         w.apply(key, "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Explicit routing decision"}));
     };
+    let observed = thread(&w, &task)["generation"].clone();
     assign("old-assignment");
     w.apply(
         "ended",
         "commander",
         json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
     );
-    assign("new-assignment");
+    let current = thread(&w, &task);
+    w.apply("new-assignment", "worker-a", json!({"operation":"assign","thread":task,"generation":observed,"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Explicit routing decision"}));
     let before = thread(&w, &task);
     super::super::migration::upgrade_from_15(&mut w);
     assert_eq!(thread(&w, &task)["session"], "worker-b");
     assert_eq!(thread(&w, &task)["generation"], before["generation"]);
-}
-
-#[test]
-fn an_assignment_observed_before_a_return_still_wins_and_a_stale_return_never_overrides_it() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    let current = thread(&w, &task);
-    w.apply(
-        "assign-b",
-        "worker-a",
-        json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
-    );
-    // Main reassigns with the generation observed before the return landed.
-    let stale_generation = current["generation"].clone();
-    let returned = thread(&w, &task);
-    w.apply(
-        "return-to-main",
-        "worker-a",
-        json!({"operation":"return_thread","thread":task,"generation":returned["generation"],"session":"worker-b"}),
-    );
-    assert_eq!(thread(&w, &task)["session"], "worker-a");
-    let fresh = thread(&w, &task);
-    // The assignment wins even though the return bumped the generation past the observed one.
-    w.apply(
-        "assign-again",
-        "worker-a",
-        json!({"operation":"assign","thread":task,"generation":stale_generation,"expected":fresh["basis"]["task"]["expected"],"session":"worker-b","reason":"New worker starts after return"}),
-    );
-    assert_eq!(thread(&w, &task)["session"], "worker-b");
-    assert_eq!(
-        thread(&w, &task)["generation"],
-        fresh["generation"].as_u64().unwrap() + 1
-    );
-    // A stale return from the old route is fenced and must be rejected.
-    let stale = w
-        .command(
-            "stale-return",
-            "worker-a",
-            json!({"operation":"return_thread","thread":task,"generation":stale_generation,"session":"worker-b"}),
-        )
-        .output()
-        .unwrap();
-    assert!(!stale.status.success(), "stale return must be fenced");
-    assert_eq!(thread(&w, &task)["session"], "worker-b");
 }
 
 #[test]

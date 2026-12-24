@@ -31,7 +31,6 @@ mod clock;
 mod compare_tests;
 mod drafts;
 mod first;
-mod fold;
 mod headers;
 pub(super) mod identity;
 mod images;
@@ -226,7 +225,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
-        .route("/conversation-fold", put(fold::save))
         .route("/answer-read", put(reading::seen))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))

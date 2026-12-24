@@ -125,7 +125,6 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
                 "{table} must retain the exact original field bytes"
             );
         }
-        assert_eq!(rows(&db, "workspace_terminal_openings"), json!([]));
         let old = input["tables"]["workspace_publications"]["rows"]
             .as_array()
             .unwrap();

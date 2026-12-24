@@ -71,38 +71,6 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
 }
 
 #[test]
-fn a_wrong_outcome_condition_stays_open_and_visible() {
-    let w = Workspace::new();
-    let main = start(&w);
-    // A condition naming a task that does not exist: it cannot be judged,
-    // so it stays open and the board shows it as uncheckable.
-    w.apply("promise-wrong", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify the bound task.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing-task","outcome_phase":"accepted"}));
-    let view = w.show();
-    let promise = &view["promises"][0];
-    assert_eq!(promise["status"], "open");
-    assert_eq!(promise["checkable"], false);
-    assert_eq!(promise["outcome_holds"], false);
-    // Resolving with that reference is refused while the condition is wrong.
-    w.reject("resolve-wrong", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-wrong","evidence":"missing-task","reason":null}));
-    assert_eq!(w.show()["promises"][0]["status"], "open");
-    // An unknown kind is likewise stored and stays open and uncheckable.
-    w.apply("promise-kind", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify an unknown kind.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"anything"}));
-    let view = w.show();
-    let kind = bound_promise(&view, "promise-kind");
-    assert_eq!(kind["status"], "open");
-    assert_eq!(kind["checkable"], false);
-    // A later write must not silently close either wrong condition.
-    w.apply(
-        "later-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later note."}),
-    );
-    let view = w.show();
-    assert_eq!(bound_promise(&view, "promise-wrong")["status"], "open");
-    assert_eq!(bound_promise(&view, "promise-kind")["status"], "open");
-}
-
-#[test]
 fn a_matching_outcome_event_closes_only_its_promise() {
     let w = Workspace::new();
     let main = start(&w);
@@ -111,10 +79,19 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     w.apply("promise-match", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the task accepted.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     // A second promise bound elsewhere must not close with the first.
     w.apply("promise-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will wait for a comment.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
+    w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the missing task.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing-task","outcome_phase":"accepted"}));
+    w.apply("promise-junk", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown kind.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"anything"}));
+    w.apply("promise-ready", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the existing comment.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"intent"}));
     let view = w.show();
     let bound = bound_promise(&view, "promise-match");
     assert_eq!(bound["checkable"], true);
     assert_eq!(bound["outcome_holds"], false);
+    assert_eq!(bound_promise(&view, "promise-ready")["status"], "open");
+    for id in ["promise-missing", "promise-junk"] {
+        assert_eq!(bound_promise(&view, id)["status"], "open");
+        assert_eq!(bound_promise(&view, id)["checkable"], false);
+    }
+    w.reject("resolve-missing", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-missing","evidence":"missing-task","reason":null}));
     // The matching event: the task reaches the bound phase. The accept
     // write observes it and closes only its promise, leaving the record id
     // as evidence on the closed promise.
@@ -137,6 +114,7 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     // The other promise bound elsewhere stays open and uncheckable.
     assert_eq!(other["status"], "open");
     assert_eq!(other["checkable"], false);
+    w.reject("rebind-stranger", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     w.apply("rebind-other", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     assert_eq!(bound_promise(&w.show(), "promise-other")["status"], "open");
     w.apply(
@@ -148,8 +126,111 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let other = bound_promise(&view, "promise-other");
     assert_eq!(other["status"], "fulfilled");
     assert_eq!(other["evidence"], "intent");
+    assert_eq!(bound_promise(&view, "promise-ready")["status"], "fulfilled");
     // An already closed promise cannot be resolved again.
     w.reject("resolve-after-close", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
+}
+
+fn git(directory: &std::path::Path, args: &[&str]) -> String {
+    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(identity)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// A checkout with main at `base` and a feature commit `feature` not on main.
+fn commit_checkout(w: &Workspace) -> (std::path::PathBuf, String, String) {
+    let repo = w.directory.path().join("checkout");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-b", "main"]);
+    std::fs::write(repo.join("base.txt"), "base\n").unwrap();
+    git(&repo, &["add", "base.txt"]);
+    git(&repo, &["commit", "-m", "base"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["checkout", "-b", "feature"]);
+    std::fs::write(repo.join("feature.txt"), "feature\n").unwrap();
+    git(&repo, &["add", "feature.txt"]);
+    git(&repo, &["commit", "-m", "feature"]);
+    let feature = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["update-ref", "refs/remotes/origin/main", &base]);
+    (repo, base, feature)
+}
+
+#[test]
+fn a_commit_not_on_main_stays_open_then_closes_on_main() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (repo, base, feature) = commit_checkout(&w);
+    // The promise's conversation is about main, so its repository is ac,
+    // whose checkout this test maps to the fixture repository.
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": repo}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-commit", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the commit on main.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-commit");
+    assert_eq!(bound["status"], "open");
+    assert_eq!(bound["checkable"], true);
+    assert_eq!(bound["outcome_holds"], false);
+    // A later write must not silently close it: the commit is known to the
+    // checkout but is not an ancestor of origin/main yet.
+    w.apply(
+        "later-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"A later note."}),
+    );
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-commit");
+    assert_eq!(bound["status"], "open");
+    assert_eq!(bound["outcome_holds"], false);
+    // Once the commit enters main, the next write closes only its promise.
+    git(&repo, &["update-ref", "refs/remotes/origin/main", &feature]);
+    w.apply(
+        "merged-note",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"Merged."}),
+    );
+    let view = w.show();
+    let bound = bound_promise(&view, "promise-commit");
+    assert_eq!(bound["status"], "fulfilled");
+    assert_eq!(bound["evidence"], feature);
+    assert_eq!(bound["resolution"], "auto-close-promise-commit");
+    assert_eq!(base.len(), 40);
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": w.directory.path().join("absent")}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see a commit with no checkout.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
+    let view = w.show();
+    let missing = bound_promise(&view, "promise-missing");
+    assert_eq!(missing["status"], "open");
+    assert_eq!(missing["checkable"], false);
+    std::fs::write(
+        w.directory.path().join("repositories.json"),
+        json!({"ac": repo}).to_string(),
+    )
+    .unwrap();
+    w.apply("promise-unknown", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":"0123456789abcdef0123456789abcdef01234567"}));
+    let view = w.show();
+    let unknown = bound_promise(&view, "promise-unknown");
+    assert_eq!(unknown["status"], "open");
+    assert_eq!(unknown["checkable"], false);
 }
 
 #[test]
@@ -183,41 +264,6 @@ fn rebinding_a_condition_rejudges_without_duplicate_alert_or_silent_close() {
     // The fixed condition can now be resolved; the closed promise cannot be rebound.
     w.apply("resolve-fixed", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-rebind","evidence":"later-note","reason":null}));
     w.reject("rebind-closed", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-rebind","outcome_kind":"comment","outcome_reference":"later-note","outcome_phase":null}));
-}
-
-#[test]
-fn a_rebound_matching_outcome_stays_open_then_closes_on_the_next_write() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("promise-late", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the later note.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"not-yet-written"}));
-    // Fixing the condition is not itself a silent close: the rebind write
-    // leaves the promise open even though the comment already exists.
-    w.apply(
-        "write-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"The later note."}),
-    );
-    let view = w.show();
-    let late = bound_promise(&view, "promise-late");
-    // not-yet-written never existed, so it stays open and uncheckable.
-    assert_eq!(late["status"], "open");
-    assert_eq!(late["checkable"], false);
-    w.apply("fix-to-note", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-late","outcome_kind":"comment","outcome_reference":"write-note","outcome_phase":null}));
-    let view = w.show();
-    let late = bound_promise(&view, "promise-late");
-    // The rebind write itself must not close it.
-    assert_eq!(late["status"], "open");
-    assert_eq!(late["outcome_holds"], true);
-    // The next write observes the exactly matching record and closes it.
-    w.apply(
-        "after-fix",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"One more note."}),
-    );
-    let view = w.show();
-    let late = bound_promise(&view, "promise-late");
-    assert_eq!(late["status"], "fulfilled");
-    assert_eq!(late["evidence"], "write-note");
 }
 
 #[test]
@@ -341,148 +387,4 @@ fn resolve_is_fenced_against_new_posts_and_corrections_restore_debt() {
     assert!(owed(w.show()).is_none());
     w.apply("correct-again", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A further revision."}));
     assert!(owed(w.show()).is_some());
-}
-
-fn git(directory: &std::path::Path, args: &[&str]) -> String {
-    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args(identity)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-/// A checkout with main at `base` and a feature commit `feature` not on main.
-fn commit_checkout(w: &Workspace) -> (std::path::PathBuf, String, String) {
-    let repo = w.directory.path().join("checkout");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-b", "main"]);
-    std::fs::write(repo.join("base.txt"), "base\n").unwrap();
-    git(&repo, &["add", "base.txt"]);
-    git(&repo, &["commit", "-m", "base"]);
-    let base = git(&repo, &["rev-parse", "HEAD"]);
-    git(&repo, &["checkout", "-b", "feature"]);
-    std::fs::write(repo.join("feature.txt"), "feature\n").unwrap();
-    git(&repo, &["add", "feature.txt"]);
-    git(&repo, &["commit", "-m", "feature"]);
-    let feature = git(&repo, &["rev-parse", "HEAD"]);
-    git(&repo, &["update-ref", "refs/remotes/origin/main", &base]);
-    (repo, base, feature)
-}
-
-#[test]
-fn a_commit_not_on_main_stays_open_then_closes_on_main() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (repo, base, feature) = commit_checkout(&w);
-    // The promise's conversation is about main, so its repository is ac,
-    // whose checkout this test maps to the fixture repository.
-    std::fs::write(
-        w.directory.path().join("repositories.json"),
-        json!({"ac": repo}).to_string(),
-    )
-    .unwrap();
-    w.apply("promise-commit", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the commit on main.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-commit");
-    assert_eq!(bound["status"], "open");
-    assert_eq!(bound["checkable"], true);
-    assert_eq!(bound["outcome_holds"], false);
-    // A later write must not silently close it: the commit is known to the
-    // checkout but is not an ancestor of origin/main yet.
-    w.apply(
-        "later-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later note."}),
-    );
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-commit");
-    assert_eq!(bound["status"], "open");
-    assert_eq!(bound["outcome_holds"], false);
-    // Once the commit enters main, the next write closes only its promise.
-    git(&repo, &["update-ref", "refs/remotes/origin/main", &feature]);
-    w.apply(
-        "merged-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Merged."}),
-    );
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-commit");
-    assert_eq!(bound["status"], "fulfilled");
-    assert_eq!(bound["evidence"], feature);
-    assert_eq!(bound["resolution"], "auto-close-promise-commit");
-    assert_eq!(base.len(), 40);
-}
-
-#[test]
-fn a_commit_already_on_main_closes_only_after_the_binding_write() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (repo, _base, feature) = commit_checkout(&w);
-    git(&repo, &["update-ref", "refs/remotes/origin/main", &feature]);
-    std::fs::write(
-        w.directory.path().join("repositories.json"),
-        json!({"ac": repo}).to_string(),
-    )
-    .unwrap();
-    w.apply("promise-landed", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the landed commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
-    // The binding write itself does not close it.
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-landed");
-    assert_eq!(bound["status"], "open");
-    assert_eq!(bound["outcome_holds"], true);
-    // The next write observes the exactly matching outcome and closes it.
-    w.apply(
-        "later-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later note."}),
-    );
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-landed");
-    assert_eq!(bound["status"], "fulfilled");
-    assert_eq!(bound["evidence"], feature);
-}
-
-#[test]
-fn a_commit_without_a_checkout_or_git_answer_stays_uncheckable() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (repo, _base, feature) = commit_checkout(&w);
-    // No checkout for ac: the mapped folder does not exist.
-    std::fs::write(
-        w.directory.path().join("repositories.json"),
-        json!({"ac": w.directory.path().join("absent")}).to_string(),
-    )
-    .unwrap();
-    w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see a commit with no checkout.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-missing");
-    assert_eq!(bound["status"], "open");
-    assert_eq!(bound["checkable"], false);
-    // Resolving with that reference is refused while the condition is wrong.
-    w.reject("resolve-missing", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-missing","evidence":feature,"reason":null}));
-    assert_eq!(w.show()["promises"][0]["status"], "open");
-    // With a checkout but a commit the checkout does not know, git cannot
-    // answer either, so it stays open and uncheckable.
-    std::fs::write(
-        w.directory.path().join("repositories.json"),
-        json!({"ac": repo}).to_string(),
-    )
-    .unwrap();
-    w.apply("promise-unknown", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":"0123456789abcdef0123456789abcdef01234567"}));
-    let view = w.show();
-    let unknown = bound_promise(&view, "promise-unknown");
-    assert_eq!(unknown["status"], "open");
-    assert_eq!(unknown["checkable"], false);
 }

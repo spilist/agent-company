@@ -59,27 +59,11 @@
       destroy: reader.destroy,
     };
   }
-  let opened = $state(false), firstOpen = true, marked = '', failed = '', tries = 0, retry: ReturnType<typeof setTimeout> | undefined;
+  let opened = $state(false);
   const put = (path: string, body: object) => fetch(`${root.replace(/\/$/, '')}/api/${path}`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body), signal: AbortSignal.timeout(15000)
   });
-  async function markSeen(force = false) {
-    if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
-    const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
-    if (marked === key || (retry && failed === key)) return;
-    if (!force && failed !== key) {
-      const latest = data.comments.filter(c => c.thread === thread.id && !c.report && !isLandingRecord(c)).at(-1);
-      if (!latest || latest.actor === data.actor) return;
-    }
-    clearTimeout(retry); retry = undefined; marked = key;
-    const speculative = observedSpeculatively;
-    try {
-      const response = await put('conversation-fold', { thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 });
-      if (response.ok) await refresh(speculative);
-      else if (response.status === 409) marked = '';
-    } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => { retry = undefined; void markSeen(force); }, 3000 * 2 ** tries++); }
-  }
   function unseen(message: Comment) {
     const answer = opened && available && !filling && mode === 'conversation' && message.body.trim() && data.recent?.said.find(row => row.answer?.id === message.id)?.answer;
     if (!answer || !answer.unseen || !(message.amended?.digest ?? message.source.snapshot).startsWith(answer.digest)) return;
@@ -92,19 +76,6 @@
   $effect(() => {
     const entry = landing && `[data-entry="message:${CSS.escape(landing.id)}"]`;
     if (entry) void tick().then(() => { const message = pane?.querySelector(entry); if (message) landOn(message); });
-  });
-  function acknowledge() {
-    if (!opened || !available || filling || mode !== 'conversation' || document.hidden) return;
-    void markSeen(firstOpen);
-    firstOpen = false;
-  }
-  $effect(() => {
-    if (!opened) return;
-    const visibleReady = mode === 'conversation' && available && !document.hidden && !filling;
-    const active = visibleReady && data.actor === 'commander' && thread.finished && !thread.done;
-    const digest = thread.coverage.digest, revision = thread.fold_revision ?? 0;
-    if (!visibleReady || digest === undefined || revision === undefined) return;
-    if (active) acknowledge(); else firstOpen = false;
   });
   const filling = $derived(!covers(data, thread.id));
   let loaded = $state(false);
@@ -126,9 +97,7 @@
     if (coarse()) heading.focus({ preventScroll: true });
     else void tick().then(() => { if (!pane?.contains(document.activeElement)) (pane?.querySelector<HTMLElement>(':scope > .composer textarea.text') ?? heading)?.focus({ preventScroll: true }); });
     opened = true;
-    const wake = () => acknowledge();
-    document.addEventListener('visibilitychange', wake);
-    return () => { opened = false; clearTimeout(retry); document.removeEventListener('visibilitychange', wake); };
+    return () => { opened = false; };
   });
   $effect(() => { if (reading) mode = 'conversation'; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });

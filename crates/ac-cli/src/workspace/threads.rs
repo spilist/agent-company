@@ -353,12 +353,9 @@ pub fn context(
     if changed != 1 {
         return Err("Context revision changed; read it before revising".into());
     }
-    let record = serde_json::json!({"previous":previous,"target":target,"actor":request.actor,"reason":reason,"recorded_at":at});
-    db.execute(
-        "INSERT INTO workspace_contexts(thread,revision,document) VALUES (?1,?2,?3)",
-        params![thread, i64::try_from(revision + 1)?, record.to_string()],
-    )?;
-    Ok(record)
+    Ok(
+        serde_json::json!({"previous":previous,"target":target,"actor":request.actor,"reason":reason,"recorded_at":at}),
+    )
 }
 
 /// Sets how long automated input waits in a conversation before it may start a turn. The route

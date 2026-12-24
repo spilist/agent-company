@@ -1,6 +1,5 @@
-use super::{Agent, Base, Decoded, Event, Lineage, Located, Marks, Result, Turn, Vars, required};
+use super::{Agent, Decoded, Event, Located, Marks, Result, Turn, Vars, required};
 use rusqlite::{Connection, OpenFlags};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     ffi::{OsStr, OsString},
@@ -9,13 +8,6 @@ use std::{
 };
 
 pub struct Codex;
-
-#[derive(Deserialize)]
-struct HistoryPosition {
-    thread_id: String,
-    end_ordinal_exclusive: u64,
-    end_byte_offset: u64,
-}
 
 const INTERACTIVE: &str =
     "codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c";
@@ -68,9 +60,6 @@ impl Agent for Codex {
         Ok(Decoded {
             session,
             event: decode(record)?,
-            ordinal: record.get("ordinal").and_then(Value::as_u64),
-            rollback: record["type"] == "event_msg"
-                && record["payload"]["type"] == "thread_rolled_back",
         })
     }
 
@@ -87,13 +76,6 @@ impl Agent for Codex {
             person: matches!(origin, "user" | "mixed"),
             automated: matches!(origin, "harness" | "mixed"),
             ..Default::default()
-        }
-    }
-
-    fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage {
-        Lineage {
-            rollout: rollout_id(path, session),
-            base: base(first).map_err(|error| error.to_string()),
         }
     }
 
@@ -151,33 +133,6 @@ fn thread(vars: &Vars, session: &str) -> Result<[Option<String>; 3]> {
     threads.busy_timeout(Duration::ZERO)?;
     let one = |column: &str| read(&format!("{column}, NULL, NULL")).ok()?[0].take();
     Ok(all.unwrap_or_else(|_| ["rollout_path", "cwd", "source"].map(one)))
-}
-
-fn base(first: Option<&Value>) -> Result<Option<Base>> {
-    let metadata = first
-        .filter(|record| record["type"] == "session_meta")
-        .map(|record| &record["payload"])
-        .ok_or("a selected log must start with session_meta")?;
-    if metadata["history_mode"] != "paginated" {
-        return Err("conversation selection requires paginated Codex logs".into());
-    }
-    let parent: Option<HistoryPosition> = match metadata.get("history_base") {
-        None | Some(Value::Null) => None,
-        Some(value) => Some(serde_json::from_value(value.clone())?),
-    };
-    Ok(parent.map(|position| Base {
-        rollout: position.thread_id,
-        end_ordinal: position.end_ordinal_exclusive,
-        end_byte: position.end_byte_offset,
-    }))
-}
-
-fn rollout_id(path: &str, session: &str) -> Option<String> {
-    let name = Path::new(path).file_name()?.to_str()?;
-    let core = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
-    let ids = core.get(19..)?.strip_prefix('-')?;
-    let (owner, rollout) = ids.split_once('_').unwrap_or((ids, ids));
-    (owner == session && !rollout.is_empty()).then(|| rollout.to_owned())
 }
 
 type Message<'a> = (&'static str, &'a str, &'static str, Vec<Value>);

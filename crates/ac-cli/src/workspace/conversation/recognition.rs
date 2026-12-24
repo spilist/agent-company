@@ -97,12 +97,11 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
             .as_ref()
             .and_then(|t| t.report.as_ref())
             == report;
-    let mut previous = comment;
     for (i, id) in later.iter().enumerate() {
         let text = source(
             db,
             thread,
-            previous,
+            comment,
             id,
             None,
             report,
@@ -111,7 +110,6 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
         if !generated::compatible_review(&q.options, &text, choice) {
             return Ok(false);
         }
-        previous = id;
     }
     Ok(
         generated::installation_bound(&q.options, install, reported, body == *choice)

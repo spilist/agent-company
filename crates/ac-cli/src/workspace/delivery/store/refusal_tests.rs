@@ -52,21 +52,6 @@ fn request_head(stream: &mut impl Read) -> String {
     }
 }
 
-#[test]
-fn an_interrupted_read_does_not_end_the_fake_overlord() {
-    struct Interrupted<'a>(bool, &'a [u8]);
-    impl Read for Interrupted<'_> {
-        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-            if !std::mem::replace(&mut self.0, true) {
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            self.1.read(buffer)
-        }
-    }
-    let mut stream = Interrupted(false, b"GET /api/sessions HTTP/1.1\r\n\r\n");
-    assert_eq!(request_head(&mut stream), "get /api/sessions http/1.1");
-}
-
 fn close_refusing(listener: TcpListener) {
     rustix::net::shutdown(&listener, rustix::net::Shutdown::Read).unwrap();
     drop(listener);

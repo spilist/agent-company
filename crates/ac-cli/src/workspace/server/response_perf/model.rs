@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
+use crate::workspace::duty::generated;
+
 pub(super) const BUILDING: &str = "building";
 pub(super) const BUDGET_MS: u64 = 300;
 const LIMIT: usize = 120;
 const SPACING: i64 = 10;
-const STALE: i64 = 48 * 3600;
 const CURRENT: i64 = 24 * 3600;
 const DAILY_LIMIT: usize = 540;
 const TREND_LIMIT: usize = 180;
@@ -65,10 +66,12 @@ impl Report {
         {
             self.samples.remove(oldest);
         }
+        let stale = crate::workspace::duty::generated::stale_seconds() as i64;
         fn advance(
             level: &mut u64,
             healthy_at: &mut Option<i64>,
             pairs: Vec<Vec<&Sample>>,
+            stale: i64,
             value: impl Fn(&Sample) -> f64,
         ) {
             let mut newest = None;
@@ -78,7 +81,7 @@ impl Report {
             let mut healthy = true;
             for pair in pairs {
                 if pair.len() != 2
-                    || !(SPACING..=STALE).contains(&pair[0].at.saturating_sub(pair[1].at))
+                    || !(SPACING..=stale).contains(&pair[0].at.saturating_sub(pair[1].at))
                 {
                     continue;
                 }
@@ -109,14 +112,12 @@ impl Report {
                 .chain(rows.find(|s| latest.is_some_and(|l| l.at.saturating_sub(s.at) >= SPACING)))
                 .collect::<Vec<_>>()
         };
-        let mut latency_encodings: Vec<&str> = self
+        let latency_encodings: std::collections::BTreeSet<&str> = self
             .samples
             .iter()
             .filter(|s| s.view == "first" && s.encoding != BUILDING)
             .map(|s| s.encoding.as_str())
             .collect();
-        latency_encodings.sort_unstable();
-        latency_encodings.dedup();
         let mut latency = vec![latest_spaced_pair(&|s| s.view == "first")];
         let newest_first = latency[0].first().map_or(0, |s| s.at);
         for encoding in latency_encodings {
@@ -135,45 +136,56 @@ impl Report {
             &mut self.latency_level,
             &mut self.latency_healthy_at,
             latency,
+            stale,
             |s| s.first_ms as f64 / BUDGET_MS as f64,
         );
-        advance(&mut self.size_level, &mut self.size_healthy_at, size, |s| {
-            s.encoded_bytes as f64 / 1_000_000.0
-        });
+        advance(
+            &mut self.size_level,
+            &mut self.size_healthy_at,
+            size,
+            stale,
+            |s| s.encoded_bytes as f64 / 1_000_000.0,
+        );
         let previous = self.level.clone();
-        self.level = self.aggregate_level(sample.at).into();
+        self.level = generated::perf_level_stored(self.aggregate_level(sample.at));
         if self.level != previous {
             self.changed_at = sample.at;
         }
     }
 
-    fn aggregate_level(&self, now: i64) -> &'static str {
-        let levels = [self.latency_level, self.size_level];
-        if levels.contains(&3) {
-            "attention"
-        } else if levels.contains(&2) {
-            "warning"
-        } else if levels.iter().all(|level| *level == 1)
-            && [self.latency_healthy_at, self.size_healthy_at]
-                .into_iter()
-                .all(|at| at.is_some_and(|at| (0..=STALE).contains(&now.saturating_sub(at))))
-        {
-            "ok"
-        } else {
-            "unknown"
-        }
+    fn aggregate_level(&self, now: i64) -> generated::PerfLevel {
+        let age = |at: Option<i64>| {
+            at.filter(|at| now >= *at)
+                .and_then(|at| u64::try_from(now - at).ok())
+        };
+        generated::aggregate_level(
+            self.latency_level,
+            self.size_level,
+            generated::healthy_age(age(self.latency_healthy_at)),
+            generated::healthy_age(age(self.size_healthy_at)),
+        )
+    }
+
+    fn stale_age(&self, now: i64, matches: &dyn Fn(&Sample) -> bool) -> Option<u64> {
+        self.samples
+            .iter()
+            .rev()
+            .find(|s| matches(s))
+            .filter(|s| now >= s.at)
+            .and_then(|s| u64::try_from(now - s.at).ok())
     }
 
     pub(super) fn stale(&self, now: i64) -> bool {
-        let old = |matches: &dyn Fn(&Sample) -> bool| {
-            let newest = self.samples.iter().rev().find(|s| matches(s));
-            newest.is_some_and(|s| now.saturating_sub(s.at) > STALE)
-        };
-        old(&|s| s.view == "first") || old(&|s| s.view == "first" && compressed(&s.encoding))
+        let first = self.stale_age(now, &|s| s.view == "first");
+        let compressed = self.stale_age(now, &|s| s.view == "first" && compressed(&s.encoding));
+        generated::stale(first, compressed)
     }
 
     pub(super) fn view(&self, now: i64) -> serde_json::Value {
-        serde_json::json!({"level": self.aggregate_level(now), "stale": self.stale(now)})
+        serde_json::json!({
+            "level": generated::perf_level_stored(self.aggregate_level(now)),
+            "stale": self.stale(now)
+        })
     }
 
     pub(super) fn trend(&self, now: i64) -> serde_json::Value {
@@ -196,11 +208,13 @@ pub(in crate::workspace) fn condition(
         Err(_) => None,
     };
     let (level, summary) = match report.as_ref().map(|r| r.aggregate_level(now)) {
-        Some("warning") => (
+        Some(generated::PerfLevel::Warning) => (
             Level::Attention,
             "Board response is approaching its budget.",
         ),
-        Some("attention") => (Level::Attention, "Board response exceeds its budget."),
+        Some(generated::PerfLevel::Attention) => {
+            (Level::Attention, "Board response exceeds its budget.")
+        }
         Some(_) => return None,
         None => (Level::Unknown, "Board response budget is not confirmed."),
     };
@@ -223,7 +237,7 @@ pub(in crate::workspace) fn condition(
         since: timestamp.clone(),
         observed_at: timestamp,
         report_sequence: None,
-        valid_seconds: STALE as u64,
+        valid_seconds: generated::stale_seconds(),
         occurrence: None,
     })
 }

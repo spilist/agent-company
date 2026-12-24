@@ -11,13 +11,6 @@ CREATE TABLE workspace_threads_v6 (
     route_role TEXT CHECK(route_role IS NULL OR route_role = 'main')
 ) STRICT;
 INSERT INTO workspace_threads_v6 SELECT *,NULL FROM workspace_threads;
-CREATE TABLE workspace_contexts_v6 (
-    thread TEXT NOT NULL REFERENCES workspace_threads_v6(id),
-    revision INTEGER NOT NULL,
-    document TEXT NOT NULL CHECK(json_valid(document)),
-    PRIMARY KEY(thread,revision)
-) STRICT;
-INSERT INTO workspace_contexts_v6 SELECT * FROM workspace_contexts;
 CREATE TABLE workspace_proposals_v6 (
     sequence INTEGER PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
@@ -75,11 +68,10 @@ DROP TABLE workspace_reviews;
 DROP TABLE workspace_wiki_heads;
 DROP TABLE workspace_publications;
 DROP TABLE workspace_proposals;
-DROP TABLE workspace_contexts;
+DROP TABLE IF EXISTS workspace_contexts;
 DROP TABLE workspace_deliveries;
 DROP TABLE workspace_threads;
 ALTER TABLE workspace_threads_v6 RENAME TO workspace_threads;
-ALTER TABLE workspace_contexts_v6 RENAME TO workspace_contexts;
 ALTER TABLE workspace_proposals_v6 RENAME TO workspace_proposals;
 ALTER TABLE workspace_publications_v6 RENAME TO workspace_publications;
 ALTER TABLE workspace_wiki_heads_v6 RENAME TO workspace_wiki_heads;
