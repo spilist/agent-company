@@ -37,6 +37,8 @@ def capturedTree (expected actual : Option String) : Bool := expected.isNone || 
 def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
 def screensReady (web : Bool) (recorded : Bool) : Bool := !web || recorded
 theorem unavailable_screen_record_satisfies (web : Bool) : screensReady web true = true := by simp [screensReady]
+
+theorem web_screen_without_record_waits : screensReady true false = false := by rfl
 def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
 def decisionClear (pending screen requested approved : Bool) : Bool := !pending && (!(screen || requested) || approved)
@@ -57,6 +59,10 @@ installation question, asks the same report's exact install option again. Anythi
 another head, leaves the original in force. -/
 def carriedBy (commanderSuccessor installQuestion sameDecision : Bool) : Bool :=
   commanderSuccessor && (!installQuestion || sameDecision)
+
+theorem withdrawing_this_reports_commander_question_keeps_the_veto (outstanding : Bool) :
+    commanderUnsettled true true false false true outstanding = true := by
+  cases outstanding <;> rfl
 
 theorem only_the_same_decision_carries_an_install_question (commanderSuccessor : Bool) :
     carriedBy commanderSuccessor true false = false := by simp [AcLanding.carriedBy]

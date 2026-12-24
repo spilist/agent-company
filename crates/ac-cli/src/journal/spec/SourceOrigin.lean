@@ -184,6 +184,9 @@ theorem the_first_row_counts_its_claimed_delivery (row : Row) (m : Mention)
   unfold Row.counted
   exact List.mem_map.mpr ⟨m, List.mem_filter.mpr ⟨present, by rw [counts, unmarked, claimed]; decide⟩, rfl⟩
 
+theorem no_readable_table_is_uncertain (recorded sameSession : Bool) :
+    standing false recorded sameSession = .uncertain := rfl
+
 theorem sent_by_ac_needs_an_unmarked_row_and_a_sent_claim (person marked : Bool) (claim : Claim) :
     senderOf person marked claim = .sentByAc ↔ (marked = false ∧ claim = .sent) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 

@@ -14,6 +14,9 @@ theorem original_text_required (body choice : String) (reviewed explained : Bool
   simp [recognizes] at h
   exact h.2
 
+theorem later_review_needs_explanation (options : List String) (body choice : String) :
+    recognizes options body choice true false = false := by simp [recognizes]
+
 theorem interpretation_needs_explanation (options : List String) (body choice : String)
     (reviewed : Bool) (different : body ≠ choice) :
     recognizes options body choice reviewed false = false := by simp [recognizes, different]

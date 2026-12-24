@@ -76,9 +76,18 @@ in Rust; the rule decides only whether the close is due. -/
 def promiseAutoClose (isOpen bound checkable holds : Bool) : Bool :=
   isOpen && bound && checkable && holds
 
+theorem outcome_holds_requires_checkable (matched : Bool) :
+    promiseOutcomeHolds false matched = false := by simp [promiseOutcomeHolds]
+
 
 theorem overdue_alerts_once (isOpen overdue : Bool) :
     promiseOverdueAlert isOpen overdue true = false := by simp [promiseOverdueAlert]
+
+theorem promise_cannot_rebind_closed (owner : Bool) :
+    promiseRebind false owner = false := by simp [promiseRebind]
+
+theorem unbound_evidence_is_unchecked (outcomeRef evidence : String) :
+    evidenceMatchesBound false outcomeRef evidence = true := by simp [evidenceMatchesBound]
 
 
 

@@ -38,6 +38,9 @@ theorem revoked_authority_is_not_adopted (current previous covered reviewed : Bo
 theorem missing_required_review_is_not_adopted (current previous covered authorized : Bool) (file : File) :
     decide current previous covered authorized false file = .superseded := by simp [decide]
 
+theorem a_lost_receipt_recovers_without_another_write :
+    decide true true true true true .matching = .adopt := by rfl
+
 
 /-- Whether a conclusion stands on a task that has been accepted or on work still being carried out.
 Only the server derives it, from the task's phase when the conclusion is proposed. -/
@@ -123,6 +126,9 @@ def critiqueLabel (required : Option Nat) (ready : Bool) : String :=
 theorem an_unrecorded_selection_is_not_read_as_none_selected (ready : Bool) :
     critiqueLabel none ready ≠ "Independent critique not selected" := by
   cases ready <;> decide
+
+theorem any_selected_critique_reads_as_an_unrecorded_selection_does (count : Nat) (ready : Bool) :
+    critiqueLabel (some (count + 1)) ready = critiqueLabel none ready := by simp [critiqueLabel]
 
 
 def combinations : List (Bool × Bool × Bool × Bool × Bool × File) :=

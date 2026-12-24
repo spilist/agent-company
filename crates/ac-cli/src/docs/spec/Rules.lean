@@ -20,6 +20,13 @@ def rules : List Rule := [
   acceptedSources
 ]
 
+theorem accepted_decision_has_sources (doc : Json)
+    (accepted : accepts rules doc = true)
+    (status : (read doc ["status"]).getStr?.toOption = some "accepted") :
+    (Shape.texts 1).holds (read doc ["sources"]) = true := by
+  have checked := (accepts_iff rules doc).1 accepted acceptedSources (by simp [rules])
+  simpa [Rule.holds, Rule.active, acceptedSources, acceptedOnly, status] using checked
+
 
 def commonRules : List Rule := [
   ⟨"document.mapping", [], .object, [], "Use named YAML properties when metadata is present."⟩

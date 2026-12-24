@@ -89,6 +89,9 @@ def routeReady (needsRoute freeRoute : Bool) : Bool := !needsRoute || freeRoute
 theorem a_cli_without_its_route_is_never_ready (configured : Bool) :
     (configured && routeReady true false) = false := by cases configured <;> rfl
 
+theorem a_cli_without_a_route_requirement_is_unchanged (freeRoute : Bool) :
+    routeReady false freeRoute = true := rfl
+
 
 /-- One traversal keeps the first eligible candidate and the first after the cursor. -/
 structure Walk where
@@ -160,6 +163,12 @@ theorem test_never_replaces_work (d : Delivery) (previous reported : Nat) :
 
 theorem another_engine_never_counts (d : Delivery) (h : d.matchingEngine = false) :
     attributed d = false := by simp [attributed, h]
+
+theorem local_delivery_never_uses_peer_evidence (peerRegistered : Bool) :
+    automaticDelivery true false peerRegistered = false := by simp [automaticDelivery]
+
+theorem peer_delivery_needs_peer_registration (confirmed : Bool) :
+    automaticDelivery false confirmed false = false := by simp [automaticDelivery]
 
 
 
@@ -261,6 +270,9 @@ def peerPick (mapped held priorHold : Bool) : PeerPick :=
   if mapped && !held then .select
   else if priorHold || (mapped && held) then .held
   else .unmapped
+
+theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
+    peerPick false held true = .held := by cases held <;> decide
 
 theorem pick_requires_local_fit (mapped held priorHold : Bool) :
     peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by grind [AcRotation.peerPick]

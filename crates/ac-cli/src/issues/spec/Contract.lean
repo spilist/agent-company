@@ -146,6 +146,16 @@ theorem listed_entry_is_a_present_unmarked_note (present : Bool) (facts : Facts)
   simp [admitsNote, noteRules, NoteRule.holds] at accepted
   exact accepted.1
 
+theorem complete_work_is_admitted :
+    admits ⟨true, true, false, false, false, false, false, false, false, false, true, false, true⟩ = true := by decide
+
+theorem complete_design_is_admitted :
+    admits ⟨true, true, true, true, true, enough 2, true, true, false, true,
+      [⟨true, "Lean", false, false⟩, ⟨true, "Handwritten", true, true⟩].all RuleRow.placed, true, true⟩ = true := by decide
+
+theorem design_without_rules_is_admitted :
+    admits ⟨true, true, true, true, true, enough 2, true, true, true, false, true, true, true⟩ = true := by decide
+
 theorem listed_unmarked_note_is_admitted (facts : Facts) (unmarked : facts.design = false) :
     admitsNote true true facts = true := by simp [admitsNote, noteRules, NoteRule.holds, unmarked]
 

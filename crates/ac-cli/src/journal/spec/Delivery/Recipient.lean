@@ -67,6 +67,9 @@ def priorEvidence (held hand retained identity continuous observed hook : Bool) 
   else if hook then "hook"
   else if observed then "seen" else "sent"
 
+theorem an_unobserved_claim_remains_sent :
+    priorEvidence true false true true true false false = "sent" := by decide
+
 theorem prior_evidence_exactly (held hand retained identity continuous observed hook : Bool) :
     priorEvidence held hand retained identity continuous observed hook ≠ "" ↔
     held = true ∧ (hand = true ∨ (retained = true ∧ identity = true ∧ continuous = true)) := by grind [AcDelivery.priorEvidence]

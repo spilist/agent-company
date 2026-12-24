@@ -36,6 +36,8 @@ def failure (failed rerunPending rerunSpent : Bool) : Failure :=
   else if rerunSpent then .spent
   else .fresh
 
+theorem first_failure_is_fresh : failure true false false = .fresh := by rfl
+
 theorem failure_none_iff (failed pending spent : Bool) :
     failure failed pending spent = .none ↔ failed = false := by grind [AcLanding.failure]
 

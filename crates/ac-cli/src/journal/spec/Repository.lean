@@ -89,6 +89,9 @@ def fileAccess (commander registered checkout : Bool) : Bool := commander && reg
 /-- Each filesystem component is normal and visible; the OS must separately refuse symlinks. -/
 def fileComponent (normal hidden : Bool) : Bool := normal && !hidden
 
+theorem a_worker_cannot_access_files (registered checkout : Bool) :
+    fileAccess false registered checkout = false := by simp [fileAccess]
+
 
 theorem a_hidden_component_is_denied (normal : Bool) :
     fileComponent normal true = false := by simp [fileComponent]
@@ -118,6 +121,9 @@ def codeReference (inCheckout path indexed : Bool) : String :=
 
 theorem indexed_code_in_an_article_never_falls_back (path : Bool) :
     codeReference false path true = "name" := by simp [codeReference]
+
+theorem a_path_in_a_checkout_stays_in_that_checkout (indexed : Bool) :
+    codeReference true true indexed = "path" := by simp [codeReference]
 
 
 def bools : List Bool := [false, true]
