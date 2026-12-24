@@ -149,7 +149,7 @@
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
-    <TerminalAction {data} {thread} {here} />
+    <TerminalAction {data} {thread} />
     <div class="head-actions"><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>

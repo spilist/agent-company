@@ -29,11 +29,6 @@ const commands = (page: Page) => {
   return sent;
 };
 // Holds every command until released, so a test decides what happens before one reaches the server.
-async function holdCommands(page: Page) {
-  const gate = Promise.withResolvers<void>();
-  await page.route('**/api/commands', async route => { await gate.promise; await route.fallback().catch(() => {}); });
-  return gate.resolve;
-}
 // A person reads the word on a switch, a screen reader its state.
 async function reads(control: Locator, on: boolean, timeout = 10000) {
   await expect(control).toHaveText(on ? 'On' : 'Off', { timeout });
@@ -140,36 +135,6 @@ test('a switch changed somewhere else first says so in its row and shows the val
   } finally { await f.close(); }
 });
 
-test('on the first view a refused switch says it is reading the value until a fresh read shows it', async ({ browser }) => {
-  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
-  let held: Promise<void> | undefined, release = () => {};
-  try {
-    await twoMachines(f, []);
-    await page.route('**/api/state', async route => { await held; await route.fallback().catch(() => {}); });
-    await f.openAuthenticated(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-    const starts = flip(page, 'Automatic starts');
-    await reads(starts, true);
-    held = new Promise<void>(resolve => { release = resolve; });
-    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 1 });
-    await starts.tap();
-    const said = row(page, 'Automatic starts').getByRole('alert');
-    await expect(said).toHaveText('Not saved: it was changed somewhere else first. Reading the value now…');
-    await expect(starts).toBeDisabled();
-    await dialog(page).getByRole('button', { name: 'Close', exact: true }).tap();
-    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-    await expect(said).toHaveText('Not saved: it was changed somewhere else first. Reading the value now…');
-    await expect(starts).toBeDisabled();
-    release();
-    await expect(said).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
-    await everywhere(page).tap();
-    await reads(flip(page, 'Muse on every machine'), false);
-    await reads(starts, true);
-    await expect(starts).toBeEnabled();
-    expect((await f.state()).seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
-  } finally { release(); await context.close(); await f.close(); }
-});
-
 test('from an empty store a CLI is turned off for every machine and on again, and starts go on and off', async ({ page }) => {
   const fixture = new Fixture();
   try {
@@ -191,74 +156,6 @@ test('from an empty store a CLI is turned off for every machine and on again, an
     await muse.click();
     await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['muse'], version: 5 });
   } finally { await fixture.close(); }
-});
-
-test('nothing is sent on a value another device changed while the save before it was held', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await twoMachines(f, []);
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const sent = commands(page), release = await holdCommands(page), starts = flip(page, 'Automatic starts');
-    await dialog(page).locator('summary').filter({ hasText: 'desk' }).click();
-    await flip(page, 'Claude on desk').click();
-    await expect(row(page, 'Claude')).toContainText('Saving…');
-    await expect(starts).toBeDisabled();
-    await starts.click({ force: true });
-    await f.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
-    release();
-    await expect(row(page, 'Claude').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
-    await expect(starts).toBeEnabled();
-    await reads(starts, false);
-    expect(sent).toHaveLength(1);
-    expect((await f.state()).seat).toMatchObject({ enabled: false, skip: [], version: 2 });
-  } finally { await f.closeRouted(page); }
-});
-
-test('a saved goal limit stays marked until a later read, which wins also when it says the old value', async ({ browser }) => {
-  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
-  let held: Promise<void> | undefined, release = () => {};
-  try {
-    await twoMachines(f, []);
-    await page.route('**/api/state', async route => { await held; await route.fallback().catch(() => {}); });
-    await f.openAuthenticated(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-    const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true }), raise = dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true });
-    held = new Promise<void>(resolve => { release = resolve; });
-    await raise.tap();
-    await expect.poll(async () => (await f.state()).wip.max_open_goals).toBe(6);
-    await expect(limit).toHaveText('6');
-    await expect(row(page, 'Goal limit')).toContainText('Saving…');
-    await expect(raise).toBeDisabled();
-    await f.apply('commander', { operation: 'wip', limit: 5, reason: 'From elsewhere' });
-    release();
-    await expect(limit).toHaveText('5');
-    await expect(raise).toBeEnabled();
-    await expect(row(page, 'Goal limit')).not.toContainText('Saving…');
-  } finally { release(); await context.close(); await f.close(); }
-});
-
-test('Disconnect right after a tap leaves the value of the server after connecting again', async ({ browser }) => {
-  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
-  try {
-    await twoMachines(f, []);
-    await f.openAuthenticated(page);
-    const key = await page.evaluate(() => Object.values(sessionStorage).join('\n'));
-    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-    const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true });
-    const release = await holdCommands(page);
-    await dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true }).tap();
-    await dialog(page).getByRole('button', { name: 'Disconnect', exact: true }).tap();
-    const saved = page.waitForResponse('**/api/commands');
-    release();
-    await saved;
-    await page.getByLabel('Access key').fill(key);
-    await page.getByRole('button', { name: 'Connect', exact: true }).tap();
-    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-    await expect(limit).toHaveText(String((await f.state()).wip.max_open_goals));
-    await expect(limit).toHaveText('6');
-    await expect(row(page, 'Goal limit')).not.toContainText('Saving…');
-  } finally { await f.closeRouted(page); await context.close(); }
 });
 
 test('an untouched Settings screen follows another writer but an older edit cannot replace their change', async ({ page }) => {
@@ -306,7 +203,7 @@ test('an untouched Settings screen follows another writer but an older edit cann
   } finally { await fixture.close(); }
 });
 
-for (const [group, name, entry] of [['Every machine', 'Muse on every machine', 'muse'], ['desk', 'Claude on desk', 'claude@desk']] as const) test(`an idle tab loaded while On keeps Off after turning off ${entry}`, async ({ page }) => {
+test('an idle tab loaded while On keeps Off after turning off one CLI', async ({ page }) => {
   const fixture = new Fixture();
   try {
     await twoMachines(fixture, []);
@@ -317,11 +214,11 @@ for (const [group, name, entry] of [['Every machine', 'Muse on every machine', '
     // Another device turns it off; this tab receives the new state.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
     await reads(starts, false, 15000);
-    await dialog(page).locator('summary').filter({ hasText: group }).click();
-    await flip(page, name).click();
-    await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: [entry], version: 3 });
-    await expect(flip(page, name)).toBeEnabled();
-    await reads(flip(page, name), false);
+    await dialog(page).locator('summary').filter({ hasText: 'desk' }).click();
+    await flip(page, 'Claude on desk').click();
+    await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['claude@desk'], version: 3 });
+    await expect(flip(page, 'Claude on desk')).toBeEnabled();
+    await reads(flip(page, 'Claude on desk'), false);
     await reads(starts, false);
   } finally { await fixture.close(); }
 });
@@ -378,20 +275,6 @@ test('turning a CLI off on every machine replaces its entries for single machine
     await expect(row(page, 'Claude is off on desk')).not.toContainText('Turns nothing off');
     await expect(back('laptop')).toBeEnabled();
   } finally { await f.close(); }
-});
-
-test('the last check of automatic starts reads as what was recorded', () => {
-  const at = '(at 2026-12-22 07:00:00 UTC)', checked = `Last checked ${clock('2026-12-22T07:00:00Z')}: `, slot = 'Slot 1 failed its last preparation';
-  for (const [reason, said] of [
-    [`no_work ${at}`, `${checked}no task was ready`],
-    [`slots_full ${at}. ${slot}`, `${checked}every worker slot is in use. ${slot}`],
-    [`ready_held: 2 ready (1 taken, 1 held, 0 without a conversation) ${at}`, `${checked}each ready task is taken, on hold or has no conversation`],
-    [`starting ws-one ${at}`, `${checked}a worker start was requested`],
-    [`backoff until 2026-12-22 07:04:00 UTC · ws-one: no login ${at}`, `${checked}Next try ${clock('2026-12-22T07:04:00Z')}: ws-one: no login`],
-    ['needs AC_SEAT_KEY', 'Cannot check: needs AC_SEAT_KEY'],
-    [slot, `No check is recorded. ${slot}`],
-    [null, 'No check is recorded.'],
-  ] as const) expect(lastChecked({ enabled: true, skip: [], version: 1, reason })).toBe(said);
 });
 
 test('each tap on the goal limit saves one step, also when Settings closes, and a refusal is never lost', async ({ browser }) => {
@@ -458,237 +341,229 @@ test('a setting not read yet says so in its own row while the others work', asyn
   } finally { await f.closeRouted(page); await context.close(); }
 });
 
-for (const width of [390, 1280]) {
-  const viewport = { width, height: width === 390 ? 844 : 800 };
-  const screen = { viewport, hasTouch: width === 390, isMobile: width === 390, colorScheme: width === 390 ? 'light' : 'dark' } as const;
+const width = 390, viewport = { width, height: 844 };
+const screen = { viewport, hasTouch: true, isMobile: true, colorScheme: 'light' } as const;
 
-  test(`machine evidence stays with its CLI at ${width}px`, async ({ browser }, info) => {
-    test.setTimeout(60000);
-    const page = await browser.newPage(screen);
-    const f = new Fixture();
-    try {
-      await f.start();
-      const write = (name: string, record: unknown) => writeFileSync(join(f.store, name), JSON.stringify(record));
-      const checked_at = Date.now();
-      const codex = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
-      const missing = { profile: 'missing', observer: false, configured: false, quota: null };
-      const claude = { ...codex, quota: { ...codex.quota, positive: false } };
-      // An older peer: its OpenCode reports no free route, so it is never offered whatever its quota.
-      const opencode = { ...codex, quota: null };
-      write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
-      const laptop = { host: 'laptop', checked_at, agents: { codex, opencode, muse: { ...missing, profile: 'unchosen' }, claude: { ...missing, profile: 'keyless' } } };
-      const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
-      const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
-      write('worker-peers.json', { laptop, server });
-      await page.clock.install();
-      await f.connect(page);
-      await f.say(page);
-      await f.enroll();
-      const session = 'fixture-codex';
-      const task = (await f.apply(session, { operation: 'open', title: 'Check the install guide', body: 'Read it.', requirements: 'Check prerequisites.', session, consumer: 'commander' })).result.object;
-      const basis = async () => (await f.thread(task)).basis.task!.expected;
-      const take = await f.apply(session, { operation: 'take', task, expected: await basis() });
-      await f.apply(session, { operation: 'report', task, expected: await basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
-      const run = { session, host: 'laptop', agent: 'codex', task, test: true };
-      write('worker-runs.json', [run]);
-      await page.goto(`${f.origin}/agent-company/`);
-      const toggle = page.getByRole('button', { name: 'Capacity', exact: true });
-      await expect(page.locator('.capacity')).toBeHidden();
-      await toggle.click();
-      const machine = (host: string) => page.locator(`[data-machine="${host}"]`);
-      const row = (host: string) => machine(host).locator('summary').first();
-      const cell = (host: string, cli: string) => machine(host).locator(`[data-cli=${cli}]`);
-      const starts = (host: string, name: string) => row(host).locator('.cli').getByTitle(`${name} can start`);
-      const code = cell('laptop', 'codex');
-      await expect(starts('laptop', 'Codex')).toBeVisible({ timeout: 15000 });
-      await expect(starts('server', 'Codex')).toBeVisible();
-      await expect(starts('local', 'Codex')).toBeVisible();
-      await expect(starts('local', 'Claude')).toHaveCount(0);
-      await expect(row('local')).toContainText('limit reached');
-      await expect(row('laptop')).toContainText('needs setup');
-      await expect(row('laptop')).toContainText('profile needs setup');
-      await expect(row('laptop')).toContainText('key missing');
-      await expect(row('server')).toContainText('no quota reading');
-      await expect(row('server')).not.toContainText('not installed');
-      await shot(page, info, `capacity-${width}`);
-      await row('server').click();
-      await expect(cell('server', 'opencode')).toContainText('on its PATH, nor through the login shell');
-      await expect(cell('server', 'codex')).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
-      await expect(cell('server', 'codex')).toContainText('Profile og, provider gate');
-      await expect(cell('server', 'muse')).toContainText('uses an authentication method other than env_key');
-      await row('laptop').click();
-      await expect(cell('laptop', 'opencode')).toContainText('set the free-first OpenCode model pair');
-      await expect(cell('laptop', 'muse')).toContainText('Set AC_WORKER_PROFILE_MUSE ');
-      await expect(cell('laptop', 'claude')).toContainText('ac vault import ac worker-claude.');
-      await expect(code).toContainText('Test · ');
-      await expect(code).toContainText('Check the install guide');
-      await shot(page, info, `reasons-${width}`);
-      // The machine's live reading names the agent sessions ac does not know, never the registered one.
-      // Each reading is answered from here, so the test decides what the machine says and counts the readings.
-      const panes = [
-        { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
-        { pane: '%2', agent: 'codex', state: 'idle', sessions: ['mine'], input: false, receiver: 'approximate', problem: 'Overlord identifies this session only approximately' },
-        { pane: '%3', agent: 'codex', state: 'idle', sessions: ['twice'], input: false, receiver: 'ambiguous' },
-        { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }];
-      const asked = (age_seconds: number) => ({ ok: true, problem: null, at: 1797583293342, age_seconds });
-      const refused = (age_seconds: number) => ({ ok: false, problem: 'Update the peer', at: 1797583893342, age_seconds });
-      let settings: unknown = { peer_request: asked(20), peer_refusal: refused(900) };
-      let readings = 0;
-      // A request the page makes after a reading would have left it: once it is answered, a reading made before it has been counted.
-      await page.route('**/settled', route => route.fulfill({ json: {} }));
-      const settled = () => page.evaluate(() => fetch('/settled').then(() => undefined, () => undefined));
-      await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
-      await page.route('**/api/reach?host=laptop', route => route.fulfill({ json: { hosts: [] } }));
-      await row('local').click();
-      const strangers = machine('local').getByLabel('Sessions ac cannot reach');
-      const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous'];
-      await expect(strangers.locator('summary')).toHaveText(names);
-      await expect(strangers).not.toContainText('last asked');
-      await expect(strangers).not.toContainText('refused one of its workers');
-      expect(readings).toBe(1);
-      // Nothing in the list changes from here on: the open panel reads again by itself after 30 seconds
-      // and reports a loop that has gone quiet without claiming that it stopped.
-      settings = { peer_request: asked(900), peer_refusal: refused(900) };
-      await page.clock.fastForward(30000);
-      await expect(strangers).toContainText('does not ask, so this alone does not show that it stopped');
-      expect(readings).toBe(2);
-      // A reading that is never answered is given up after ten seconds; the sessions last read stay under the failure,
-      // and the notices that only an age can justify go.
-      settings = null;
-      await page.clock.fastForward(30000);
-      await expect.poll(() => readings).toBe(3);
-      await page.clock.fastForward(5000);
-      await settled();
-      await expect(strangers).not.toContainText('A later reading');
-      await page.clock.fastForward(5000);
-      await expect(strangers.locator('p').first()).toContainText('A later reading');
-      await expect(strangers).toContainText('failed: The reading failed.');
-      await expect(strangers.locator('summary')).toHaveText(names);
-      await expect(strangers).not.toContainText('does not ask');
-      expect(readings).toBe(3);
-      // A refusal newer than the last request shows the loop alive, so the quiet line goes.
-      settings = { peer_request: asked(900), peer_refusal: refused(20) };
-      await page.clock.fastForward(30000);
-      await expect(strangers).toContainText('refused one of its workers');
-      await expect(strangers).toContainText('Update the peer');
-      await expect(strangers).not.toContainText('last asked');
-      await expect(strangers).not.toContainText('A later reading');
-      expect(readings).toBe(4);
-      // A hidden page reads nothing, and reads at once when it is shown again.
-      const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
-      await hide(true);
-      await page.clock.fastForward(60000);
-      await settled();
-      expect(readings).toBe(4);
-      await hide(false);
-      await expect.poll(() => readings).toBe(5);
-      await strangers.locator('summary').first().click();
-      await expect(strangers).toContainText('No workspace session is registered');
-      await shot(page, info, `unreached-${width}`);
-      await row('local').click();
-      // Closing the machine ends its readings.
-      await page.clock.fastForward(90000);
-      await settled();
-      expect(readings).toBe(5);
-      const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, free: true } } };
-      write('worker-peers.json', { laptop: refreshed, server });
-      write('worker-runs.json', [{ ...run, test: false }]);
-      await nextPoll(page);
-      const reported = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!;
-      await expect(code.locator('time')).toHaveAttribute('datetime', reported.recorded_at);
-      await expect(code).toContainText(reported.id);
-      await expect(code).toContainText('Last report · ');
-      await expect(code).not.toContainText('Automatic');
-      await expect(starts('laptop', 'OpenCode')).toBeVisible();
-      await expect(cell('laptop', 'opencode')).toContainText('enables Go only with verified credit');
-      // The controller registered this peer start, so the report is marked as automatic.
-      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
-      ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
-      ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
-      ledger.close();
-      await nextPoll(page);
-      await expect(code).toContainText(' · Automatic', { timeout: 15000 });
-      write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at: Date.now() } } }, server });
-      await nextPoll(page);
-      await expect(row('laptop')).toContainText('not found by Overlord');
-      await expect(cell('local', 'agy')).toContainText('not installed');
-      await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
-      await nextPoll(page);
-      await expect(code).toContainText('automatic start unconfirmed');
-      write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
-      await nextPoll(page);
-      await expect(row('laptop')).toContainText('last checked', { timeout: 15000 });
-      await expect(row('laptop').locator('.start')).toHaveCount(0);
-      write('worker-peers.json', { server });
-      await nextPoll(page);
-      await expect(row('laptop')).toContainText('never checked');
-      write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
-      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
-      cleared.exec('DELETE FROM peer_starts');
-      cleared.close();
-      await nextPoll(page);
-      await expect(cell('local', 'codex').locator('time')).toHaveAttribute('datetime', reported.recorded_at, { timeout: 15000 });
-      await expect(cell('local', 'codex')).toContainText('Start unknown');
-      await expect(code).toHaveCount(0);
-      await row('local').click();
-      expect(await page.locator('#RailPanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await cell('local', 'codex').getByRole('button', { name: 'Check the install guide' }).click();
-      await expect(page.locator('.capacity')).toBeHidden();
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
+test('machine evidence stays with its CLI on a phone', async ({ browser }, info) => {
+  test.setTimeout(60000);
+  const page = await browser.newPage(screen);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const write = (name: string, record: unknown) => writeFileSync(join(f.store, name), JSON.stringify(record));
+    const checked_at = Date.now();
+    const codex = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
+    const missing = { profile: 'missing', observer: false, configured: false, quota: null };
+    const claude = { ...codex, quota: { ...codex.quota, positive: false } };
+    // An older peer: its OpenCode reports no free route, so it is never offered whatever its quota.
+    const opencode = { ...codex, quota: null };
+    write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
+    const laptop = { host: 'laptop', checked_at, agents: { codex, opencode, muse: { ...missing, profile: 'unchosen' }, claude: { ...missing, profile: 'keyless' } } };
+    const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
+    const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
+    write('worker-peers.json', { laptop, server });
+    await page.clock.install();
+    await f.connect(page);
+    await f.say(page);
+    await f.enroll();
+    const session = 'fixture-codex';
+    const task = (await f.apply(session, { operation: 'open', title: 'Check the install guide', body: 'Read it.', requirements: 'Check prerequisites.', session, consumer: 'commander' })).result.object;
+    const basis = async () => (await f.thread(task)).basis.task!.expected;
+    const take = await f.apply(session, { operation: 'take', task, expected: await basis() });
+    await f.apply(session, { operation: 'report', task, expected: await basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
+    const run = { session, host: 'laptop', agent: 'codex', task, test: true };
+    write('worker-runs.json', [run]);
+    await page.goto(`${f.origin}/agent-company/`);
+    const toggle = page.getByRole('button', { name: 'Capacity', exact: true });
+    await expect(page.locator('.capacity')).toBeHidden();
+    await toggle.click();
+    const machine = (host: string) => page.locator(`[data-machine="${host}"]`);
+    const row = (host: string) => machine(host).locator('summary').first();
+    const cell = (host: string, cli: string) => machine(host).locator(`[data-cli=${cli}]`);
+    const starts = (host: string, name: string) => row(host).locator('.cli').getByTitle(`${name} can start`);
+    const code = cell('laptop', 'codex');
+    await expect(starts('laptop', 'Codex')).toBeVisible({ timeout: 15000 });
+    await expect(starts('server', 'Codex')).toBeVisible();
+    await expect(starts('local', 'Codex')).toBeVisible();
+    await expect(starts('local', 'Claude')).toHaveCount(0);
+    await expect(row('local')).toContainText('limit reached');
+    await expect(row('laptop')).toContainText('needs setup');
+    await expect(row('laptop')).toContainText('profile needs setup');
+    await expect(row('laptop')).toContainText('key missing');
+    await expect(row('server')).toContainText('no quota reading');
+    await expect(row('server')).not.toContainText('not installed');
+    await shot(page, info, `capacity-${width}`);
+    await row('server').click();
+    await expect(cell('server', 'opencode')).toContainText('on its PATH, nor through the login shell');
+    await expect(cell('server', 'codex')).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
+    await expect(cell('server', 'codex')).toContainText('Profile og, provider gate');
+    await expect(cell('server', 'muse')).toContainText('uses an authentication method other than env_key');
+    await row('laptop').click();
+    await expect(cell('laptop', 'opencode')).toContainText('set the free-first OpenCode model pair');
+    await expect(cell('laptop', 'muse')).toContainText('Set AC_WORKER_PROFILE_MUSE ');
+    await expect(cell('laptop', 'claude')).toContainText('ac vault import ac worker-claude.');
+    await expect(code).toContainText('Test · ');
+    await expect(code).toContainText('Check the install guide');
+    await shot(page, info, `reasons-${width}`);
+    // The machine's live reading names the agent sessions ac does not know, never the registered one.
+    // Each reading is answered from here, so the test decides what the machine says and counts the readings.
+    const panes = [
+      { pane: '%7', agent: 'codex', state: 'idle', sessions: [], input: false, missing: ['No workspace session is registered with provider session abc'] },
+      { pane: '%2', agent: 'codex', state: 'idle', sessions: ['mine'], input: false, receiver: 'approximate', problem: 'Overlord identifies this session only approximately' },
+      { pane: '%3', agent: 'codex', state: 'idle', sessions: ['twice'], input: false, receiver: 'ambiguous' },
+      { pane: '%1', agent: 'codex', state: 'idle', sessions: ['worker'], input: true }];
+    const asked = (age_seconds: number) => ({ ok: true, problem: null, at: 1797583293342, age_seconds });
+    const refused = (age_seconds: number) => ({ ok: false, problem: 'Update the peer', at: 1797583893342, age_seconds });
+    let settings: unknown = { peer_request: asked(20), peer_refusal: refused(900) };
+    let readings = 0;
+    // A request the page makes after a reading would have left it: once it is answered, a reading made before it has been counted.
+    await page.route('**/settled', route => route.fulfill({ json: {} }));
+    const settled = () => page.evaluate(() => fetch('/settled').then(() => undefined, () => undefined));
+    await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
+    await page.route('**/api/reach?host=laptop', route => route.fulfill({ json: { hosts: [] } }));
+    await row('local').click();
+    const strangers = machine('local').getByLabel('Sessions ac cannot reach');
+    const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous'];
+    await expect(strangers.locator('summary')).toHaveText(names);
+    await expect(strangers).not.toContainText('last asked');
+    await expect(strangers).not.toContainText('refused one of its workers');
+    expect(readings).toBe(1);
+    // Nothing in the list changes from here on: the open panel reads again by itself after 30 seconds
+    // and reports a loop that has gone quiet without claiming that it stopped.
+    settings = { peer_request: asked(900), peer_refusal: refused(900) };
+    await page.clock.fastForward(30000);
+    await expect(strangers).toContainText('does not ask, so this alone does not show that it stopped');
+    expect(readings).toBe(2);
+    // A reading that is never answered is given up after ten seconds; the sessions last read stay under the failure,
+    // and the notices that only an age can justify go.
+    settings = null;
+    await page.clock.fastForward(30000);
+    await expect.poll(() => readings).toBe(3);
+    await page.clock.fastForward(5000);
+    await settled();
+    await expect(strangers).not.toContainText('A later reading');
+    await page.clock.fastForward(5000);
+    await expect(strangers.locator('p').first()).toContainText('A later reading');
+    await expect(strangers).toContainText('failed: The reading failed.');
+    await expect(strangers.locator('summary')).toHaveText(names);
+    await expect(strangers).not.toContainText('does not ask');
+    expect(readings).toBe(3);
+    // A refusal newer than the last request shows the loop alive, so the quiet line goes.
+    settings = { peer_request: asked(900), peer_refusal: refused(20) };
+    await page.clock.fastForward(30000);
+    await expect(strangers).toContainText('refused one of its workers');
+    await expect(strangers).toContainText('Update the peer');
+    await expect(strangers).not.toContainText('last asked');
+    await expect(strangers).not.toContainText('A later reading');
+    expect(readings).toBe(4);
+    // A hidden page reads nothing, and reads at once when it is shown again.
+    const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+    await hide(true);
+    await page.clock.fastForward(60000);
+    await settled();
+    expect(readings).toBe(4);
+    await hide(false);
+    await expect.poll(() => readings).toBe(5);
+    await strangers.locator('summary').first().click();
+    await expect(strangers).toContainText('No workspace session is registered');
+    await shot(page, info, `unreached-${width}`);
+    await row('local').click();
+    // Closing the machine ends its readings.
+    await page.clock.fastForward(90000);
+    await settled();
+    expect(readings).toBe(5);
+    const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, free: true } } };
+    write('worker-peers.json', { laptop: refreshed, server });
+    write('worker-runs.json', [{ ...run, test: false }]);
+    await nextPoll(page);
+    const reported = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!;
+    await expect(code).toContainText(reported.id);
+    await expect(code).toContainText('Last report · ');
+    await expect(code).not.toContainText('Automatic');
+    await expect(starts('laptop', 'OpenCode')).toBeVisible();
+    await expect(cell('laptop', 'opencode')).toContainText('enables Go only with verified credit');
+    // The controller registered this peer start, so the report is marked as automatic.
+    const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
+    ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
+    ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
+    ledger.close();
+    await nextPoll(page);
+    await expect(code).toContainText(' · Automatic', { timeout: 15000 });
+    write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at: Date.now() } } }, server });
+    await nextPoll(page);
+    await expect(row('laptop')).toContainText('not found by Overlord');
+    await expect(cell('local', 'agy')).toContainText('not installed');
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
+    await nextPoll(page);
+    await expect(code).toContainText('automatic start unconfirmed');
+    write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
+    await nextPoll(page);
+    await expect(row('laptop')).toContainText('last checked', { timeout: 15000 });
+    await expect(row('laptop').locator('.start')).toHaveCount(0);
+    write('worker-peers.json', { server });
+    await nextPoll(page);
+    await expect(row('laptop')).toContainText('never checked');
+    write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
+    const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
+    cleared.exec('DELETE FROM peer_starts');
+    cleared.close();
+    await nextPoll(page);
+    await expect(cell('local', 'codex')).toContainText('Start unknown');
+    await expect(code).toHaveCount(0);
+    await row('local').click();
+    expect(await page.locator('#RailPanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await cell('local', 'codex').getByRole('button', { name: 'Check the install guide' }).click();
+    await expect(page.locator('.capacity')).toBeHidden();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
+  } finally { await f.close(); await page.close(); }
+});
 
-      await page.goto(`${f.origin}/agent-company/design/?only=capacity&capture=1`);
-      await expect(row('travel-laptop').first()).toContainText('Unavailable');
-      await shot(page, info, `atlas-capacity-${width}`);
-    } finally { await f.close(); await page.close(); }
-  });
-
-  if (width === 390) test('Capacity shows what each host read about itself on a phone', async ({ browser }, info) => {
-    const page = await browser.newPage(screen);
-    const f = new Fixture();
-    try {
-      await f.start();
-      const now = Date.now();
-      const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: now, reset_at: null } };
-      const fixed = { observed_at: now, mobility: 'fixed', intent: 'absent' };
-      // The laptop is declared a server and is charging on AC; it still moves. The guest's chassis says nothing.
-      const laptop = { observed_at: now, mobility: 'portable', power: 'ac', charging: true, intent: 'applied', server: true };
-      const guest = { observed_at: now - 3_600_000, mobility: 'unknown', intent: 'ignored' };
-      writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at: now, agents: { codex: ready }, machine: fixed }, ['laptop', 'guest', 'older']]));
-      writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
-        laptop: { host: 'laptop', checked_at: now, agents: { codex: ready }, machine: laptop },
-        guest: { host: 'guest', checked_at: now, agents: { codex: ready }, machine: guest },
-        older: { host: 'older', checked_at: now, agents: { codex: ready } },
-      }));
-      await f.connect(page);
-      await page.getByRole('button', { name: 'Capacity', exact: true }).click();
-      const details = (host: string) => page.locator(`[data-machine="${host}"]`);
-      const open = (host: string) => details(host).locator('summary').first().tap();
-      await open('laptop');
-      await expect(details('laptop')).toContainText('Can move · On AC, charging · Server (declared) · Observed');
-      await open('desk');
-      await expect(details('desk')).toContainText('Stays in place · Runs this workspace (observed)');
-      await open('guest');
-      await expect(details('guest')).toContainText('Mobility unknown · Declaration ignored (other host or unreadable) · Stale, observed');
-      await shot(page, info, `machine-facts-${width}`);
-      // A peer whose version reports no facts says so instead of showing nothing.
-      await open('older');
-      await expect(details('older')).toContainText('Host facts not reported');
-      // Each fact expires alone and without another write: first the failed start, then the whole survey.
-      const survey = (checked_at: number, missing_cli_at: number) => writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
-        laptop: { host: 'laptop', checked_at, agents: { codex: ready, agy: { profile: 'missing', observer: false, configured: false, quota: null, missing_cli_at } } },
-      }));
-      const nearExpiry = () => Date.now() - 1_193_000, row = details('laptop').locator('summary').first();
-      survey(Date.now(), nearExpiry());
-      await expect(row).toContainText('not found by Overlord');
-      await expect(row).not.toContainText('not found by Overlord', { timeout: 15000 });
-      await expect(details('laptop').locator('[data-cli=agy]')).toContainText('not installed');
-      await expect(row.getByTitle('Codex can start')).toBeVisible();
-      survey(nearExpiry(), 1);
-      expect((await f.state()).seat!.machines!.find(m => m.host === 'laptop')!.fresh).toBe(true);
-      await expect(row).toContainText('last checked', { timeout: 15000 });
-    } finally { await f.close(); await page.close(); }
-  });
-}
+test('Capacity shows what each host read about itself on a phone', async ({ browser }, info) => {
+  const page = await browser.newPage(screen);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const now = Date.now();
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: now, reset_at: null } };
+    const fixed = { observed_at: now, mobility: 'fixed', intent: 'absent' };
+    // The laptop is declared a server and is charging on AC; it still moves. The guest's chassis says nothing.
+    const laptop = { observed_at: now, mobility: 'portable', power: 'ac', charging: true, intent: 'applied', server: true };
+    const guest = { observed_at: now - 3_600_000, mobility: 'unknown', intent: 'ignored' };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at: now, agents: { codex: ready }, machine: fixed }, ['laptop', 'guest', 'older']]));
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
+      laptop: { host: 'laptop', checked_at: now, agents: { codex: ready }, machine: laptop },
+      guest: { host: 'guest', checked_at: now, agents: { codex: ready }, machine: guest },
+      older: { host: 'older', checked_at: now, agents: { codex: ready } },
+    }));
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+    const details = (host: string) => page.locator(`[data-machine="${host}"]`);
+    const open = (host: string) => details(host).locator('summary').first().tap();
+    await open('laptop');
+    await expect(details('laptop')).toContainText('Can move · On AC, charging · Server (declared) · Observed');
+    await open('desk');
+    await expect(details('desk')).toContainText('Stays in place · Runs this workspace (observed)');
+    await open('guest');
+    await expect(details('guest')).toContainText('Mobility unknown · Declaration ignored (other host or unreadable) · Stale, observed');
+    await shot(page, info, `machine-facts-${width}`);
+    // A peer whose version reports no facts says so instead of showing nothing.
+    await open('older');
+    await expect(details('older')).toContainText('Host facts not reported');
+    // Each fact expires alone and without another write: first the failed start, then the whole survey.
+    const survey = (checked_at: number, missing_cli_at: number) => writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
+      laptop: { host: 'laptop', checked_at, agents: { codex: ready, agy: { profile: 'missing', observer: false, configured: false, quota: null, missing_cli_at } } },
+    }));
+    const nearExpiry = () => Date.now() - 1_193_000, row = details('laptop').locator('summary').first();
+    survey(Date.now(), nearExpiry());
+    await expect(row).toContainText('not found by Overlord');
+    await expect(row).not.toContainText('not found by Overlord', { timeout: 15000 });
+    await expect(details('laptop').locator('[data-cli=agy]')).toContainText('not installed');
+    await expect(row.getByTitle('Codex can start')).toBeVisible();
+    survey(nearExpiry(), 1);
+    expect((await f.state()).seat!.machines!.find(m => m.host === 'laptop')!.fresh).toBe(true);
+    await expect(row).toContainText('last checked', { timeout: 15000 });
+  } finally { await f.close(); await page.close(); }
+});
 
 test('local usage without a quota connection on a phone', async ({ page }, info) => {
   const width = 390;

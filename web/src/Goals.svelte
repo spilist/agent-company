@@ -6,12 +6,11 @@
   import { cardsOf, homeOf, rowsOf, STATES, tallyOf, week, type Card, type Row, type Tally } from './goals.ts';
   import { actorName, addressOf, elapsed, repositoryAddress, inside, parentTitle, type CheckHold, type CheckItem, type GoalCheck, type Listing } from './workspace.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Listing; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
-  const FEW = 2;
   let width = $state(0), clock = $state(Date.now()), opened = $state<string[]>([]);
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const cards = $derived(cardsOf(data, repo).map(goal => ({ goal, tally: tallyOf(data, goal), days: week(goal, clock) })));
   const live = $derived(cards.filter(c => !c.goal.closed).length);
-  const phone = $derived(width <= 880), across = $derived(phone ? Math.max(34, Math.floor(width / 6)) : 34);
+  const phone = $derived(width <= 880), few = $derived(phone ? 1 : 2), across = $derived(phone ? Math.max(34, Math.floor(width / 6)) : 34);
   const high = $derived(Math.max(phone ? 1 : 5, ...cards.map(c => Math.ceil((c.tally.accepted + c.tally.left) / across))));
   const peak = $derived(Math.max(1, ...cards.flatMap(c => c.days)));
   const totals = $derived(Object.fromEntries(STATES.map(([state]) => [state, cards.reduce((total, c) => total + c.tally[state], 0)])) as Tally);
@@ -54,7 +53,7 @@
       <span class="counts">{#each columns as [state, word] (state)}<span>{word}</span>{/each}</span></div>
     {#each cards as { goal, tally, days } (goal.mission)}
       {@const home = homeOf(data, goal)}{@const last = home?.last ?? goal.pulse?.last}{@const area = areaOf(goal)}{@const whole = opened.includes(goal.mission)}{@const title = go(goal, null)}{@const known = data.repositories.some(r => r.slug === goal.repository)}
-      {@const rows = rowsOf(data, goal, repo)}{@const more = tally.left - rows.length}{@const blind = rows.slice(FEW).filter(r => r.word === 'Unknown').length}
+      {@const rows = rowsOf(data, goal, repo)}{@const more = tally.left - rows.length}{@const blind = rows.slice(few).filter(r => r.word === 'Unknown').length}
       <div data-goal={goal.mission}><div class="line">
         <div class="name">
           <a class="title" href={title.href} onclick={e => inside(e, title.run)}>{goal.title}</a>
@@ -65,7 +64,7 @@
         <button class="counts" aria-expanded={whole} aria-label={`Unfinished tasks of ${goal.title}`} onclick={() => flip([goal.mission])}>{@render numbers(tally)}<span class="mark" aria-hidden="true">{whole ? '▾' : '▸'}</span></button>
       </div>
       <div class="tasks">
-        <ul class:whole>{#each whole ? rows : rows.slice(0, FEW) as row (row.task)}{@render line(goal, row)}{/each}</ul>
+        <ul class:whole>{#each whole ? rows : rows.slice(0, few) as row (row.task)}{@render line(goal, row)}{/each}</ul>
         {#if whole}
           {#each goal.pulse?.pending_answers ?? [] as answer (answer.question)}{@const link = go(goal, answer.thread)}<p data-respondent={answer.who}><a href={link.href} onclick={e => inside(e, link.run)}>Waiting for {actorName(data, answer.who)} to answer</a></p>{/each}
           <p>{#if more > 0}<a href={title.href} onclick={e => inside(e, title.run)}>{more} more on the goal board</a>{goal.dropped ? ' · ' : ''}{/if}{goal.dropped ? `${goal.dropped} cancelled` : ''}</p>

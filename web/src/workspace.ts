@@ -114,7 +114,7 @@ export interface Workspace {
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
-  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
+  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
   schedules?: Schedule[];
@@ -349,10 +349,6 @@ export function safeLink(value: string): string | undefined {
 export function fileLink(data: Workspace, reference: string, from: string): string | undefined {
   const [, path, line] = /^(\/.*?)(?::(\d+))?$/.exec(reference) ?? [];
   return safeLink(reference) ?? (data.files && path ? `${data.files}?file=${encodeURIComponent(path)}${line ? `&line=${line}` : ''}&from=${encodeURIComponent(from)}` : undefined);
-}
-export function terminalLink(data: Workspace, thread: Thread, from: string): string | undefined {
-  const shown = data.panes?.[thread.id];
-  return data.overlord && shown ? `${data.overlord}/t/${encodeURIComponent(shown.host)}/${encodeURIComponent(shown.pane.replace(/^%/, ''))}?from=${encodeURIComponent(from)}` : undefined;
 }
 /** The repository a whiteboard is drawn under; the board of everything else has none and belongs to the company. */
 export const repositoryOf = (data: Listing, key: string): string => data.boards.list.find(b => b.key === key)?.repository ?? '';

@@ -268,6 +268,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     }));
     let app = Router::new()
         .nest("/agent-company/api", api)
+        .route(
+            "/agent-company/design",
+            get(|| async { axum::response::Redirect::temporary("/agent-company/design/") }),
+        )
         .nest_service("/agent-company", Compression::new(files))
         .layer(middleware::from_fn_with_state(policy, headers::apply));
     runtime.block_on(async {

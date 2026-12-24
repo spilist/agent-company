@@ -508,7 +508,6 @@ test('a commander without Overlord opens the sidebar Capacity panel in a 390px c
     expect(shape.overlaying).toBe(false);
     expect(shape.dialogs).toBe(0);
     await expect(page.locator('.owner').getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
-    await expect(page.locator('.owner').getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('panel-390-no-overlord-capacity.png') });
   } finally { await context.close(); }
 });

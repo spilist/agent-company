@@ -1,10 +1,7 @@
 <script lang="ts">
-  import { isLandingRecord, terminalLink, type Thread, type Workspace } from './workspace.ts';
-  import { terminals } from './terminal.svelte.ts';
+  import { isLandingRecord, type Thread, type Workspace } from './workspace.ts';
   import Notice from './Notice.svelte';
-  let { data, thread, here }: { data: Workspace; thread: Thread; here: string } = $props();
-  const receiver = $derived(terminalLink(data, thread, here));
-  const shown = $derived(data.panes?.[thread.id]);
+  let { data, thread }: { data: Workspace; thread: Thread } = $props();
   let error = $state('');
   let copiedCommand = $state('');
   let copiedRevision = $state(0);
@@ -32,14 +29,9 @@
     lastCommand = command;
   });
 </script>
-{#if receiver}
-  <a class="terminal" aria-label="Open the terminal" title="Open the receiver’s terminal" href={receiver} onclick={e => { if (shown && !(e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); terminals.open({ host: shown.host, pane: shown.pane, label: '' }); } }}>Terminal</a>
-{/if}
 {#if command}<div class="command"><span>Terminal command</span><code>{command}</code>{#if !found.cut}<button onclick={copy}>{copiedCommand === command ? 'Copied' : 'Copy'}</button>{/if}{#if copiedCommand === command}<Notice id="terminal-command-copied" tag="span" class="terminal-command-status" revision={copiedRevision} onclear={() => copiedCommand = ''}>Copied</Notice>{/if}</div>{/if}
 {#if error && errorCommand === command}<Notice id="terminal-command-copy-failed" class="terminal-command-notice">{error}</Notice>{/if}
 <style>
-  .terminal { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; text-decoration: none; background: var(--row); border-radius: var(--r); color: var(--fg); }
-  .terminal { min-height: var(--tap); padding: var(--g1) var(--g3); font-size: var(--fs-ui); }
   .command { grid-column: 1 / -1; font-size: var(--fs-ui); }
   :global(.terminal-command-notice) { grid-column: 1 / -1; flex-basis: 100%; margin: 0; font-size: var(--fs-ui); color: var(--need); overflow-wrap: anywhere; }
   :global(.terminal-command-status) { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
