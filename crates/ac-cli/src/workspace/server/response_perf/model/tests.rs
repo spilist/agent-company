@@ -55,6 +55,14 @@ fn measurements_confirm_and_clear_across_encodings_and_restart() {
     warning.add(sample(130, 200, 600_000, "gzip"));
     warning.add(sample(140, 200, 600_000, "gzip"));
     assert_eq!(warning.level, "warning");
+    let mut mixed_health = Report::default();
+    mixed_health.add(sample(10, 100, 100_000, "gzip"));
+    mixed_health.add(sample(20, 100, 100_000, "gzip"));
+    mixed_health.add(sample(30, 100, 100_000, "zstd"));
+    mixed_health.add(sample(40, 200, 100_000, "gzip"));
+    assert_eq!(mixed_health.latency_level, 1);
+    assert_eq!(mixed_health.view(40 + stale - 1)["level"], "unknown");
+
     let mut zstd = Report::default();
     zstd.add(sample(10, 100, 400_000, "zstd"));
     zstd.add(sample(20, 100, 400_000, "zstd"));
