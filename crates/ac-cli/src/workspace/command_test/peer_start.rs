@@ -150,13 +150,13 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");
     // A lost reply is recovered by asking again: the same reservation comes back.
     assert_eq!(answer(&w, winner, discover(winner))["name"], name);
-    // Nothing on the controller can start the reserved task.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "start"])
         .arg(&w.store)
         .arg(&w.endpoint)
         .arg(w.credential(MAIN))
         .args(["by-hand", TASK, "codex", "%1"])
+        .env("HOME", w.directory.path())
         .env("AC_SLOTS", w.directory.path().join("slots"))
         .output()
         .unwrap();

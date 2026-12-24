@@ -68,7 +68,7 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     let b = b_start["name"].as_str().unwrap().to_owned();
     // A's reservation still fences its revised task: nothing on the controller can start it.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "start"]).arg(&w.store).arg(&w.endpoint).arg(w.credential(MAIN))
-        .args(["by-hand", TASK, "codex", "%1"]).env("AC_SLOTS", w.directory.path().join("slots")).output().unwrap();
+        .args(["by-hand", TASK, "codex", "%1"]).env("HOME", w.directory.path()).env("AC_SLOTS", w.directory.path().join("slots")).output().unwrap();
     assert!(String::from_utf8_lossy(&hand.stderr).contains("already holds a slot"), "{hand:?}");
     assert_eq!(typed(&peer, "native-180"), before, "nothing is typed while A's input cannot be read");
     // B progresses through registration while A still waits.
