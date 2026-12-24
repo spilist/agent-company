@@ -124,7 +124,7 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers(hosted: bool) -> Result {
-    observe(super::workspace_tests(hosted, &[])?)
+    observe(super::test_command(hosted, &[])?)
 }
 
 pub fn observer_check() -> Result {

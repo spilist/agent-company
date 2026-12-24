@@ -243,14 +243,7 @@ fn rust_suite(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     phase("Landing test fixture build", || {
         tools("build", &["--bin", "landing-fixture"])
     })?;
-    workspace_tests(hosted, wrapper)
-}
-fn workspace_tests(hosted: bool, wrapper: &[&str]) -> Result<Command> {
-    let mut cmd = test_command(hosted, wrapper)?;
-    if !hosted {
-        cmd.arg("--config=tools/test-profile.toml");
-    }
-    Ok(cmd)
+    test_command(hosted, wrapper)
 }
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
@@ -259,21 +252,11 @@ fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     helper("isolated")?;
     let mut cmd = command("cargo");
     cmd.args(["test", "--locked"]);
-    let version = output(command("rustc").arg("-vV"))?;
-    let host = version
-        .lines()
-        .find_map(|line| line.strip_prefix("host: "))
-        .ok_or("No Rust host")?;
     let path = env::current_dir()?.join("target/isolated");
     let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
     runner.extend_from_slice(wrapper);
     let runner = serde_json::to_string(&runner)?;
-    cmd.args([
-        "--target",
-        host,
-        "--config",
-        &format!("target.{host}.runner={runner}"),
-    ]);
+    cmd.arg(format!("--config=target.'cfg(all())'.runner={runner}"));
     let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
     cmd.env("RUST_TEST_THREADS", threads);
     Ok(cmd)
@@ -314,6 +297,19 @@ fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Se
     std::thread::scope(|scope| {
         let other = scope.spawn(second);
         first().and(other.join().expect("Verification worker"))
+    })
+}
+
+type Work<'a> = Box<dyn FnOnce() -> Result + Send + 'a>;
+
+fn all(overlap: bool, work: Vec<Work>) -> Result {
+    if !overlap {
+        return work.into_iter().try_for_each(|work| work());
+    }
+    std::thread::scope(|scope| {
+        let work: Vec<_> = work.into_iter().map(|work| scope.spawn(work)).collect();
+        let ended = work.into_iter().map(|work| work.join().unwrap());
+        ended.reduce(Result::and).unwrap_or(Ok(()))
     })
 }
 
@@ -399,7 +395,7 @@ fn dispatch(args: &[&str]) -> Result {
             verify::reserved(|| {
                 formal::build()?;
                 web::builds(&ac()?)?;
-                rust_parts::local(verify_run::suite_budget().1, named)
+                rust_parts::local(verify_run::suite_budget().1, rust_parts::built()?, named)
             })
         }),
         ["web-verify"] => web::verify(false),

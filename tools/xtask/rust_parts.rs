@@ -54,18 +54,18 @@ fn owed_by(binary: &str, process: bool, names: Vec<String>) -> Result<Vec<String
     Ok(names)
 }
 
-struct Built {
+pub struct Built {
     name: String,
     dir: PathBuf,
     binary: String,
     process: bool,
 }
 
-fn built() -> Result<Vec<Built>> {
+pub fn built() -> Result<Vec<Built>> {
     phase("Landing test fixture build", || {
         super::tools("build", &["--bin", "landing-fixture"])
     })?;
-    let mut cargo = super::workspace_tests(false, &[])?;
+    let mut cargo = super::test_command(false, &[])?;
     let list = phase("Rust test build", || {
         output(cargo.args(["--no-run", "--message-format=json-render-diagnostics"]))
     })?;
@@ -93,11 +93,15 @@ fn built() -> Result<Vec<Built>> {
     Ok(found)
 }
 
-pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<Check>> {
+fn checks(
+    built: Vec<Built>,
+    suites: &mut Vec<Suite>,
+    skipped: &mut Vec<String>,
+) -> Result<Vec<Check>> {
     let helper = env::current_dir()?.join("target/test-output");
     let helper = helper.to_str().ok_or("Invalid checkout path")?;
     let mut found = Vec::new();
-    for test in built()? {
+    for test in built {
         let mut add = |part: &str, program: &str, args: &[&str], owed: &[String]| {
             found.push(Check {
                 name: format!("{} {part}", test.name),
@@ -145,10 +149,10 @@ pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<
     Ok(found)
 }
 
-pub fn local(budget: usize, named: &[&str]) -> Result {
+pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
     let mut skipped = Vec::new();
     let mut suites = Vec::new();
-    let mut all = checks(&mut suites, &mut skipped)?;
+    let mut all = checks(built, &mut suites, &mut skipped)?;
     all.extend(super::web::spec_checks(&mut suites, &mut skipped)?);
     if !named.is_empty() {
         let holds = |name: &str| named.iter().any(|text| name.contains(text));
@@ -170,7 +174,7 @@ pub fn local(budget: usize, named: &[&str]) -> Result {
         return Ok(());
     }
     phase("Doc tests", || {
-        run(super::workspace_tests(false, &[])?.arg("--doc"))
+        run(super::test_command(false, &[])?.arg("--doc"))
     })
 }
 

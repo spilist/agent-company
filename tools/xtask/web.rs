@@ -72,7 +72,8 @@ pub fn lint_only() -> Result {
 
 pub fn checks() -> Result {
     let binary = super::phase("Web ac binary", ac)?;
-    checks_with(&binary)
+    builds(&binary)?;
+    super::phase("Web lint and check", || lints(&binary))
 }
 
 pub(super) fn builds(binary: &str) -> Result {
@@ -82,17 +83,14 @@ pub(super) fn builds(binary: &str) -> Result {
     })
 }
 
-pub(super) fn checks_with(binary: &str) -> Result {
-    builds(binary)?;
-    super::phase("Web lint and check", || {
-        lint(binary)?;
-        // svelte-check --tsgo does not prune outputs of deleted components outside --incremental.
-        match fs::remove_dir_all("web/.svelte-kit/.svelte-check") {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-        script("check")
-    })
+pub(super) fn lints(binary: &str) -> Result {
+    lint(binary)?;
+    // svelte-check --tsgo does not prune outputs of deleted components outside --incremental.
+    match fs::remove_dir_all("web/.svelte-kit/.svelte-check") {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    script("check")
 }
 
 pub fn verify(hosted: bool) -> Result {

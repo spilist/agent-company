@@ -49,7 +49,10 @@ A child that explicitly closes inherited descriptors is outside this guarantee.
 The non-Linux path serializes full verification with its single machine lock and its children do not inherit the lease descriptor.
 A run whose tree changes while it waits stops instead of certifying another tree.
 
-With ten or more CPUs, checks and suites overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
+With ten or more CPUs, the steps overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
+[Proofs run beside the builds](verify_run.rs#prepared), and Clippy, web lint and the daemon beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
+An overlapping step that fails lets the others end first, so a lint error ends the run only after the tests. It is printed when it happens.
+Off Linux the tests, daemon and lint still run one after another.
 
 Files under `ac-verify/` in the shared Git directory hold timings and reuse marks and can be deleted.
 
@@ -66,7 +69,8 @@ A process test waits for half its time, so it takes half a worker's place, and a
 Browser tests missed their 10 and 30 second limits when ten browser workers ran at once on a busy machine.
 They keep to the proven four while any other test waits, and [take up to eight](suites.rs#Queue::next) once only they are left.
 
-Local test builds also [optimize the few libraries](../test-profile.toml) that take the most time in process tests.
+The [root manifest](../../Cargo.toml) optimizes the few libraries that take the most time in process tests, for `ac` and its tests alike.
+Both use one profile, target folder and feature set, so `ac` is compiled once. A test build with its own target or profile compiles everything again and makes a finished slot too large to keep.
 
 The landing queue tests ask their server for a pass every half second through `AC_LANDING_PASS_MILLIS`.
 The setting can only shorten the interval, and an installed service keeps two seconds.
