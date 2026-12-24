@@ -158,16 +158,8 @@ pub struct Turn {
     pub argv: &'static [&'static str],
     pub prompt_flag: Option<&'static str>,
     pub env: &'static [(&'static str, &'static str)],
-    pub refused: &'static [&'static str],
     pub credits: bool,
 }
-
-const DEFAULT_REFUSED: &[&str] = &[
-    "usage limit reached",
-    "usage limit exceeded",
-    "hit your usage limit",
-    "usage_limit_reached",
-];
 
 pub const TURNS: &[Turn] = &[
     Turn {
@@ -180,7 +172,6 @@ pub const TURNS: &[Turn] = &[
         ],
         prompt_flag: None,
         env: &[],
-        refused: DEFAULT_REFUSED,
         credits: false,
     },
     Turn {
@@ -195,7 +186,6 @@ pub const TURNS: &[Turn] = &[
         ],
         prompt_flag: None,
         env: &[],
-        refused: DEFAULT_REFUSED,
         credits: false,
     },
     Turn {
@@ -208,7 +198,6 @@ pub const TURNS: &[Turn] = &[
         ],
         prompt_flag: Some("-p"),
         env: &[("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")],
-        refused: &["usage limit reached"],
         credits: false,
     },
     Turn {
@@ -230,7 +219,6 @@ pub const TURNS: &[Turn] = &[
         ],
         prompt_flag: None,
         env: &[("AC_WORKER_PI", "1")],
-        refused: &["insufficient balance", "insufficient_balance"],
         credits: true,
     },
 ];

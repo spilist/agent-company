@@ -25,9 +25,7 @@ pub(super) fn record(state: &Path, cli: &str, log: &Path) -> Option<u64> {
     BufReader::new(fs::File::open(log).ok()?)
         .split(b'\n')
         .map_while(Result::ok)
-        .any(|line| {
-            std::str::from_utf8(&line).is_ok_and(|line| ac_agents::limit::refused(cli, line))
-        })
+        .any(|line| std::str::from_utf8(&line).is_ok_and(ac_agents::limit::refused))
         .then_some(())?;
     let until = now + RETRY;
     fs::write(path(state, cli), until.to_string()).ok()?;
