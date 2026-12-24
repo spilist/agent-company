@@ -42,6 +42,7 @@ fn measurements_confirm_and_clear_across_encodings_and_restart() {
     assert_eq!(report.view(120 + stale + 1)["level"], "unknown");
     assert!(!report.stale(120 + stale));
     assert!(report.stale(120 + stale + 1));
+    assert_eq!(report.view(120 + stale + 1)["stale"], true);
 
     let mut saved = serde_json::to_value(&report).unwrap();
     let restored: Report = serde_json::from_value(saved.clone()).unwrap();
