@@ -355,6 +355,7 @@ Install the template as a user service, reload systemd and enable `agent-company
 
 The store is the company's one for every repository.
 A repository is a record registered by commander or main with `repository`.
+After registering one, main reviews its checks with the `sync-quality` skill.
 Its slug uses lowercase letters, digits and single hyphens beginning with a letter (not `other`, `design` or `api`), and it has an optional Git `remote`.
 `ac` exists from the start as home repository, where old records belong without rewriting.
 `open`, `interpret` and `work` accept optional registered `repository`.
@@ -481,8 +482,10 @@ Starting each host with its own missing file creates different tokens and client
 ## Recovery
 
 A disconnected page shows its last observed state.
-A short disconnection keeps a quiet stale time and retries.
-Only persistent failure (three failed observations after the single Safari miss, nine seconds), uncertain saved input or a login need shows the alert notice.
+Failed reads retry in silence until nine visible seconds pass without a usable answer; then one notice offers Reconnect and the next answer clears it.
+Background time does not count, and waking starts afresh.
+A refused key or uncertain saved input shows at once.
+A Send that cannot reach the workspace returns its text to the input with the reason, or stays saved with Retry when only its receipt is missing.
 Opening the page refreshes on reconnect or return from suspension.
 
 Every board read asks for narrow screen data and merges changed rows.
@@ -547,7 +550,9 @@ A slow or absent host delays by at most that limit and hides no other host.
 
 A host answering no panes shows **no panes**; no answer shows **unavailable**.
 One that answered before keeps last panes dimmed under **unavailable** after three missed readings, as Overlord does.
-Selecting a pane opens it inside the page.
+Selecting a pane opens it inside the page; a sideways swipe there goes to the next pane, and **Close** or back returns to the list.
+The heading follows the swipe even to a pane that does not answer or is gone.
+On a phone a second back closes the list and shows the page it covered: the drawer has no address, so it holds its own history step under the pane's.
 
 The notice names when Overlord does not answer, is older than this page, or was started with a different `OVERLORD_BOARD` origin than the one the commander opens.
 Check after installing: `curl -sI "$AC_OVERLORD_PAGE/embed/t/HOST/1"` must show `Content-Security-Policy: frame-ancestors` with that exact origin.

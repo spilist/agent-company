@@ -682,7 +682,6 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     await page.addInitScript(() => {
       const seen: string[] = []; (window as unknown as { seen: string[] }).seen = seen;
       new MutationObserver(() => {
-        if (document.querySelector('.stale-bar')) seen.push('reconnecting');
         if (document.getElementById('workspace-access') || document.querySelector('input[aria-label="Access key"], label input[type="password"]')) seen.push('login');
         if ([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Reconnect')) seen.push('reconnect');
       }).observe(document, { subtree: true, childList: true, characterData: true });
@@ -1052,7 +1051,7 @@ test('Home after a deep link never asks for a key the phone already has, even wh
     const again = await watch(page, 'form.connect');
     await page.route('**/api/state', route => route.fulfill({ status: 500, body: '{}' }));
     await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
-    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible({ timeout: 25000 });
     await page.unroute('**/api/state');
     await page.getByRole('button', { name: 'Reconnect', exact: true }).tap();
     await expect(firstView(page)).toBeVisible();

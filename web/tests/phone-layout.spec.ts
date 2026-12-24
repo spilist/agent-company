@@ -603,12 +603,14 @@ test.describe('terminal inside the page', () => {
         // Overlord's own back inside the frame returns as one browser back does.
         await frame(page).getByRole('button', { name: 'Back to the board' }).tap();
       }
+      await expect(page.getByLabel('Overlord terminals')).toBeVisible();
+      if (width < 900) await page.getByRole('button', { name: 'Terminals', exact: true }).click();
       await loaded;
       expect(reloads).toBe(1);
       await expect(message(page)).toHaveValue('A draft that must survive');
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
-      expect(await page.evaluate(() => history.length)).toBe(depth + 1);
+      expect(await page.evaluate(() => history.length)).toBe(depth + (width < 900 ? 2 : 1));
       // The header can resize on reload. Keep the message at the same screen coordinate.
       const restored = await readingPosition(page, scroller(page));
       expect(restored.id).toBe(original.id);
@@ -631,7 +633,7 @@ test.describe('terminal inside the page', () => {
     } finally { arrive(); await f.closeRouted(page); }
   });
 
-  test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
+  test('a terminal that does not open, starts late or is gone says so, a swipe inside names the next pane, and back returns to the list', async ({ page }) => {
     await pauseClock(page);
     const { f } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
     try {
@@ -655,14 +657,26 @@ test.describe('terminal inside the page', () => {
       await expect(alert).toHaveCount(0);
       await expect(panel(page).getByRole('status')).toContainText('Opening north %1');
       await say({ state: 'ready', host: 'elsewhere', pane: '%1', target: 'other:2.0', agent: 'codex' });
-      await expect(alert).toContainText('This window is not open on north now');
-      await expect(panel(page).getByRole('heading')).not.toContainText('elsewhere');
-      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('inert', '');
+      await expect(panel(page).getByRole('heading')).toHaveText(/elsewhere\s+other:2\.0 · codex\s*%1/);
+      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${OVERLORD}/embed/t/north/1`);
+      const heading = panel(page).getByRole('heading');
+      await say({ state: 'opening', host: 'far', pane: '%3' });
+      await expect(heading).toHaveText(/far\s+%3/);
+      await expect(panel(page).getByRole('status')).toContainText('Opening far %3');
+      await say({ state: 'unreachable', host: 'gone', pane: '%4', reason: 'no answer' });
+      await expect(heading).toHaveText(/gone\s+%4/);
+      await expect(alert).toContainText('gone is not answering: no answer');
+      await say({ state: 'missing', host: 'closed', pane: '%5' });
+      await expect(alert).toContainText('This window is not open on closed now');
       // A message from anywhere but the frame changes nothing.
       await page.evaluate(() => window.postMessage({ overlord: 'terminal', state: 'back' }, '*'));
       await expect(panel(page)).toBeVisible();
       await page.goBack();
       await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(address);
+      await expect(page.getByLabel('Overlord terminals')).toBeVisible();
+      await page.goBack();
+      await expect(page.getByLabel('Overlord terminals')).toBeHidden();
       await expect(page).toHaveURL(address);
       await expect(message(page)).toHaveValue('Still here');
 
@@ -672,6 +686,16 @@ test.describe('terminal inside the page', () => {
       await panel(page).getByRole('button', { name: 'Close', exact: true }).tap();
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
+
+      await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+      await page.getByRole('navigation', { name: 'Whiteboards' }).getByRole('link', { name: 'Everything else' }).tap();
+      await expect(page).not.toHaveURL(address);
+      const elsewhere = page.url();
+      await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+      await page.goBack();
+      await expect(page).toHaveURL(address);
+      await expect(page).not.toHaveURL(elsewhere);
+      await expect(message(page)).toBeVisible();
     } finally { await f.closeRouted(page); }
   });
 });
@@ -787,53 +811,63 @@ test.describe('phone notice lifetimes', () => {
     } finally { await f.close(); }
   });
 
-  test('one cancelled observation stays quiet and the reconnect banner leaves after a successful read', async ({ page }, info) => {
+  test('a short outage or a sleeping phone says nothing and loses no Send, and a long outage offers Reconnect', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await f.start();
-      await discuss(f, ['Alpha plan', 'Beta plan']);
       await pauseClock(page);
-      await f.connect(page);
+      await f.openAuthenticated(page);
+      const field = page.getByRole('textbox', { name: 'New request', exact: true }), send = page.getByRole('button', { name: 'Send', exact: true });
       const banner = page.locator('[data-notice="workspace-disconnected"]');
-      await expect(banner).toHaveCount(0);
-      await page.evaluate(() => {
-        const seen: boolean[] = [];
-        (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
-        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
-        new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
-        record();
-      });
-      const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
-      const read = async (after = 3000) => {
-        const started = page.waitForRequest('**/api/state');
-        await page.clock.fastForward(after);
-        await (await (await started).response())?.finished();
+      await expect(field).toBeVisible();
+      await page.evaluate(() => new MutationObserver(() => { if (/reconnect|disconnected/i.test(document.body.innerText)) document.body.dataset.said = 'yes'; }).observe(document.body, { childList: true, subtree: true, characterData: true }));
+      const quiet = () => expect(page.locator('body')).not.toHaveAttribute('data-said', 'yes');
+      const poll = async () => {
+        const isRead = (request: { url(): string }) => request.url().endsWith('/api/state');
+        const ended = Promise.race([page.waitForEvent('requestfinished', isRead), page.waitForEvent('requestfailed', isRead)]);
+        await page.clock.runFor(3000);
+        await ended;
         await page.waitForTimeout(120);
       };
-      await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
-      await read();
-      expect(await seen()).toBe(false);
-      await read();
-      await expect(banner).toHaveCount(0);
-      expect(await seen()).toBe(false);
+      const down = () => page.route('**/api/**', route => route.fulfill({ status: 502, body: 'Bad Gateway' }));
+      await down();
+      await poll();
+      await field.fill('Written while the board restarts');
+      await send.tap();
+      await expect(page.locator('form').filter({ has: field })).toContainText('it is still in its input');
+      await expect(field).toHaveValue('Written while the board restarts');
+      await poll();
+      await page.unroute('**/api/**');
+      await poll();
+      await quiet();
+      await send.tap();
+      await expect(field).toHaveValue('');
+      await expect.poll(async () => (await f.state()).comments.map(comment => comment.body)).toEqual(['Written while the board restarts']);
+
+      const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
       await page.route('**/api/state', route => route.abort('failed'));
-      await read();
-      await expect(banner).toHaveCount(0);
-      await read();
-      await expect(banner).toHaveCount(0);
-      await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
-      await read(9000);
-      await expect(banner).toBeVisible();
-      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
-      await expect(banner).toContainText('Disconnected · showing last observation.');
-      const reconnect = banner.getByRole('button', { name: 'Reconnect', exact: true });
-      await expect(reconnect).toBeInViewport();
-      await shot(page, info, 'reconnect-banner-shown-390');
+      await poll();
+      await hide(true);
+      await page.clock.runFor(60_000);
+      await hide(false);
+      await poll();
       await page.unroute('**/api/state');
-      await reconnect.tap();
+      await poll();
+      await quiet();
+
+      await down();
+      for (let n = 0; n < 4; n++) await poll();
+      await expect(banner).toContainText('Disconnected · showing last observation.');
+      await expect(banner.getByRole('button', { name: 'Reconnect', exact: true })).toBeInViewport();
+      await shot(page, info, 'reconnect-banner-shown-390');
+      await page.route('**/api/**', route => route.fulfill({ status: 503, json: { building: true } }));
+      await poll();
+      await poll();
+      await expect(banner).toBeVisible();
+      await page.unroute('**/api/**');
+      await banner.getByRole('button', { name: 'Reconnect', exact: true }).tap();
       await expect(banner).toHaveCount(0);
-      await shot(page, info, 'reconnect-banner-cleared-390');
-      await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+      await expect(field).toBeVisible();
     } finally { await f.close(); }
   });
 
