@@ -318,7 +318,9 @@ fn main() {
             )
         }
         "uname" => println!("{}", env::var("FIXTURE_OS").unwrap()),
-        "tailscale" => println!(r#"{{"Self":{{"DNSName":"test.test.invalid."}},"MagicDNSSuffix":"test.invalid"}}"#),
+        "tailscale" => println!(
+            r#"{{"Self":{{"DNSName":"test.test.invalid."}},"MagicDNSSuffix":"test.invalid"}}"#
+        ),
         "codex" => {
             assert_eq!(args, ["app-server"]);
             assert!(
