@@ -34,7 +34,7 @@
   const metricsNow = $derived(Math.floor(now / 5000) * 5000);
   const quotaNow = $derived(Math.floor(now / 30_000) * 30_000);
   let stopped = false;
-  // Inside a board's frame this page shows one terminal: no list, no other panes, no history of its own.
+  // Inside a board's frame this page shows one terminal at a time: no list, no history of its own.
   const embed = isEmbedded(location.pathname);
   let peersLoaded = $state(false), told = '';
   let filePage = $state.raw<{ url: string; name: string; file: FileRoute } | null>(null), routeFile = $state<FileRoute | null>(null), routeDrawer = $state<DrawerRoute | null>(null); const paneFiles = new Map<string, FileRoute>(), savedFile = (h: string, p: string): FileRoute | null => paneFiles.get(h + '|' + p) ?? null;
@@ -216,6 +216,7 @@
   // The board learns which pane the frame really shows, and only when that changes.
   $effect(() => {
     if (!embed || !peersLoaded) return;
+    void selected;
     const route = parseRoute(location.pathname), host = route ? hosts.find((h) => h.name === route.host) : undefined;
     const message = framedPane(route, host && { name: host.name, online: isHostOnline(host), failed: isHostFailed(host), sessions: hostData[host.name]?.sessions, reason: connectionNotice(host) });
     const key = JSON.stringify(message);
@@ -557,7 +558,7 @@
     rotationOffset={isTurning && turn ? (same(target, turn.from) ? turn.offset : turn.direction * turn.width + turn.offset) : undefined}
     preview={!isCurrent && (isTurning || isSliding)} parked={!isCurrent && !isTurning && !isSliding} sliding={isSliding} slideOffset={isSliding && swipe && !swipe.committed ? swipe.direction * swipe.width + swipe.offset : 0} slideDragging={turn!==null||isSliding && swipe?.dragging === true}
     onswipe={(offset,width,dragging) => { previewSwipe(target,offset,width,dragging); }} onarrived={() => { arrived(target); }}
-    canPrevious={!embed && isCurrent && navigationIndex >= 0 && navigation.length > 1} canNext={!embed && isCurrent && navigationIndex >= 0 && navigation.length > 1} {registerClose}
+    canPrevious={isCurrent && navigationIndex >= 0 && navigation.length > 1} canNext={isCurrent && navigationIndex >= 0 && navigation.length > 1} {registerClose}
     vkbOpen={vkbVisible && VkbComponent !== null} {vkbControl}
     onvkbcontrol={(next) => { vkbControl = next; }} onvkbopen={() => { vkbOpen = true; }} onvkbsuppress={(suppressed) => { vkbSuppressed = suppressed; }} onvkbflush={flushVkb} {registerVkb}
     termFontSize={typo.termFontSize} termLineHeight={typo.termLineHeight}

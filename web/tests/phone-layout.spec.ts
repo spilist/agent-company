@@ -603,6 +603,8 @@ test.describe('terminal inside the page', () => {
         // Overlord's own back inside the frame returns as one browser back does.
         await frame(page).getByRole('button', { name: 'Back to the board' }).tap();
       }
+      await expect(page.getByLabel('Overlord terminals')).toBeVisible();
+      if (width < 900) await page.getByRole('button', { name: 'Terminals', exact: true }).click();
       await loaded;
       expect(reloads).toBe(1);
       await expect(message(page)).toHaveValue('A draft that must survive');
@@ -631,7 +633,7 @@ test.describe('terminal inside the page', () => {
     } finally { arrive(); await f.closeRouted(page); }
   });
 
-  test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
+  test('a terminal that does not open, starts late or is gone says so, a swipe inside names the next pane, and back returns to the list', async ({ page }) => {
     await pauseClock(page);
     const { f } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
     try {
@@ -655,9 +657,8 @@ test.describe('terminal inside the page', () => {
       await expect(alert).toHaveCount(0);
       await expect(panel(page).getByRole('status')).toContainText('Opening north %1');
       await say({ state: 'ready', host: 'elsewhere', pane: '%1', target: 'other:2.0', agent: 'codex' });
-      await expect(alert).toContainText('This window is not open on north now');
-      await expect(panel(page).getByRole('heading')).not.toContainText('elsewhere');
-      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('inert', '');
+      await expect(panel(page).getByRole('heading')).toHaveText(/elsewhere\s+other:2\.0 · codex\s*%1/);
+      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${OVERLORD}/embed/t/north/1`);
       // A message from anywhere but the frame changes nothing.
       await page.evaluate(() => window.postMessage({ overlord: 'terminal', state: 'back' }, '*'));
       await expect(panel(page)).toBeVisible();

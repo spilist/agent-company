@@ -547,7 +547,7 @@ A slow or absent host delays by at most that limit and hides no other host.
 
 A host answering no panes shows **no panes**; no answer shows **unavailable**.
 One that answered before keeps last panes dimmed under **unavailable** after three missed readings, as Overlord does.
-Selecting a pane opens it inside the page.
+Selecting a pane opens it inside the page; a sideways swipe there goes to the next pane, and **Close** or back returns to the list.
 
 The notice names when Overlord does not answer, is older than this page, or was started with a different `OVERLORD_BOARD` origin than the one the commander opens.
 Check after installing: `curl -sI "$AC_OVERLORD_PAGE/embed/t/HOST/1"` must show `Content-Security-Policy: frame-ancestors` with that exact origin.
