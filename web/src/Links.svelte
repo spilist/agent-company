@@ -161,7 +161,7 @@
     </section>
     <h3>Did the periodic jobs run?</h3>
     {#each data.schedules ?? [] as entry (entry.device)}
-      <p class="item"><span>{entry.device}</span><span>{entry.last_result ?? 'no result'}{unfinished(entry)} · last {when(entry.last_finished_at)} UTC · due {when(entry.next_due_at)} UTC</span></p>
+      <p class="item"><span>{entry.device}</span><span>{entry.last_result ?? 'no result'}{unfinished(entry)} · last {when(entry.last_finished_at)} · due {when(entry.next_due_at)} UTC</span></p>
     {:else}
       <p class="muted">No periodic job is recorded yet.</p>
     {/each}

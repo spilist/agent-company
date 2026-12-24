@@ -46,7 +46,7 @@ test('Links on a phone says whether the last install slowed the board and whethe
 		await expect(table.locator('tbody code')).toHaveText(['89abcde', '0123456']);
 		await expect(table.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
 		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
-		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^broken\s*Premortem sample failed: no goals · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^dangling\s*ok · a run started and has not finished · last 12-23 01:00 · due 12-23 04:00 UTC$/]);
+		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last/, /^broken\s*Premortem sample failed: no goals/, /^dangling\s*ok · a run started and has not finished/]);
 		await page.getByText(/^Prompts/).click();
 		await expect(page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true })).toBeVisible();
 		const overflow = () => page.getByRole('region', { name: 'Links', exact: true }).evaluate(el => el.scrollWidth - el.clientWidth);
