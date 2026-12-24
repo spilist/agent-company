@@ -1153,12 +1153,12 @@ test('Back to a conversation that moved to a goal opens it there', async ({ brow
   } finally { await context.close(); await f.close(); }
 });
 
-test('Boards tapped after Links, Recent or Settings is the tap that counts', async ({ browser }) => {
+test('Boards tapped after Links or Recent is the tap that counts', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     await twoGoals(f, browser);
-    for (const name of ['Links', 'Recent', 'Settings']) {
+    for (const name of ['Links', 'Recent']) {
       const page = await context.newPage();
       await f.openAuthenticated(page);
       await expect(firstView(page)).toBeVisible();
@@ -1174,7 +1174,6 @@ test('Boards tapped after Links, Recent or Settings is the tap that counts', asy
       await page.waitForTimeout(300);
       await expect(boards, name).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('section.links')).toHaveCount(0);
-      await expect(page.locator('.company-settings')).toHaveCount(0);
       await page.close();
     }
   } finally { await context.close(); await f.close(); }

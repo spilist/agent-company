@@ -22,6 +22,7 @@
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { :global(button:hover) { background: var(--surface-hi); } }
   :global(button:disabled) { opacity: var(--off); cursor: not-allowed; }
   :global(input), :global(textarea), :global(select) { width: 100%; min-width: 0; color: var(--fg); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r); padding: var(--g3) var(--g4); }
+  @media (max-width: 650px), (pointer: coarse) { :global(:is(input, textarea, select, [contenteditable])) { font-size: var(--fs-input) !important; } }
   :global(textarea), :global(.prose) { font-family: var(--sans); }
   :global(::placeholder) { color: var(--dim); opacity: 1; }
   :global(label) { display: grid; gap: var(--g1); font-size: var(--fs-ui); color: var(--fg-muted); }

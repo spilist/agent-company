@@ -19,7 +19,7 @@ Keep commander and session credentials in private files; do not paste them into 
 
 ## Page updates
 
-Settings shows the full Git revision of the loaded client.
+**About this page** in Settings shows the full Git revision of the loaded client.
 A visible tab or home-screen app checks the served revision every three seconds and on return, including reconnect and page restoration.
 Allow one successful response after the next check.
 After a failed check it keeps the page and tries again.
@@ -28,7 +28,7 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Finish or cancel an open message edit first, and save or close any Settings form you are editing.
+Finish or cancel an open message edit first, and close Settings.
 The page waits for uploads and writes and checks the version again before reloading.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
@@ -296,7 +296,8 @@ A swipe in the reader stops at its ends.
 Standalone mode requests the full CSS height at rest, including when the on-page keyboard is open.
 The shell caps it at the smaller of 100vh and the dynamic viewport height plus the top safe inset.
 This accounts for an installed page starting below the status bar even when 100vh counts that bar.
-On phones, Settings shows the viewport measurements under Client release.
+On phones, **About this page** in Settings also shows the viewport measurements.
+iOS zooms the page into a focused field whose text is under 16 px and does not zoom back, so one rule in [the layout](src/routes/+layout.svelte) gives every field that size on a narrow or touch screen, those from Overlord included.
 At rest the rail pads its controls above the bottom inset and the stage ends above it.
 When the on-page keyboard opens, the panel takes that inset and the stage and rail give it back.
 The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
@@ -526,7 +527,11 @@ The page asks the server on load, after a rejected stored key and when a file vi
 The form appears only when the server clearly refuses (401, 403 or 404) or after Disconnect; while the service is slow, restarting or unreachable, the page says it is connecting and asks again by itself.
 After five identity asks in a row get no answer, the page also offers **Enter an access key**; it keeps asking, so it still opens without a key once the server recognizes the commander.
 The [identity reader](src/identity.ts#identityReader) keeps one ask at a time until the board read it leads to ends, so a credential that read rejects is asked again on the next wake, and it drops an answer that a Disconnect has overtaken.
-A change that got no confirmed receipt says so on the screen being used, Settings included, with Retry; Settings saves are disabled while nothing can be sent.
+A change that got no confirmed receipt says so on the screen being used, Settings included, with Retry.
+[Settings](src/CompanySettings.svelte) opens on whatever the page has read, and a value not read yet says so in its own row.
+Under **Automatic starts** it says when they were last checked and what came of it.
+Each control saves by itself, one after another, and an entry removed there keeps its place until Settings closes, so no row moves under a finger. A refused change says why in its row and the control returns to the value the server holds; if Settings was closed meanwhile, the board says it.
+Controls are disabled while nothing can be sent.
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
 The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
 A browser on that machine is not signed in by login, because Tailscale attaches the machine owner's login to every local account's connection; enter the commander key in the form at the same address.

@@ -190,12 +190,12 @@ for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as co
   });
 });
 
-test('a failed version check retries, and a new edit during a slow check protects the Settings form', async ({ page }) => {
+test('a failed version check retries, and an open Settings screen waits for the new version until it is closed', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const f = await started(page);
   try {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const reason = page.getByPlaceholder('Why this limit');
+    const hosts = page.getByPlaceholder('auto (e.g. host-a, host-b)');
     const notice = page.getByText('New version ready', { exact: true });
     const wake = () => page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
     const manifest = '**/_app/version.json';
@@ -213,30 +213,29 @@ test('a failed version check retries, and a new edit during a slow check protect
     const checking = page.waitForRequest(manifest);
     await wake();
     await checking;
-    await reason.fill('More room for the next goal');
+    await hosts.fill('desk');
     finish();
     await expect(notice).toBeVisible();
-    await expect(reason).toBeFocused();
+    await expect(hosts).toBeFocused();
     expect(await notice.evaluate(el => {
       const r = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     })).toBe(true);
     let loads = 0;
     page.on('load', () => loads++);
-    await reason.blur();
+    await hosts.blur();
     const response = page.waitForResponse(manifest);
     await wake();
     await response;
     await page.waitForTimeout(150);
     expect(loads).toBe(0);
-    await expect(reason).toHaveValue('More room for the next goal');
-    await page.getByPlaceholder('Why this change').fill('Keep the loop off');
+    await expect(hosts).toHaveValue('desk');
     const saved = page.waitForResponse('**/api/commands');
-    await page.getByRole('button', { name: 'Save seat loop' }).click();
+    await page.getByRole('switch', { name: 'Automatic starts', exact: true }).click();
     expect((await saved).ok()).toBe(true);
     await page.waitForTimeout(400);
     expect(loads).toBe(0);
-    await expect(reason).toHaveValue('More room for the next goal');
+    await expect(hosts).toHaveValue('desk');
     const reload = page.waitForEvent('load');
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await reload;
@@ -303,7 +302,7 @@ test.describe('a covered phone conversation', () => {
       const trigger = page.getByRole('button', { name: cover === 'Find' ? 'Boards and decisions' : 'Settings', exact: true });
       await trigger.tap();
       await expect(keys).toHaveCount(0);
-      const field = cover === 'Find' ? page.getByRole('textbox', { name: 'Find a conversation' }) : settings.getByPlaceholder('Why this limit');
+      const field = cover === 'Find' ? page.getByRole('textbox', { name: 'Find a conversation' }) : settings.getByPlaceholder('auto (e.g. host-a, host-b)');
       await field.tap();
       await field.fill(cover === 'Find' ? 'Alpha' : 'More room');
       await expect(field).toBeFocused();

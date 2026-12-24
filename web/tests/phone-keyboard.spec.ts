@@ -374,6 +374,7 @@ test.describe('standalone keyboard', () => {
       expect(await space.evaluate(el => el.getBoundingClientRect().bottom)).toBe(836 - bottom);
       await page.getByRole('button', { name: 'Hide keyboard' }).tap();
       await settings.tap();
+      await page.getByText('About this page', { exact: true }).tap();
       const reading = page.locator('.company-settings code').filter({ hasText: 'Screen' });
       await expect(reading).toContainText(`vh 844px, dvh 844px, safe top ${top}px, bottom ${bottom}px, shell 844`);
       await shot(page, info, 'viewport');

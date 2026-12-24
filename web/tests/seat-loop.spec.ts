@@ -5,114 +5,160 @@ import { shot } from './comment-fixture.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { Fixture, nextPoll, pauseClock } from './workspace-fixture.ts';
 
-const seatForm = (page: Page) => page.locator('form', { has: page.getByRole('button', { name: 'Save seat loop' }) });
+const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const dialog = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });
+const flip = (page: Page, name: string) => dialog(page).getByRole('switch', { name, exact: true });
+const row = (page: Page, name: string) => dialog(page).locator('.row', { has: page.locator('.about > span').getByText(name, { exact: true }) }).filter({ visible: true });
+const firstRead = (page: Page) => page.getByRole('button', { name: 'Open goals and conversations', exact: true });
+const long = ['agy@desk', 'claude@desk', 'claude@old-laptop', 'codex@desk', 'muse', 'opencode@laptop'];
 
-async function openSettings(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Seat loop' })).toBeVisible();
+async function twoMachines(f: Fixture, skip = long) {
+  await f.start();
+  const checked_at = Date.now();
+  const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
+  const spent = { ...ready, quota: { ...ready.quota, positive: false } };
+  writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at, agents: { codex: ready, claude: spent } }, ['laptop']]));
+  writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ laptop: { host: 'laptop', checked_at, agents: { codex: ready } } }));
+  await f.apply('commander', { operation: 'seat_loop', enabled: true, skip, reason: 'Set up', expected: 0 });
 }
+const commands = (page: Page) => {
+  const sent: Record<string, unknown>[] = [];
+  page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command); });
+  return sent;
+};
 
-function seatHead(page: Page) {
-  return page.locator('h3', { hasText: 'Seat loop' }).locator('xpath=following-sibling::p[1]');
-}
-
-test('commander turns the seat loop on with a skip list, then off again', async ({ page }) => {
-  const fixture = new Fixture();
+test('a phone opens Settings on the first view alone and changes automatic starts by tapping', async ({ browser }, info) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
+  let boards = 0, release = () => {};
+  const slow = new Promise<void>(resolve => { release = resolve; });
   try {
-    await fixture.start();
-    await fixture.connect(page);
-    await openSettings(page);
-    const form = seatForm(page);
-    // Initially off (nothing stored means off).
-    await expect(seatHead(page)).toContainText(/^Off/);
-    await form.getByLabel('On', { exact: true }).check();
-    await form.getByLabel('Skip CLIs (comma separated)').fill('muse');
-    await form.getByLabel('Reason').fill('Browser fixture');
-    await form.getByRole('button', { name: 'Save seat loop' }).click();
-    await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    const state = await fixture.state();
-    expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 1 });
-    // Off again, against the version just written.
-    await form.getByLabel('On', { exact: true }).uncheck();
-    await form.getByLabel('Skip CLIs (comma separated)').fill('');
-    await form.getByLabel('Reason').fill('Browser fixture off');
-    await form.getByRole('button', { name: 'Save seat loop' }).click();
-    await expect(seatHead(page)).toContainText(/^Off/);
-    const off = await fixture.state();
-    expect(off.seat).toMatchObject({ enabled: false, version: 2 });
-  } finally {
-    await fixture.close();
-  }
+    await twoMachines(f);
+    const checks = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
+    checks.exec("CREATE TABLE IF NOT EXISTS seat_state(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO seat_state VALUES('reason', 'no_work'), ('reason_at', '2026-01-05 12:00:00')");
+    checks.close();
+    await page.route('**/api/state', async route => { if (route.request().headers()['ac-view'] === 'board') { boards++; await slow; } await route.fallback().catch(() => {}); });
+    const sent = commands(page);
+    await f.openAuthenticated(page);
+    await expect(firstRead(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await expect(dialog(page)).toBeVisible({ timeout: 1000 });
+    await expect(row(page, 'Automatic starts').locator('small')).toHaveText('Cannot check: needs AC_SEAT_KEY');
+    await dialog(page).locator('summary').filter({ hasText: 'desk' }).tap();
+    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
+    await expect(flip(page, 'Muse on desk')).toBeDisabled();
+    await expect(row(page, 'Claude is off on old-laptop')).toContainText('Turns nothing off: unknown machine.');
+    // Two taps in a row both count, and neither loses an entry that no switch here stands for.
+    await flip(page, 'Claude on desk').tap();
+    await flip(page, 'Codex on desk').tap();
+    await expect.poll(() => sent.length).toBe(2);
+    await expect(row(page, 'Codex')).not.toContainText('Saving…');
+    await expect(row(page, 'Claude').locator('small')).toHaveText('Cannot start now: limit reached');
+    await expect(flip(page, 'Codex on desk')).toHaveAttribute('aria-checked', 'true');
+    expect(sent).toEqual([
+      { operation: 'seat_loop', enabled: true, skip: long.filter(e => e !== 'claude@desk'), reason: 'Settings: claude on at desk', expected: 1 },
+      { operation: 'seat_loop', enabled: true, skip: ['agy@desk', 'claude@old-laptop', 'muse', 'opencode@laptop'], reason: 'Settings: codex on at desk', expected: 2 },
+    ]);
+    // A removed entry keeps its place, so the next tap cannot land on another setting.
+    const place = await row(page, 'Goal limit').boundingBox();
+    for (const entry of ['claude@old-laptop', 'muse']) await dialog(page).getByRole('button', { name: `Remove ${entry}`, exact: true }).tap();
+    await expect(flip(page, 'Muse on desk')).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog(page).getByRole('button', { name: /^Put back / })).toHaveCount(2);
+    expect(await row(page, 'Goal limit').boundingBox()).toEqual(place);
+    await flip(page, 'Codex on desk').tap();
+    await flip(page, 'Automatic starts').tap();
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['agy@desk', 'codex@desk', 'opencode@laptop'], version: 7 });
+    await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', 'false');
+    await expect(row(page, 'Automatic starts').locator('small')).toHaveText(/^Last checked (Jan 5|5 Jan): no task was ready$/);
+    await shot(page, info, 'settings-390');
+    const small = await dialog(page).evaluate(el => Array.from(el.querySelectorAll('button, select, input, textarea, summary')).filter(c => { const r = c.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map(c => c.outerHTML.slice(0, 90)));
+    expect(small).toEqual([]);
+    const close = dialog(page).getByRole('button', { name: 'Close', exact: true });
+    expect((await close.boundingBox())!.y).toBeGreaterThan(844 * 2 / 3);
+    await close.tap();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(firstRead(page)).toBeEnabled();
+    expect(boards).toBe(0);
+  } finally { release(); await context.close(); await f.close(); }
 });
 
-
-test('an untouched seat form follows another writer but an older edit cannot replace their change', async ({ page }) => {
-  const fixture = new Fixture();
+test('a switch changed somewhere else first says so in its row and shows the value now', async ({ page }) => {
+  const f = new Fixture();
   try {
-    await fixture.start();
+    await twoMachines(f, ['codex@desk', 'muse']);
     await pauseClock(page);
-    await fixture.connect(page);
-    await openSettings(page);
-    // The writer updates behind the form's back before the edit.
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
-    await nextPoll(page);
-    await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    const form = seatForm(page);
-    await expect(form.getByLabel('On', { exact: true })).toBeChecked();
-    await form.getByLabel('Reason').fill('On top of latest');
-    const save = form.getByRole('button', { name: 'Save seat loop' });
-    const saved = page.waitForResponse('**/api/commands');
-    await save.click();
-    expect((await saved).ok()).toBe(true);
-    await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
-
-    // This time the other writer acts after the local edit.
-    await page.reload();
-    await openSettings(page);
-    await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    await form.getByLabel('On', { exact: true }).uncheck();
-    await form.getByLabel('Reason').fill('Turn it off from here');
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
-    await nextPoll(page);
-    await expect(seatHead(page)).toContainText(/On, skipping codex/);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await dialog(page).locator('summary').filter({ hasText: 'desk' }).click();
+    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'true');
+    // The page has not read this change when the switch is tapped.
+    await f.apply('commander', { operation: 'seat_loop', enabled: false, skip: ['claude@desk', 'codex@desk'], reason: 'From elsewhere', expected: 1 });
     const refused = page.waitForResponse('**/api/commands');
-    // The refusal must reveal a further update without a polling tick.
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['claude'], reason: 'Second update', expected: 3 });
-    await save.click();
-    const response = await refused;
-    expect(response.request().postDataJSON().command).toMatchObject({ operation: 'seat_loop', expected: 2, enabled: false });
-    expect(response.status()).toBe(409);
-    await expect(page.getByText(/Seat loop changed since this page loaded/)).toBeVisible();
-    await expect(seatHead(page)).toContainText(/On, skipping claude/);
-    expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
-  } finally {
-    await fixture.close();
-  }
+    await flip(page, 'Claude on desk').click();
+    expect((await refused).status()).toBe(409);
+    await expect(row(page, 'Claude').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
+    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
+    await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', 'false');
+    await expect(row(page, 'Muse is off on every machine')).toHaveCount(0);
+    expect((await f.state()).seat).toMatchObject({ enabled: false, skip: ['claude@desk', 'codex@desk'], version: 2 });
+    await flip(page, 'Claude on desk').click();
+    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'true');
+    await expect(row(page, 'Claude').getByRole('alert')).toHaveCount(0);
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['codex@desk'], version: 3 });
+    // An open screen follows a later change, also back to what it saved itself.
+    for (const [expected, enabled] of [[3, true], [4, false]] as const) {
+      await f.apply('commander', { operation: 'seat_loop', enabled, skip: ['codex@desk'], reason: 'From elsewhere', expected });
+      // A poll that falls into a read still on its way asks nothing, so the paused clock moves until one does.
+      await expect(async () => { await nextPoll(page); await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', String(enabled), { timeout: 1000 }); }).toPass({ timeout: 15000 });
+    }
+  } finally { await f.close(); }
 });
 
-test('an idle tab loaded while On keeps Off after editing only the skip list', async ({ page }) => {
-  const fixture = new Fixture();
+test('the goal limit saves once after the last tap, also when Settings closes, and a refusal is never lost', async ({ browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
   try {
-    await fixture.start();
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'On first', expected: 0 });
-    await fixture.connect(page);
-    await openSettings(page);
-    await expect(seatHead(page)).toContainText(/^On/);
-    // Another device turns it off; this tab receives the new state.
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
-    await expect(seatHead(page)).toContainText(/^Off/, { timeout: 15000 });
-    const form = seatForm(page);
-    await expect(form.getByLabel('On', { exact: true })).not.toBeChecked();
-    await form.getByLabel('Skip CLIs (comma separated)').fill('muse');
-    await form.getByLabel('Reason').fill('Only wanted to skip muse');
-    await form.getByRole('button', { name: 'Save seat loop' }).click();
-    await expect(seatHead(page)).toContainText(/^Off, skipping muse/);
-    const state = await fixture.state();
-    expect(state.seat).toMatchObject({ enabled: false, skip: ['muse'], version: 3 });
-  } finally {
-    await fixture.close();
-  }
+    await twoMachines(f);
+    const sent = commands(page), gear = page.getByRole('button', { name: 'Settings', exact: true });
+    await f.openAuthenticated(page);
+    await gear.tap();
+    const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true }), raise = dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true });
+    await expect(limit).toHaveText('5');
+    await raise.tap(); await raise.tap();
+    await expect(limit).toHaveText('7');
+    await expect.poll(async () => (await f.state()).wip.max_open_goals).toBe(7);
+    expect(sent).toEqual([{ operation: 'wip', limit: 7, reason: 'Settings: goal limit 7' }]);
+    await expect(raise).toBeEnabled();
+    await f.apply('commander', { operation: 'wip', limit: 5, reason: 'From elsewhere' });
+    await expect(limit).toHaveText('5');
+    await raise.tap();
+    await dialog(page).getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect.poll(async () => (await f.state()).wip.max_open_goals).toBe(6);
+    await expect(firstRead(page)).toBeEnabled();
+    await page.route('**/api/commands', route => route.fulfill({ status: 409, json: { error: 'The limit is held' } }));
+    await gear.tap();
+    await expect(limit).toHaveText('6');
+    await raise.tap();
+    await expect(row(page, 'Goal limit').getByRole('alert')).toHaveText('Not saved: The limit is held');
+    await expect(limit).toHaveText('6');
+    await raise.tap();
+    await dialog(page).getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(page.locator('[data-notice="workspace-error"]')).toContainText('Not saved: The limit is held');
+  } finally { await f.closeRouted(page); await context.close(); }
+});
+
+test('a setting not read yet says so in its own row while the others work', async ({ browser }, info) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
+  try {
+    await twoMachines(f);
+    await page.route('**/api/state', async route => { const response = await route.fetch(); if (!response.ok()) return route.fulfill({ response }); const json = await response.json(); delete json.seat; delete json.home; await route.fulfill({ response, json }); });
+    await page.route('**/api/push/settings/*', route => route.fulfill({ status: 503, json: { error: 'Storage is busy' } }));
+    await f.openAuthenticated(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    for (const name of ['Automatic starts', 'Goal limit', 'Decision alerts']) await expect(row(page, name).locator('small')).toHaveText('Not read yet.');
+    await expect(dialog(page).getByRole('combobox', { name: 'Notification delivery', exact: true })).toHaveValue('');
+    await dialog(page).getByRole('combobox', { name: 'Colour mode', exact: true }).selectOption('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await shot(page, info, 'settings-unread-390');
+  } finally { await f.closeRouted(page); await context.close(); }
 });
 
 for (const width of [390, 1280]) {

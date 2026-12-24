@@ -16,7 +16,7 @@ const profiles: Partial<Record<NonNullable<Agent['profile']>, (name: string) => 
   unverified: () => ['login not verified', 'Could not verify the CLI login.'],
 };
 const reasons: Record<string, Verdict> = {
-  Skipped: ['skipped in Settings', 'Excluded for this machine or for every machine in Settings → Seat loop.'],
+  Skipped: ['skipped in Settings', 'Excluded for this machine or for every machine in Settings → Automatic starts.'],
   'Unreadable configuration': ['needs setup', 'Could not read the worker configuration.'],
   'Disabled, account mismatch or invalid model': ['needs setup', 'Check the enabled CLI, account and model.'],
   'No free-first model pair': ['needs setup', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.'],

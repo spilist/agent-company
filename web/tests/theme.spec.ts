@@ -17,15 +17,15 @@ test('the colour mode follows the device until a person chooses one, and the cho
   const bright = await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(bright).not.toBe(dark);
   await lightPage.getByRole('button', { name: 'Settings' }).click();
-  await lightPage.getByRole('button', { name: /^Colour mode/ }).click();
+  await lightPage.getByLabel('Colour mode').selectOption('light');
   await expect(lightPage.locator('html')).toHaveAttribute('data-theme', 'light');
-  await lightPage.getByRole('button', { name: /^Colour mode/ }).click();
+  await lightPage.getByLabel('Colour mode').selectOption('dark');
   await expect(lightPage.locator('html')).toHaveAttribute('data-theme', 'dark');
   await lightPage.reload();
   await expect(lightPage.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(dark);
   await lightPage.getByRole('button', { name: 'Settings' }).click();
-  await lightPage.getByRole('button', { name: /^Colour mode/ }).click();
+  await lightPage.getByLabel('Colour mode').selectOption('system');
   await expect(lightPage.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   await light.close();
 });
