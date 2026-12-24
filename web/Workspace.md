@@ -209,8 +209,8 @@ For queued reports the goal table on the phone and full board names the final ju
 Waiting lists only waits whose goal is not in the table above it.
 The phone home's blocked rows show the reason (`why`, else `standing`) that [one calculation](../crates/ac-cli/src/workspace/board/stops.rs#stops) records once for every list.
 The phone home and the company board draw the same [alerts](src/WorkSummary.svelte) between the decisions and the goals: only what is stopped for everyone, with one thing to do. Nothing is drawn while new work starts normally.
-A failure that is not about choosing a CLI shows the recorded reason in full. When Settings skips every CLI on the machine of the seat loop, the line says so and opens Settings; what other machines report never changes it. A deliberate setting is not red. A slot whose last preparation failed is named whatever else holds new work, until it is prepared again.
-The recorded reason of the last attempt and the machines are one open away. Standing checks names the first check that needs attention.
+A failure shows the recorded reason; the time of the next try is with the last attempt, one open away. When Settings skips every CLI on the machine of the seat loop, the line says so and opens Settings; what other machines report never changes it. A deliberate setting is not red. A slot whose last preparation failed is named whatever else holds new work, until it is prepared again.
+The recorded reason of the last attempt and the machines are one open away. Standing checks names the first check that needs attention in at most one line, two on a phone, and its whole record one open away.
 A Waiting row shows the reason it waits.
 Board speed appears only while a reading is not healthy: near or over its limit, not measured enough, failed, or older than three poll intervals.
 An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.

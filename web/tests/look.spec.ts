@@ -211,14 +211,14 @@ const SLOT = 'Slot 1 failed its last preparation';
 const machine = (host: string, local: boolean, skipped: boolean, more: object = {}) => ({ host, local, checked_at: 1, fresh: false, agents: [{ name: 'codex', label: 'Codex', profile: null, skipped, availability: 'No reading', pickup: 'off', last: null, test: null }], ...more }) as NonNullable<NonNullable<Workspace['seat']>['machines']>[number];
 
 test('the start line speaks only for this machine and keeps every recorded failure', () => {
-  const choice = 'backoff until 2026-12-22 07:04:00 UTC · every task after: No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', key = 'key_mismatch: mint a key';
+  const plain = 'No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', choice = `backoff until 2026-12-22 07:04:00 UTC · every task after: ${plain}`, key = 'key_mismatch: mint a key';
   const login = machine('peer', false, false, { fresh: true, agents: [{ ...machine('', false, false).agents[0], profile: 'login_required', availability: 'Login required' }] });
   const skip = 'Every worker CLI is skipped on this machine in Settings', full = 'slots_full (at 2026-12-22 07:00:00 UTC)';
   const table: [string | null, boolean, ReturnType<typeof machine>[], string | null, boolean?][] = [
     [choice, true, [machine('here', true, true), login], skip],
-    [choice, true, [machine('here', true, false), machine('peer', false, true)], choice, true],
-    [choice, true, [machine('here', true, true, { checked_at: null })], choice, true],
-    [choice, true, [], choice, true],
+    [choice, true, [machine('here', true, false), machine('peer', false, true)], plain, true],
+    [choice, true, [machine('here', true, true, { checked_at: null })], plain, true],
+    [choice, true, [], plain, true],
     [key, true, [machine('here', true, true)], key, true],
     [`${skip} (at 2026-12-22 07:00:00 UTC)`, false, [], skip],
     [`${full}. ${SLOT}`, false, [], `every worker slot is in use. ${SLOT}`],

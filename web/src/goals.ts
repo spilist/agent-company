@@ -78,7 +78,7 @@ export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
   if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
   const here = seat.machines?.find(m => m.local && m.checked_at)?.agents ?? [];
   if (reason.startsWith(SKIPPED) || (reason.includes('No enabled worker CLI has') && here.length && here.every(a => a.skipped))) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
-  if (seat.failing) return { act: true, said: NOT_STARTING, why: reason || 'No reason was recorded.' };
+  if (seat.failing) return { act: true, said: NOT_STARTING, why: reason.replace(/^backoff until .*? · every task after: /, '') || 'No reason was recorded.' };
   const hold = HOLDS[reason.replace(/( \(at |\. Slot ).*$/, '')];
   return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : null;
 }

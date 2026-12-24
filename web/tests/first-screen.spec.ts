@@ -519,7 +519,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 5, full: true }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['red main · merges frozen', `mutation report · ${'one check says much more than a phone line can hold '.repeat(4)}`] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
+    home: { promises: [], goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: [`red main · merges frozen ${'and one check says much more than two phone lines hold '.repeat(4)}`, `mutation report · ${'one check says much more than a phone line can hold '.repeat(4)}`] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
   };
   await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state } }) : route.fulfill({ json: state }));
   await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
@@ -539,7 +539,11 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="conditions"]')).toContainText('Standing checks · 2 need attention, 1 unknown');
   const checks = main.locator('[data-stall="conditions"]');
   await expect(checks.locator('summary')).toContainText('red main · merges frozen');
+  const brief = await checks.locator('.brief').evaluate(el => [el.clientHeight / parseFloat(getComputedStyle(el).lineHeight), el.scrollHeight > el.clientHeight] as const);
+  expect(Math.round(brief[0])).toBe(2);
+  expect(brief[1]).toBe(true);
   await checks.locator('summary').click();
+  await expect(checks.locator('p').first()).toHaveText(/^red main · merges frozen .*two phone lines hold $/);
   await expect(checks.getByText(/^mutation report/)).toBeVisible();
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });

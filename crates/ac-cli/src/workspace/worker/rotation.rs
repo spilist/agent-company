@@ -468,7 +468,7 @@ fn choose_with(
         .map(|note| format!("; {note}"))
         .unwrap_or_default();
     let choice = super::rotation_generated::choose(&last, &candidates)
-        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation){note}"))?;
+        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown{note}"))?;
     let entry = entries
         .iter()
         .find(|entry| entry.agent == choice)

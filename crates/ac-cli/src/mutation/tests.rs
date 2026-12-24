@@ -465,6 +465,12 @@ fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped(
     assert_eq!(daily::level(Some(up), up, 0), "ok");
     assert_eq!(daily::level(Some(up), up, 1), "attention");
     assert_eq!(daily::level(Some(&moved), up, 0), "attention");
+    let said = |head| daily::said(head, up, &moved, 3);
+    let to_send = "; we changed 3 of its files since the last review. Reviewed ";
+    assert!(said(Some(&moved)).starts_with(&format!("New overlord commits to review{to_send}")));
+    assert!(said(Some(up)).starts_with(&format!("No new overlord commit{to_send}")));
+    assert!(said(None).starts_with(&format!("Could not read overlord main{to_send}")));
+    assert!(!said(Some(&moved)).contains(&moved) && !said(None).contains(up));
     commit(dir, &[(notes_path, Some("# Notes\n"))]);
     assert_eq!(daily::local(dir), None);
 }

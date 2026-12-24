@@ -25,7 +25,7 @@
     {/if}
     {#if stalled.wip_full}<Notice id="workspace-wip-limit" class="board-row" data-stall="wip"><b>Goal limit reached · {stalled.wip_open} open, limit {stalled.wip_limit}</b><span>Close a goal or raise the limit in Settings.</span></Notice>{/if}
     {#if checks}
-      <details class="board-row" data-stall="conditions"><summary><Notice id="workspace-condition-checks" tag="b">Standing checks · {checks}</Notice>{#if stalled.attention?.[0]}<span>{stalled.attention[0]}</span>{/if}</summary>
+      <details class="board-row" data-stall="conditions"><summary><Notice id="workspace-condition-checks" tag="b">Standing checks · {checks}</Notice>{#if stalled.attention?.[0]}<span class="brief">{stalled.attention[0]}</span>{/if}</summary>
         {#each stalled.attention ?? [] as line}<p>{line}</p>{/each}
         {#if stalled.conditions_board}{@const board = stalled.conditions_board}<p><a href={addressOf(data, root, board)} onclick={e => inside(e, () => zoom(board))}>Every check</a></p>{/if}
       </details>
@@ -39,3 +39,8 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  .brief { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
+  @media (max-width: 650px) { .brief { -webkit-line-clamp: 2; line-clamp: 2; } }
+</style>
