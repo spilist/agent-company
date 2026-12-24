@@ -95,7 +95,6 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
-    // A short outage stays quiet: the alert needs a missed poll plus 9s of failed ones, so it can take ~15s.
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 25000 });
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
@@ -475,7 +474,6 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     await f.apply('commander', { operation: 'comment', thread, body: 'A board change crosses the slow link' });
     await expect(page.locator('[data-thread] .summary').first()).toContainText('A board change crosses the slow link', { timeout: 20000 });
     await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
-    await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
     const narrow = reads.filter(read => read.refresh);
     const biggest = Math.max(...narrow.map(read => read.bytes));
     expect(biggest).toBeGreaterThan(0); expect(biggest).toBeLessThan(250_000);

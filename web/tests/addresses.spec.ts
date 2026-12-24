@@ -177,7 +177,7 @@ async function online(page: Page) {
   const read = page.waitForResponse(response => response.url().endsWith('/api/state'));
   await page.context().setOffline(false);
   await read;
-  await expect(page.locator('[data-notice="workspace-stale"], [data-notice="workspace-disconnected"]')).toHaveCount(0);
+  await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
 }
 
 for (const [way, line] of [['Home', 'offline'], ['Back', 'held'], ['Home', 'older'], ['Home', 'unread']] as const) test(`${way} on a phone never asks again for a decision it knows is settled while its read is ${line}`, async ({ browser }) => {
@@ -214,7 +214,7 @@ for (const [way, line] of [['Home', 'offline'], ['Back', 'held'], ['Home', 'olde
     await expect(firstView(page).or(page.locator('[data-notice="workspace-first-read"]')).first()).toBeVisible();
     await expect(card(gamma.question)).toBeVisible();
     if (line === 'older') await expect.poll(() => old, { timeout: 15000 }).toBeGreaterThan(1);
-    if (line === 'offline') await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
+    if (line === 'offline') await page.waitForEvent('requestfailed', request => request.url().endsWith('/api/state'));
     expect(await again()).toBeUndefined();
     const late = await ask(gamma.task, 'Which week for Gamma?', gamma.question);
     if (line === 'older') await page.unroute('**/api/state');
@@ -237,7 +237,7 @@ for (const way of ['another goal', 'Back'] as const) test(`writing a reply cance
     await context.setOffline(true);
     if (way === 'Back') await page.evaluate(() => history.go(-2));
     else { await menu.tap(); await goal('Beta works').tap(); }
-    await expect(page.locator('[data-notice="workspace-tap-loading"], [data-notice="workspace-stale"]').first()).toBeVisible();
+    await expect(page.locator('[data-notice="workspace-tap-loading"]')).toBeVisible();
     if (way !== 'Back') await menu.tap();
     await message(page).tap();
     await page.keyboard.type('Half a ');

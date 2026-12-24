@@ -787,53 +787,59 @@ test.describe('phone notice lifetimes', () => {
     } finally { await f.close(); }
   });
 
-  test('one cancelled observation stays quiet and the reconnect banner leaves after a successful read', async ({ page }, info) => {
+  test('a short outage or a sleeping phone says nothing and loses no Send, and a long outage offers Reconnect', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await f.start();
-      await discuss(f, ['Alpha plan', 'Beta plan']);
       await pauseClock(page);
-      await f.connect(page);
+      await f.openAuthenticated(page);
+      const field = page.getByRole('textbox', { name: 'New request', exact: true }), send = page.getByRole('button', { name: 'Send', exact: true });
       const banner = page.locator('[data-notice="workspace-disconnected"]');
-      await expect(banner).toHaveCount(0);
-      await page.evaluate(() => {
-        const seen: boolean[] = [];
-        (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
-        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
-        new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
-        record();
-      });
-      const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
-      const read = async (after = 3000) => {
-        const started = page.waitForRequest('**/api/state');
-        await page.clock.fastForward(after);
-        await (await (await started).response())?.finished();
+      await expect(field).toBeVisible();
+      await page.evaluate(() => new MutationObserver(() => { if (/reconnect|disconnected/i.test(document.body.innerText)) document.body.dataset.said = 'yes'; }).observe(document.body, { childList: true, subtree: true, characterData: true }));
+      const quiet = () => expect(page.locator('body')).not.toHaveAttribute('data-said', 'yes');
+      const poll = async () => {
+        const isRead = (request: { url(): string }) => request.url().endsWith('/api/state');
+        const ended = Promise.race([page.waitForEvent('requestfinished', isRead), page.waitForEvent('requestfailed', isRead)]);
+        await page.clock.runFor(3000);
+        await ended;
         await page.waitForTimeout(120);
       };
-      await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
-      await read();
-      expect(await seen()).toBe(false);
-      await read();
-      await expect(banner).toHaveCount(0);
-      expect(await seen()).toBe(false);
+      const down = () => page.route('**/api/**', route => route.fulfill({ status: 502, body: 'Bad Gateway' }));
+      await down();
+      await poll();
+      await field.fill('Written while the board restarts');
+      await send.tap();
+      await expect(page.locator('form').filter({ has: field })).toContainText('it is still in its input');
+      await expect(field).toHaveValue('Written while the board restarts');
+      await poll();
+      await page.unroute('**/api/**');
+      await poll();
+      await quiet();
+      await send.tap();
+      await expect(field).toHaveValue('');
+      await expect.poll(async () => (await f.state()).comments.map(comment => comment.body)).toEqual(['Written while the board restarts']);
+
+      const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
       await page.route('**/api/state', route => route.abort('failed'));
-      await read();
-      await expect(banner).toHaveCount(0);
-      await read();
-      await expect(banner).toHaveCount(0);
-      await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
-      await read(9000);
-      await expect(banner).toBeVisible();
-      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
-      await expect(banner).toContainText('Disconnected · showing last observation.');
-      const reconnect = banner.getByRole('button', { name: 'Reconnect', exact: true });
-      await expect(reconnect).toBeInViewport();
-      await shot(page, info, 'reconnect-banner-shown-390');
+      await poll();
+      await hide(true);
+      await page.clock.runFor(60_000);
+      await hide(false);
+      await poll();
       await page.unroute('**/api/state');
-      await reconnect.tap();
+      await poll();
+      await quiet();
+
+      await down();
+      for (let n = 0; n < 4; n++) await poll();
+      await expect(banner).toContainText('Disconnected · showing last observation.');
+      await expect(banner.getByRole('button', { name: 'Reconnect', exact: true })).toBeInViewport();
+      await shot(page, info, 'reconnect-banner-shown-390');
+      await page.unroute('**/api/**');
+      await banner.getByRole('button', { name: 'Reconnect', exact: true }).tap();
       await expect(banner).toHaveCount(0);
-      await shot(page, info, 'reconnect-banner-cleared-390');
-      await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+      await expect(field).toBeVisible();
     } finally { await f.close(); }
   });
 
