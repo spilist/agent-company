@@ -353,6 +353,8 @@ test('a stale phone board never offers the previous login’s drafts and recover
     }
     const middle = page.getByRole('article').filter({ hasText: 'Middle history' });
     await f.keep('commander', 'mine', 0, { operation: 'comment', thread, body: 'First private draft' });
+    const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Another conversation', session: null })).result.thread;
+    await f.keep('commander', 'elsewhere', 0, { operation: 'comment', thread: other, body: 'Third private draft' });
     await f.keep('fixture-codex', 'theirs', 0, { operation: 'comment', thread, body: 'Second private draft' });
     await page.setViewportSize({ width: 390, height: 844 });
     await f.openAuthenticated(page, `/agent-company/other/${thread}`);
@@ -378,7 +380,9 @@ test('a stale phone board never offers the previous login’s drafts and recover
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
     await expect(written).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Send .* written/ })).toHaveCount(0);
+    const send = page.getByRole('form', { name: 'Message composer', exact: true }).getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveAccessibleDescription('Send 0 · Ctrl / ⌘ + Shift + Enter');
     await expect(middle).toHaveCount(1);
     expect(initial?.['ac-base']).toBe('none');
     expect(initial?.['ac-after']).toBeUndefined();
@@ -386,8 +390,10 @@ test('a stale phone board never offers the previous login’s drafts and recover
     stale = false;
     await wake(page);
     await expect(written).toContainText('Second private draft');
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveAccessibleDescription('Send 1 · Ctrl / ⌘ + Shift + Enter');
     expect(changes).toBeGreaterThan(0);
-    expect((await f.state()).drafts?.map(d => d.id)).toEqual(['mine']);
+    expect((await f.state()).drafts?.map(d => d.id)).toEqual(['mine', 'elsewhere']);
   } finally { await f.closeRouted(page); }
 });
 
