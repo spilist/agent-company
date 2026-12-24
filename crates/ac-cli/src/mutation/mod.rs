@@ -146,20 +146,6 @@ fn judge(built: &Built, items: &[Item], jobs: usize, timeout: u64) -> (Vec<Value
     )
 }
 
-fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .map_err(|e| format!("git: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(err.lines().next().unwrap_or("git failed").to_owned());
-    }
-    String::from_utf8(out.stdout).map_err(|e| e.to_string())
-}
-
 fn short(commit: &str) -> String {
     commit.chars().take(8).collect()
 }

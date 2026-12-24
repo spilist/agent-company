@@ -1,6 +1,17 @@
-use super::{Built, Value, daily, fs, git, items, json, judge, report, switch};
+use super::{Built, Value, daily, fs, items, json, judge, report, switch};
 use sha2_10::{Digest, Sha256};
 use std::{io::Write, path::Path};
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
 
 fn item(name: &str, kind: &'static str, text: &str, from: &str, to: &str) -> items::Item {
     let start = text.find(from).unwrap();
@@ -212,7 +223,7 @@ fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {
             None => fs::remove_file(path).unwrap(),
         }
     }
-    let git = |args: &[&str]| super::git(dir, args).unwrap().trim().to_owned();
+    let git = |args: &[&str]| git(dir, args).trim().to_owned();
     git(&["add", "-A"]);
     git(&[
         "-c",
@@ -230,7 +241,7 @@ fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {
 fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    git(dir, &["init", "-q"]).unwrap();
+    git(dir, &["init", "-q"]);
     let up = "b2e8dea0c40836a9b906d8920f774793a762879d";
     let notes =
         |day: &str, extra: &str| format!("# Notes\n\nReviewed upstream `{up}` on {day}.\n{extra}");
