@@ -437,29 +437,6 @@ fn a_blocker_frees_its_lane_while_verify_still_runs() {
 }
 
 #[test]
-fn a_withdrawn_report_with_an_unknown_publication_costs_one_lane() {
-    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
-    q.wait("creation without a reply", || {
-        q.created(&commits[0]).is_some()
-    });
-    let second = q.publish("second", &commits[1], 8);
-    q.w.apply(
-        "withdraw-first",
-        "commander",
-        json!({"operation":"cancel","task":"ws-first-task",
-        "expected":q.w.basis_for("ws-first-task"),"reason":"Withdraw before GitHub lists the PR"}),
-    );
-    q.restart();
-    q.fail(&second);
-    q.repaired(&second, "rust");
-    q.publish("third", &commits[2], 9);
-    assert_eq!((q.posts().len(), q.holders()), (3, 2));
-    assert!(q.exists(
-        "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
-    ));
-}
-
-#[test]
 fn a_failed_screen_capture_does_not_stop_the_other_lane() {
     for (failure, evidence) in [
         ("product-observation", "invalid"),

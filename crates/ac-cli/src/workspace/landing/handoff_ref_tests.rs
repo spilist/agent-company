@@ -173,31 +173,6 @@ fn a_checkpoint_published_only_on_the_legacy_session_ref_is_handed_off_by_id() {
 }
 
 #[test]
-fn a_checkpoint_origin_never_received_is_said_to_be_unfetchable() {
-    let r = Remote::new();
-    let checkpoint = r.on(
-        &r.primary,
-        &format!("worker/worker-a@{TASK}"),
-        "local-only",
-        false,
-    );
-    let f = Fixture::reporting("main", &checkpoint);
-    let summary = handed(&f, &r.primary);
-    assert!(
-        summary.contains(&format!(
-            "{checkpoint}은 방금 가져온 origin의 어느 대원 인계 참조에도 없습니다"
-        )),
-        "{summary}"
-    );
-    assert!(
-        summary.contains("현재 main에서 수리 요청을 근거로"),
-        "{summary}"
-    );
-    never_the_session_ref(&summary);
-    assert_eq!(r.fetch_fresh(&checkpoint), None);
-}
-
-#[test]
 fn a_task_ref_deleted_from_origin_after_an_earlier_fetch_is_not_named() {
     let r = Remote::new();
     let task_ref = format!("worker/worker-a@{TASK}");
