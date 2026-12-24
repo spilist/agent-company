@@ -3,7 +3,11 @@ use crate::workspace::{store, threads};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path, time::SystemTime};
 
+mod beside;
+mod folded;
 mod omissions;
+
+use beside::differ;
 
 const TASK: &str = "ws-open-task";
 const REPORTED: &str = "ws-other-task";
@@ -92,27 +96,13 @@ fn omit(whole: &mut Value, narrow: &Value) {
     retain(whole.get_mut("sessions"), "id", None);
 }
 
-fn differ(whole: &Value, narrow: &Value, at: &str, found: &mut Vec<String>) {
-    match (whole, narrow) {
-        (Value::Object(a), Value::Object(b)) => {
-            for key in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
-                differ(&whole[key], &narrow[key], &format!("{at}/{key}"), found);
-            }
-        }
-        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
-            for (n, (a, b)) in a.iter().zip(b).enumerate() {
-                differ(a, b, &format!("{at}/{n}"), found);
-            }
-        }
-        _ if whole == narrow || at.ends_with("/observed_at") || at.ends_with("_seconds") => {}
-        _ => found.push(format!("{at}: whole {whole:.200} narrow {narrow:.200}")),
-    }
-}
-
 fn same(root: &Path, step: &str, viewers: &[&str], reads: &[Read<'_>]) {
     let app = app(root);
     for viewer in viewers {
         for read in reads {
+            if let (&"commander", Read::Board(_, thread)) = (viewer, *read) {
+                beside::same(&app, step, viewer, thread);
+            }
             let mut whole = answer(&app, viewer, *read, true);
             let narrow = answer(&app, viewer, *read, false);
             omit(&mut whole, &narrow);
@@ -304,6 +294,9 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
     check("promise");
     bind("relief", 1, "second");
     check("relief");
+    let [screen, _] = beside::built(&app(root), "commander", None);
+    assert_ne!(screen["delivery"]["prior_main"], json!({}));
+    assert_ne!(screen["delivery"]["pending"], json!([]));
     apply(
         "taken",
         "worker",
@@ -412,6 +405,7 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         "second",
         json!({"operation":"propose","thread":beside,"basis":basis(beside),"title":"Conclusion","markdown":"It works.","critique":{"required":1,"reason":"Fixture","exception":"One reader is enough"}}),
     );
+    folded::proposals(root, &apply, &basis);
     let proposal: String = db
         .query_row(
             "SELECT document FROM workspace_proposals WHERE id='proposed'",
@@ -426,6 +420,7 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         json!({"operation":"review","thread":beside,"proposal":"proposed","review":{"digest":proposal["digest"],"basis":proposal["basis"],"context":"fresh","lens":"intent","evidence":evidence,"verdict":"pass","complete":true,"available":true,"unread":"Nothing","findings":[],"commit":commit,"receipt":"kept-review"}}),
     );
     check("review beside");
+    folded::only_the_published_one_is_sent(root);
     let board = answer(
         &app(root),
         "commander",
@@ -458,6 +453,7 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         true,
     );
     assert!(whole["comments"].to_string().contains("Use the long form"));
+    folded::another_boards_reviews_are_not_read(root, &db);
 }
 
 fn sortie(db: &rusqlite::Connection, task: &str) -> Value {

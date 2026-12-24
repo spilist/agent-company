@@ -683,11 +683,11 @@ test('screen discards a held proposal body when an omitted version changes diges
 });
 
 test('a whole text that replaces a shortened one drops its mark', () => {
-  const board = (question: object, decision: object) => ({ screen: true, comments: [], journal: { tasks: [], missions: [] }, questions: [{ id: 'q', ...question }], wiki: { proposals: [], publications: [], owed: [], decisions_made: [{ question: 'q', ...decision }] } }) as unknown as Workspace & { screen: true };
+  const board = (question: object, decision: object) => ({ screen: true, comments: [], journal: { tasks: [], missions: [] }, questions: [{ id: 'q', ...question }], wiki: { proposals: [], publications: [{ id: 'pub', digest: 'd', decisions: [{ question: 'q', ...decision }] }], owed: [] } }) as unknown as Workspace & { screen: true };
   const whole = `${'g'.repeat(700)}…`, short = `${'g'.repeat(512)}…`;
   const merged = mergeScreen(board({ body: short, body_preview: true, grounds: short, grounds_preview: true }, { answer_body: short, answer_body_preview: true }), board({ body: whole, grounds: whole }, { answer_body: whole }));
   expect(merged.questions[0]).toEqual({ id: 'q', body: whole, grounds: whole });
-  expect(merged.wiki.decisions_made[0]).toEqual({ question: 'q', answer_body: whole });
+  expect(merged.wiki.publications[0]!.decisions![0]).toEqual({ question: 'q', answer_body: whole });
 });
 
 test('reviews held for a proposal are not whole once its reviews changed', () => {

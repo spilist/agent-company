@@ -6,7 +6,7 @@ use std::collections::HashSet;
 #[derive(Clone, Copy)]
 pub struct Only<'a> {
     pub threads: &'a HashSet<String>,
-    pub owners: &'a HashSet<&'a str>,
+    pub owners: &'a HashSet<String>,
 }
 
 impl Only<'_> {

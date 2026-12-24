@@ -6,10 +6,9 @@ const pollMs = 3000;
 /**
  * The statistics follow the clock as well as the store: an open wait grows and a closed one leaves the seven-day window.
  */
-export function clockedStats(source: () => { endpoint: string; token: string; actor: string; board: Stats | null | undefined }) {
+export function clockedStats(source: () => { endpoint: string; token: string; actor: string }) {
   let held = $state<{ actor: string; token: string; stats: Stats } | null>(null);
   let misses = $state(0), tag = '', reading: AbortController | undefined;
-  const observed = (stats: Stats | null | undefined) => stats?.week?.to ?? '';
   async function read() {
     const { endpoint, token, actor } = source();
     if (!token || reading || document.hidden) return;
@@ -22,15 +21,14 @@ export function clockedStats(source: () => { endpoint: string; token: string; ac
       const answer = await response.json();
       if (controller.signal.aborted || !answer?.stats) return;
       held = { actor, token, stats: answer.stats }; tag = response.headers.get('ETag') ?? ''; misses = 0;
-    } catch { if (!controller.signal.aborted) misses++; /* @recovery The board's own read reports the connection; the board's statistics stay drawn. */ }
+    } catch { if (!controller.signal.aborted) misses++; }
     finally { if (reading === controller) reading = undefined; }
   }
   return {
     get missed() { return misses > 1; },
-    /** The later of the board's statistics and the stats view read with the same key and reader. */
     get stats() {
-      const { token, actor, board } = source();
-      return held && held.actor === actor && held.token === token && observed(held.stats) > observed(board) ? held.stats : board;
+      const { token, actor } = source();
+      return held?.actor === actor && held.token === token ? held.stats : undefined;
     },
     /** Reads at once and then on every tick until the returned stop runs. */
     start() {

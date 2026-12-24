@@ -303,7 +303,10 @@ fn save_task(db: &Connection, task: &Task) -> Result<()> {
 }
 
 pub(crate) fn load<T: DeserializeOwned>(db: &Connection, sql: &str, id: &str) -> Result<T> {
-    let value: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
+    let value: Option<String> = db
+        .prepare_cached(sql)?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
     Ok(serde_json::from_str(
         &value.ok_or_else(|| format!("No journal object {id}"))?,
     )?)
@@ -314,7 +317,7 @@ pub(crate) fn query<T: DeserializeOwned>(
     sql: &str,
     parameters: impl rusqlite::Params,
 ) -> Result<Vec<T>> {
-    db.prepare(sql)?
+    db.prepare_cached(sql)?
         .query_map(parameters, |row| row.get::<_, String>(0))?
         .map(|row| Ok(serde_json::from_str(&row?)?))
         .collect()

@@ -268,7 +268,6 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
         assert_eq!(screen[key], full[key], "{key}");
     }
     for path in [
-        "/wiki/report_reviews",
         "/wiki/publications/0/current",
         "/wiki/publications/0/status",
         "/panes",
@@ -286,6 +285,7 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
         "All of it"
     );
     for path in [
+        "/wiki/report_reviews",
         "/wiki/proposals/0/decisions",
         "/wiki/publications/0/decisions",
     ] {

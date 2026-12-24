@@ -1,4 +1,4 @@
-use super::{Read, answer, app, same, sortie};
+use super::{Read, answer, app, beside, same, sortie};
 use crate::workspace::{store, threads};
 use serde_json::{Value, json};
 
@@ -140,6 +140,17 @@ fn a_narrow_answer_keeps_each_kind_of_row_that_only_one_rule_names() {
         json!({"operation":"publish","thread":"ws-page-thread","proposal":"conclusion","digest":page["result"]["digest"]}),
     );
     check("a published page");
+    let [screen, _] = beside::built(&app(root), "commander", None);
+    assert_eq!(screen["wiki"]["publications"][0]["id"], "published");
+    let sent = json!({"id":"sent","thread":RUNNING,"session":"worker","provider_session":"fixture-worker","generation":1,"messages":[{"id":"running","digest":text("SELECT digest FROM workspace_comments WHERE id='running'")}]});
+    db.execute(
+        "INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at) VALUES ('sent',?1,'worker',1,?2,'2026-12-22T00:00:00.000Z')",
+        [RUNNING, &sent.to_string()],
+    )
+    .unwrap();
+    check("a delivery attempt");
+    let [screen, _] = beside::built(&app(root), "commander", None);
+    assert_eq!(screen["delivery"]["attempts"][0]["id"], "sent");
 
     crate::storage::database(&root.join("worker-rotation.sqlite"))
         .unwrap()

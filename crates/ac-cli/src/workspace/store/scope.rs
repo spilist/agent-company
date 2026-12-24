@@ -105,14 +105,7 @@ pub(in crate::workspace) fn scope_value(
             || unanswered(row)
             || row["id"].as_str().is_some_and(|id| replaced.contains(id))
     });
-    for section in ["proposals", "owed", "decisions_made"] {
-        keep(&mut value["wiki"][section], &|row| within(row, "thread"));
-    }
-    keep(&mut value["wiki"]["report_reviews"], &|row| {
-        row["task"]
-            .as_str()
-            .is_some_and(|task| tasks.contains(task))
-    });
+    keep(&mut value["wiki"]["owed"], &|row| within(row, "thread"));
     keep(&mut value["interpretations"], &|row| {
         within(row, "thread") || within(row, "object")
     });
@@ -132,7 +125,6 @@ pub(in crate::workspace) fn scope_value(
         }
     }
     if let Some(row) = value.as_object_mut() {
-        row.remove("stats");
         row.remove("terminal");
         row.insert("grants".into(), Value::Array(vec![]));
         row.insert("scope".into(), Value::String(scope.to_owned()));
