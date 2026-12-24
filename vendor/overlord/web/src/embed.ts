@@ -5,6 +5,7 @@ import type { Session } from './protocol';
 export type BoardMessage =
   | { state: 'booted' }
   | { state: 'ready'; host: string; pane: string; target: string; agent: string }
+  | { state: 'opening'; host: string; pane: string }
   | { state: 'missing'; host: string; pane: string }
   | { state: 'unreachable'; host: string; pane: string; reason: string }
   | { state: 'back' };
@@ -18,8 +19,8 @@ export interface FramedHost {
   reason: string;
 }
 
-/** Which pane the frame shows, from this page's own reading: `null` while the host has not answered yet. */
-export function framedPane(route: TerminalRoute | null, host: FramedHost | undefined): BoardMessage | null {
+/** Which pane the frame shows, from this page's own reading; `opening` while the host has not answered yet. */
+export function framedPane(route: TerminalRoute | null, host: FramedHost | undefined): BoardMessage {
   if (!route || !host) return { state: 'missing', host: route?.host ?? '', pane: route?.pane ?? '' };
   if (host.online && host.sessions) {
     const session = host.sessions.find((s) => s.pane === route.pane);
@@ -28,7 +29,7 @@ export function framedPane(route: TerminalRoute | null, host: FramedHost | undef
       : { state: 'missing', host: host.name, pane: route.pane };
   }
   if (host.failed) return { state: 'unreachable', host: host.name, pane: route.pane, reason: host.reason };
-  return null;
+  return { state: 'opening', host: host.name, pane: route.pane };
 }
 
 /** Posts to the frame's parent, addressed to the configured board's origin only, so no other page can read it. */

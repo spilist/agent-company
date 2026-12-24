@@ -610,7 +610,8 @@ test.describe('terminal inside the page', () => {
       await expect(message(page)).toHaveValue('A draft that must survive');
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
-      expect(await page.evaluate(() => history.length)).toBe(depth + 1);
+      // A phone's list drawer takes a step of its own under the pane's.
+      expect(await page.evaluate(() => history.length)).toBe(depth + (width < 900 ? 2 : 1));
       // The header can resize on reload. Keep the message at the same screen coordinate.
       const restored = await readingPosition(page, scroller(page));
       expect(restored.id).toBe(original.id);
@@ -659,11 +660,24 @@ test.describe('terminal inside the page', () => {
       await say({ state: 'ready', host: 'elsewhere', pane: '%1', target: 'other:2.0', agent: 'codex' });
       await expect(panel(page).getByRole('heading')).toHaveText(/elsewhere\s+other:2\.0 · codex\s*%1/);
       await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${OVERLORD}/embed/t/north/1`);
+      const heading = panel(page).getByRole('heading');
+      await say({ state: 'opening', host: 'far', pane: '%3' });
+      await expect(heading).toHaveText(/far\s+%3/);
+      await expect(panel(page).getByRole('status')).toContainText('Opening far %3');
+      await say({ state: 'unreachable', host: 'gone', pane: '%4', reason: 'no answer' });
+      await expect(heading).toHaveText(/gone\s+%4/);
+      await expect(alert).toContainText('gone is not answering: no answer');
+      await say({ state: 'missing', host: 'closed', pane: '%5' });
+      await expect(alert).toContainText('This window is not open on closed now');
       // A message from anywhere but the frame changes nothing.
       await page.evaluate(() => window.postMessage({ overlord: 'terminal', state: 'back' }, '*'));
       await expect(panel(page)).toBeVisible();
       await page.goBack();
       await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(address);
+      await expect(page.getByLabel('Overlord terminals')).toBeVisible();
+      await page.goBack();
+      await expect(page.getByLabel('Overlord terminals')).toBeHidden();
       await expect(page).toHaveURL(address);
       await expect(message(page)).toHaveValue('Still here');
 

@@ -220,7 +220,7 @@
     const route = parseRoute(location.pathname), host = route ? hosts.find((h) => h.name === route.host) : undefined;
     const message = framedPane(route, host && { name: host.name, online: isHostOnline(host), failed: isHostFailed(host), sessions: hostData[host.name]?.sessions, reason: connectionNotice(host) });
     const key = JSON.stringify(message);
-    if (message && key !== told) { told = key; tellBoard(configuredBoard(), message); }
+    if (key !== told) { told = key; tellBoard(configuredBoard(), message); }
   });
   let moving = $state(false), moveError = $state(''), moveErrorTimer: ReturnType<typeof setTimeout> | undefined;
   let creation = $state<{ host: Host; kind: 'window' | 'pane'; basis: Session | null } | null>(null);
