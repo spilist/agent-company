@@ -341,17 +341,17 @@ test.describe('phone workspace', () => {
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
       await expect(edit).toHaveValue('하');
-      await field.tap();
-      await docked(page);
-      await expect(edit).toHaveValue('하');
-      await edit.tap();
-      await open(page, 'Alpha plan');
+      await field.tap(); await docked(page); await expect(edit).toHaveValue('하');
+      await edit.tap(); await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap(); await board.getByRole('button', { name: 'Dictate', exact: true }).tap();
+      await expect(page.locator('.vkb')).toHaveCount(0); await expect(field).toBeFocused(); await page.keyboard.type('Spoken');
+      await expect(field).toHaveValue('Spoken'); await expect(edit).toHaveValue('하ㅎ');
+      await edit.tap(); await docked(page); await open(page, 'Alpha plan');
       await expect(page.locator('.vkb')).toHaveCount(0);
       await message(page).tap();
       await docked(page);
       await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await expect(page.locator('.vkb')).toHaveCount(0);
-      await expect(edit).toHaveValue('하');
+      await expect(edit).toHaveValue('하ㅎ');
     } finally { await f.close(); }
   });
 

@@ -416,3 +416,85 @@ test('phone home sends through a stale poll and replays only the request whose r
     await page.screenshot({ path: info.outputPath('desktop.png') });
   } finally { await f.close(); }
 });
+
+test('dictation gives the same focused field to the phone keyboard, and a swipe on Space opens nothing', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page), field = message(page), kbd = page.getByRole('group', { name: 'Virtual keyboard' });
+  try {
+    await open(page, 'Alpha plan');
+    await field.tap();
+    const space = (await kbd.getByRole('button', { name: 'Space', exact: true }).boundingBox())!, x = space.x + space.width / 2;
+    await page.mouse.move(x, space.y + 10); await page.mouse.down();
+    await page.mouse.move(x, space.y - 40, { steps: 4 });
+    await expect(page.locator('.vkb-arc-overlay')).toHaveCount(0);
+    await page.mouse.up();
+    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+    await field.evaluate(el => el.addEventListener('blur', () => { el.dataset.blurred = ''; }));
+    await pane(page).getByRole('button', { name: 'Dictate', exact: true }).tap();
+    await expect(kbd).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('inputmode', 'text');
+    await expect(field, 'WebKit drops a mode change that follows a blur').not.toHaveAttribute('data-blurred');
+    await expect(field).toHaveValue('ㅎ');
+  } finally { await f.close(); }
+});
+
+for (const [width, height] of [[1440, 900], [390, 844]] as const) test(`every place writes in the same bottom row, and a goal keeps its own words at ${width}px`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500, isMobile: width < 500 });
+  const page = await context.newPage();
+  const f = new Fixture();
+  await f.start();
+  const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Make first use work.', session: 'fixture-codex' })).result.thread as string;
+  await f.enroll();
+  const source = (await f.state()).comments[0]!.source, made: string[] = [];
+  for (const name of ['Alpha', 'Beta']) {
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: `${name} works`, intent: 'Own failures.', source, reason: 'Interpret the request' })).result.object as string;
+    await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'Short label.', mission_revision: 1, display_title: `${name} works` });
+    made.push(mission);
+  }
+  const row = (label: string) => page.getByRole('form', { name: `${label} composer`, exact: true }).evaluate(form => {
+    const rects = [...form.querySelectorAll('textarea, .row button')].map(el => el.getBoundingClientRect()).filter(r => r.width);
+    return { height: form.clientHeight, below: innerHeight - form.getBoundingClientRect().bottom, tops: new Set(rects.map(r => r.top)).size, controls: rects.length };
+  });
+  const visit = async (name: string) => {
+    if (width < 500) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link', { name: `${name} works` }).click();
+  };
+  try {
+    await f.openAuthenticated(page);
+    await expect(page.getByLabel('New request', { exact: true })).toBeVisible();
+    const home = await row('New request');
+    expect(home).toEqual({ height: 60, below: 0, tops: 1, controls: width < 500 ? 5 : 4 });
+    const note = page.getByRole('textbox', { name: 'New post-it', exact: true }), goal = (name: string) => page.getByRole('heading', { level: 1, name: `${name} works`, exact: true });
+    await visit('Alpha');
+    await expect(goal('Alpha')).toBeVisible();
+    await expect(note).toBeEnabled();
+    expect(await row('New post-it')).toEqual(home);
+    await note.fill('Words for Alpha');
+    await visit('Beta');
+    await expect(goal('Beta')).toBeVisible();
+    await expect(note).toHaveValue('');
+    await note.fill('Words for Beta');
+    await page.goBack();
+    await expect(goal('Alpha')).toBeVisible();
+    await expect(note).toHaveValue('Words for Alpha');
+    await page.getByRole('form', { name: 'New post-it composer', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(message(page)).toBeVisible();
+    expect(await row('Message')).toEqual(home);
+    const state = await f.state(), sent = state.comments.find(c => c.body === 'Words for Alpha')!;
+    expect(state.threads.find(t => t.id === sent.thread)!.target).toEqual({ kind: 'mission', id: made[0] });
+    expect(state.comments.some(c => c.body === 'Words for Beta')).toBe(false);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('the board ends where the input starts while the phone keyboard is open', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'visualViewport', { value: Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 }) }));
+  const f = await started(page);
+  try {
+    await (await f.fresh(page)).getByRole('button', { name: 'Dictate', exact: true }).tap();
+    await page.evaluate(() => { Object.assign(window.visualViewport!, { height: 500 }); window.visualViewport!.dispatchEvent(new Event('resize')); });
+    await expect(page.locator('body')).toHaveClass(/(^| )kb( |$)/);
+    const stage = (await page.locator('.stage').boundingBox())!, form = (await page.getByRole('form', { name: 'New post-it composer', exact: true }).boundingBox())!;
+    expect([stage.y + stage.height, form.y + form.height]).toEqual([form.y, 500]);
+  } finally { await f.close(); }
+});
