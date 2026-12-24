@@ -114,18 +114,13 @@ def inferred (base : List Edge) : List Edge :=
   known ++ known.filterMap inverse
 
 theorem compose_respects_scope (left right : Edge) (h : composable left right = true) :
-    left.scope = right.scope := by
-  simp only [composable, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.2
+    left.scope = right.scope := by simp_all [AcDocs.Relations.composable, AcDocs.Relations.transitive]
 
 theorem compose_respects_endpoint (left right : Edge) (h : composable left right = true) :
-    left.target = right.source := by
-  simp only [composable, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.1
+    left.target = right.source := by simp_all [AcDocs.Relations.composable, AcDocs.Relations.transitive]
 
 theorem supports_does_not_chain (left right : Edge) (h : left.kind = "supports") :
-    composable left right = false := by
-  simp [composable, transitive, policy, vocabulary, Kind.name, Kind.transitive, h]
+    composable left right = false := by simp [composable, transitive, policy, vocabulary, Kind.name, Kind.transitive, h]
 
 theorem extend_supported (base known : List Edge)
     (sound : ∀ edge ∈ known, Supported base edge) :
@@ -167,10 +162,6 @@ theorem declared_edges_survive (base : List Edge) (edge : Edge) (member : edge �
   List.mem_append_left _ (close_preserves base.length base base edge member)
 
 theorem inferred_has_explanation (base : List Edge) (edge : Edge) (member : edge ∈ inferred base) :
-    Supported base edge ∨ ∃ forward, Supported base forward ∧ inverse forward = some edge := by
-  simp only [inferred, List.mem_append, List.mem_filterMap] at member
-  rcases member with direct | ⟨forward, present, reversed⟩
-  · exact Or.inl (closure_has_declared_support base edge direct)
-  · exact Or.inr ⟨forward, closure_has_declared_support base forward present, reversed⟩
+    Supported base edge ∨ ∃ forward, Supported base forward ∧ inverse forward = some edge := by grind [AcDocs.Relations.closure, AcDocs.Relations.inferred, AcDocs.Relations.inverse, AcDocs.Relations.closure_has_declared_support]
 
 end AcDocs.Relations
