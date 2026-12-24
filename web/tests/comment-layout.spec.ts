@@ -251,8 +251,9 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       }
       for (const view of ['Knowledge', 'Conversation']) { await press(page, view); await expect(message(page)).toBeVisible(); }
       await message(page).fill(typed); await message(page).blur();
-      const field = await box(message(page)); await ask();
-      const control = pane(page).getByRole('button', { name: 'Answer the decision', exact: true });
+      const field = await box(message(page)), caret = await page.evaluate(([x, y]) => document.caretPositionFromPoint(x!, y!)!.offset, [field.x + field.width * across, field.y + field.height / 2]);
+      if (touch && across === .5 && typed) expect(caret, 'the narrow field puts its centre inside the text').toBeGreaterThan(0); else expect(caret).toBe(typed.length);
+      await ask(); const control = pane(page).getByRole('button', { name: 'Answer the decision', exact: true });
       await expect(control).toBeVisible();
       await expect(pane(page).getByRole('status').filter({ hasText: 'Ship it now?' })).toBeVisible();
       expect((await box(control)).height).toBeGreaterThanOrEqual(touch ? 44 : 30);
@@ -260,7 +261,6 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await shot(page, info, `w${width}-message-target`);
       await at(page, { ...field, width: field.width * across * 2 });
       await expect(message(page)).toBeFocused();
-      const caret = across > .5 ? typed.length : await message(page).evaluate(el => (el as HTMLTextAreaElement).selectionStart);
       await expect(control, 'also while the keyboard is open').toBeInViewport({ ratio: 1 });
       await type(page, 'ok');
       await at(page, await box(send(page)));
