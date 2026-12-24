@@ -1,6 +1,7 @@
 <script lang="ts">
   import { PageRelease } from '../release.svelte.ts';
   import './page.css';
+  import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
   import { setContext, onMount, tick, untrack } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte'; import ViewportReading from '../ViewportReading.svelte';
@@ -359,9 +360,11 @@
   }
   const keying = $derived(needsLogin || (entering && !token)); const opening = $derived(!shown && !keying && !(readingPage && token));
   const home = $derived(!!data && (!scope || !!zoomedBoard)), tapWaits = $derived(!!shown && !keying && !targetLoading && !restoring && connected && (!!intent || !!landing?.length || (asked && !data)));
+  const timings = trackBrowserTimings(() => shown?.actor, () => keying);
   onMount(() => {
     token = sessionStorage.getItem(workspaceAccessKey) ?? '';
     if (!readingPage) { landing = here(); if (landing.length) targetLoading = true; const key = landing.length && narrow() ? scopeOfPath(landing) : ''; if (key) intent = { kind: 'scope', key, thread: threadOfPath(landing) || undefined }; if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
+    const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; reconnect('normal');
     const wake = () => { if (!document.hidden) reconnect('normal'); };
@@ -375,7 +378,7 @@
     };
     if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back); window.addEventListener('notice-input', writing);
-    return () => { observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } else if (scope && zoomed && zoomed !== scope && !intent) need(undefined, false, zoomed, selected || undefined); });

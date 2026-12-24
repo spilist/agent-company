@@ -4,8 +4,11 @@
   import { addressOf, fileLink, type Schedule, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
+  import { browserTimings } from './browserTimings.svelte.ts';
   import Company from './Company.svelte';
+  import Notice from './Notice.svelte';
   import { openLists, reopen } from './release.svelte.ts';
+  const timings = browserTimings();
   const GITHUB = 'https://github.com/spilist/agent-company';
   let { data, root, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; zoom: (key: string) => void } = $props();
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
@@ -162,6 +165,25 @@
     {:else}
       <p class="muted">No periodic job is recorded yet.</p>
     {/each}
+    {#if timings}
+      <details ontoggle={e => { if (e.currentTarget.open) timings.flush(); }}>
+      <summary>Display and typing time on this device</summary>
+      <section aria-label="Browser timings">
+        {#each ['board', 'comment'] as metric}
+          {@const rows = metric === 'board' ? timings.samples.board : timings.samples.comment}
+          <p class="totals"><strong>{metric === 'board' ? 'First view' : 'Comment edit'}</strong> · {rows.length} {rows.length === 1 ? 'sample' : 'samples'}
+            {#if !rows.length} · Not measured yet{:else if rows.length < 5} · Small sample{/if}
+            {#if rows.length}<br />{rows.slice(-4).map(row => row[1]).join(' → ')} ms{/if}
+          </p>
+        {/each}
+        {#if timings.unsupported}<p>Frame timing unsupported</p>{/if}
+        {#if timings.skipped}<p>{timings.skipped}</p>{/if}
+        {#if timings.memoryOnly}<Notice id="links-storage-unavailable">Storage unavailable · this page only</Notice>{/if}
+        <p class="muted">Latest four, oldest first. Up to 20 per measure over 7 days, local to this account.</p>
+        <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
+      </section>
+      </details>
+    {/if}
     </section>
   </details>
 </section>

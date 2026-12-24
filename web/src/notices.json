@@ -485,6 +485,12 @@
     "where": "DecisionHistory.svelte: time, answer or conversation unavailable",
     "disappears": "Cause: the history item gains its missing record or the history closes"
   },
+  "links-storage-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Links.svelte: storage unavailable, page only",
+    "disappears": "Cause: storage becomes available"
+  },
   "publication-date-unavailable": {
     "role": "status",
     "lifetime": { "kind": "cause" },

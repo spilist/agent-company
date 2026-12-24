@@ -14,6 +14,11 @@
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string } = $props();
   let body = $state('');
+  import { browserTimings } from './browserTimings.svelte.ts';
+  const timings = browserTimings();
+  function edit(start?: number) {
+    if (thread) timings?.measure('comment', start, editor);
+  }
   const dock = keyboardDock();
   const keyboardOpen = $derived(dock.current?.flush === finishInput);
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,6 +54,7 @@
   // Only the pending range differs from the draft. A cancelled contact restores the selected text.
   function display(text: string) {
     if (inline === text || !editor) return;
+    if (text) edit();
     const end = inline ? cursorStart + inline.length : cursorEnd;
     editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
     inline = text;
@@ -73,6 +79,7 @@
     if (text.includes('\x1b') || !editor) return;
     text = limited(text);
     if (!text || text !== inline) {
+      if (text || inline || cursorStart !== cursorEnd) edit();
       editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
     }
     if (text) followEnd();
@@ -413,7 +420,7 @@
 {#snippet field()}
   {@render pendingImages()}
   <textarea class="text" aria-label={answering ? 'Your answer' : replying ? 'Your reply on the report' : label} aria-describedby={decision?.id ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
-    onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; body = e.currentTarget.value; rememberCursor(); }}
+    onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
       take(); finishInput();
       touch = e.pointerType === 'touch';

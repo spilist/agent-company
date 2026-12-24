@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/workspace.ts';
 
@@ -124,10 +125,15 @@ test('Links names who took the work, not who must answer or who is main now', as
 		landing = judged;
 		await report(again, 'pass', 'a'.repeat(40));
 		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
+		const paused = (await f.apply('fixture-claude', { operation: 'open', title: 'Colour the map', body: 'Start.', requirements: 'One colour.', session: 'fixture-claude', consumer: 'commander' })).result.object as string, now = async () => (await f.thread(paused)).basis.task!.expected;
+		const begun = (await f.apply('fixture-claude', { operation: 'take', task: paused, expected: await now() })).result.key;
+		await f.apply('fixture-claude', { operation: 'wait', task: paused, expected: await now(), sortie: begun, reason: 'No paint.', resume_when: 'Paint arrives.', uncertain: false, commit: null });
+		expect((await f.state()).waiting).toContainEqual(expect.objectContaining({ task: paused, phase: 'waiting', session: 'fixture-claude' }));
 		await role('Commander').getByRole('link', { name: 'Judge the map' }).press('Enter');
 		await expect(page).toHaveURL(new RegExp('/' + judged + '$'));
 		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
 		await page.goto(f.origin + '/agent-company/?links');
+		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
 		await page.evaluate(([key, token]) => sessionStorage.setItem(key!, token!), [workspaceAccessKey, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim()]);
 		await page.reload();
 		await expect(holder('Commander')).toHaveText('Commander what waits for the commander is not counted here');
@@ -551,4 +557,172 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
       if (said) { await expect(summary).toHaveText(new RegExp(`${said}$`)); await expect(summary).toBeVisible(); } else await expect(summary).toHaveCount(0);
     }
   } finally { await context.close(); await f.close(); }
+});
+
+test.describe('Browser timings', () => {
+	test.use({ locale: 'en-US', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	async function frames(page: Page) {
+		await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+	}
+
+	async function fold(page: Page) {
+		await page.getByText('Installs and schedules', { exact: true }).click();
+		await page.getByText('Display and typing time on this device', { exact: true }).click();
+		const panel = page.getByRole('region', { name: 'Browser timings' });
+		await expect(panel).toBeVisible();
+		return panel;
+	}
+
+	async function index(page: Page) {
+		const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+		if (await close.isVisible()) await close.click();
+		await page.getByRole('button', { name: 'Links', exact: true }).click();
+		return fold(page);
+	}
+
+	test('foreground board and edit estimates include delayed work and survive a visit', async ({ page }, info) => {
+		test.setTimeout(60000);
+		const f = await started(page);
+		try {
+			await expect(await index(page)).toContainText('First view · 0 samples · Not measured yet');
+			const reads: string[] = [];
+			let delay = 0;
+			await page.route('**/api/state', async route => {
+				const view = route.request().headers()['ac-view'];
+				reads.push(view);
+				if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
+				await route.continue();
+			});
+			const root = f.origin + '/agent-company/';
+			for (delay of [0, 800]) {
+				await page.goto(root);
+				await expect(page.locator('.first-read button')).toBeEnabled();
+				await frames(page);
+				expect([...new Set(reads)]).toEqual(['first']);
+			}
+			await f.whole(page);
+			await f.zoom(page);
+			await open(page, 'Alpha plan');
+			const field = message(page);
+			await field.press('a');
+			await frames(page);
+			await field.evaluate(el => el.addEventListener('input', () => requestAnimationFrame(() => {
+				const until = performance.now() + 300;
+				while (performance.now() < until) { /* Occupy the input task. */ }
+			}), { once: true }));
+			await field.press('b');
+			await frames(page);
+			await field.tap();
+			const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+			await field.evaluate(el => {
+				const editor = el as HTMLTextAreaElement;
+				const original = editor.setRangeText;
+				editor.setRangeText = new Proxy(original, { apply(target, receiver, args) {
+					const until = performance.now() + 200;
+					while (performance.now() < until) { /* Delay virtual preview. */ }
+					editor.setRangeText = original;
+					return Reflect.apply(target, receiver, args);
+				} });
+			});
+			await keyboard.getByRole('button', { name: 'h', exact: true }).tap();
+			await frames(page);
+			await keyboard.getByRole('button', { name: /^Shift ·/ }).tap();
+			await frames(page);
+			await expect(field).toHaveValue('abh');
+			await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+			const panel = await index(page);
+			await expect(panel).toContainText('First view · 2 samples');
+			await expect(panel).toContainText('Comment edit · 3 samples');
+			await panel.screenshot({ path: info.outputPath('timings.png') });
+			await page.goto(root + '?links');
+			await fold(page);
+			await expect(panel).toContainText('Comment edit · 3 samples');
+			const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			const { board, comment } = stored;
+			expect(board).toHaveLength(2);
+			expect(board[1][1]).toBeGreaterThanOrEqual(800);
+			expect(comment[1][1]).toBeGreaterThanOrEqual(300);
+			expect(comment[2][1]).toBeGreaterThanOrEqual(200);
+			expect(Object.keys(stored)).toEqual(['board', 'comment']);
+			for (const row of [...board, ...comment]) expect(row).toEqual([expect.any(Number), expect.any(Number)]);
+			await expect(panel).toContainText(board.map((row: number[]) => row[1]).join(' → ') + ' ms');
+			await expect(panel).toContainText(comment.map((row: number[]) => row[1]).join(' → ') + ' ms');
+
+			await page.getByRole('button', { name: 'Home', exact: true }).click();
+			await f.whole(page);
+			await f.zoom(page);
+			await open(page, 'Alpha plan');
+			await page.evaluate(() => {
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function(key, value) {
+					if (key.startsWith('ac.timings.')) throw new Error('Unavailable');
+					set.call(this, key, value);
+				};
+			});
+			for (const deferred of [true, false]) {
+				await field.evaluate((el, later) => {
+					const interrupt = () => {
+						Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+						document.dispatchEvent(new Event('visibilitychange'));
+						Reflect.deleteProperty(document, 'hidden');
+						document.dispatchEvent(new Event('visibilitychange'));
+					};
+					el.addEventListener('input', () => later ? requestAnimationFrame(interrupt) : interrupt(), { once: true });
+				}, deferred);
+				await field.press('a');
+				await frames(page);
+			}
+			await field.press('c');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			await index(page);
+			await expect(panel).toContainText('Storage unavailable');
+			await expect(panel).toContainText('Background interval excluded');
+			await expect(panel).toContainText('Comment edit · 4 samples');
+		} finally { await f.close(); }
+	});
+
+	test('only a bounded numerical batch survives disconnect and another account starts empty', async ({ page, context }) => {
+		const f = await started(page);
+		try {
+			await page.evaluate(() => {
+				const now = Date.now();
+				localStorage.setItem('ac.timings.commander', JSON.stringify({
+					board: [[now - 6 * 86400000, 777]], comment: Array.from({ length: 22 }, () => [now, 123]),
+				}));
+			});
+			await page.reload();
+			await open(page, 'Alpha plan');
+			await page.evaluate(() => {
+				const later = Date.now() + 2 * 86400000;
+				Date.now = () => later;
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function(key, value) {
+					if (key.startsWith('ac.timings.')) document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
+					set.call(this, key, value);
+				};
+			});
+			const field = message(page);
+			const peer = await context.newPage();
+			await peer.goto(f.origin + '/agent-company/_app/version.json');
+			await peer.evaluate(() => localStorage.setItem('ac.timings.commander', JSON.stringify({ board: [[Date.now() - 6 * 86400000, 777], [Date.now(), 778]], comment: Array.from({ length: 18 }, () => [Date.now(), 456]) })));
+			await field.press('a');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			for (const key of ['b', 'c']) { await field.press(key); await frames(page); }
+			await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+			await page.getByRole('button', { name: 'Settings', exact: true }).click();
+			await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+			await expect(page.locator('body')).toHaveAttribute('data-writes', '2');
+			const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			expect(saved.comment).toHaveLength(20);
+			expect(saved.comment.slice(0, 17).map((row: number[]) => row[1])).toEqual(Array(17).fill(456));
+			expect(saved.board.map((row: number[]) => row[1])).toEqual([778]);
+			await page.getByLabel('Access key', { exact: true }).fill(readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim());
+			await page.getByRole('button', { name: 'Connect', exact: true }).click();
+			const panel = await index(page);
+			await expect(panel).toContainText('Comment edit · 0 samples');
+		} finally { await f.close(); }
+	});
 });
