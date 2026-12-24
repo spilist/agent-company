@@ -123,7 +123,7 @@ tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Pe
 
    Use the actual service label throughout if the installation overrides the default.
 
-5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup, and repeat this when a CLI or its runtime moves.
+5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling automatic starts, and repeat this when a CLI or its runtime moves.
 
 If a shell lacks `XDG_RUNTIME_DIR`, export `/run/user/$(id -u)` before using `systemctl --user`.
 The first HTTPS request can wait a minute for its certificate.
@@ -342,20 +342,10 @@ Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md
 
 ## Start workers automatically
 
-The seat loop runs inside the workspace server, on Linux or macOS.
-When a Mac hosts the controller:
-Use a user LaunchAgent for that server with its own store.
+The workspace server's resume tick follows open workers and returns answered waits while `AC_WORKER_RESUME_KEY` holds the current main's credential path. It opens no window.
+The commander controls automatic starts and per-machine skips in **Settings → Automatic starts**, which scheduled turns and peer starts obey.
 
-Set these in the server's environment:
-
-- `AC_SEAT_KEY` and `AC_WORKER_RESUME_KEY`: the current main's credential path.
-- `AC_SEAT_TARGET`: a live local pane. Check it after tmux restarts.
-- `AC_SLOT_COUNT`: how many workers the machine may hold.
-
-The commander turns it on in **Settings → Automatic starts**.
-Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
-
-To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`.
+To wake standing members on a timer, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`.
 Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, remove the old single `agent-company-member.timer` when switching, and then reload systemd.
 Then enable one instance per work slot, for example with `AC_SLOT_COUNT=16`:
 
