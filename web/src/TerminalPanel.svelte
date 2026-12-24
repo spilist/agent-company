@@ -24,7 +24,6 @@
       if (!signal) return;
       if (signal.state === 'back') { onclose(); return; }
       if (signal.state === 'booted') { if (phase === 'waiting' || phase === 'silent') phase = 'booted'; return; }
-      // A swipe inside the frame changes the pane, so every word about a pane moves the heading to it.
       const { host, pane } = signal.target, moved = !!host && (host !== at.host || pane !== at.pane);
       if (moved || (host && signal.state === 'ready')) terminals.shown = signal.target;
       if (signal.state === 'opening') { if (moved || phase === 'silent') phase = 'booted'; return; }

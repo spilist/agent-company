@@ -2,8 +2,7 @@
 export interface TerminalTarget { host: string; pane: string; label: string }
 /**
  * The pane open inside this page, shared by the parts that open one. The page sets `prepare` (what it closes
- * before a pane covers it), `list` and `unlist` (how it shows and hides the Terminals list) and `drawer`
- * (whether that list covers the page, as on a phone).
+ * before a pane covers it) and `list` (how it shows the Terminals list).
  */
 class Terminals {
   current = $state<TerminalTarget | null>(null);
@@ -17,7 +16,6 @@ class Terminals {
   drawer = () => false;
   open(next: TerminalTarget) {
     this.prepare();
-    // A drawer has no address, so it takes its own history entry under the pane's: back then goes pane, list, page.
     if (this.drawer() && history.state?.terminal !== this.#opened && !this.#onList()) { this.#listed = crypto.randomUUID(); history.pushState({ ...history.state, terminal: undefined, terminalList: this.#listed }, ''); }
     this.#listing = false;
     // One history entry per opening: a second pane, or one opened where a left pane's entry is still on top, takes that entry, so one back still returns.
@@ -29,7 +27,7 @@ class Terminals {
   leave() { this.current = null; }
   /** Whether the top history entry belongs to a pane that was left, so the page's next address replaces it instead of stacking a step that shows nothing. */
   left() { return !this.current && ((!!this.#opened && history.state?.terminal === this.#opened) || (this.#listing && this.#onList())); }
-  /** After a step in history: whether it was the terminal's, closing the pane or its list when that entry was left, so the page keeps its place. */
+  /** After a step in history: whether it was the terminal's, closing it when its entry was left, so the page keeps its place. */
   popped() {
     if (this.current) { if (history.state?.terminal !== this.#opened) { this.current = null; this.#show(); } return true; }
     if (!this.#listing || this.#onList()) return false;

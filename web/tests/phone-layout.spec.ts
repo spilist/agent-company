@@ -610,7 +610,6 @@ test.describe('terminal inside the page', () => {
       await expect(message(page)).toHaveValue('A draft that must survive');
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
-      // A phone's list drawer takes a step of its own under the pane's.
       expect(await page.evaluate(() => history.length)).toBe(depth + (width < 900 ? 2 : 1));
       // The header can resize on reload. Keep the message at the same screen coordinate.
       const restored = await readingPosition(page, scroller(page));
