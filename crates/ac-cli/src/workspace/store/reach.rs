@@ -235,7 +235,7 @@ pub(super) fn moving<'a>(
     tasks.map(|t| t.id.as_str()).collect()
 }
 
-pub(super) fn owners(journal: &Journal) -> HashSet<&str> {
+pub(super) fn owners(journal: &Journal) -> HashSet<String> {
     let running = journal
         .tasks
         .iter()
@@ -246,7 +246,7 @@ pub(super) fn owners(journal: &Journal) -> HashSet<&str> {
                 .iter()
                 .find(|s| t.current_sortie.as_ref() == Some(&s.id))
         })
-        .map(|s| s.owner.as_str())
+        .map(|s| s.owner.clone())
         .collect()
 }
 

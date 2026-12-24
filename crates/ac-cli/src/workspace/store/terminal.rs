@@ -1,5 +1,5 @@
 use crate::{
-    conversations::input_db_path,
+    conversations::{Found, input_db_path},
     journal,
     workspace::{
         Result,
@@ -47,18 +47,34 @@ pub struct Terminal {
     pub unread: Vec<String>,
 }
 
+pub(in crate::workspace) type Speech =
+    std::thread::JoinHandle<Vec<(String, String, Option<Found>, Reach)>>;
+
+pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
+    let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
+    held.sort_by(|a, b| a.registered_at.cmp(&b.registered_at));
+    let held: Vec<_> = held
+        .into_iter()
+        .map(|s| (s.id.clone(), s.provider_session.clone()))
+        .collect();
+    let root = root.to_owned();
+    std::thread::spawn(move || {
+        let mut budget = reach::Budget::default();
+        let load = |(session, provider): (String, String)| {
+            let (found, reach) = reach::load(&root, &provider, &mut budget);
+            (session, provider, found, reach)
+        };
+        held.into_iter().map(load).collect()
+    })
+}
+
 pub(in crate::workspace) fn read(
     tx: &Connection,
     root: &Path,
-    commander: bool,
-    mains: &Mains,
-    sessions: &[Session],
+    speech: Speech,
     journal: &journal::Journal,
     context: (&[ThreadView], &[Frame]),
-) -> Result<Option<Terminal>> {
-    if !commander {
-        return Ok(None);
-    }
+) -> Result<Terminal> {
     let archive = Connection::open_with_flags(
         root.join("conversations.sqlite3"),
         OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -125,24 +141,21 @@ pub(in crate::workspace) fn read(
     if let Some(archive) = &archive {
         request_links(tx, archive, context, &mut sources)?;
     }
-    let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
-    held.sort_by(|a, b| a.registered_at.cmp(&b.registered_at));
     let mut terminal = Terminal::default();
-    let mut budget = reach::Budget::default();
-    for session in held {
-        let (found, reach) = reach::load(root, &session.provider_session, &mut budget);
+    let speech = speech.join().map_err(|_| "The archive reading failed")?;
+    for (session, provider, found, reach) in speech {
         terminal.sessions.push(reach);
         let Some(found) = found else {
-            terminal.unread.push(session.id.clone());
+            terminal.unread.push(session);
             continue;
         };
         for s in found.statements {
             let outcomes = sources
-                .get(&(session.provider_session.clone(), s.event.clone()))
+                .get(&(provider.clone(), s.event.clone()))
                 .map(|found| found.to_vec())
                 .unwrap_or_default();
             terminal.statements.push(TerminalStatement {
-                session: session.id.clone(),
+                session: session.clone(),
                 event: s.event,
                 recorded_at: s.time,
                 text: s.text,
@@ -158,7 +171,7 @@ pub(in crate::workspace) fn read(
         .sessions
         .iter()
         .try_fold(0u64, |sum, r| r.captured_later.map(|n| sum + n));
-    Ok(Some(terminal))
+    Ok(terminal)
 }
 
 pub(in crate::workspace) fn catch_up(root: &Path) {

@@ -11,7 +11,7 @@ export const mergeQuestion = (before: Record<string, unknown>, row: Record<strin
   for (const field of fields) mergePreviewField(before, out, incoming, field);
   return out;
 };
-export const mergeDecisions = (before: unknown, after: unknown) => {
+const mergeDecisions = (before: unknown, after: unknown) => {
   if (!Array.isArray(after)) return before;
   const old = new Map((Array.isArray(before) ? before as Record<string, unknown>[] : []).map(row => [JSON.stringify(row.question), row]));
   return (after as Record<string, unknown>[]).map(row => {

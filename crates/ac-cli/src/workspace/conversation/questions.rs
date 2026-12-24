@@ -1,7 +1,7 @@
 use super::{Question, QuestionView, Result, Thread, board, threads, wiki};
 use crate::journal;
 use crate::workspace::types::question::RuleView;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 
 pub(in crate::workspace) fn latest_question(
     db: &Connection,
@@ -31,24 +31,20 @@ pub(in crate::workspace) fn question(
     {
         recognition.reviewed.get_or_insert_default().push(id);
     }
-    let answer = db
-        .query_row(
-            "SELECT id FROM workspace_answers WHERE question=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let linked = db
-        .query_row(
-            "SELECT id FROM workspace_questions WHERE supersedes=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let later = db.query_row(
+    let one = |sql: &str, named: &[&str]| -> Result<Option<String>> {
+        let mut found = db.prepare_cached(sql)?;
+        let named = rusqlite::params_from_iter(named);
+        Ok(found.query_row(named, |r| r.get(0)).optional()?)
+    };
+    let answer = one("SELECT id FROM workspace_answers WHERE question=?1", &[id])?;
+    let linked = one(
+        "SELECT id FROM workspace_questions WHERE supersedes=?1",
+        &[id],
+    )?;
+    let later = one(
         "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) ORDER BY sequence LIMIT 1",
-        params![q.thread, id], |r| r.get(0),
-    ).optional()?;
+        &[&q.thread, id],
+    )?;
     let withdrawn = q.withdrawal.is_some();
     let superseded_by = board::successor(answer.is_some(), withdrawn, &linked, &later);
     let current = answer.is_none()

@@ -110,7 +110,11 @@ fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     Ok(entries)
 }
 pub(super) fn digest(reviews: &[RecordedReview]) -> Result<String> {
-    Ok(crate::storage::digest(&serde_json::to_vec(reviews)?))
+    let rows: Vec<_> = reviews
+        .iter()
+        .map(|r| (&r.id, r.disposition_history.len()))
+        .collect();
+    Ok(crate::storage::digest(&serde_json::to_vec(&rows)?))
 }
 /// The eligible reviews of distinct contexts and perspectives, in recording order.
 fn credited<'a>(
@@ -200,6 +204,20 @@ pub fn report_status(
         board::review_status(true, blocked, covered, delivered_block),
         receipt,
     )
+}
+pub(super) fn cards(
+    task: &Task,
+    proposals: &[(&Proposal, &[RecordedReview])],
+) -> impl Iterator<Item = ReportReview> {
+    task.reports.iter().map(move |report| {
+        let (status, receipt) = report_status(proposals, report.commit.as_ref());
+        ReportReview {
+            task: task.id.clone(),
+            report: report.id.clone(),
+            status,
+            receipt,
+        }
+    })
 }
 pub fn record(
     db: &Connection,

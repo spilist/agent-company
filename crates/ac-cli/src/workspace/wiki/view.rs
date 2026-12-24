@@ -295,16 +295,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             .filter(|p| task_id(visible[p.proposal.thread.as_str()].0) == Some(id))
             .map(|p| (&p.proposal, p.reviews.as_slice()))
             .collect();
-        for report in &task.reports {
-            let (status, receipt) =
-                super::reviews::report_status(&conversations, report.commit.as_ref());
-            report_reviews.push(ReportReview {
-                task: id.clone(),
-                report: report.id.clone(),
-                status,
-                receipt,
-            });
-        }
+        report_reviews.extend(super::reviews::cards(task, &conversations));
     }
     Ok(Wiki {
         proposals,

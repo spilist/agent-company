@@ -11,7 +11,7 @@
   const GITHUB = 'https://github.com/spilist/agent-company';
   import Notice from './Notice.svelte';
   let { data, root, endpoint, token, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
-  const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
+  const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor }));
   onMount(() => clocked.start());
   const stats = $derived(clocked.stats);
   const timings = browserTimings();
@@ -182,8 +182,8 @@
       </section>
     {/if}
     <p class="muted">State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
+    {#if clocked.missed}<Notice id="links-stats-stale">Statistics could not be read again{stats ? ' · showing the last ones' : ''}</Notice>{/if}
     {#if stats}
-      {#if clocked.missed}<Notice id="links-stats-stale">Statistics could not be read again · showing the last ones</Notice>{/if}
       <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
       {#each stats.tasks as task (task.task)}

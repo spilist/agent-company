@@ -30,7 +30,24 @@ pub fn read_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     let connection =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
+    connection.set_prepared_statement_cache_capacity(64);
     Ok(connection)
+}
+
+pub fn read_pair(path: &Path) -> rusqlite::Result<(rusqlite::Connection, rusqlite::Connection)> {
+    let version = |db: &rusqlite::Connection| {
+        db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+    };
+    let begin = "BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;";
+    loop {
+        let (first, second) = (read_database(path)?, read_database(path)?);
+        let before = version(&first)?;
+        second.execute_batch(begin)?;
+        first.execute_batch(begin)?;
+        if version(&first)? == before {
+            return Ok((first, second));
+        }
+    }
 }
 
 pub fn open_regular(

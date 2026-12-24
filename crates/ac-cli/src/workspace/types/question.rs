@@ -41,7 +41,7 @@ impl Question {
     }
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct RuleView {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub rule_changes_html: String,

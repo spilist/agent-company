@@ -1,4 +1,9 @@
+use crate::{
+    journal::types::Journal,
+    workspace::types::{Target, Thread},
+};
 use serde_json::Value;
+use std::collections::HashSet;
 
 const WHOLE_LINKED_REPORTS: usize = 64 * 1024;
 
@@ -27,6 +32,29 @@ pub(super) fn linked_tasks(
     linked
 }
 
+pub(super) fn cards<'a>(
+    open: Option<&'a Thread>,
+    interpretations: &'a [Value],
+    journal: &'a Journal,
+) -> HashSet<&'a str> {
+    let Some(open) = open else {
+        return HashSet::new();
+    };
+    let named = interpretations
+        .iter()
+        .filter(|row| row["thread"] == open.id);
+    let mut cards: HashSet<_> = named.filter_map(|row| row["object"].as_str()).collect();
+    match &open.target {
+        Target::Task { id } => cards.extend([id.as_str()]),
+        Target::Mission { id } => {
+            let tasks = journal.tasks.iter().filter(|t| t.mission == *id);
+            cards.extend(tasks.map(|t| t.id.as_str()));
+        }
+        _ => {}
+    }
+    cards
+}
+
 fn short(row: &Value, keys: &[&str]) -> Value {
     let mut short: serde_json::Map<String, Value> = keys
         .iter()
@@ -43,9 +71,7 @@ fn short(row: &Value, keys: &[&str]) -> Value {
     Value::Object(short)
 }
 
-pub(super) fn recent_reports(
-    journal: &crate::journal::types::Journal,
-) -> std::collections::BTreeSet<String> {
+pub(super) fn recent_reports(journal: &Journal) -> std::collections::BTreeSet<String> {
     let mut newest = std::collections::BTreeMap::<&str, Vec<(&str, &str)>>::new();
     for task in &journal.tasks {
         let rows = newest.entry(&task.mission).or_default();
@@ -151,7 +177,7 @@ mod tests {
         let mut value = json!({
             "threads": [{"id": "open", "target": {"kind": "task", "id": "work"}}, {"id": "shut", "target": {"kind": "task", "id": "rest"}}],
             "questions": [question("q1", "open"), question("q2", "shut")],
-            "wiki": {"publications": [page("open"), page("shut")]},
+            "wiki": {"publications": [page("open"), {"thread": "shut", "html": null, "decisions": []}]},
             "journal": {"tasks": [task("work"), task("rest")]},
             "owed_replies": [{"body": long}],
         });
@@ -168,10 +194,7 @@ mod tests {
         }
         assert_eq!(value["questions"][1]["grounds_preview"], true);
         assert!(value["questions"][1].get("grounds_html").is_none());
-        assert_eq!(
-            value["wiki"]["publications"][1]["decisions"][0]["answer_body_preview"],
-            true
-        );
+        assert_eq!(value["wiki"]["publications"][1], json!({"thread": "shut"}));
         let shut = &value["journal"]["tasks"][1]["reports"];
         assert_eq!(shut[1]["cut"], true);
         assert!(shut[1].get("evidence").is_none());
