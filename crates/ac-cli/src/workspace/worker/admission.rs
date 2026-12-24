@@ -59,7 +59,7 @@ pub(in crate::workspace) struct Facts<'a> {
     pub settings: std::result::Result<&'a Settings, &'a str>,
     pub base: Option<&'a str>,
     pub quotas: &'a Value,
-    pub store: Option<&'a Path>,
+    pub credits: Option<&'a machines::credit::Reading>,
     pub automatic: bool,
 }
 
@@ -81,7 +81,7 @@ impl Facts<'_> {
             binding,
             super::seat::agents_path().ok().as_deref(),
             rotation::accounts(self.quotas),
-            read_credits(self.store, cli).as_ref(),
+            self.credits,
             now_ms(),
             opencode_pair,
         )?;
@@ -104,7 +104,7 @@ pub(super) fn decide(
         .flatten();
     let binding = binding.or(found.as_ref());
     let account = binding.map(|b| b.account());
-    let unreadable = cli != "pi" && binding.is_some_and(rotation::usage_unreadable);
+    let unreadable = !uses_credits(cli) && binding.is_some_and(rotation::usage_unreadable);
     let entries = match path.map(rotation::configured).transpose() {
         Err(error) if unreadable => {
             return Err(CliRefusal {
@@ -215,6 +215,10 @@ fn switch_state(
     }
 }
 
+pub(in crate::workspace) fn uses_credits(cli: &str) -> bool {
+    ac_agents::worker::turn(cli).is_some_and(|spec| spec.credits)
+}
+
 pub(in crate::workspace) fn read_allowance(
     cli: &str,
     account: Option<&str>,
@@ -222,7 +226,7 @@ pub(in crate::workspace) fn read_allowance(
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
 ) -> Allowance {
-    let positive = if cli == "pi" {
+    let positive = if uses_credits(cli) {
         credits.and_then(|reading| reading.has_balance(now_ms))
     } else {
         ac_agents::worker::worker(cli).and_then(|spec| {
@@ -249,7 +253,7 @@ pub(in crate::workspace) fn read_credits(
     store: Option<&Path>,
     cli: &str,
 ) -> Option<machines::credit::Reading> {
-    (cli == "pi")
+    uses_credits(cli)
         .then(|| store.and_then(|root| machines::local_credits(root, cli)))
         .flatten()
 }

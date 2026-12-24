@@ -102,7 +102,10 @@ fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
 
 #[test]
 fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
-    let (first, second) = (ac_agents::worker::TURNS[0].0, ac_agents::worker::TURNS[1].0);
+    let (first, second) = (
+        ac_agents::worker::TURNS[0].name,
+        ac_agents::worker::TURNS[1].name,
+    );
     let all = [first, "unsupported", second];
     let here = |cli: &str| cli != first;
     assert_eq!(choose(&all, 0, &here), Some((2, second)));
@@ -113,15 +116,20 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
 }
 
 #[test]
-fn a_turn_is_one_process_with_the_line_as_its_last_argument() {
+fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
     use super::rotation_generated::{Allowance, Switch};
-    let name = ac_agents::worker::TURNS[0].0;
-    let admitted = super::admission::admit(name, Switch::On, Allowance::Left).unwrap();
-    let argv = argv(&admitted, "LINE").unwrap();
-    assert_eq!(argv.last().unwrap(), "LINE");
-    assert_eq!(argv[0], name);
+    for turn in ac_agents::worker::TURNS {
+        let admitted = super::admission::admit(turn.name, Switch::On, Allowance::Left).unwrap();
+        let argv = argv(&admitted, Some("m"), "LINE").unwrap();
+        assert_eq!(argv[0], turn.name);
+        match turn.prompt_flag {
+            Some(flag) => assert_eq!(&argv[1..3], [flag, "LINE"]),
+            None => assert_eq!(argv.last().unwrap(), "LINE"),
+        }
+        assert!(argv.windows(2).any(|pair| pair == ["--model", "m"]));
+    }
     let unsupported = super::admission::admit("unsupported", Switch::On, Allowance::Left).unwrap();
-    assert!(super::argv(&unsupported, "LINE").is_none());
+    assert!(super::argv(&unsupported, None, "LINE").is_none());
 }
 
 #[test]

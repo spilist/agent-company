@@ -1,24 +1,35 @@
 use super::admission::Stop;
 use super::cron_recovery::Disposition;
-use super::cron_work::{Stopped, listed};
+use super::cron_work::{Stopped, Turn, prompt};
 use super::*;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so take one ready task listed below (or continue one that stopped), reading it with `ac workspace task` and never the whole workspace with `show`, carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
 
 pub(super) struct Limits {
     pub wall: Duration,
     pub stall: Duration,
 }
 
-pub(super) fn argv(admitted: &super::admission::Admitted, prompt: &str) -> Option<Vec<String>> {
-    let mut argv: Vec<String> = ac_agents::worker::turn(admitted.cli())?
-        .iter()
-        .map(|word| (*word).to_owned())
-        .collect();
-    argv.push(prompt.to_owned());
+pub(super) fn argv(
+    admitted: &super::admission::Admitted,
+    model: Option<&str>,
+    prompt: &str,
+) -> Option<Vec<String>> {
+    let spec = ac_agents::worker::turn(admitted.cli())?;
+    let mut argv = vec![spec.argv[0].to_owned()];
+    if let Some(flag) = spec.prompt_flag {
+        argv.push(flag.to_owned());
+        argv.push(prompt.to_owned());
+    }
+    argv.extend(spec.argv[1..].iter().map(|word| (*word).to_owned()));
+    if let Some(model) = model {
+        argv.push("--model".to_owned());
+        argv.push(model.to_owned());
+    }
+    if spec.prompt_flag.is_none() {
+        argv.push(prompt.to_owned());
+    }
     Some(argv)
 }
 
@@ -119,63 +130,6 @@ fn next_stopped<'a>(stopped: &'a [Stopped], last: &str) -> Option<&'a Stopped> {
     stopped.get(index).or_else(|| stopped.first())
 }
 
-pub(super) struct Turn<'a> {
-    pub ac: &'a Path,
-    pub endpoint: &'a str,
-    pub key: &'a Path,
-    pub scratch: &'a str,
-    pub stopped: Option<&'a Stopped>,
-    pub tasks: &'a [String],
-    pub not_now: &'a [String],
-}
-
-pub(super) fn prompt(turn: &Turn) -> String {
-    let Turn {
-        ac,
-        endpoint,
-        key,
-        scratch,
-        stopped,
-        tasks,
-        not_now,
-    } = turn;
-    let (opening, resume) = match stopped {
-        Some(Stopped {
-            task,
-            sortie,
-            handoff: branch,
-            continues,
-            ..
-        }) => (
-            LINE.to_owned(),
-            format!(
-                "First continue the stopped task {task} with its existing sortie {sortie} {}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again.",
-                continues.as_ref().map_or_else(
-                    || format!("from the saved commits of its handoff branch {branch}"),
-                    |saved| format!(
-                        "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}; if origin lacks it, wait and say so"
-                    )
-                )
-            ),
-        ),
-        None => (
-            LINE.replace(" (or continue one that stopped)", ""),
-            "Take only a ready task. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting.".to_owned(),
-        ),
-    };
-    format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Takeable now, best first by the shared selection (first {} of {}): {}. A listed released wait is ready too. Take a task with `ac workspace apply` from this checkout. When its receipt has `continues`, do what that says first. Not takeable now, so do not take: {}. If a take is refused, read `{} workspace select {endpoint} {}` again and take its first candidate.",
-        ac.display(),
-        key.display(),
-        tasks.len().min(8),
-        tasks.len(),
-        listed(tasks),
-        listed(not_now),
-        ac.display(),
-        key.display(),
-    )
-}
-
 fn cursor_path(state: &Path) -> std::path::PathBuf {
     state.join("cron-cursor")
 }
@@ -257,23 +211,30 @@ pub(super) fn tick(
     }
     let (base_url, cursor, now) = (super::base().ok(), read_cursor(state), now_ms() / 1000);
     let snap = super::admission::quotas(base_url.as_deref());
-    let gate = |board: Result<&Value>, cli: &str, snap: &Value| {
+    let gate = |board: Result<&Value>, cli: &str, snap: &Value| -> Result<_> {
         let settings = parse_starts(board).map_err(|e| e.to_string());
+        let spec = ac_agents::worker::worker(cli).ok_or("unsupported CLI")?;
+        let model = super::launch::model(spec, None)?;
+        let account = super::rotation::discovered_binding(cli)?;
+        let secret = account.verified_provider_key(super::rotation::PROVIDER_KEYS)?;
+        let credits = super::admission::uses_credits(cli)
+            .then(|| super::machines::credit::collect(secret.as_ref().map(|(_, v)| v.as_str())));
         let facts = super::admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
             base: base_url.as_deref(),
             quotas: snap,
-            store: Some(state),
+            credits: credits.as_ref(),
             automatic: true,
         };
-        facts.admit(cli, None, false)
+        let admitted = facts.admit(cli, Some(&account), false)?;
+        Ok((admitted, model, account, secret))
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
     let usable = |cli: &str| {
         let allowed = match gate(Ok(current), cli, &snap) {
             Ok(_) => true,
             Err(refusal) => {
-                gate_reasons.borrow_mut().push(refusal.reason);
+                gate_reasons.borrow_mut().push(refusal.to_string());
                 false
             }
         };
@@ -341,11 +302,11 @@ pub(super) fn tick(
         let fresh = super::admission::quotas(base_url.as_deref());
         gate(now.as_ref().map_err(|e| e.to_string().into()), cli, &fresh)
     });
-    let admitted = match admitted {
-        Some(Ok(token)) => token,
+    let (admitted, model, account, secret) = match admitted {
+        Some(Ok(ready)) => ready,
         Some(Err(refusal)) => {
             slots::release(&token, false)?;
-            return Ok(refused(&admission, "no_cli", Some(refusal.reason)));
+            return Ok(refused(&admission, "no_cli", Some(refusal.to_string())));
         }
         None => {
             slots::release(&token, false)?;
@@ -365,6 +326,23 @@ pub(super) fn tick(
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
     let log = state.join(format!("turn-{token}-{nonce}.log"));
+    let prompt = prompt(&Turn {
+        ac: &ac,
+        endpoint,
+        key: &key,
+        scratch: &scratch,
+        stopped: handed,
+        tasks: &tasks,
+        not_now: &not_now,
+    });
+    let mut os_argv: Vec<std::ffi::OsString> = argv(&admitted, model.as_deref(), &prompt)
+        .ok_or("unsupported CLI")?
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let mut command = Command::new(&ac);
+    let credential =
+        super::launch::prepare_turn(&admitted, &account, secret, &mut os_argv, &mut command)?;
     super::cron_recovery::starting(
         Path::new(&tree),
         &token,
@@ -380,21 +358,11 @@ pub(super) fn tick(
         let _ = fs::write(handed_path(state), task);
     }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
-    let prompt = prompt(&Turn {
-        ac: &ac,
-        endpoint,
-        key: &key,
-        scratch: &scratch,
-        stopped: handed,
-        tasks: &tasks,
-        not_now: &not_now,
-    });
-    let argv = argv(&admitted, &prompt).ok_or("unsupported CLI")?;
-    let mut command = Command::new(&ac);
+    let group = super::cron_recovery::group_file(Path::new(&tree))?;
     command
         .args(["worker", "cron-supervise"])
-        .arg(super::cron_recovery::group_file(Path::new(&tree))?)
-        .args(&argv)
+        .arg(&group)
+        .args(&os_argv)
         .env("AC_CRON_MEMBER", &binding)
         .env(
             super::cron_recovery::TASKS_ENV,
@@ -404,7 +372,6 @@ pub(super) fn tick(
     let record = super::progress::cron_file(Path::new(&tree), super::progress::CRON_RECORD)
         .ok_or("Slot tree has no parent")?;
     let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
-    let group = super::cron_recovery::group_file(Path::new(&tree))?;
     let counted = super::cron_work::offer(state, handed, |count| count + 1);
     let ended = run_bounded(
         command,
@@ -426,6 +393,7 @@ pub(super) fn tick(
             bound,
         ),
     );
+    drop(credential);
     guard.take();
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,

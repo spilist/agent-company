@@ -308,11 +308,12 @@ fn review(
             .and_then(|db| {
                 crate::workspace::worker::seat_settings::settings(&db).map_err(|e| e.to_string())
             });
+        let credits = crate::workspace::worker::admission::read_credits(Some(store), provider);
         let facts = crate::workspace::worker::admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
             base: overlord.as_deref(),
             quotas: &snapshot,
-            store: Some(store),
+            credits: credits.as_ref(),
             automatic: false,
         };
         let admitted = match facts.admit(provider, None, false) {

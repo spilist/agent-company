@@ -154,11 +154,12 @@ fn start(
             } else {
                 Value::Null
             };
+            let credits = admission::read_credits(Some(&store), agent);
             let facts = admission::Facts {
                 settings: settings.as_ref().map_err(String::as_str),
                 base: Some(&base),
                 quotas: &snap,
-                store: Some(&store),
+                credits: credits.as_ref(),
                 automatic,
             };
             facts.admit(agent, named.as_ref(), false)?
@@ -423,9 +424,9 @@ fn enter(name: &str) -> Result<()> {
     } else {
         Value::Null
     };
+    let credits = admission::read_credits(store_path, agent_name);
     let admitted = if is_peer {
         let path = seat::agents_path().ok();
-        let credits = admission::read_credits(store_path, agent_name);
         let (allowance, _) = admission::decide(
             agent_name,
             binding.as_ref(),
@@ -447,7 +448,7 @@ fn enter(name: &str) -> Result<()> {
             settings: settings.as_ref().map_err(String::as_str),
             base: base_url.as_deref(),
             quotas: &snap,
-            store: store_path,
+            credits: credits.as_ref(),
             automatic: record["seat_start"] == true,
         };
         facts.admit(agent_name, binding.as_ref(), pair.is_some())
