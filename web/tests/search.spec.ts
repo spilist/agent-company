@@ -165,14 +165,14 @@ for (const viewport of sizes) {
       await expect(matches.getByRole('link')).toContainText('saffron');
       expect(whole).toBe(0);
 
-      // Recent lists every message of the commander, not the ends of what arrived.
+      // Recent lists each message of the commander, not the last one of a conversation.
       const notes = ['Note alpha.', 'Note bravo.', 'Note charlie.', 'Note delta.', 'Note echo.'];
       for (const body of notes) await f.apply('commander', { operation: 'comment', thread: mine, body });
       await search.fill('');
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       await wake(page);
-      const recent = page.locator(`[data-recent="${mine}"]`);
-      for (const body of notes) await expect(recent).toContainText(body);
+      await expect(page.locator(`[data-recent="${mine}"] .said`).first()).toHaveText('Note echo.');
+      expect((await page.locator(`[data-recent="${mine}"] .said`).allTextContents()).slice(0, 5)).toEqual(notes.toReversed());
     } finally { await f.closeRouted(page); }
   });
 
@@ -193,7 +193,7 @@ for (const viewport of sizes) {
       const opened = whole; expect(opened).toBeLessThanOrEqual(1);
       for (const word of ['Amber', 'Birch', 'Cedar']) {
         await arrive(mine, 'commander', word);
-        await expect(recent.locator(`[data-recent="${mine}"]`)).toContainText(`${word} middle.`);
+        await expect(recent.locator(`[data-recent="${mine}"]`).filter({ hasText: `${word} middle.` })).toHaveCount(1);
       }
       expect(whole, 'Recent reads no whole board').toBe(opened);
       await search.fill('dahlia middle');
@@ -246,27 +246,6 @@ test('search says what it searched once a search fails, and searches again', asy
     await expect(matches.getByRole('link')).toContainText('heliotrope');
     await expect(matches).not.toContainText('were searched');
   } finally { await f.closeRouted(page); }
-});
-
-for (const [viewport, tap, early] of [[sizes[0]!, 'later', true], [sizes[0]!, 'later', false], [sizes[0]!, 'at once', false], [sizes[1]!, 'later', false]] as const) test(`${early ? 'Recent lists every message of yours before the rest' : 'Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns'} at ${viewport.width}, tapped ${tap}`, async ({ page }) => {
-  test.setTimeout(60000);
-  const { f, threads: [long] } = await talks(1);
-  let release = () => {}; const gate = new Promise<void>(done => { release = done; });
-  try {
-    for (let n = 0; n < 40; n++) await f.apply('commander', { operation: 'comment', thread: long!, body: `Order ${n} ${'word '.repeat(7000)}` });
-    let failing = false; await page.route('**/api/state', route => !early && route.request().headers()['ac-scope'] === 'recent' ? route.fulfill({ status: 404 }) : failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
-    await page.setViewportSize(viewport); await f.openAuthenticated(page, `/agent-company/other/${long}`); if (tap === 'later') await expect(page.locator('.pane-body')).toContainText('Order 39');
-    await page.evaluate(() => { let seen = false; new MutationObserver(() => { const now = !!document.querySelector('[aria-label="Recent conversations"]')?.textContent?.includes('Order 20 word'); if (seen && !now) document.body.dataset.lost = ''; seen ||= now; }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
-    await page.getByRole('button', { name: 'Recent', exact: true }).click(); const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
-    await expect(recent).toContainText(early ? 'Order 0 word' : 'Loading conversations…');
-    await expect(recent).not.toContainText('No messages from you yet.');
-    failing = true;
-    release();
-    if (!early) await expect(recent).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
-    await page.unrouteAll({ behavior: 'wait' });
-    await expect(recent).not.toContainText(/could not be loaded|Loading conversations/, { timeout: 20000 });
-    for (const n of [0, 1, 20, 39]) await expect(recent).toContainText(`Order ${n} word`); await expect(page.locator('body')).not.toHaveAttribute('data-lost');
-  } finally { release(); await f.closeRouted(page); }
 });
 
 for (const leave of ['a matching board opens', 'Back leaves a conversation'] as const) {

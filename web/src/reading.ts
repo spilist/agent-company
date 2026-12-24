@@ -101,3 +101,18 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
     destroy() { layouts.delete(box); sizes.disconnect(); box.removeEventListener('scroll', scrolled); },
   };
 }
+
+export function landOn(message: Element) {
+  const box = message.closest('.pane-body');
+  if (box) syncConversationLayout(box);
+  message.scrollIntoView({ block: 'start' });
+  if (box) syncConversationLayout(box);
+}
+
+export const whenShown = (tell: () => void) => (node: Element) => {
+  const observer = new IntersectionObserver(rows => {
+    if (rows.at(-1)!.isIntersecting) { observer.disconnect(); tell(); }
+  }, { root: node.closest('.pane-body'), rootMargin: '-24px 0px' });
+  observer.observe(node);
+  return () => observer.disconnect();
+};

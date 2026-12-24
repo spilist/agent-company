@@ -34,6 +34,8 @@ export function stateOf(block?: HomeBlock, work?: Pick<Work, 'undecided' | 'phas
   return work?.phase === 'running' || turn?.next === 'work' ? ['progress', 'Working'] : ['ready', 'Ready'];
 }
 
+export const taskState = (data: Listing, work: Pick<Work, 'undecided' | 'phase'> & { task: string }) => stateOf(data.home?.blocked.find(b => b.task === work.task), work, data.goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.task === work.task));
+
 export function rowsOf(data: Listing, goal: Card): Row[] {
   const byTask = <T extends { task: string }>(rows: T[] = []) => new Map(rows.map(row => [row.task, row]));
   const blocks = byTask(data.home?.blocked.filter(b => b.mission === goal.mission)), turns = byTask(goal.pulse?.turns);

@@ -8,9 +8,10 @@
   import Notice from './Notice.svelte';
   import { covers } from './boardScope.ts';
   import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { amending } from './compose.generated.ts';
   import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, clock, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, unseen, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; unseen?: (id: string) => Attachment | undefined; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
@@ -77,7 +78,7 @@
   {#each drawn as entry (entry.key)}
     {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
-    <article class="message" data-entry={entry.key} data-decision-target={question?.id} data-preview={entry.kind === 'message' && entry.value.preview === true ? 'true' : undefined} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
+    <article class="message" {@attach unseen?.(entry.value.id)} data-entry={entry.key} data-decision-target={question?.id} data-preview={entry.kind === 'message' && entry.value.preview === true ? 'true' : undefined} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
       class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}
       aria-label={entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}

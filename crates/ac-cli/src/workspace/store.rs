@@ -11,6 +11,7 @@ mod find;
 mod history;
 mod linked;
 mod reach;
+mod recent;
 mod replay;
 mod scope;
 mod screen;
@@ -28,6 +29,7 @@ pub(super) use comments::{comments_for, read_comments, said_about_wait};
 pub(super) use find::{Links, find};
 pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
+pub use recent::Recent;
 use replay::replay;
 #[cfg(test)]
 pub(super) use scope::oracle::labels;

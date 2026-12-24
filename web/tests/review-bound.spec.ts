@@ -245,12 +245,8 @@ test('landing review records fold apart from replies and say nothing in previews
   await expect(conversation.locator('article.message')).toHaveCount(1);
   await shot(page, info, `p390-landing-corrected`);
   const conversationUrl = page.url();
-  // Recent conversations show the last ordinary message, not the record written after it.
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-  await page.getByRole('button', { name: 'Recent', exact: true }).click();
-  await expect(page.locator('[data-recent="work"]')).toContainText('Work');
-  await expect(page.locator('[data-recent="work"]')).toContainText('written before records were marked');
-  await expect(page.locator('[data-recent="work"]')).not.toContainText('no Independent review');
+  await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
   // Search does not expose a record as an ordinary excerpt, while old unmarked text stays searchable.
   const search = page.getByLabel('Find a conversation');
   await search.fill('no Independent review');

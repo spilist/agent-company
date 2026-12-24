@@ -106,8 +106,7 @@ pub(super) fn build(
         brief: _,
     } = screen.clone();
     if known.is_some()
-        && scope.is_none()
-        && matches!(kind, "full" | "board")
+        && kind != "look"
         && actor.0 == "commander"
         && selection.task.is_none()
         && selection.session.is_none()
@@ -424,13 +423,7 @@ pub(super) async fn snapshot(
             views::Wait::Held
         };
         let refresh = kind == "board" && screen.refresh;
-        let recent = refresh && screen.scope.as_deref() == Some(views::recent::SCOPE);
-        let screen = if refresh {
-            let scope = screen.scope.filter(|_| !recent);
-            ScreenHeaders { scope, ..screen }
-        } else {
-            Default::default()
-        };
+        let screen = if refresh { screen } else { Default::default() };
         let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
             Ok(read) => read,
             Err((status, body)) if views::building(status, &body) => {
@@ -439,13 +432,6 @@ pub(super) async fn snapshot(
                 return Ok((status, later, Extension(spent), Json(body)).into_response());
             }
             Err(failure) => return Err(views::refuse(failure)),
-        };
-        let (ready, known) = match recent {
-            true => (
-                views::recent::cut(ready).await.map_err(views::refuse)?,
-                None,
-            ),
-            false => (ready, known),
         };
         let answer = app.views.answer(&actor.0, ready, known, &headers).await;
         let mut response = answer.map_err(views::refuse)?;

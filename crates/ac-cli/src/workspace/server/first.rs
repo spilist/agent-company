@@ -323,6 +323,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "boards": view["boards"],
         "repositories": view["repositories"],
         "home": view["home"],
+        "recent": view["recent"],
         "sessions": sessions,
         "frames": frames,
         "comments": comments,

@@ -178,8 +178,9 @@ test('opening grounds in the current conversation keeps the question visible as 
     await f.enroll();
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Is the quick start ready?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html: '<p>Quick start</p>' });
     await f.connect(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await page.locator(`[data-recent="${thread}"]`).click();
+    const note = page.locator(`a[data-thread="${thread}"]`);
+    await page.getByText('1 conversation · 1 need you').click();
+    await note.click();
     const plain = page.url();
     const question = page.locator('[data-decision-target]');
     await expect(question).toBeVisible();
@@ -198,7 +199,7 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(field).toHaveValue('Unfinished reply');
     const linked = page.url();
     expect(linked).toContain('?decision=');
-    await page.locator(`[data-recent="${thread}"]`).click();
+    await note.click();
     await expect(page).toHaveURL(plain);
     const gap = () => page.locator('.pane-body').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
     await expect.poll(gap).toBeLessThanOrEqual(1);

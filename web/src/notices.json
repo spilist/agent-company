@@ -227,18 +227,6 @@
     "where": "CopyMarkdown.svelte: copy failed, manual Markdown shown",
     "disappears": "Cause: a later copy succeeds or the document changes or closes"
   },
-  "recent-rest": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "Recent.svelte: Recent while the open conversation is still arriving, so messages of the commander may be missing",
-    "disappears": "Cause: the open conversation arrives"
-  },
-  "recent-terminal-freshness": {
-    "role": "none",
-    "lifetime": { "kind": "cause" },
-    "where": "Recent.svelte: terminal archive freshness, changed or unchecked logs, pending inputs, unread sessions and what outcomes cover",
-    "disappears": "Cause: Recent closes or the terminal projection is absent. A new reading updates the counts."
-  },
   "terminal-command-copied": {
     "role": "status",
     "lifetime": { "kind": "time", "ms": 2500 },

@@ -118,33 +118,166 @@ fn a_change_is_sent_only_to_the_reader_of_the_answer_it_starts_from() {
     assert_ne!(next, base);
 }
 
+fn recent(w: &Workspace, actor: &str, headers: &[(&str, &str)]) -> Value {
+    let mut response = with_headers(w, actor, "state", headers);
+    response.body_mut().read_json::<Value>().unwrap()["recent"].take()
+}
+
+fn said(w: &Workspace, id: &str) -> Value {
+    let rows = recent(w, "commander", &[("ac-view", "first")])["said"].take();
+    let row = rows.as_array().unwrap().iter().find(|row| row["id"] == id);
+    row.unwrap_or_else(|| panic!("{id} in {rows}")).clone()
+}
+
+const TASK: &str = "ws-request-task";
+
+fn say(w: &Workspace, key: &str, actor: &str, more: Value) {
+    let mut body = json!({"operation":"comment","thread":TASK,"body":format!("Said {key}")});
+    let more = more.as_object().unwrap().clone();
+    body.as_object_mut().unwrap().extend(more);
+    w.apply(key, actor, body);
+}
+
+fn amend(w: &Workspace, key: &str, actor: &str, comment: &str) {
+    let body = json!({"operation":"amend","thread":TASK,"comment":comment,"body":format!("Now {comment}")});
+    w.apply(key, actor, body);
+}
+
+fn seen(w: &Workspace, comment: &str, version: &Value) {
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let sent = ureq::put(format!("{}/api/answer-read", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .send_json(json!([comment, version]));
+    assert_eq!(sent.unwrap().status(), 200);
+}
+
 #[test]
-fn the_rest_of_the_board_follows_recent_as_a_change() {
+fn each_of_my_messages_keeps_the_answer_to_it_as_it_reads_now() {
     let w = Workspace::new();
     w.open();
-    let other = json!({"operation":"discuss","target":{"kind":"main"},"body":"A worker's own matter","session":null});
-    w.apply("other", "commander", other);
+    let answer = |id: &str| said(&w, id)["answer"]["id"].clone();
+    say(&w, "a", "commander", json!({}));
+    say(&w, "b", "commander", json!({}));
+    say(&w, "to-a", "worker-a", json!({"in_reply_to":"a"}));
+    assert_eq!((answer("a"), answer("b")), (json!("to-a"), Value::Null));
+    say(&w, "from-main", "worker-a", json!({}));
+    say(&w, "newer", "worker-b", json!({}));
+    assert_eq!((answer("a"), answer("b")), (json!("to-a"), json!("newer")));
+    say(&w, "landed", "worker-a", json!({}));
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
-        "UPDATE workspace_comments SET actor='worker-a' WHERE body='A worker''s own matter'",
-        [],
-    )
-    .unwrap();
-    let read = |scope: &str, base: &str| -> (String, Value) {
-        let mut headers = vec![("ac-view", "board"), ("ac-refresh", "1"), ("ac-base", base)];
-        headers.extend((!scope.is_empty()).then_some(("ac-scope", scope)));
-        let mut response = with_headers(&w, "commander", "state", &headers);
-        let name = response.headers()["ac-base"].to_str().unwrap().to_owned();
-        (name, response.body_mut().read_json().unwrap())
+    db.execute("UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE id='landed'", []).unwrap();
+    amend(&w, "landed-now", "worker-a", "landed");
+    say(&w, "ask", "worker-b", json!({}));
+    db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.request_reply',json('true')) WHERE key='ask'", []).unwrap();
+    assert_eq!(answer("b"), "newer", "no record and no question to a peer");
+
+    let version = |id: &str| said(&w, id)["answer"]["version"].clone();
+    let unseen = |id: &str| said(&w, id)["answer"]["unseen"].clone();
+    seen(&w, "to-a", &version("a"));
+    assert_eq!((unseen("a"), unseen("b")), (json!(false), json!(true)));
+    amend(&w, "corrected", "worker-a", "to-a");
+    assert_eq!(said(&w, "a")["answer"]["text"], "Now to-a");
+    assert_eq!(unseen("a"), true, "a corrected answer is new");
+    seen(&w, "to-a", &version("a"));
+    assert_eq!(unseen("a"), false);
+
+    amend(&w, "a-now", "commander", "a");
+    assert_eq!((answer("a"), answer("b")), (Value::Null, json!("newer")));
+    assert_eq!(said(&w, "a")["text"], "Now a");
+    say(&w, "after", "worker-a", json!({}));
+    assert_eq!((answer("a"), answer("b")), (Value::Null, json!("after")));
+    let why = json!({"in_reply_to":"b","outcome":"declined","reason":"That machine is retired."});
+    say(&w, "refused", "worker-a", why);
+    assert_eq!(answer("b"), "refused");
+    amend(&w, "b-now", "commander", "b");
+    assert_eq!(answer("b"), Value::Null);
+}
+
+#[test]
+fn every_view_carries_the_same_rows_and_a_relay_stands_apart_and_is_no_answer() {
+    let w = Workspace::new();
+    w.open();
+    let main = json!({"operation":"discuss","target":{"kind":"main"},"body":"An older matter","session":"worker-a"});
+    w.apply("main", "commander", main);
+    say(&w, "asked", "commander", json!({}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("manage", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work","manage"],"source":source,"reason":"Fixture questions"}));
+    let shown = w.show();
+    let rows = shown["threads"].as_array().unwrap();
+    let basis = &rows.iter().find(|t| t["id"] == TASK).unwrap()["basis"];
+    w.apply("which", "worker-a", json!({"operation":"question","thread":TASK,"basis":basis,"body":"Which one?","options":["One"],"respondent":"worker-b","affects":[],"supersedes":null}));
+    let whole = [("ac-view", "board"), ("ac-refresh", "1")];
+    let rows = recent(&w, "commander", &whole);
+    assert_eq!(rows, recent(&w, "commander", &[("ac-view", "first")]));
+    let scoped = [whole[0], whole[1], ("ac-scope", "other")];
+    assert_eq!(rows, recent(&w, "commander", &scoped));
+    let row = &rows["said"][0];
+    let work = json!([{"task":TASK,"phase":"ready","undecided":true}]);
+    assert_eq!((&row["id"], &row["work"]), (&json!("asked"), &work));
+    assert_eq!(row["about"], "Recover browser intent");
+    assert_eq!(rows["said"][1]["id"], "main");
+
+    for n in 0..51 {
+        say(&w, &format!("order-{n}"), "commander", json!({}));
+        say(&w, &format!("mcp-{n}"), "worker-b", json!({}));
+    }
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_comments SET source=json_set(source,'$.record.relay',json('true')) WHERE id GLOB 'mcp-*'", []).unwrap();
+    let rows = recent(&w, "commander", &whole)["said"].take();
+    let rows = rows.as_array().unwrap();
+    let (relays, own): (Vec<_>, Vec<_>) = rows.iter().partition(|r| r["relayed"].is_string());
+    let last = |rows: &[&Value]| (rows.len(), rows[49]["id"].clone());
+    assert_eq!(last(&relays), (50, json!("mcp-1")));
+    assert_eq!(last(&own), (50, json!("order-1")));
+    assert!(rows.iter().all(|row| row["answer"].is_null()), "{rows:?}");
+    assert!(relays.iter().all(|row| row["work"].is_null()), "{rows:?}");
+}
+
+#[test]
+fn a_view_of_one_session_shows_no_words_of_a_conversation_it_leaves_out() {
+    let w = Workspace::new();
+    w.open();
+    let talk = |key: &str, session: &str| {
+        let body = json!({"operation":"discuss","target":{"kind":"main"},"body":format!("Asked {key}"),"session":session});
+        w.apply(key, "commander", body)["result"]["thread"].clone()
     };
-    let whole = read("", "none").1;
-    let (base, recent) = read("recent", "none");
-    let count = |view: &Value| view["threads"].as_array().unwrap().len();
-    assert_eq!((count(&whole), count(&recent)), (2, 1));
-    assert_eq!(recent["own_messages"], true);
-    assert_eq!(recent["terminal"], whole["terminal"]);
-    assert!(recent.get("scope").is_none() && recent.get("wiki").is_none());
-    let rest = &read("", &base).1["change"]["o"];
-    assert_eq!(rest["wiki"]["v"], whole["wiki"]);
-    assert!(rest["threads"].is_object() && rest.get("terminal").is_none());
+    let (own, other) = (talk("own", "worker-b"), talk("other", "worker-a"));
+    for (key, thread) in [("reply-own", &own), ("reply-other", &other)] {
+        let body = json!({"operation":"comment","thread":thread,"body":format!("Told {key}")});
+        w.apply(key, "worker-b", body);
+    }
+    for actor in ["commander", "worker-b"] {
+        let (status, body) =
+            read_headers(&w, actor, "state?session=worker-b", &[("ac-view", "first")]);
+        assert_eq!(status, 200);
+        let view: Value = serde_json::from_slice(&body).unwrap();
+        let said = view["recent"]["said"].to_string();
+        assert!(said.contains("Told reply-own"), "{actor}: {said}");
+        for left in ["Asked other", "Told reply-other"] {
+            assert!(!said.contains(left), "{actor} reads {left}: {said}");
+        }
+    }
+}
+
+#[test]
+fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_follow() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let row = |id: &str| said(&w, id);
+    w.apply("vow", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify it.","deadline":"1900-12-20T00:00:00Z"}));
+    let more = json!({"operation":"comment","thread":main,"body":"And the other one?"});
+    w.apply("other", "commander", more);
+    assert_eq!(row("intent")["answer"]["id"], "vow");
+    w.apply("unvow", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"vow","evidence":null,"reason":"The service is gone."}));
+    assert_eq!(row("intent")["answer"]["id"], "unvow");
+    let (_, task) = create_work(&w, &main);
+    assert_eq!(row("other")["work"][0]["task"], task);
+    assert_eq!(row("intent")["work"], Value::Null);
+    w.apply("linked", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"work","reference":task}));
+    assert_eq!(row("intent")["work"][0]["task"], task);
+    let other = row("other");
+    assert_eq!(
+        (&other["work"], &other["answer"]),
+        (&Value::Null, &Value::Null)
+    );
 }

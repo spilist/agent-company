@@ -427,7 +427,7 @@ async function login(page: Page, f: Fixture, token = f.token) {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
 
-test('a poll that a tap overtakes is given up without a failure', async ({ browser }) => {
+for (const before of ['read elsewhere', 'still unread']) test(`a poll that a tap overtakes is given up without a failure, the question ${before}`, async ({ browser }) => {
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
@@ -435,6 +435,7 @@ test('a poll that a tap overtakes is given up without a failure', async ({ brows
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: BODY, options: ['Installation only'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
+    if (before === 'read elsewhere') await f.opened(thread);
     const touch = await phone.newPage();
     await login(touch, f);
     const card = touch.locator(`[data-decision="${id}"]`);
@@ -449,7 +450,8 @@ test('a poll that a tap overtakes is given up without a failure', async ({ brows
     await polled.promise;
     await answer.tap();
     await expect(touch.getByRole('form', { name: 'Decision answer composer', exact: true })).toBeVisible();
-    await expectState(reads, 'board');
+    // Showing an unread question marks it, and the mark is read back once.
+    await expectState(reads, ...before === 'read elsewhere' ? ['board'] : ['board', 'board']);
     expect(reads[0]!.cancelled).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });
@@ -461,6 +463,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
   try {
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'Make first use work without my help.');
+    await page.goto('about:blank');
     await f.enroll(); await f.frame(thread);
     const source = (await f.state()).comments[0].source;
     const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
@@ -468,7 +471,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' });
     const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: BODY, options: ['Installation only', 'Whole first use'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
 
-    // Finish the receiver write before measuring an unchanged first-view poll.
+    // Finish the receiver write before measuring an unchanged first-view poll. The question stays unread: no page shows its conversation.
     await f.receiverRecorded();
     const touch = await phone.newPage();
     const reads = recordState(touch);
@@ -507,7 +510,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane.getByRole('button', { name: 'Whole first use', exact: true })).toBeVisible();
     await expect(pane.getByRole('textbox').first()).toBeVisible();
-    await expectState(reads, 'first', 'board');
+    await expectState(reads, 'first', 'board', 'board');
     expect(reads.findIndex(read => read.view === 'board'), `views through the answer: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeAnswer);
 
     // A link that names a place reads the full board as before.
