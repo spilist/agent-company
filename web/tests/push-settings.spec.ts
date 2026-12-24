@@ -531,6 +531,7 @@ test.describe('push notification open', () => {
       await f.openAuthenticated(page, pathB, { 'overlord:vkb:lang': 'ko' });
       await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
       await page.evaluate(() => { (window as any).__beforeNavigation = true; });
+      await page.getByRole('button', { name: 'Close conversation' }).tap();
       await page.getByRole('button', { name: 'Open conversation: First live target' }).evaluate(button => (button as HTMLElement).click());
       await expect(page).toHaveURL(f.origin + pathA);
       expect(await page.evaluate(() => (window as any).__beforeNavigation)).toBe(true);

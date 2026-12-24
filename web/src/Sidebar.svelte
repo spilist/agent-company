@@ -51,9 +51,8 @@
     setView(linksActive ? 'boards' : 'links');
     if (!wide && menu) toggle();
   }
-  const expanded = $derived(wide ? !collapsed : menu), recent = $derived(expanded && mode === 'boards' && !q && view === 'recent');
-  const spans = $derived(!!q || recent);
-  $effect(() => { if (spans) untrack(() => whole?.()); });
+  const expanded = $derived(wide ? !collapsed : menu);
+  $effect(() => { if (q) untrack(() => whole?.()); });
   let terminalsHeading: HTMLHeadingElement | undefined = $state();
   $effect(() => { if (mode === 'terminals') terminalsHeading?.focus({ preventScroll: true }); });
 </script>

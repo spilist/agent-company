@@ -252,7 +252,7 @@ const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown
 export function mergeScreen(current: Workspace, next: Workspace & { screen?: true }): Workspace {
   const update: Record<string, unknown> = { ...next };
   delete update.screen;
-  const merged: Record<string, unknown> = { ...current, ...update };
+  const merged: Record<string, unknown> = { ...current, ...update, scope: next.scope };
   if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
   if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
   merged.screen_pending = next.screen_pending === true;

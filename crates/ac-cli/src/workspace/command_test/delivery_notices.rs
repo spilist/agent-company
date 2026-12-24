@@ -256,6 +256,28 @@ fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
 }
 
 #[test]
+fn a_review_of_the_report_leaves_every_controller_notice_about_it() {
+    let review = |w: &Workspace, key: &str| {
+        w.apply(key,"worker-b",json!({"operation":"comment","thread":OWN,"landing_review":true,"report":"ws-own-report","body":"Reviewed."}));
+    };
+    let (w, stand) = queued("worker-b", |w, stand| {
+        review(w, "before");
+        stand.set(main_pane("working", json!({})));
+    });
+    until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
+    for (kind, text) in [("failed", "Automatic install failed"), ("held", "Automatic install is held")] {
+        sql(&w, &format!("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest)
+            SELECT 'install-{kind}-1',thread,actor,'{text}',recorded_at,source,digest FROM workspace_comments WHERE id GLOB 'assess-due-*'"));
+    }
+    review(&w, "after");
+    stand.set(main_pane("idle", json!({})));
+    let text = seen_by_main(&stand, &w, 1);
+    for kept in [TOLD, "Automatic install failed", "Automatic install is held"] {
+        assert!(text.contains(kept), "{kept} missing from {text}");
+    }
+}
+
+#[test]
 fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
     let (w, stand) = queued("commander", |_, _| {});
     main_turns(&w, &stand, 1);

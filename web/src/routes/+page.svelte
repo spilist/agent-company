@@ -86,7 +86,7 @@
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   let typed = 0; const boardPage = () => selected ? undefined : `${typed}:${view}:${address}:${location.href}`;
   const showNotice = $derived(error || (connectionAlert && connectionError) || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
-  const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu));
+  const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu)); let drawn = $state(release.resuming ? scopeOfPath(here()) : ''); $effect(() => { if (!covered && zoomed) drawn = zoomed; });
   $effect(() => { if (dock.current && (needsLogin || (covered && !dock.pane))) { const { flush } = dock.current; flush(); dock.release(flush); } });
   $effect(() => dock.measureBoard());
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
@@ -181,7 +181,7 @@
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
       const screen = isScreen(answer), scoped = !!scoping && (!!unchanged || answer.scope === scoping);
-      const fresh = !data || answer.actor !== data.actor || scope !== (scoped ? scoping : '');
+      const fresh = !data || answer.actor !== data.actor || (scoped && scope !== scoping);
       const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : { ...answer }, current = drafted === draftEpoch, latest = response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch, snapshot = scoped && latest ? read : asks.drawn(read, latest);
       const changedActor = snapshot.actor !== shown?.actor, draftsCurrent = current && response.headers.get('AC-Stale') !== '1';
       if (changedActor) { written = []; takeFirst(null); carried = []; queued = undefined; receipt = null; reason = ''; }
@@ -323,9 +323,9 @@
   const scopeFor = (key: string) => narrow() && !(data && !scope) ? key : ''; function openThere(id: string, decision?: string) { const key = shown ? scopeFor(boardKeyOf(shown, id) || 'other') : ''; need(() => open(id, decision), false, key, id); }
   const zoomThere = (key: string) => need(() => zoomTo(key), false, key ? scopeFor(key) : ''), visitThere = (destination: Target) => need(() => visit(destination), false, shown ? scopeFor(keyOfTarget(shown, destination)) : '');
   function leaveScope() { const waited = intent?.kind === 'scope'; drop(); if (!scope) { if (waited) supersede(); return; } if (first) { unsure = Date.now(); staleReads = 0; } data = null; scope = ''; tag = ''; intent = null; rooted = true; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
-  const loadedBoard = $derived(!!data); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } $effect(() => { if ((readingPage ? token : view !== 'boards') && loadedBoard) untrack(wholeNow); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
+  const loadedBoard = $derived(!!data), spans = $derived(view === 'links' || (view === 'recent' && (wide || menu))); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } $effect(() => { if ((readingPage ? token : spans) && loadedBoard) untrack(wholeNow); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (sending || blocked) return false; sending = true; receipt = null; observation?.abort(); try { return await send(command); } finally { sending = false; void refresh('confirm'); } }
-  $effect(() => { if ((wide || view !== 'boards') && first && !data) untrack(() => view === 'boards' ? need(undefined, true) : wholeNow()); });
+  $effect(() => { if ((wide || spans) && first && !data) untrack(() => view === 'boards' ? need(undefined, true) : wholeNow()); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state(false); $effect(() => { if (!shown?.overlord && shown?.actor !== 'commander' && !shown?.seat?.machines) inlinePanel = false; });
   function dismissPanel() { inlinePanel = false; }
@@ -476,7 +476,7 @@
           {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
           <Records {data} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {repo} />
-        {:else}
+        {:else if !covered || drawn === zoomed}
           <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
         {/if}
       {/if}

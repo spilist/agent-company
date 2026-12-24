@@ -13,6 +13,7 @@ const MACHINES: [&str; 5] = [
 #[derive(Clone)]
 pub(super) struct Scanner {
     patterns: [(&'static str, Regex); 3],
+    version: Regex,
     label: Regex,
     known: HashMap<Vec<u8>, bool>,
 }
@@ -50,9 +51,23 @@ impl Scanner {
                 ("tailnet", r"(?i-u)[a-z0-9-]+\.ts\.net\b"),
             ]
             .map(|(name, re)| (name, Regex::new(re).unwrap())),
+            version: Regex::new(r"^[0-9]+\.[0-9]+\.[0-9]+-").unwrap(),
             label: Regex::new(r"(?i-u)[a-z0-9]+(?:-[a-z0-9]+)*").unwrap(),
             known,
         }
+    }
+
+    fn names_private(&self, re: &Regex, line: &[u8]) -> bool {
+        let mut from = 0;
+        while let Some(found) = re.find_at(line, from) {
+            match found.as_bytes().iter().position(|b| *b == b'@') {
+                Some(at) if self.version.is_match(&line[found.start() + at + 1..]) => {
+                    from = found.start() + at + 1;
+                }
+                _ => return true,
+            }
+        }
+        false
     }
 
     fn machine(known: &mut HashMap<Vec<u8>, bool>, token: &[u8]) -> bool {
@@ -101,7 +116,7 @@ impl Scanner {
         }
         for (i, line) in bytes.split(|b| *b == b'\n').enumerate() {
             for (kind, re) in &self.patterns {
-                if re.is_match(line) {
+                if self.names_private(re, line) {
                     hits.push((i + 1, *kind, digest(line)));
                 }
             }

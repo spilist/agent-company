@@ -92,15 +92,12 @@ fn build(root: &Path, out: &Path, side: &str) -> std::result::Result<(), Capture
                 .map_err(|e| e.to_string())
         });
         let web = [
-            (
-                "Screen build at npm ci",
-                &["ci", "--ignore-scripts"] as &[&str],
-            ),
-            ("Screen build at npm run", &["run", "workspace"]),
+            ("Screen build at web packages", "web-bootstrap"),
+            ("Screen build at workspace page", "workspace-view"),
         ]
         .into_iter()
-        .try_for_each(|(step, args)| {
-            command(step, &root.join("web"), "npm", args, 900).map(|_| ())
+        .try_for_each(|(step, target)| {
+            command(step, root, "cargo", &["xtask", target], 900).map(|_| ())
         });
         cli.join().map_err(|_| "Screen build worker panicked")??;
         web
