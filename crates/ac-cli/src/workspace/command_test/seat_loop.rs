@@ -181,13 +181,7 @@ fn a_changed_model_list_survives_a_restart_and_leaves_the_other_seeded_lists() {
     let models = w.show()["seat"]["models"].clone();
     assert_eq!(models["claude"], json!(["opus", "sonnet"]));
     assert_eq!(models["agy"], json!(["gemini-helium-high"]));
-    assert_eq!(
-        models["pi"],
-        json!([
-            "deepseek/deepseek-v4.1-flash-santa",
-            "deepseek/deepseek-v4.1-flash-eco"
-        ])
-    );
+    assert_eq!(models["pi"], json!(["deepseek/deepseek-v4.1-flash-santa"]));
 }
 
 #[path = "machine_facts.rs"]
