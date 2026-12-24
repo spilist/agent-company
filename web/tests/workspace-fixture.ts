@@ -239,13 +239,12 @@ export class Fixture {
     if (await rest.isVisible()) await rest.click();
     await expect(board).toBeVisible();
   }
-  /** The new post-it input of a board, opened if it is closed. */
+  /** The new post-it input of a board. */
   async fresh(page: Page, board = 'Everything else') {
-    const form = page.getByRole('region', { name: `${board} whiteboard`, exact: true }).getByRole('form', { name: 'New post-it composer', exact: true });
+    const form = page.getByRole('form', { name: 'New post-it composer', exact: true });
     const close = page.getByRole('button', { name: 'Close conversation', exact: true });
     if (await close.isVisible()) await close.click();
     if (!await page.getByRole('region', { name: `${board} zoomed in`, exact: true }).isVisible()) await this.zoom(page, board);
-    if (!await form.isVisible()) await page.getByRole('button', { name: `New post-it on ${board}`, exact: true }).click();
     await expect(form).toBeVisible();
     return form;
   }
