@@ -131,10 +131,10 @@ export const ATLAS_HOSTS = [
 export const ATLAS_STACK: Workspace = {
   ...ATLAS,
   seat: { enabled: true, failing: 'act', skip: [], version: 0, machines: [], reason: `every task after: ${first[0]} on build-workstation: no matching login: the account that was signed in has no allowance left until Friday, ${second[0]} on design-studio-macbook-pro-16: the command ended with exit status 1 before it printed a session name, and opencode: /usr/local/bin/opencode: No such file or directory` },
-  home: { promises: [], goals: [], installed: null, machines: ['build-workstation · 5 working, 1 idle', 'travel-laptop · unknown since yesterday'], requests: ['atlas-long', 'atlas-plain'], requests_more: 0,
+  home: { promises: [], goals: [], machines: ['build-workstation · 5 working, 1 idle', 'travel-laptop · unknown since yesterday'], requests: ['atlas-long', 'atlas-plain'], requests_more: 0,
     blocked: [
-      { mission: 'atlas-goal', goal_title: 'First use works', task: 'atlas-task-5', title: ATLAS_LONG_TITLE, thread: 'atlas-long', state: 'stopped', reason: 'its terminal has a question open: Do you want to allow this command to change files outside the checkout, now and for the rest of the session?', who: 'atlas-owner', main: false, former: false, since: at(2) },
-      { mission: 'atlas-goal', goal_title: 'First use works', task: 'atlas-task-6', title: 'Read the installer log on the laptop', thread: null, state: 'unknown', reason: 'Overlord did not answer, so whether it still runs cannot be read', who: null, main: false, former: false, since: null },
+      { mission: 'atlas-goal', task: 'atlas-task-5', title: ATLAS_LONG_TITLE, thread: 'atlas-long', state: 'stopped', reason: 'its terminal has a question open: Do you want to allow this command to change files outside the checkout, now and for the rest of the session?', who: 'atlas-owner', main: false, former: false, since: at(2) },
+      { mission: 'atlas-goal', task: 'atlas-task-6', title: 'Read the installer log on the laptop', thread: null, state: 'unknown', reason: 'Overlord did not answer, so whether it still runs cannot be read', who: null, main: false, former: false, since: null },
     ],
     stalled: { main_missing: false, wip_full: false, wip_open: 2, wip_limit: 5, conditions_attention: 1, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['deployment · waiting 70 minutes'] } },
   goals: ATLAS.goals.map(goal => goal.mission !== 'atlas-goal' ? goal : { ...goal, work: [...goal.work,

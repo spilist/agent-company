@@ -21,10 +21,12 @@ pub fn stops<'a, C>(
 ) -> super::Result<()> {
     for work in works {
         if work.undecided {
-            if super::resumer::deciding(&work.task, asked, threads)
-                .is_some_and(|q| q.state == super::generated::Asking::Stale)
-            {
-                work.why = Some("The question no longer fits and must be asked again".into());
+            match super::resumer::deciding(&work.task, asked, threads) {
+                Some(q) if q.state == super::generated::Asking::Stale => {
+                    work.why = Some("The question no longer fits and must be asked again".into());
+                }
+                Some(q) => work.asked = Some(super::PendingAnswer::of(&q.question)),
+                None => {}
             }
             continue;
         }

@@ -47,6 +47,7 @@ pub(in crate::workspace::worker) fn work(task: &str) -> GoalWork {
         since: None,
         dated_by: None,
         stopped: None,
+        asked: None,
         why: None,
         start: None,
         resumes_by: None,

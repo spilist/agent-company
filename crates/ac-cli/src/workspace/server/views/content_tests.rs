@@ -66,7 +66,6 @@ fn a_repeated_report_and_the_clock_change_neither_the_answer_nor_its_tag() {
                 {"subject": "gone", "stale": true, "observed_at": "then", "report_sequence": 1},
                 {"subject": "late", "stale": stale, "observed_at": "earlier", "report_sequence": 2},
             ],
-            "home": {"goals": [{"mission": "goal", "check": {"at": "then", "age_seconds": count}}, {}]},
             "idle_offer": {"observed_at": time, "goals": [{"goal": "goal", "idle_seconds": count}], "held": []},
             "journal": {"observed_at": time, "store": "atlas"},
         })
@@ -81,7 +80,6 @@ fn a_repeated_report_and_the_clock_change_neither_the_answer_nor_its_tag() {
                 {"subject": "gone", "stale": true, "observed_at": "then"},
                 {"subject": "late", "stale": false},
             ],
-            "home": {"goals": [{"mission": "goal", "check": {"at": "then"}}, {}]},
             "idle_offer": {"goals": [{"goal": "goal"}], "held": []},
             "journal": {"store": "atlas"},
         })

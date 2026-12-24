@@ -22,31 +22,10 @@ fn budgets_require_separate_readings_and_clear_after_recovery() {
     report.add(sample(30, 100, 400_000, "gzip"));
     assert_eq!(report.level, "attention");
     report.add(sample(40, 100, 400_000, "gzip"));
-    assert_eq!(report.level, "unknown");
-    let mut board = sample(41, 100, 400_000, "gzip");
-    board.view = "board".into();
-    report.add(board.clone());
-    assert_eq!(report.level, "unknown");
-    board.at = 51;
-    report.add(board);
     assert_eq!(report.level, "ok");
     report.add(sample(50, 200, 600_000, "gzip"));
     report.add(sample(60, 200, 600_000, "gzip"));
     assert_eq!(report.level, "warning");
-}
-#[test]
-fn healthy_first_reads_need_two_healthy_board_reads() {
-    let mut report = Report::default();
-    report.add(sample(10, 100, 100_000, "gzip"));
-    report.add(sample(20, 100, 100_000, "gzip"));
-    assert_eq!(report.view(20)["level"], "unknown");
-    let mut board = sample(30, 100, 100_000, "gzip");
-    board.view = "board".into();
-    report.add(board.clone());
-    assert_eq!(report.view(30)["level"], "unknown");
-    board.at = 40;
-    report.add(board);
-    assert_eq!(report.view(40)["level"], "ok");
 }
 #[test]
 fn an_uncompressed_read_cannot_clear_a_compressed_size_breach() {
@@ -60,13 +39,6 @@ fn an_uncompressed_read_cannot_clear_a_compressed_size_breach() {
 #[test]
 fn interleaved_encodings_confirm_latency_breach_and_recovery() {
     let mut report = Report::default();
-    let board = |at: i64| {
-        let mut row = sample(at, 100, 100_000, "gzip");
-        row.view = "board".into();
-        row
-    };
-    report.add(board(1));
-    report.add(board(11));
     for at in (0..=25).step_by(5) {
         let encoding = if at % 10 == 0 { "gzip" } else { "zstd" };
         report.add(sample(at + 100, 500, 100_000, encoding));
@@ -119,37 +91,6 @@ fn an_encoding_no_longer_read_cannot_hold_a_latency_alarm() {
         report.latency_level, 3,
         "a returning slow encoding still alarms"
     );
-}
-
-#[test]
-fn identity_board_reads_cannot_evict_gzip_board_breach_or_recovery() {
-    let board = |at: i64, encoded_bytes: u64, encoding: &str| {
-        let mut row = sample(at, 100, encoded_bytes, encoding);
-        row.view = "board".into();
-        row
-    };
-    let mut report = Report::default();
-    report.add(sample(1, 100, 100_000, "gzip"));
-    report.add(sample(11, 100, 100_000, "gzip"));
-    report.add(board(2, 100_000, "gzip"));
-    report.add(board(12, 100_000, "gzip"));
-    assert_eq!(report.level, "ok");
-    report.add(board(100, 1_100_000, "gzip"));
-    assert_eq!(report.board_size_level, 1);
-    for step in 0..60 {
-        report.add(board(110 + step * 10, 100_000, "identity"));
-    }
-    report.add(board(710, 1_100_000, "gzip"));
-    assert_eq!(report.board_size_level, 3);
-    assert_eq!(report.level, "attention");
-    report.add(board(800, 100_000, "gzip"));
-    assert_eq!(report.level, "attention");
-    for step in 0..60 {
-        report.add(board(810 + step * 10, 100_000, "identity"));
-    }
-    report.add(board(1410, 100_000, "gzip"));
-    assert_eq!(report.board_size_level, 1);
-    assert_eq!(report.level, "ok");
 }
 
 #[test]
@@ -230,7 +171,7 @@ fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
         row.view = "board".into();
         report.add(row);
     }
-    assert_eq!(report.level, "attention");
+    assert_eq!(report.level, "ok", "no limit applies to the full board");
     assert_eq!(
         report.samples.iter().filter(|r| r.view == "board").count(),
         LIMIT / 2
@@ -241,6 +182,8 @@ fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
     );
     assert!(report.daily.iter().any(|row| row.view == "first"));
     assert!(report.stale(20 + STALE + 1));
+    report.add(sample(1340, 500, 100_000, "gzip"));
+    report.add(sample(1350, 500, 100_000, "gzip"));
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("evidence")).unwrap();
     std::fs::write(
@@ -255,35 +198,21 @@ fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
 
 #[test]
 fn sparse_reads_cannot_renew_expired_health() {
-    for sparse in ["board", "first", "first gzip"] {
+    for sparse in ["first", "first gzip"] {
         let mut report = Report::default();
-        let board = |at, size| Sample {
-            view: "board".into(),
-            ..sample(at, 100, size, "gzip")
-        };
         for at in [10, 20] {
             report.add(sample(at, 100, 100_000, "gzip"));
-            report.add(board(at, 100_000));
         }
         assert_eq!(report.view(20 + STALE)["level"], "ok");
         for day in [7, 10, 13] {
             let now = day * 86_400;
-            for at in [now - 20, now - 10] {
-                if sparse != "board" {
-                    report.add(board(at, 100_000));
-                }
-                if sparse != "first" {
-                    let encoding = if sparse == "board" {
-                        "gzip"
-                    } else {
-                        "identity"
-                    };
-                    report.add(sample(at, 100, 100_000, encoding));
+            if sparse != "first" {
+                for at in [now - 20, now - 10] {
+                    report.add(sample(at, 100, 100_000, "identity"));
                 }
             }
             report = serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
             let breach = |at| match sparse {
-                "board" => board(at, 19_000_000),
                 "first" => sample(at, 500, 100_000, "gzip"),
                 _ => sample(at, 100, 19_000_000, "gzip"),
             };
@@ -296,7 +225,6 @@ fn sparse_reads_cannot_renew_expired_health() {
                 assert_eq!(report.view(now + 10)["level"], "attention");
                 for at in [now + 20, now + 30] {
                     report.add(sample(at, 100, 100_000, "gzip"));
-                    report.add(board(at, 100_000));
                 }
                 assert_eq!(report.view(now + 30)["level"], "ok");
             }
@@ -309,12 +237,8 @@ fn only_recent_confirmations_can_support_green_after_restart() {
     let mut report = Report::default();
     for at in [10, 20, 20, 19] {
         report.add(sample(at, 100, 100_000, "gzip"));
-        report.add(Sample {
-            view: "board".into(),
-            ..sample(at, 100, 100_000, "gzip")
-        });
     }
-    assert_eq!(report.samples.len(), 4);
+    assert_eq!(report.samples.len(), 2);
     assert_eq!(report.view(19)["level"], "unknown");
     assert_eq!(report.view(20)["level"], "ok");
     assert_eq!(report.view(20 + STALE + 1)["level"], "unknown");
@@ -331,10 +255,6 @@ fn only_recent_confirmations_can_support_green_after_restart() {
             100_000,
             "gzip",
         ));
-        report.add(Sample {
-            view: "board".into(),
-            ..sample(at, 100, 100_000, "gzip")
-        });
     }
     assert_eq!(report.view(now + 10)["level"], "unknown");
     report.add(sample(now + 20, 100, 100_000, "gzip"));

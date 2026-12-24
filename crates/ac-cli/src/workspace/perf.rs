@@ -113,6 +113,10 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+fn short(rev: &str) -> &str {
+    rev.get(..7).unwrap_or(rev)
+}
+
 pub(super) fn installed_rev(store: &Path) -> Option<String> {
     let text = fs::read_to_string(store.join("runtime/current/revision")).ok()?;
     let rev = text.trim().to_string();
@@ -336,8 +340,9 @@ pub(crate) fn status(store: &Path) -> Perf {
     if let Some(installed) = installed_rev(store) {
         if cur.rev != installed {
             result.summary = format!(
-                "state-build: no sample for installed build {installed} (latest {})",
-                cur.rev
+                "state-build: no sample for installed build {} (latest {})",
+                short(&installed),
+                short(&cur.rev)
             );
             return result;
         }

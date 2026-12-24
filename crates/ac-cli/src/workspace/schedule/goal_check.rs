@@ -14,23 +14,17 @@ use std::collections::{HashMap, HashSet};
 use super::goal_check_types::LATE_AFTER;
 pub use super::goal_check_types::{CheckItem, GoalCheck, Hold, Move};
 
-fn unobserved(at: Option<String>, age: Option<u64>, uncertain: bool) -> GoalCheck {
+fn unobserved(at: Option<String>, uncertain: bool) -> GoalCheck {
     GoalCheck {
         state: if uncertain { "uncertain" } else { "unobserved" },
         at,
-        age_seconds: age,
         changed_open: None,
-        watching: 0,
         stalled: 0,
         unrouted: 0,
         paused: 0,
-        waiting: 0,
         unconfirmed: 0,
         recovered: 0,
-        commented: 0,
         silent: 0,
-        oldest_since: None,
-        moved: None,
         items: Vec::new(),
     }
 }
@@ -145,7 +139,7 @@ pub(super) fn read_goal(
     uncertain: bool,
 ) -> Result<GoalCheck> {
     let Some(sample) = sample else {
-        return Ok(unobserved(None, None, uncertain));
+        return Ok(unobserved(None, uncertain));
     };
     let at = sample["at"].as_str().map(str::to_owned);
     let age = at
@@ -160,14 +154,14 @@ pub(super) fn read_goal(
     let stale = age.is_none_or(|a| a > generated::period() + LATE_AFTER);
     let goal_value = &sample["goals"][goal];
     if goal_value.is_null() {
-        let mut check = unobserved(None, None, uncertain);
+        let mut check = unobserved(None, uncertain);
         if stale && !uncertain {
             check.state = "stale";
         }
         return Ok(check);
     }
     let Some(open) = goal_value["open"].as_object() else {
-        let mut check = unobserved(at, age, uncertain);
+        let mut check = unobserved(at, uncertain);
         check.state = "uncertain";
         return Ok(check);
     };
@@ -175,13 +169,13 @@ pub(super) fn read_goal(
         || !sample["reports"].is_object()
         || !sample["departures"].is_object()
     {
-        let mut check = unobserved(at, age, uncertain);
+        let mut check = unobserved(at, uncertain);
         check.state = "uncertain";
         return Ok(check);
     }
-    let mut check = unobserved(at, age, uncertain);
+    let mut check = unobserved(at, uncertain);
     let mut covered = HashSet::new();
-    let mut latest: Option<(String, String)> = None;
+    let mut watching = false;
     for row in rows(sample, goal) {
         let task = row["task"].as_str().unwrap_or_default().to_owned();
         if !task.is_empty() && open.contains_key(&task) {
@@ -194,34 +188,15 @@ pub(super) fn read_goal(
             row["latest_main_comment"].as_str(),
         )?;
         match row["state"].as_str().unwrap_or_default() {
-            "watching" => check.watching += 1,
+            "watching" => watching = true,
             "paused" => check.paused += 1,
             state => {
                 check.stalled += 1;
                 if state == "awaiting route" {
                     check.unrouted += 1;
                 }
-                if let Some(since) = row["since"].as_str()
-                    && check.oldest_since.as_deref().is_none_or(|old| since < old)
-                {
-                    check.oldest_since = Some(since.to_owned());
-                }
-                if lead.is_some() {
-                    check.commented += 1;
-                } else {
-                    check.silent += 1;
-                }
+                check.silent += u64::from(lead.is_none());
             }
-        }
-        let paused_row = row["state"].as_str() == Some("paused");
-        let watching_row = row["state"].as_str() == Some("watching");
-        if !paused_row
-            && !watching_row
-            && let Some(found) = &lead
-            && latest.as_ref().is_none_or(|(old, _)| found.at > *old)
-        {
-            latest = Some((found.at.clone(), found.by.clone()));
-            check.moved = Some(found.clone());
         }
         let mut held = hold(db, &row["pause"])?;
         if let Some(held) = &mut held
@@ -244,7 +219,6 @@ pub(super) fn read_goal(
         .filter(|(_, value)| value["phase"] == "waiting")
         .map(|(task, _)| task.as_str())
         .collect();
-    check.waiting = waiting.len() as u64;
     for (task, _entry) in open {
         if covered.contains(task) {
             continue;
@@ -286,11 +260,11 @@ pub(super) fn read_goal(
         "stalled"
     } else if check.unconfirmed > 0 {
         "unconfirmed"
-    } else if check.watching > 0 {
+    } else if watching {
         "watching"
     } else if check.paused > 0 {
         "paused"
-    } else if check.waiting > 0 {
+    } else if !waiting.is_empty() {
         "waiting"
     } else if check.recovered > 0 {
         "recovered"

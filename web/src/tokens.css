@@ -126,7 +126,6 @@
   --width-fold: 30px;
   --width-capacity-label: 116px;
   --width-percent: 4ch;
-  --width-tokens: min(320px, 100vw - var(--width-rail) - var(--sl) - var(--sr));
   --width-sidebar: 340px;
   --width-rail: 46px;
   --width-collapsed: 52px;

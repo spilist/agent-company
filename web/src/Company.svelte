@@ -25,7 +25,7 @@
   function member(work: Work): Holder {
     const sortie = data.journal.tasks.find(t => t.id === work.task)?.current_sortie;
     const seen = (data.seat?.machines ?? []).filter(m => m.fresh).flatMap(m => (m.members ?? []).filter(x => x.task === work.task && x.class !== 'unknown').map(x => ({ ...x, host: m.host })));
-    const took = takers.get(work.task), reading = seen.find(x => sortie && x.sortie === sortie) ?? seen.find(x => took && x.name === took);
+    const took = takers.get(work.task), reading = seen.find(x => sortie && x.sortie === sortie);
     const by = took ?? reading?.name, host = reading?.host;
     return { who: by ? actorName(data, by) : 'Unknown', now: host ? `on ${host}` : `no current reading names the ${by ? 'machine' : 'worker'}`, tasks: [work] };
   }

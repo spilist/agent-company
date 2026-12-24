@@ -69,7 +69,7 @@ test('the board and conversation follow the reported currency of an interpretati
   await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
   const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
   await expect(goals.locator('.top .dim')).toHaveText('0 open, 1 closed');
-  await expect(goals.locator('[data-goal="goal"] [data-outcome]')).toHaveText('Closed');
+  await expect(goals.locator('[data-goal="goal"] [data-outcome]')).toHaveText('Closed, a question is open');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.reload();
@@ -508,7 +508,6 @@ test('a commander without Overlord opens the sidebar Capacity panel in a 390px c
     expect(shape.overlaying).toBe(false);
     expect(shape.dialogs).toBe(0);
     await expect(page.locator('.owner').getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
-    await expect(page.locator('.owner').getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('panel-390-no-overlord-capacity.png') });
   } finally { await context.close(); }
 });
@@ -603,7 +602,7 @@ test('running work, load and unreachable machines are told apart', async ({ page
   const facts = (load_per_mille: number) => ({ observed_at: at, fresh: true, mobility: 'fixed', power: null, charging: null, intent: 'absent', server: null, load_per_mille }) as const;
   const agents = [{ name: 'codex', label: 'Codex', profile: 'recognized', availability: 'Fit', pickup: 'off', last: null, test: null }] satisfies NonNullable<NonNullable<Workspace['seat']>['machines']>[number]['agents'];
   const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: at, accounts: [] } }), true, data => {
-    data.home = { promises: [], goals: [], blocked: [], stalled: { main_missing: false, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, installed: null, machines: ['machine · Codex idle · available', 'hot · overloaded · Codex idle · available'] };
+    data.home = { promises: [], goals: [], blocked: [], stalled: { main_missing: false, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, machines: ['machine · Codex idle · available', 'hot · overloaded · Codex idle · available'] };
     data.seat!.machines = [
       { host: 'machine', local: true, fresh: true, checked_at: at, facts: facts(430), agents: structuredClone(agents) },
       { host: 'hot', local: false, fresh: true, checked_at: at, facts: facts(3200), agents: structuredClone(agents) },

@@ -142,7 +142,7 @@
     </p>
     {#if perf?.history?.length}
       <table aria-label="Recent installs">
-        <thead><tr><th>Install</th><th>State ms</th><th>Local</th><th>Queue</th><th>CI run</th></tr></thead>
+        <thead><tr><th>Install, UTC</th><th>State ms</th><th>Local</th><th>Queue</th><th>CI run</th></tr></thead>
         <tbody>
           {#each perf.history as sample}
             {@const date = new Date(sample.at * 1000).toJSON()}
@@ -156,7 +156,7 @@
           {/each}
         </tbody>
       </table>
-      <p class="muted">Newest records first, in UTC. State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms; the ratio above compares the recorded times. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
+      <p class="muted">Newest records first. State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms; the ratio above compares the recorded times. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
     {/if}
     </section>
     <h3>Did the periodic jobs run?</h3>

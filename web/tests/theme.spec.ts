@@ -55,7 +55,7 @@ test('the specimen page shows either mode from its address and links to overlord
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   const light = await background();
-  await page.goto(`${f.origin}/agent-company/design/?theme=dark`);
+  await page.goto(`${f.origin}/agent-company/design?theme=dark`);
   expect(await background()).not.toBe(light);
   await expect(page.getByRole('link', { name: 'Overlord atlas' })).toHaveAttribute('href', 'https://overlord.test/design?theme=dark');
   await page.getByRole('link', { name: 'Post-its', exact: true }).click();

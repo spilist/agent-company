@@ -482,6 +482,14 @@ test.describe('access key form', () => {
         await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
         await expect(save).toHaveAttribute('aria-checked', 'true');
         await expect(said).toHaveCount(0);
+        await page.evaluate(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ actor: 'commander', previousComment: null, input: { key: 'other-tab', command: { operation: 'discuss', target: { kind: 'main' }, body: 'Written in another tab.', session: null } } })));
+        await save.click();
+        await expect(said).toContainText('Not saved: an earlier change or message from this browser is not confirmed. Retry it above, then change this again.');
+        await expect(save).toHaveAttribute('aria-checked', 'true');
+        await retry.click();
+        await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
+        await expect(said).toContainText('Not saved:');
+        expect((await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
         await expect(key(page)).toHaveCount(0);
       } finally { await f.closeRouted(page); }
     });
