@@ -103,36 +103,22 @@ theorem extend_facts {recorded agrees : Bool} {stored incoming : Nat} {past : Pa
 theorem refer_facts {recorded agrees : Bool} {stored incoming : Nat} {past : Past}
     (chosen : storeAction recorded true stored incoming agrees past = .refer ∨
       storeAction recorded true stored incoming agrees past = .byLength) :
-    agrees = true ∧ incoming ≤ stored ∧ past ≠ .missing := by
-  cases recorded <;> cases agrees <;> cases past <;>
-    by_cases less : stored < incoming <;> by_cases same : stored = incoming <;>
-    simp_all [storeAction] <;> omega
+    agrees = true ∧ incoming ≤ stored ∧ past ≠ .missing := by grind [AcConversations.storeAction]
 
 theorem unrecorded_is_decided {present agrees : Bool} {stored incoming : Nat} {past : Past} :
-    storeAction false present stored incoming agrees past ≠ .known := by
-  cases present <;> cases agrees <;> cases past <;>
-    by_cases less : stored < incoming <;> by_cases same : stored = incoming <;>
-    simp [storeAction, less, same]
+    storeAction false present stored incoming agrees past ≠ .known := by grind [AcConversations.storeAction]
 
 theorem present_never_opens {recorded agrees : Bool} {stored incoming : Nat} {past : Past} :
-    storeAction recorded true stored incoming agrees past ≠ .open := by
-  cases recorded <;> cases agrees <;> cases past <;>
-    by_cases less : stored < incoming <;> by_cases same : stored = incoming <;>
-    simp [storeAction, less, same]
+    storeAction recorded true stored incoming agrees past ≠ .open := by grind [AcConversations.storeAction]
 
 theorem damaged_is_missing {recorded present agrees : Bool} {stored incoming : Nat} {past : Past}
     (chosen : storeAction recorded present stored incoming agrees past = .damaged) :
-    past = .missing := by
-  cases recorded <;> cases present <;> cases agrees <;> cases past <;>
-    by_cases less : stored < incoming <;> by_cases same : stored = incoming <;>
-    simp_all [storeAction]
+    past = .missing := by grind [AcConversations.storeAction]
 
 theorem past_facts (available stored : Nat) (tailAgrees : Bool) :
     (pastOf available stored tailAgrees = .missing ↔ available < stored) ∧
       (pastOf available stored tailAgrees = .nothing → available = stored) ∧
-      (pastOf available stored tailAgrees = .agreeing → stored < available ∧ tailAgrees = true) := by
-  cases tailAgrees <;> by_cases less : available < stored <;>
-    by_cases same : available = stored <;> simp [pastOf, less, same] <;> omega
+      (pastOf available stored tailAgrees = .agreeing → stored < available ∧ tailAgrees = true) := by grind [AcConversations.pastOf]
 
 omit [DecidableEq D] in
 theorem found_file {s : Store D} {target : Option (Nat × Nat)} {t stored : Nat}
@@ -157,10 +143,7 @@ theorem agreed_prefix {stored incoming : List UInt8} (agreed : agree stored inco
   exact List.take_of_length_le shorter
 
 theorem agree_symmetric (stored incoming : List UInt8) :
-    agree stored incoming = agree incoming stored := by
-  simp only [agree]
-  exact Bool.eq_iff_iff.mpr ⟨fun h => by simpa using (by simpa using h : _ = _).symm,
-    fun h => by simpa using (by simpa using h : _ = _).symm⟩
+    agree stored incoming = agree incoming stored := by grind [AcConversations.agree]
 
 /-- Recorded bytes and the bytes past them that both agree with a source make a file that agrees. -/
 theorem agreeing_tail_joins {file incoming : List UInt8} {stored : Nat}
@@ -194,17 +177,11 @@ theorem extended_container_is_the_source {stored incoming : List UInt8}
 /-- Appending only what a file does not hold yet leaves the source as the file's prefix. -/
 theorem adopted_tail_reads_the_source {file incoming : List UInt8}
     (agreed : agree file incoming = true) :
-    (file ++ incoming.drop file.length).take incoming.length = incoming := by
-  by_cases shorter : file.length ≤ incoming.length
-  · rw [extended_container_is_the_source agreed shorter]; simp
-  · have longer : incoming.length ≤ file.length := by omega
-    rw [List.drop_of_length_le longer, List.append_nil]
-    exact agreed_prefix ((agree_symmetric file incoming).symm.trans agreed) longer
+    (file ++ incoming.drop file.length).take incoming.length = incoming := by grind [AcConversations.agree, AcConversations.agree_symmetric, AcConversations.agreed_prefix, AcConversations.extended_container_is_the_source]
 
 /-- An extension appends: the bytes a file held remain its prefix. -/
 theorem continued_source_preserves_prefix (file incoming : List UInt8) :
-    (file ++ incoming.drop file.length).take file.length = file := by
-  simp
+    (file ++ incoming.drop file.length).take file.length = file := by simp
 
 /-- No action removes or changes a byte that any container file holds, whatever the database
 says about that file, so a database restored beside newer files cannot damage them. -/
@@ -401,13 +378,11 @@ theorem complete_append_is_accepted (s : Store D) (t : Nat) (stored extra : List
 /-- The action depends on the two lengths only through their order. -/
 theorem action_depends_on_order (recorded present agrees : Bool) (past : Past) (a b c d : Nat)
     (less : a < b ↔ c < d) (same : a = b ↔ c = d) :
-    storeAction recorded present a b agrees past = storeAction recorded present c d agrees past := by
-  simp [storeAction, less, same]
+    storeAction recorded present a b agrees past = storeAction recorded present c d agrees past := by simp [storeAction, less, same]
 
 theorem past_depends_on_order (tailAgrees : Bool) (a b c d : Nat)
     (less : a < b ↔ c < d) (same : a = b ↔ c = d) :
-    pastOf a b tailAgrees = pastOf c d tailAgrees := by
-  simp [pastOf, less, same]
+    pastOf a b tailAgrees = pastOf c d tailAgrees := by simp [pastOf, less, same]
 
 def StoreAction.rust : StoreAction → String
   | .known => "Known"

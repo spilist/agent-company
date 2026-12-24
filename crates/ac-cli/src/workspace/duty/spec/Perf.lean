@@ -9,11 +9,7 @@ def sampleStart (count : Nat) : Nat := count - sampleLimit
 
 theorem keep_newest_samples (xs : List α) :
     (xs.drop (sampleStart xs.length)).length = min xs.length sampleLimit ∧
-    ∀ i < xs.length, sampleStart xs.length ≤ i ↔ xs.length - i ≤ sampleLimit := by
-  simp only [List.length_drop, sampleStart]
-  constructor
-  · omega
-  · intro i hi; omega
+    ∀ i < xs.length, sampleStart xs.length ≤ i ↔ xs.length - i ≤ sampleLimit := by grind [AcDuty.sampleLimit, AcDuty.sampleStart]
 
 /-- A budget state is unknown (0), healthy (1), warning (2) or abnormal (3). Abnormal ends only when
 every compared reading is back under the budget. -/
@@ -65,8 +61,7 @@ def aggregateLevel (latency size : Nat) (latencyFresh sizeFresh : Bool) : PerfLe
   else .unknown
 
 theorem a_breach_is_attention (latency size : Nat) (lf sf : Bool) (breach : latency == 3 || size == 3) :
-    aggregateLevel latency size lf sf = .attention := by
-  simp [aggregateLevel, breach]
+    aggregateLevel latency size lf sf = .attention := by simp [aggregateLevel, breach]
 
 theorem only_fresh_healthy_levels_are_ok (latency size : Nat) (lf sf : Bool) :
     aggregateLevel latency size lf sf = .ok ↔
@@ -94,7 +89,6 @@ def stale (first compressed : Option Nat) : Bool :=
 theorem stale_iff (first compressed : Option Nat) :
     stale first compressed = true ↔
       (∃ n, first = some n ∧ staleSeconds < n) ∨
-      (∃ n, compressed = some n ∧ staleSeconds < n) := by
-  simp [stale, stale_age_iff, Bool.or_eq_true]
+      (∃ n, compressed = some n ∧ staleSeconds < n) := by simp [stale, stale_age_iff, Bool.or_eq_true]
 
 end AcDuty

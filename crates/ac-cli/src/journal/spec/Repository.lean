@@ -27,14 +27,10 @@ def repositoryOf (task mission : Option String) : String :=
     | some named => named
     | none => home
 
-theorem a_task_that_names_a_repository_belongs_to_it (named : String) (mission : Option String) :
-    repositoryOf (some named) mission = named := by simp [repositoryOf]
-
-theorem a_task_without_a_name_belongs_to_its_goals_repository (named : String) :
-    repositoryOf none (some named) = named := by simp [repositoryOf]
-
-theorem a_record_that_names_nothing_belongs_to_the_home_repository :
-    repositoryOf none none = home := by simp [repositoryOf]
+theorem repository_prefers_task_then_mission_then_home (task goal : String) (mission : Option String) :
+    repositoryOf (some task) mission = task ∧
+      repositoryOf none (some goal) = goal ∧
+      repositoryOf none none = home := by simp [repositoryOf]
 
 /-- What the first segment of an address under the company's base is: a registered repository,
 a board of the company's old addresses (it holds a colon, or is `other`), or neither. -/
@@ -55,9 +51,6 @@ theorem an_unlisted_board_key_is_an_old_address (board : Bool) (unlisted : board
 the same area. The colon keeps it from being a slug. -/
 def areaKey (repository area : String) : String := "area:" ++ repository ++ ":" ++ area
 
-theorem an_area_key_starts_with_its_kind (repository area : String) :
-    areaKey repository area = "area:" ++ repository ++ ":" ++ area := rfl
-
 def Segment.name : Segment → String
   | .repository => "repository" | .board => "board" | .missing => "missing"
 
@@ -70,8 +63,7 @@ def mayPlace (commander main current listed : Bool) : Bool :=
 
 theorem placement_requires_an_author_and_the_current_choice_and_area (commander main current listed : Bool) :
     mayPlace commander main current listed = true ↔
-      (commander = true ∨ main = true) ∧ current = true ∧ listed = true := by
-  simp [mayPlace, and_assoc]
+      (commander = true ∨ main = true) ∧ current = true ∧ listed = true := by simp [mayPlace, and_assoc]
 
 theorem an_ambiguous_area_is_refused (area : String) :
     listedArea area [area, area] = false := by simp [listedArea]

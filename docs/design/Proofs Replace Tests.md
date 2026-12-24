@@ -69,7 +69,7 @@ The rest keep their comparison files until converted.
 
 Five restatements were needed and are not hidden.
 The issue facts are thirteen Booleans, so every rule over them is compared at all 8,192 combinations: enough alternatives is read by the translated `enough`, and whether the placement table has rows and whether all of them are placed are read in the Markdown adapter through the translated `rule_row_placed`; `design_requires_alternatives` and `handwritten_rule_requires_reason_and_test` take the count and the rows the facts were read from.
-`composable` and `forbiddenCycle` read two whole edges, whose samples number in the millions, so the Rust compares the endpoints, kinds and scopes by hand and calls the translated `transitive` and `acyclic`; the relation inference comparison covers that.
+`composable` reads two whole edges, whose samples number in the millions, so the Rust compares the endpoints, kinds and scopes by hand and calls the translated `transitive` and `acyclic`; the relation inference comparison covers that.
 
 `attributeAll` stays the Lean statement of attribution in archive order, and the Rust loop that threads the seen deliveries through the translated `Row.sender` and `Row.counted` is handwritten, because a list of rows that hold lists has 1,204 element samples against the limit of twelve; the statement tests fail when the loop counts before it attributes or never counts.
 A delivery is named by a string and its phase by its stored name, which `certain` reads; a build-time check holds those names to the submitted and received phases.

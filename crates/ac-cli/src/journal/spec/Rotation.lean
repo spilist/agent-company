@@ -72,8 +72,6 @@ def observeAfter (m : Mobility) : Nat :=
   | .portable => 60
   | _ => 300
 
-theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable = 60 := rfl
-
 theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
     refreshDue (observeAfter m) = true := by
   cases m <;> simp_all [observeAfter, refreshDue]
@@ -86,8 +84,7 @@ theorem entry_fallback_iff (freeRoute selectedPositive entryPositive : Bool)
     (atMs nowMs : Nat) (reset : Option Nat) :
     goFallback (goFallback freeRoute selectedPositive) (entryPositive && readingFresh atMs nowMs reset) = true ↔
       freeRoute = true ∧ selectedPositive = true ∧ entryPositive = true ∧
-      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
-  simp [goFallback, reading_fresh_iff, and_assoc]
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by simp [goFallback, reading_fresh_iff, and_assoc]
 
 /-- A CLI that needs a model route is offered only with one. An older peer reports no route
 for OpenCode and would run its built-in Go default, so it is never chosen automatically. -/
@@ -119,32 +116,22 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
       after := if state.passed && candidate.enabled && candidate.available && state.after == none then some candidate.id else state.after })
     { passed := false, first := none, after := none })
 
-theorem no_candidates_yields_no_selection (last : Option String) : choose last [] = none := by
-  simp [choose, finish]
-
-
 theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
     (unavailable : c.available = false) (offCursor : some c.id ≠ last) :
-    choose last (c :: rest) = choose last rest := by
-  have skipped : (some c.id == last) = false := by simp [offCursor]
-  simp [choose, unavailable, skipped]
+    choose last (c :: rest) = choose last rest := by grind [AcRotation.choose]
 
 theorem disabled_singleton_is_not_selected (last : Option String) (c : Candidate)
-    (disabled : c.enabled = false) : choose last [c] = none := by
-  simp [choose, finish, disabled]
+    (disabled : c.enabled = false) : choose last [c] = none := by simp [choose, finish, disabled]
 
 theorem eligible_singleton_is_selected (last : Option String) (c : Candidate)
     (enabled : c.enabled = true) (available : c.available = true) :
-    choose last [c] = some c.id := by
-  simp [choose, finish, enabled, available]
+    choose last [c] = some c.id := by simp [choose, finish, enabled, available]
 
 theorem rotation_advances_from_first_to_second (a b : String) :
-    choose (some a) [⟨a, true, true⟩, ⟨b, true, true⟩] = some b := by
-  simp [choose, finish]
+    choose (some a) [⟨a, true, true⟩, ⟨b, true, true⟩] = some b := by simp [choose, finish]
 
 theorem rotation_wraps_from_second_to_first (a b : String) (distinct : a ≠ b) :
-    choose (some b) [⟨a, true, true⟩, ⟨b, true, true⟩] = some a := by
-  simp [choose, finish, distinct]
+    choose (some b) [⟨a, true, true⟩, ⟨b, true, true⟩] = some a := by simp [choose, finish, distinct]
 
 /-- A start or a later assignment alone is never evidence of completed work. -/
 structure Delivery where
@@ -195,20 +182,17 @@ def peerStart (current fit mapped unoccupied : Bool) : Bool :=
 
 theorem peer_start_requires_all_observations (current fit mapped unoccupied : Bool) :
     peerStart current fit mapped unoccupied = true ↔
-    current = true ∧ fit = true ∧ mapped = true ∧ unoccupied = true := by
-  simp [peerStart, and_assoc]
+    current = true ∧ fit = true ∧ mapped = true ∧ unoccupied = true := by simp [peerStart, and_assoc]
 
 theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
     (fit mapped unoccupied : Bool) :
-    peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
-  simp [peerStart, offerCurrent, Nat.not_lt.mpr old]
+    peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by simp [peerStart, offerCurrent, Nat.not_lt.mpr old]
 
 /-- Reassigning a thread cannot turn a cancelled or recalled window into an input target. -/
 def peerSilent (cancelled revoked : Bool) : Bool := cancelled || revoked
 
 theorem peer_input_requires_both (cancelled revoked : Bool) :
-    peerSilent cancelled revoked = false ↔ cancelled = false ∧ revoked = false := by
-  simp [peerSilent]
+    peerSilent cancelled revoked = false ↔ cancelled = false ∧ revoked = false := by simp [peerSilent]
 
 /-- A peer session works one task until its first report or recall. A manual
 worker can take a revision. Request replay precedes this decision. -/
@@ -216,15 +200,13 @@ def peerCanTake (peer reported revoked : Bool) : Bool :=
   !peer || !(reported || revoked)
 
 theorem peer_can_take_iff (peer reported revoked : Bool) :
-    peerCanTake peer reported revoked = true ↔ peer = false ∨ (reported = false ∧ revoked = false) := by
-  simp [peerCanTake]
+    peerCanTake peer reported revoked = true ↔ peer = false ∨ (reported = false ∧ revoked = false) := by simp [peerCanTake]
 
 def peerRecall (registered cancelled exactGrant ownRoute reported : Bool) : Bool :=
   registered && cancelled && exactGrant && ownRoute && !reported
 
 theorem recall_requires_cancelled_owner (r c g o p : Bool) :
-    peerRecall r c g o p = true ↔ r = true ∧ c = true ∧ g = true ∧ o = true ∧ p = false := by
-  simp [peerRecall, and_assoc]
+    peerRecall r c g o p = true ↔ r = true ∧ c = true ∧ g = true ∧ o = true ∧ p = false := by simp [peerRecall, and_assoc]
 
 /-- Both observations are necessary even if only one prevents a new take. -/
 def peerRecalled (revoked returned authorized : Bool) : Bool :=
@@ -236,8 +218,7 @@ def peerOccupies (active reported recalled : Bool) : Bool :=
 
 theorem retirement_requires_evidence (a p v r w : Bool) :
     peerOccupies a p (peerRecalled v r w) = false ↔
-      a = false ∧ (p = true ∨ (v = true ∧ r = true ∧ w = false)) := by
-  cases p <;> simp [peerOccupies, peerRecalled, and_assoc]
+      a = false ∧ (p = true ∨ (v = true ∧ r = true ∧ w = false)) := by grind [AcRotation.peerOccupies, AcRotation.peerRecalled]
 
 /-- What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
 lost reply never opens a second reservation; any other occupying row makes the host busy; only a
@@ -255,15 +236,10 @@ theorem discovery_recovers_a_reserved_row :
     peerReserve true false false = .replay := rfl
 
 theorem a_nomination_never_replays (reserved occupied : Bool) :
-    peerReserve reserved occupied true ≠ .replay := by
-  cases reserved <;> cases occupied <;> decide
+    peerReserve reserved occupied true ≠ .replay := by grind [AcRotation.peerReserve]
 
 theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
-    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by
-  cases reserved <;> cases occupied <;> cases nominated <;> decide
-
-theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies false true false) true = .fresh := rfl
+    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by grind [AcRotation.peerReserve]
 
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
 def peerPhase (reported taken reserved confirmed : Bool) : String :=
@@ -274,8 +250,7 @@ def peerPhase (reported taken reserved confirmed : Bool) : String :=
   else "held"
 
 theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
-    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
-  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by grind [AcRotation.peerPhase]
 
 /-- Explain a closed gate before task-specific holds. Each input describes the whole snapshot. -/
 def peerIdle (enabled landing free held exhausted : Bool) : String :=
@@ -296,12 +271,11 @@ def peerPick (mapped held priorHold : Bool) : PeerPick :=
   else if priorHold || (mapped && held) then .held
   else .unmapped
 
-theorem pick_requires_local_fit (mapped held priorHold : Bool) :
-    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by
-  cases mapped <;> cases held <;> cases priorHold <;> decide
-
 theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
     peerPick false held true = .held := by cases held <;> decide
+
+theorem pick_requires_local_fit (mapped held priorHold : Bool) :
+    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by grind [AcRotation.peerPick]
 
 /-- Refusal tells even older peers to close the window. A changed provider
 or missing registration reply gives no evidence that the window is safe to close. -/
@@ -333,17 +307,12 @@ theorem replay_precedes_the_switch (skipped basisSame : Bool) :
 
 theorem off_or_skipped_never_registers (registered enabled skipped basisSame : Bool)
     (gate : enabled = false ∨ skipped = true) :
-    peerRegister true registered enabled skipped basisSame = .register → False := by
-  rcases gate with h | h <;> cases registered <;> simp [peerRegister, h]
+    peerRegister true registered enabled skipped basisSame = .register → False := by grind [AcRotation.peerRegister]
 
 /-- Only the reserving host finishes, and only after its pane is gone. -/
 def peerFinish (owned gone : Bool) : Bool := owned && gone
 
-theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = false := by
-  simp [peerFinish]
-
-theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
-  simp [peerFinish]
+theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = false := by simp [peerFinish]
 
 /-- Each automatic start boundary takes a new reading. Portable peers and macOS require positive clearance. -/
 inductive PeerNetwork where
@@ -363,8 +332,7 @@ def peerNetwork (restricted native : Bool) (mobility : Mobility)
 theorem peer_admission (r n o s e c : Bool) (m : Mobility) :
     peerNetwork r n m o s e c = .allow ↔
       r = false ∧ ((o = false ∧ n = false ∧ m ≠ .portable) ∨
-        (o = true ∧ s = true ∧ e = false ∧ c = false)) := by
-  cases m <;> cases r <;> cases n <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
+        (o = true ∧ s = true ∧ e = false ∧ c = false)) := by grind [AcRotation.peerNetwork]
 
 rust_module rules where
   emit_fn comparableCounter

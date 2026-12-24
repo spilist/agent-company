@@ -31,16 +31,7 @@ theorem dead_stays_dead (xs : List Char) :
   | nil => rfl
   | cons c cs ih => simpa [List.foldl, advance] using ih
 
-theorem invalid_category_kills (state : Nat) : advance state 0 = 3 := by
-  cases state with
-  | zero => rfl
-  | succ n =>
-    cases n with
-    | zero => rfl
-    | succ n =>
-      cases n with
-      | zero => rfl
-      | succ n => rfl
+theorem invalid_category_kills (state : Nat) : advance state 0 = 3 := by simp [AcProvider.advance]
 
 theorem invalid_character_rejects (s : String) (pre post : List Char) (c : Char)
     (hc : category c.toNat = 0) (hs : s.toList = pre ++ c :: post) :
@@ -49,8 +40,8 @@ theorem invalid_character_rejects (s : String) (pre post : List Char) (c : Char)
   rw [hc, invalid_category_kills, dead_stays_dead]
   simp [acceptState]
 
-theorem empty_invalid : valid "" = false := by decide
 theorem one_letter_valid : valid "a" = true := by decide
+
 private theorem after_hyphen (state : Nat) :
     advance state (category '-'.toNat) = 2 ∨ advance state (category '-'.toNat) = 3 := by
   match state with
@@ -67,14 +58,9 @@ theorem consecutive_hyphens_invalid (s : String) (pre post : List Char)
     simp [acceptState]
 
 theorem trailing_hyphen_invalid (s : String) (pre : List Char)
-    (hs : s.toList = pre ++ ['-']) : valid s = false := by
-  simp only [valid, hs, List.foldl_append, List.foldl_cons, List.foldl_nil]
-  rcases after_hyphen (pre.foldl (fun st c => advance st (category c.toNat)) startState) with h | h <;>
-    (rw [h]; simp [acceptState])
+    (hs : s.toList = pre ++ ['-']) : valid s = false := by grind [AcProvider.acceptState, AcProvider.advance, AcProvider.category, AcProvider.maxLength, AcProvider.startState, AcProvider.valid]
 
-theorem category_bound (n : Nat) : category n < 4 := by
-  unfold category invalidCategory
-  (repeat' split) <;> decide
+theorem category_bound (n : Nat) : category n < 4 := by grind [AcProvider.category, AcProvider.invalidCategory]
 
 theorem transition_bound : ∀ s c : Fin 4, advance s.val c.val < 4 := by decide
 

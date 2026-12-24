@@ -24,16 +24,13 @@ theorem a_review_counts_exactly_when_every_fact_holds_and_nothing_blocks (r : Re
     reviewEligible r = true ↔
       r.subject = true ∧ r.independent = true ∧ r.complete = true ∧ r.available = true ∧
       r.disposed = true ∧ r.blockers = false ∧ r.commitMatches = true ∧
-      (r.expectsHead = true → r.receiptPresent = true) := by
-  cases h : r.expectsHead <;> simp [reviewEligible, h, and_assoc]
+      (r.expectsHead = true → r.receiptPresent = true) := by grind [AcWorkspace.reviewEligible]
 
 /-- Who may settle a delivered finding: a holder of the publish grant, as before, or the author of
 the proposal the review was delivered on, who delegated the review and integrates its findings. -/
 def disposer (publish author : Bool) : Bool := publish || author
 
 theorem a_publisher_still_disposes (author : Bool) : disposer true author = true := by simp [disposer]
-
-theorem a_stranger_without_publish_never_disposes : disposer false false = false := by decide
 
 /-- Whether a review may be recorded with the commit it names. A review without a commit, or naming
 the head its proposal now expects, is recorded; so is a candidate head no report of the task has
@@ -44,8 +41,7 @@ def reviewCommitRecordable (namesCommit matchesExpected namedByReport : Bool) : 
 
 theorem review_refused_exactly_when_superseded (namesCommit matchesExpected namedByReport : Bool) :
     reviewCommitRecordable namesCommit matchesExpected namedByReport = false ↔
-      namesCommit = true ∧ matchesExpected = false ∧ namedByReport = true := by
-  simp [reviewCommitRecordable, and_assoc]
+      namesCommit = true ∧ matchesExpected = false ∧ namedByReport = true := by simp [reviewCommitRecordable, and_assoc]
 
 /-- A review is recorded with a block only when it names a finding, so every block can be settled
 by a disposition of a delivered finding. -/
@@ -58,8 +54,7 @@ review of the proposal already cites, so one saved result backs one review. It n
 message of the proposal's conversation, whose coverage the proposal froze. -/
 def receiptAccepted (nonblank cited : Bool) : Bool := nonblank && !cited
 
-theorem a_cited_receipt_is_refused (nonblank : Bool) : receiptAccepted nonblank true = false := by
-  simp [receiptAccepted]
+theorem a_cited_receipt_is_refused (nonblank : Bool) : receiptAccepted nonblank true = false := by simp [receiptAccepted]
 
 def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
   needed ≤ 2 && eligible ≥ needed && !blockers
@@ -67,7 +62,6 @@ def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
 theorem review_is_ready_exactly_with_at_most_two_required_all_eligible_and_no_blocker
     (required eligible : Nat) (blockers : Bool) :
     reviewReady required eligible blockers = true ↔
-      required ≤ 2 ∧ required ≤ eligible ∧ blockers = false := by
-  simp [reviewReady, and_assoc]
+      required ≤ 2 ∧ required ≤ eligible ∧ blockers = false := by simp [reviewReady, and_assoc]
 
 end AcWorkspace

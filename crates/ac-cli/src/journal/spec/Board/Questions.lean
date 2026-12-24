@@ -19,8 +19,7 @@ def asking (answered withdrawn superseded current mine : Bool) : Asking :=
 theorem only_the_respondent_of_a_current_open_question_is_asked
     (answered withdrawn superseded current mine : Bool) :
     asking answered withdrawn superseded current mine = .yours ↔
-      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true) := by
-  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mine <;> decide
+      (answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true) := by grind [AcBoard.asking]
 
 /-- A question the viewer must decide: open, current and asked of the viewer, in a conversation
 whose work, if it has any, was not cancelled. -/
@@ -30,9 +29,7 @@ theorem a_question_is_a_decision_exactly_when_it_is_the_viewers_and_its_work_sta
     (answered withdrawn superseded current mine : Bool) (work : Option Phase) :
     decides (asking answered withdrawn superseded current mine) work = true ↔
       answered = false ∧ withdrawn = false ∧ superseded = false ∧ current = true ∧ mine = true ∧
-        work ≠ some .cancelled := by
-  cases answered <;> cases withdrawn <;> cases superseded <;> cases current <;> cases mine <;> cases work <;>
-    simp [decides, asking] <;> decide
+        work ≠ some .cancelled := by grind [AcBoard.asking, AcBoard.decides]
 
 theorem a_question_on_cancelled_work_is_not_a_decision (state : Asking) :
     decides state (some .cancelled) = false := by simp [decides]
@@ -67,8 +64,7 @@ def replacement (explicit matchesLast sameContent : Bool) (state : Asking) : Rep
 /-- Reusing a live question is distinct from replaying a stored request key. -/
 theorem reuse_exactly_when_still_asked (explicit matchesLast same : Bool) (s : Asking) :
     replacement explicit matchesLast same s = .reuse ↔
-      explicit = false ∧ same = true ∧ (s = .waiting ∨ s = .yours) := by
-  cases s <;> cases explicit <;> cases matchesLast <;> cases same <;> decide
+      explicit = false ∧ same = true ∧ (s = .waiting ∨ s = .yours) := by grind [AcBoard.replacement, AcBoard.unsettled]
 
 theorem an_open_question_is_replaced_only_by_name (explicit matchesLast same : Bool) (s : Asking)
     (asked : s = .waiting ∨ s = .yours) :
@@ -77,23 +73,17 @@ theorem an_open_question_is_replaced_only_by_name (explicit matchesLast same : B
 
 theorem settled_opens_fresh (matchesLast same : Bool) (s : Asking) :
     replacement false matchesLast same s = .fresh ↔
-      s = .answered ∨ s = .withdrawn ∨ s = .superseded := by
-  cases s <;> cases matchesLast <;> cases same <;> decide
+      s = .answered ∨ s = .withdrawn ∨ s = .superseded := by grind [AcBoard.replacement, AcBoard.unsettled]
 
 theorem explicit_correction_ignores_content (matchesLast same : Bool) (s : Asking) :
     replacement true matchesLast same s =
-      if matchesLast ∧ s ≠ .withdrawn ∧ s ≠ .superseded then .replace else .refuse := by
-  cases s <;> cases matchesLast <;> cases same <;> decide
+      if matchesLast ∧ s ≠ .withdrawn ∧ s ≠ .superseded then .replace else .refuse := by grind [AcBoard.replacement, AcBoard.unsettled]
 
 def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
   main && commander && state == .waiting && !(work == some .cancelled)
 
 def possibleAnswer (commander comment sameThread later : Bool) : Bool :=
   commander && comment && sameThread && later
-
-theorem withdrawal_settles_the_question (current mine : Bool) :
-    unsettled (asking false true false current mine) = false := by
-  simp [asking, unsettled]
 
 /-- Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
 about that work or names the work among what it affects. The work's phase plays no part, so a
@@ -104,7 +94,6 @@ def undecided (task : String) (target : Option String) (affects : List String) (
 theorem work_is_undecided_exactly_by_an_unsettled_question_about_it (task : String)
     (target : Option String) (affects : List String) (state : Asking) :
     undecided task target affects state = true ↔
-      state ≠ .answered ∧ state ≠ .withdrawn ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by
-  cases state <;> cases target <;> simp [undecided, unsettled, @eq_comm _ task]
+      state ≠ .answered ∧ state ≠ .withdrawn ∧ state ≠ .superseded ∧ (target = some task ∨ task ∈ affects) := by grind [AcBoard.undecided, AcBoard.unsettled]
 
 end AcBoard

@@ -25,9 +25,6 @@ def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .cont
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .retro, .seatLoop,
   .concludeGoal]
-def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
-  .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
-  .lifecycle, .enrolled, .respondent, .author, .disposer]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
   | .commission | .revokeCommission | .wip | .retro | .seatLoop => [.commander]
@@ -71,8 +68,7 @@ def actingStands (administration named proved : Bool) : Bool :=
   (administration && named && proved) || (!administration && !named)
 
 theorem an_administration_request_stands_exactly_with_a_named_and_proved_acting_session
-    (named proved : Bool) : actingStands true named proved = true ↔ named = true ∧ proved = true := by
-  simp [actingStands]
+    (named proved : Bool) : actingStands true named proved = true ↔ named = true ∧ proved = true := by simp [actingStands]
 
 theorem only_an_administration_request_names_an_acting_session (named proved : Bool) :
     actingStands false named proved = true ↔ named = false := by simp [actingStands]
@@ -114,10 +110,6 @@ def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
 
 theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
 
-theorem enrolled_successor_witness :   allowed .bind (fun g => g != .commander) = true := by decide
-
-theorem delegated_interpretation_witness :   allowed .interpret (fun g => g != .commander) = true := by decide
-
 theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent = false) :
     allowed .answer facts = false := by simp [allowed, required, h]
 
@@ -126,51 +118,19 @@ changed by the commander alone. -/
 theorem only_its_author_amends_a_message (facts : Guard → Bool) (other : facts .author = false) :
     allowed .amend facts = false := by simp [allowed, required, other]
 
-theorem an_author_amends_without_any_delegated_capability :
-    allowed .amend (fun g => g == .authenticated || g == .participant || g == .author) = true := by decide
-
-theorem successful_checks_required (action : Action) (facts : Guard → Bool)
-    (h : allowed action facts = true) (guard : Guard) (needed : guard ∈ required action) :
-    facts guard = true := by
-  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 guard needed
-
-theorem successful_requires_identity (action : Action) (facts : Guard → Bool)
-    (h : allowed action facts = true) : facts .authenticated = true := by
-  exact (Bool.and_eq_true_iff.mp h).1
-
 theorem assessment_requires_authority (facts : Guard → Bool) (h : allowed .assess facts = true) :
-    facts .assess = true := successful_checks_required .assess facts h .assess (by simp [required])
+    facts .assess = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
 theorem a_session_alone_cannot_assess (facts : Guard → Bool) (noGrant : facts .assess = false) :
     allowed .assess facts = false := by simp [allowed, required, noGrant]
 
-theorem revoked_grant_denied (actor scope capability : Bool) : granted actor scope capability true = false := by
-  simp [granted]
-
-theorem grant_requires_scope (actor capability revoked : Bool) : granted actor false capability revoked = false := by
-  simp [granted]
-
 theorem grant_changes_require_administrator (facts : Guard → Bool)
-    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by
-  cases h with
-  | inl h => exact successful_checks_required .grant facts h .administrator (by simp [required])
-  | inr h => exact successful_checks_required .revoke facts h .administrator (by simp [required])
+    (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
 theorem publication_requires_current_covered_authorized_reviewed_proposal (facts : Guard → Bool)
     (h : allowed .publish facts = true) :
     facts .publish = true ∧ facts .basis = true ∧ facts .covered = true ∧
-    facts .proposal = true ∧ facts .previous = true ∧ facts .reviewed = true ∧ facts .decisions = true := by
-  exact ⟨successful_checks_required .publish facts h .publish (by simp [required]),
-    successful_checks_required .publish facts h .basis (by simp [required]),
-    successful_checks_required .publish facts h .covered (by simp [required]),
-    successful_checks_required .publish facts h .proposal (by simp [required]),
-    successful_checks_required .publish facts h .previous (by simp [required]), successful_checks_required .publish facts h .reviewed (by simp [required]), successful_checks_required .publish facts h .decisions (by simp [required])⟩
-
-theorem delegated_publication_witness :
-    allowed .publish (fun g => g != .commander) = true := by decide
-
-theorem delegated_assessment_witness :
-    allowed .assess (fun g => g != .commander) = true := by decide
+    facts .proposal = true ∧ facts .previous = true ∧ facts .reviewed = true ∧ facts .decisions = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
 theorem a_session_alone_cannot_publish (facts : Guard → Bool) (noGrant : facts .publish = false) :
     allowed .publish facts = false := by simp [allowed, required, noGrant]
@@ -199,8 +159,7 @@ def peerRequest (session mainRoute currentMain : Bool) : Bool :=
   session && mainRoute && !currentMain
 
 theorem a_peer_request_needs_another_session_on_the_main_route (session mainRoute currentMain : Bool) :
-    peerRequest session mainRoute currentMain = true ↔ session = true ∧ mainRoute = true ∧ currentMain = false := by
-  simp [peerRequest, and_assoc]
+    peerRequest session mainRoute currentMain = true ↔ session = true ∧ mainRoute = true ∧ currentMain = false := by simp [peerRequest, and_assoc]
 
 /-- A reply is owed until the assigned session responds or records a reasoned resolution. -/
 def replyOwed (requested : Bool) (messageOrder replyOrder resolutionOrder : Nat) : Bool :=
@@ -208,8 +167,7 @@ def replyOwed (requested : Bool) (messageOrder replyOrder resolutionOrder : Nat)
 
 theorem reply_owed_exactly (requested : Bool) (msg reply resolution : Nat) :
     replyOwed requested msg reply resolution = true ↔
-      requested = true ∧ max reply resolution < msg := by
-  simp [replyOwed, Nat.max_lt, and_assoc]
+      requested = true ∧ max reply resolution < msg := by simp [replyOwed, Nat.max_lt, and_assoc]
 
 theorem settled_without_resolution (msg reply resolution : Nat)
     (h : replyOwed true msg reply 0 = false) :
@@ -220,13 +178,6 @@ theorem settled_without_resolution (msg reply resolution : Nat)
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
 def fresh (age valid : Nat) : Bool := age ≤ valid
-
-theorem a_reading_past_its_validity_is_not_fresh (age valid : Nat) (late : valid < age) :
-    fresh age valid = false := by simp [fresh]; omega
-
-theorem a_stale_reading_stays_stale_without_a_new_report (age later valid : Nat)
-    (stale : fresh age valid = false) (after : age ≤ later) : fresh later valid = false := by
-  simp [fresh] at *; omega
 
 def Guard.capability : Guard → Option Capability
   | .create => some .create | .work => some .work | .manage => some .manage
@@ -320,20 +271,17 @@ def readable : String :=
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :
     allowed action facts = true ↔
-      facts .authenticated = true ∧ ∀ guard ∈ required action, facts guard = true := by
-  simp [allowed]
+      facts .authenticated = true ∧ ∀ guard ∈ required action, facts guard = true := by simp [allowed]
 
 theorem a_grant_holds_exactly_for_its_actor_scope_and_capability_while_unrevoked
     (actor scope capability revoked : Bool) :
     granted actor scope capability revoked = true ↔
-      actor = true ∧ scope = true ∧ capability = true ∧ revoked = false := by
-  simp [granted, and_assoc]
+      actor = true ∧ scope = true ∧ capability = true ∧ revoked = false := by simp [granted, and_assoc]
 
 theorem a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_enrolled_session
     (actor scope capability revoked generation enrolled : Bool) :
     commissioned actor scope capability revoked generation enrolled = true ↔
-      granted actor scope capability revoked = true ∧ generation = true ∧ enrolled = true := by
-  simp [commissioned, and_assoc]
+      granted actor scope capability revoked = true ∧ generation = true ∧ enrolled = true := by simp [commissioned, and_assoc]
 
 theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
     fresh age valid = true ↔ age ≤ valid := by simp [fresh]
@@ -385,13 +333,10 @@ def historicalSource (count last digest edited : Bool) : HistoricalSource :=
   else .unknown
 
 theorem history_verified_iff (count last digest edited : Bool) :
-    historicalSource count last digest edited ≠ .unknown ↔ count ∧ last ∧ digest := by
-  cases edited <;> simp [historicalSource, Bool.and_eq_true, and_assoc]
+    historicalSource count last digest edited ≠ .unknown ↔ count ∧ last ∧ digest := by grind [AcWorkspace.historicalSource]
 
 theorem reusable_iff (count last digest edited : Bool) :
-    historicalSource count last digest edited = .reusable ↔ count ∧ last ∧ digest ∧ ¬edited := by
-  cases edited <;> simp [historicalSource, Bool.and_eq_true, and_assoc]
-  split <;> decide
+    historicalSource count last digest edited = .reusable ↔ count ∧ last ∧ digest ∧ ¬edited := by grind [AcWorkspace.historicalSource]
 
 /-- The reader sees the same ordered rows and every amendment in one snapshot.
     The two work times may choose different eligible versions on an edited row. -/

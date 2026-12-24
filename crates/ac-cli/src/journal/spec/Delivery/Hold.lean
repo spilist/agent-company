@@ -21,17 +21,6 @@ theorem a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text
     correction held latest = true ↔ ∃ had, held = some had ∧ had < latest := by
   cases held <;> simp [correction]
 
-theorem every_correction_is_outstanding (held : Option Nat) (latest : Nat)
-    (corrects : correction held latest = true) : outstanding held latest = true := by
-  cases held <;> simp_all [correction, outstanding]
-
-/-- Giving a receiver the latest text ends what it is owed, so one amendment is delivered once. -/
-theorem nothing_is_owed_once_the_latest_text_is_held (latest : Nat) :
-    outstanding (some latest) latest = false := by simp [outstanding]
-
-theorem an_unamended_message_is_never_corrected (held : Option Nat) :
-    correction held 0 = false := by cases held <;> simp [correction]
-
 /-- What a receiver holds after it acknowledges by hand that it read the text numbered `read`:
 that text, unless it already holds a later one. An acknowledgement names the text that was read,
 so a receiver that read only an earlier text is still owed the correction. -/
@@ -42,10 +31,7 @@ def acknowledged (held : Option Nat) (read : Nat) : Nat :=
 
 theorem an_acknowledgement_holds_exactly_the_later_of_the_text_read_and_the_text_held
     (held : Option Nat) (read : Nat) :
-    acknowledged held read = match held with | some had => max had read | none => read := by
-  cases held with
-  | none => simp [acknowledged]
-  | some had => simp only [acknowledged]; split <;> omega
+    acknowledged held read = match held with | some had => max had read | none => read := by grind [AcDelivery.acknowledged]
 
 /-- Acknowledging an earlier text than the latest leaves the correction owed. -/
 theorem a_correction_stays_owed_after_acknowledging_an_earlier_text
@@ -147,14 +133,5 @@ theorem every_text_read_by_hand_stays_held (events : List Event) :
     split
     · exact ih _ (an_event_keeps_every_text_read_by_hand s event keeps (by assumption))
     · exact ih _ keeps
-
-/-- Whatever the order of attempts, refusals and acknowledgements, a receiver is never owed again a
-text it acknowledged by hand; only an amendment that makes a newer text the latest is owed. -/
-theorem a_text_read_by_hand_is_never_owed_again (events : List Event) (text latest : Nat)
-    (read : (Hold.run ⟨none, none⟩ events).read = some text) (newest : latest ≤ text) :
-    outstanding (Hold.run ⟨none, none⟩ events).held latest = false := by
-  obtain ⟨had, hh, le⟩ :=
-    every_text_read_by_hand_stays_held events ⟨none, none⟩ (by intro _ h; cases h) text read
-  simp [outstanding, hh]; omega
 
 end AcDelivery

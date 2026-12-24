@@ -85,10 +85,7 @@ theorem a_reminder_is_kept_exactly_while_the_same_identity_is_owed
     (reminderObserved held identity owed fresh).since =
       if !owed then none
       else if held.identity == identity then held.since
-      else some fresh := by
-  by_cases h : owed
-  · by_cases same : held.identity == identity <;> simp [reminderObserved, h, same]
-  · simp [reminderObserved, h]
+      else some fresh := by grind [AcDelivery.reminderObserved]
 
 theorem acknowledgement_clears_exactly_the_identical_pending_reminder
     (held : Reminder) (identity : String) (since : Nat) :
@@ -103,10 +100,6 @@ theorem acknowledgement_clears_exactly_the_identical_pending_reminder
 
 theorem an_acknowledgement_keeps_every_line_it_does_not_name
     (known : List Line) (channel kind detail : String) (since : Nat) :
-    (faultAcknowledged known channel kind detail since).length = known.length := by
-  induction known with
-  | nil => rfl
-  | cons line rest ih =>
-    simp [faultAcknowledged]
+    (faultAcknowledged known channel kind detail since).length = known.length := by simp [AcDelivery.faultAcknowledged]
 
 end AcDelivery

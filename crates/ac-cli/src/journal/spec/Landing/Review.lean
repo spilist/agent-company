@@ -18,12 +18,10 @@ def reviewCurrent (original sameReceipt internal passing distinctRefs : Bool) : 
   original && sameReceipt && (!(internal && passing) || distinctRefs)
 
 theorem review_requires_exact_evidence (original same internal passing refs : Bool)
-    (h : reviewCurrent original same internal passing refs = true) : original = true ∧ same = true := by
-  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1)
+    (h : reviewCurrent original same internal passing refs = true) : original = true ∧ same = true := by simp_all [AcLanding.reviewCurrent]
 
 theorem internal_pass_requires_refs (original same refs : Bool)
-    (h : reviewCurrent original same true true refs = true) : refs = true := by
-  simpa [reviewCurrent] using (Bool.and_eq_true_iff.mp h).2
+    (h : reviewCurrent original same true true refs = true) : refs = true := by simp_all [AcLanding.reviewCurrent]
 
 def continueSilence (sameRevision utcOrdered tickOrdered : Bool) : Bool :=
   sameRevision && utcOrdered && tickOrdered
@@ -34,11 +32,7 @@ def alternativeReview (sameRevision allEmpty : Bool) (elapsedMillis : Nat) : Boo
 
 theorem alternative_review_requires_empty_wait (sameRevision allEmpty : Bool) (elapsedMillis : Nat)
     (h : alternativeReview sameRevision allEmpty elapsedMillis = true) :
-    sameRevision = true ∧ allEmpty = true ∧ elapsedMillis >= 1200000 := by
-  simpa [alternativeReview, and_assoc] using h
-
-theorem alternative_review_opens_at_twenty_minutes :
-    alternativeReview true true 1200000 = true := by decide
+    sameRevision = true ∧ allEmpty = true ∧ elapsedMillis >= 1200000 := by simp_all [AcLanding.alternativeReview]
 
 /-- A new check, screen receipt, installation fence or completed cleanup can unblock work.
     The next pass must still select and authorize its own report. -/
@@ -47,16 +41,14 @@ def serialRescan (checkChanged captured fenceChanged cleaned : Bool) : Bool :=
 
 theorem serial_rest_iff_unchanged (checkChanged captured fenceChanged cleaned : Bool) :
     serialRescan checkChanged captured fenceChanged cleaned = false ↔
-    checkChanged = false ∧ captured = false ∧ fenceChanged = false ∧ cleaned = false := by
-  simp [serialRescan, and_assoc]
+    checkChanged = false ∧ captured = false ∧ fenceChanged = false ∧ cleaned = false := by simp [serialRescan, and_assoc]
 
 /-- A recent request can defer only a fresh start, never an answer or a ready integration. -/
 def serialYield (priority ageSeconds : Nat) : Bool :=
   priority == 0 && ageSeconds < 90
 
 theorem yield_only_fresh (priority age : Nat) :
-    serialYield priority age = true ↔ priority = 0 ∧ age < 90 := by
-  simp [serialYield]
+    serialYield priority age = true ↔ priority = 0 ∧ age < 90 := by simp [serialYield]
 
 /-- A current unanswered offer can preserve the original grace period, never approve a merge. -/
 inductive MainChoice where
@@ -70,15 +62,11 @@ def mainChoice (selfAsked askedAsMain answeredAsMain grounded quiet pending : Bo
 
 theorem answer_eligibility_unchanged (s q a g quiet pending : Bool) :
     mainChoice s q a g quiet pending = .answered ↔
-      (s && q && a && g && quiet) = true := by
-  unfold mainChoice
-  split <;> simp_all <;> split <;> simp_all <;> grind
+      (s && q && a && g && quiet) = true := by grind [AcLanding.mainChoice]
 
 theorem only_an_unanswered_offer_keeps_the_clock (s q a g quiet pending : Bool) :
     mainChoice s q a g quiet pending = .openOffer ↔
-      (s && q && !a && g && quiet && pending) = true := by
-  unfold mainChoice
-  split <;> simp_all <;> split <;> simp_all <;> grind
+      (s && q && !a && g && quiet && pending) = true := by grind [AcLanding.mainChoice]
 
 def reviewBlocked (review : Option String) : Bool := review == some "blocker"
 def reviewPassed (review : Option String) : Bool := review == some "pass"

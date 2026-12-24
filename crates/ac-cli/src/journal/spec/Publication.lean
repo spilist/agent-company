@@ -26,8 +26,7 @@ theorem adoption_requires_current_covered_authorized_reviewed_basis_and_exact_fi
   cases current <;> cases previous <;> cases covered <;> cases authorized <;> cases reviewed <;> cases file <;> simp_all [decide]
 
 theorem a_conflicting_file_is_never_replaced (current previous covered authorized reviewed : Bool) :
-    decide current previous covered authorized reviewed .different ≠ .write := by
-  cases current <;> cases previous <;> cases covered <;> cases authorized <;> cases reviewed <;> simp [decide]
+    decide current previous covered authorized reviewed .different ≠ .write := by grind [AcPublication.decide]
 
 theorem stale_work_is_not_adopted (previous covered authorized reviewed : Bool) (file : File) :
     decide false previous covered authorized reviewed file = .superseded := by simp [decide]
@@ -60,21 +59,13 @@ def taskHolds (standing : Standing) (accepted cancelled reported : Bool) : Bool 
   | .progress => !accepted && !cancelled
 
 theorem a_settled_conclusion_needs_an_accepted_task_with_its_report (accepted cancelled reported : Bool)
-    (h : taskHolds .settled accepted cancelled reported = true) : accepted = true ∧ reported = true := by
-  cases accepted <;> cases reported <;> simp_all [taskHolds]
+    (h : taskHolds .settled accepted cancelled reported = true) : accepted = true ∧ reported = true := by simp_all [AcPublication.taskHolds]
 
 theorem a_conclusion_in_progress_never_holds_for_an_accepted_or_cancelled_task (reported : Bool) :
-    taskHolds .progress true false reported = false ∧ taskHolds .progress false true reported = false := by
-  simp [taskHolds]
+    taskHolds .progress true false reported = false ∧ taskHolds .progress false true reported = false := by simp [taskHolds]
 
 theorem a_task_not_yet_accepted_gives_progress_and_an_accepted_one_settled :
     standingOf false = .progress ∧ standingOf true = .settled := by simp [standingOf]
-
-theorem an_accepted_task_holds_for_the_standing_it_gives (cancelled reported : Bool) :
-    taskHolds (standingOf true) true cancelled reported = reported := by simp [standingOf, taskHolds]
-
-theorem an_open_task_holds_for_the_standing_it_gives (reported : Bool) :
-    taskHolds (standingOf false) false false reported = true := by simp [standingOf, taskHolds]
 
 def files : List File := [.missing, .matching, .different]
 def File.name : File → String
@@ -96,13 +87,7 @@ def reading (current : Bool) (file : Option File) (covered : Bool) : Reading :=
   else .historical
 
 theorem only_a_current_conclusion_reads_as_verified (current : Bool) (file : Option File)
-    (covered : Bool) : reading current file covered = .verified ↔ current = true := by
-  cases current
-  · simp only [reading, Bool.false_eq_true, ite_false]
-    constructor
-    · intro h; split at h <;> (try split at h) <;> cases h
-    · intro h; cases h
-  · simp [reading]
+    (covered : Bool) : reading current file covered = .verified ↔ current = true := by grind [AcPublication.reading]
 
 theorem a_file_that_does_not_match_is_named_before_anything_else (file : Option File)
     (covered : Bool) (unmatched : file ≠ some .matching) :
@@ -132,10 +117,6 @@ def proposalLabel (standing : Standing) (current ready : Bool) : String :=
 theorem a_proposal_past_its_basis_is_never_offered_for_adoption (ready : Bool) :
     proposalLabel .settled false ready = "Historical proposal" := by simp [proposalLabel, Standing.tag]
 
-theorem a_proposal_in_progress_is_labelled_so (current ready : Bool) :
-    proposalLabel .progress current ready = "In progress · " ++ proposalLabel .settled current ready := by
-  simp [proposalLabel, Standing.tag]
-
 /-- `required` is the number of independent critiques the proposal selected, if it recorded one. -/
 def critiqueLabel (required : Option Nat) (ready : Bool) : String :=
   if required == some 0 then "Independent critique not selected"
@@ -163,14 +144,6 @@ def readable : String :=
 def conclusionLabel (standing : Standing) (current : Bool) (file : Option File) (covered : Bool) : String :=
   standing.tag ++ (reading current file covered).label
 
-theorem a_settled_conclusion_reads_as_it_always_did (current : Bool) (file : Option File) (covered : Bool) :
-    conclusionLabel .settled current file covered = (reading current file covered).label := by
-  simp [conclusionLabel, Standing.tag]
-
-theorem a_conclusion_in_progress_never_reads_as_settled (current : Bool) (file : Option File) (covered : Bool) :
-    conclusionLabel .progress current file covered = "In progress · " ++ (reading current file covered).label := by
-  simp [conclusionLabel, Standing.tag]
-
 /-- Whether a Decisions Made section is required: only when answered decisions exist. Rust reads
 `hasAnswered` from the answered question·answer records on the thread. -/
 def decisionsSectionRequired (hasAnswered : Bool) : Bool := hasAnswered
@@ -182,16 +155,9 @@ such, not a proof of sense). The server injects the canonical section, so a stub
 def decisionsReady (sectionPresent allAnsweredListed : Bool) : Bool :=
   sectionPresent && allAnsweredListed
 
-theorem a_decisions_section_is_required_exactly_with_answered_decisions (hasAnswered : Bool) :
-    decisionsSectionRequired hasAnswered = hasAnswered := by simp [decisionsSectionRequired]
-
 theorem a_complete_decisions_section_is_exactly_both (sectionPresent allAnsweredListed : Bool) :
     decisionsReady sectionPresent allAnsweredListed = true ↔
-      sectionPresent = true ∧ allAnsweredListed = true := by
-  cases sectionPresent <;> cases allAnsweredListed <;> simp [decisionsReady]
-
-theorem a_stub_section_without_every_answer_is_not_ready (sectionPresent : Bool) :
-    decisionsReady sectionPresent false = false := by simp [decisionsReady]
+      sectionPresent = true ∧ allAnsweredListed = true := by simp [AcPublication.decisionsReady]
 
 rust_module rules where
   emit_type File

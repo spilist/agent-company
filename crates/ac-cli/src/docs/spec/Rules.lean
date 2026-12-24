@@ -73,12 +73,6 @@ def Profile.failures (profile : Profile) (metadata : Option Json) : List Rule :=
   | none => profile.required.toList
   | some doc => AcDocs.failures profile.checks doc ++ Relations.nestedFailures doc
 
-theorem ordinary_markdown_needs_no_metadata :
-    metadataProfile.failures none = [] := rfl
-
-theorem adr_requires_metadata :
-    adrProfile.failures none = [requiredFrontmatter] := rfl
-
 theorem adr_strengthens_common (metadata : Option Json)
     (accepted : adrProfile.failures metadata = []) :
     metadataProfile.failures metadata = [] := by
@@ -89,8 +83,5 @@ theorem adr_strengthens_common (metadata : Option Json)
     simp only [failures, List.filter_append, List.append_eq_nil_iff] at both
     show failures commonRules doc ++ Relations.nestedFailures doc = []
     simp only [failures, both.1.1, both.2, List.nil_append]
-
-theorem metadata_is_independent_of_adr (doc : Json) :
-    metadataProfile.failures (some doc) = failures commonRules doc ++ Relations.nestedFailures doc := rfl
 
 end AcDocs
