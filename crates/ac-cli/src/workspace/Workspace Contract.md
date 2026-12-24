@@ -329,6 +329,7 @@ Optional `image_releases` stores one full Git revision or null per image as clie
 
 `frame`, `interpret` and `work` record interpretation, links and journal work against the exact basis without erasing history or manufacturing acceptance.
 `question` appends a proposal with respondent and alternatives; `answer` binds exact subject and premise and otherwise only records the response.
+A question still awaiting an answer is replaced only by a request naming it in `supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 
 Main sees `main_brief.possible_answers`.
 A comment leaves the choice open until main calls `recognize_answer` with `manage`, complete basis, question, comment, source digest and choice.

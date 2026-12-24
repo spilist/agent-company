@@ -155,7 +155,7 @@ async function goals(...names: string[]) {
   await f.enroll();
   const codex = (command: Record<string, unknown> & { operation: string }) => f.apply('fixture-codex', command);
   const source = (await f.state()).comments[0].source;
-  const ask = async (task: string, body: string) => (await codex({ operation: 'question', thread: task, basis: (await f.thread(task)).basis, body, options: ['Friday'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+  const ask = async (task: string, body: string, supersedes: string | null = null) => (await codex({ operation: 'question', thread: task, basis: (await f.thread(task)).basis, body, options: ['Friday'], respondent: 'commander', affects: [], supersedes })).key as string;
   const made = [];
   for (const name of names) {
     const mission = (await codex({ operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: `${name} works`, intent: 'Own failures.', source, reason: 'Interpret the request' })).result.object as string;
@@ -216,7 +216,7 @@ for (const [way, line] of [['Home', 'offline'], ['Back', 'held'], ['Home', 'olde
     if (line === 'older') await expect.poll(() => old, { timeout: 15000 }).toBeGreaterThan(1);
     if (line === 'offline') await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
     expect(await again()).toBeUndefined();
-    const late = await ask(gamma.task, 'Which week for Gamma?');
+    const late = await ask(gamma.task, 'Which week for Gamma?', gamma.question);
     if (line === 'older') await page.unroute('**/api/state');
     release(); await context.setOffline(false);
     await expect(card(late)).toBeVisible({ timeout: 20000 });
