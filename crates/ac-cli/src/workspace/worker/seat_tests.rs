@@ -113,7 +113,6 @@ fn an_ac_store_only_file_does_not_name_a_missing_store() {
             ("AC_SEAT_KEY".to_owned(), key.clone()),
             ("AC_SEAT_TARGET".to_owned(), "%1".to_owned()),
             ("AC_WORKER_RESUME_KEY".to_owned(), key.clone()),
-            ("AC_WORKER_RESUME_TARGET".to_owned(), "%1".to_owned()),
             (name.to_owned(), root.path().display().to_string()),
         ]);
         let problems = seat_settings::init_problems_with(&file, || Ok(()));

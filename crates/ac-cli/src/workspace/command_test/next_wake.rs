@@ -20,6 +20,8 @@ fn wake(w: &Workspace, root: &std::path::Path, actor: &str) -> Value {
         .arg("codex")
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
+        .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+        .env("HOME", "/nonexistent")
         .env("AC_SLOT_COUNT", "2")
         .output()
         .unwrap();
@@ -90,6 +92,7 @@ fn select(w: &Workspace, actor: &str) -> Value {
 #[test]
 fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_takes_it() {
     let w = Workspace::new();
+    crate::seat_loop::enable(&w);
     let wakes = tempfile::tempdir().unwrap();
     wake_fixture(wakes.path());
     let thread = w.apply(

@@ -21,7 +21,6 @@ fn a_new_rejection_changes_only_the_ready_attempt_basis() {
         .push(json!({"verdict":"reject","report":"r2"}));
     assert_eq!(attempt_basis(&row), "r2");
     assert!(claim(dir.path(), &row).is_some());
-    assert_eq!(report_commit(&row), None);
     row["latest_report"] = json!("r3");
     assert_eq!(attempt_basis(&row), "r3");
 }

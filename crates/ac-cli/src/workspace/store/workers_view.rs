@@ -6,7 +6,6 @@ use crate::{
         types::{Condition, Session},
     },
 };
-use rusqlite::Connection;
 use std::{collections::BTreeSet, path::Path};
 
 const WORKER: &str = "Worker ";
@@ -51,7 +50,7 @@ pub(in crate::workspace) fn worker_rows(
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::schema(&tx)?;
-    let tasks = match rows {
+    let tasks: Vec<journal::types::Task> = match rows {
         WorkerRows::Resume => journal::store::query(
             &tx,
             "SELECT document FROM tasks
@@ -71,9 +70,8 @@ pub(in crate::workspace) fn worker_rows(
             [name, work],
         )?,
     };
-    let (sessions, missions) = match rows {
-        WorkerRows::Resume => (resumable(&tx, &tasks)?, Vec::new()),
-        WorkerRows::Readings => Default::default(),
+    let (sessions, missions): (Vec<Session>, Vec<journal::types::Mission>) = match rows {
+        WorkerRows::Resume | WorkerRows::Readings => Default::default(),
         WorkerRows::Worker { name, .. } => {
             let goals: BTreeSet<&str> = tasks.iter().map(|t| t.mission.as_str()).collect();
             (
@@ -131,20 +129,4 @@ pub(in crate::workspace) fn worker_rows(
         "seat": {"automatic_queue": landing::serial::enabled()},
         "own_report_sequence": readings::report_sequence(&tx, viewer)?,
     }))
-}
-
-fn resumable(db: &Connection, tasks: &[journal::types::Task]) -> Result<Vec<Session>> {
-    let holders: BTreeSet<&str> = tasks
-        .iter()
-        .flat_map(|task| {
-            let owners = task.sorties.iter().map(|sortie| sortie.owner.as_str());
-            owners.chain(task.reports.iter().map(|report| report.actor.as_str()))
-        })
-        .collect();
-    journal::store::query(
-        db,
-        "SELECT document FROM workspace_sessions
-         WHERE id GLOB 'ar-*' OR id IN (SELECT value FROM json_each(?1)) ORDER BY id",
-        [serde_json::to_string(&holders)?],
-    )
 }

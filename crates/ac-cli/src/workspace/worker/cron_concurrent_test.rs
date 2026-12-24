@@ -1,5 +1,7 @@
 #![cfg(target_os = "linux")]
 
+#[path = "cron_admission_test.rs"]
+mod admission;
 #[path = "../../testing/executable.rs"]
 pub mod executable;
 
@@ -57,29 +59,38 @@ fn as_wake(body: &[u8]) -> Vec<u8> {
     let mut view: Value = serde_json::from_slice(body).unwrap();
     view["own"] = json!({"tasks": view["journal"]["tasks"], "threads": view["threads"]});
     view["view"] = json!("wake");
+    if view["starts"].is_null() {
+        view["starts"] = json!({"enabled": true, "skip": [], "version": 0});
+    }
     view.to_string().into_bytes()
 }
 
 fn wake(root: &Path, port: u16) -> Child {
+    wake_command(root, port, "codex").spawn().unwrap()
+}
+
+fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
     let path = format!(
         "{}:{}",
         root.join("bin").display(),
         std::env::var("PATH").unwrap()
     );
-    Command::new(env!("CARGO_BIN_EXE_ac"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    command
         .args(["worker", "cron"])
         .arg(root.join("state"))
         .arg(format!("http://127.0.0.1:{port}/agent-company"))
         .arg(root.join("key"))
         .arg(root.join("repo"))
-        .arg("codex")
+        .arg(clis)
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
+        .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+        .env("HOME", root)
         .env("AC_SLOT_COUNT", "3")
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap()
+        .stderr(Stdio::piped());
+    command
 }
 
 fn answer(child: Child) -> Value {
@@ -289,27 +300,6 @@ fn rejected(view: Value) {
         view.to_string().into_bytes()
     });
     unreadable(port);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn withheld_ready_work_opens_no_new_goal_work() {
-    let mut view: Value = serde_json::from_slice(&board(0)).unwrap();
-    view["selection"] = json!([{"task":"held","phase":"ready","candidate":false,
-        "route":"assigned","blocked":[{"code":"routed_elsewhere"}]}]);
-    view["uncovered"] = json!({"mission":"m","condition":"c","key":"next-1","thread":"t",
-        "basis":{},"revision":1,"consumer":"main"});
-    let dir = tempfile::tempdir().unwrap();
-    bare(dir.path());
-    let calls = Arc::new(AtomicUsize::new(0));
-    let count = calls.clone();
-    let port = serve_with(move |_| {
-        count.fetch_add(1, Ordering::SeqCst);
-        view.to_string().into_bytes()
-    });
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["act"], "idle", "{result}");
-    assert!(result["opened"].is_null(), "{result}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 

@@ -72,6 +72,7 @@ pub(in crate::workspace::worker) fn pane_claim<'a>(
 }
 
 fn describe<'a>(
+    slot: &serde_json::Value,
     owner: &str,
     token: &'a str,
     tree: &'a Path,
@@ -91,8 +92,7 @@ fn describe<'a>(
         candidate: false,
     };
     if owner.starts_with("cron2-") {
-        let marker: serde_json::Value =
-            serde_json::from_slice(&fs::read(cron_file(tree, "cron-wake.json")?).ok()?).ok()?;
+        let marker = crate::workspace::worker::cron_recovery::record(slot)?;
         let launcher = fs::read_to_string(cron_file(tree, "cron-wake.group")?)
             .ok()
             .and_then(|t| pid(&t));
@@ -167,7 +167,8 @@ pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Option<Vec<
             readable: false,
             candidate: false,
         };
-        let Some((claim, mut row)) = describe(owner, token, Path::new(tree), panes, now) else {
+        let Some((claim, mut row)) = describe(slot, owner, token, Path::new(tree), panes, now)
+        else {
             found.push(unknown);
             continue;
         };

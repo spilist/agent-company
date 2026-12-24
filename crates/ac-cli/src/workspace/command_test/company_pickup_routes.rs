@@ -33,6 +33,7 @@ fn handed_back(w: &Workspace) -> Vec<String> {
 fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them_back() {
     for ready in [true, false] {
         let w = Workspace::new();
+        crate::seat_loop::enable(&w);
         let main = start(&w);
         let goal = w.apply("goal", "worker-a", interpret(&w, &main));
         let goal = goal["result"]["object"].as_str().unwrap().to_owned();
@@ -81,6 +82,8 @@ fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them
             .arg(&repo)
             .arg("claude")
             .env("AC_SLOTS", root.join("slots"))
+            .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+            .env("HOME", "/nonexistent")
             .env("AC_SLOT_COUNT", "2")
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .output()
@@ -186,6 +189,7 @@ fn controller_holding_the_sixth_return(
 #[test]
 fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member() {
     let w = Workspace::new();
+    crate::seat_loop::enable(&w);
     let main = start(&w);
     let goal = w.apply("goal", "worker-a", interpret(&w, &main));
     let goal = goal["result"]["object"].as_str().unwrap().to_owned();
@@ -231,6 +235,8 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
             .arg(&repo)
             .arg("claude")
             .env("AC_SLOTS", root.join("slots"))
+            .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+            .env("HOME", "/nonexistent")
             .env("AC_SLOT_COUNT", "2")
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .stdout(Stdio::piped())
