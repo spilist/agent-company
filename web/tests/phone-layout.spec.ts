@@ -686,6 +686,16 @@ test.describe('terminal inside the page', () => {
       await panel(page).getByRole('button', { name: 'Close', exact: true }).tap();
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
+
+      await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+      await page.getByRole('navigation', { name: 'Whiteboards' }).getByRole('link', { name: 'Everything else' }).tap();
+      await expect(page).not.toHaveURL(address);
+      const elsewhere = page.url();
+      await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+      await page.goBack();
+      await expect(page).toHaveURL(address);
+      await expect(page).not.toHaveURL(elsewhere);
+      await expect(message(page)).toBeVisible();
     } finally { await f.closeRouted(page); }
   });
 });

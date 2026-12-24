@@ -12,7 +12,7 @@ class Terminals {
   #listing = false;
   prepare = () => {};
   list = () => {};
-  unlist = () => {};
+  unlist = () => false;
   drawer = () => false;
   open(next: TerminalTarget) {
     this.prepare();
@@ -26,12 +26,16 @@ class Terminals {
   /** The page moves elsewhere while a pane is open: the pane closes and the move takes its history entry (see `left`). */
   leave() { this.current = null; }
   /** Whether the top history entry belongs to a pane that was left, so the page's next address replaces it instead of stacking a step that shows nothing. */
-  left() { return !this.current && ((!!this.#opened && history.state?.terminal === this.#opened) || (this.#listing && this.#onList())); }
+  left() {
+    const listed = this.#listing && this.#onList();
+    if (listed) this.#listing = false;
+    return !this.current && (listed || (!!this.#opened && history.state?.terminal === this.#opened));
+  }
   /** After a step in history: whether it was the terminal's, closing it when its entry was left, so the page keeps its place. */
   popped() {
     if (this.current) { if (history.state?.terminal !== this.#opened) { this.current = null; this.#show(); } return true; }
     if (!this.#listing || this.#onList()) return false;
-    this.#listing = false; this.unlist(); return true;
+    this.#listing = false; return this.unlist();
   }
   #onList() { return !!this.#listed && history.state?.terminalList === this.#listed; }
   #show() { this.#listing = this.#onList(); this.list(); }
