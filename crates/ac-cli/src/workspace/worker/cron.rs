@@ -149,10 +149,10 @@ pub(super) fn prompt(turn: &Turn) -> String {
         }) => (
             LINE.to_owned(),
             format!(
-                "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}{}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again.",
+                "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again.{}",
                 continues.as_ref().map_or_else(String::new, |commit| format!(
-                    ". If origin has no such branch yet: {}",
-                    crate::workspace::report_commit::continue_from(commit).trim_end_matches('.')
+                    " While origin has no such branch: {}",
+                    crate::workspace::report_commit::continue_from(commit)
                 ))
             ),
         ),
@@ -218,7 +218,7 @@ pub(super) fn tick(
                 .map_err(|error| format!("start settings: {error}; update the server").into())
         }))
     };
-    let mut admission = judged(Ok(current));
+    let admission = judged(Ok(current));
     let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
     let (stopped, spent) = super::cron_work::unoffered(state, continuable(&recovery, &board));
@@ -234,7 +234,6 @@ pub(super) fn tick(
         if let Some(after) = after {
             (tasks, not_now) = super::cron_work::ready(&recovery.free(&after));
             rest = after["rest"].clone();
-            admission = judged(Ok(&after));
         }
     }
     if admission.stop.is_some() || !admit(&tasks) {
@@ -260,10 +259,16 @@ pub(super) fn tick(
     let usable = |cli: &str| {
         admission.admits(cli) && on_path(cli) && !super::cron_limit::limited(state, cli, now)
     };
+    let refused = |admission: &super::admission::Admission| {
+        json!({
+            "act": admission.stop.as_ref().map_or("no_cli", Stop::act),
+            "reason": admission.stop.as_ref().map(Stop::says), "skipped": admission.skipped,
+            "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
+            "route_return": early, "opened": opened,
+        })
+    };
     let Some((index, cli)) = choose(clis, cursor, &usable) else {
-        return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "skipped": admission.skipped, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened}),
-        );
+        return Ok(refused(&admission));
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
@@ -300,12 +305,7 @@ pub(super) fn tick(
     let admission = judged(now.as_ref().map_err(|error| error.to_string().into()));
     if !admission.admits(cli) {
         slots::release(&token, false)?;
-        return Ok(json!({
-            "act": admission.stop.as_ref().map_or("no_cli", Stop::act),
-            "reason": admission.stop.as_ref().map(Stop::says), "skipped": admission.skipped,
-            "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
-            "route_return": early, "opened": opened,
-        }));
+        return Ok(refused(&admission));
     }
     let (tree, scratch) = (field("tree")?, field("scratch")?);
     let handed = next_stopped(

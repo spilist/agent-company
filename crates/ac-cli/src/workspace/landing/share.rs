@@ -33,11 +33,7 @@ pub(crate) fn on_origin(repo: &Path, commit: &str) -> Result<bool> {
 }
 
 fn present(repo: &Path, commit: &str) -> bool {
-    Command::new("git")
-        .current_dir(repo)
-        .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
-        .status()
-        .is_ok_and(|status| status.success())
+    line(repo, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_ok()
 }
 
 pub(crate) fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {

@@ -328,7 +328,7 @@ fn return_answered(
             let phase = task["state"]["phase"].as_str().unwrap_or_default();
             let digest = storage::digest(format!("{}:{commit}", work.report).as_bytes());
             let body = format!(
-                "This task stays {phase}: its saved commit {commit} is not on origin, so another machine cannot continue it. Push that commit to a worker/ branch and answer again, or revise the task to start over."
+                "This task stays {phase}: its saved commit {commit} is not on origin, so another machine cannot continue it. Push that commit to a worker/ branch and answer again, or revise the task to say that it starts over."
             );
             let told = json!({"key": format!("unpushed-{}", &digest[..32]), "command": {"operation": "comment", "thread": id, "body": body}});
             client::json_call(endpoint, key, "commands", Some(&told))?;

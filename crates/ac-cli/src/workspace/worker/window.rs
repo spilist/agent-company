@@ -1,10 +1,7 @@
 //! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
 //! typed enter line. A local start and a peer start both use it.
 use super::{Result, StartFailure, launch::begin, named, seat};
-use crate::{
-    slots,
-    workspace::{delivery::overlord, report_commit::continue_from},
-};
+use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -70,7 +67,8 @@ pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
     }
     let known = named(&view["journal"]["tasks"], "id", &json!(task));
     if let Some(commit) = known.and_then(|t| t["continues"].as_str()) {
-        prompt.push_str(&format!("{}\n", continue_from(commit)));
+        prompt.push_str(&crate::workspace::report_commit::continue_from(commit));
+        prompt.push('\n');
     }
     if let Some(t) = known
         && let Some(a) = t["assessments"]

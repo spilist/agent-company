@@ -28,7 +28,7 @@ When every ready and stopped task is already covered by a live member, and no re
 ## Whether a wake may start a turn
 
 One [judgment](../../crates/ac-cli/src/workspace/worker/admission.rs), shared with the seat loop, decides whether a CLI may start work on this machine now.
-It reads the commander's start switch and skip list, which arrive with the wake read as `starts`, and this machine's load. A wake that opened a goal condition judges again from the board it reads afterwards, and every wake judges once more after its slot is ready, right before it starts the CLI; a stop there frees the slot.
+It reads the commander's start switch and skip list, which arrive with the wake read as `starts`, and this machine's load. Every wake judges once more after its slot is ready, right before it starts the CLI; a stop there frees the slot.
 With the switch off, with a load over the limit or with settings that cannot be read, a wake starts nothing, continues no stopped work and opens no goal condition.
 It still recovers finished slots and returns finished conversations, and its `act` is `off`, `skipped`, `overloaded` or `unreadable` with the `reason`. `skipped` means that Settings skips every worker CLI on this machine: a setting, not a fault, so the seat loop shows the same sentence and records no failed start.
 A skipped CLI is passed over in the rotation, and so is one that an existing `worker-agents.json` of this machine does not enable. When no other CLI is usable the act is `no_cli` and `skipped` names the skipped ones.

@@ -1,20 +1,11 @@
 use super::Result;
-use crate::journal::store::load;
+use crate::journal::{store::load, types::Task};
 use rusqlite::Connection;
-use serde_json::Value;
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
-    let output = Command::new("git")
-        .current_dir(checkout)
-        .args(["rev-parse", "--verify", "--quiet", reference])
-        .output()
-        .ok()?;
-    let value = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    (output.status.success() && !value.is_empty()).then_some(value)
+    crate::slots::line(checkout, &["rev-parse", "--verify", "--quiet", reference]).ok()
 }
 
 pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
@@ -56,15 +47,9 @@ pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> R
     )
     .is_ok();
     let tips = |branch: &str| {
-        [
-            rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).filter(|_| refreshed),
-            rev_parse(checkout, &format!("refs/heads/{branch}")),
-        ]
+        ["remotes/origin", "heads"].map(|at| rev_parse(checkout, &format!("refs/{at}/{branch}")))
     };
-    let exists = |branch: &str| {
-        rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).is_some()
-            || rev_parse(checkout, &format!("refs/heads/{branch}")).is_some()
-    };
+    let exists = |branch: &str| tips(branch).iter().any(Option::is_some);
     let task_branch = handoff_branch(actor, task);
     let session_branch = format!("worker/{actor}");
     let branch = if exists(&task_branch) || !exists(&session_branch) {
@@ -72,10 +57,8 @@ pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> R
     } else {
         &session_branch
     };
-    if tips(branch)
-        .iter()
-        .any(|tip| tip.as_deref() == Some(&resolved))
-    {
+    let [shared, local] = tips(branch);
+    if [shared.filter(|_| refreshed), local].contains(&Some(resolved)) {
         return Ok(());
     }
     if exists(branch) {
@@ -116,21 +99,38 @@ fn checkout(db: &Connection, task: &Value) -> Result<PathBuf> {
 }
 
 pub(crate) fn continue_from(commit: &str) -> String {
-    format!("Continue from {commit}: git fetch, then check it out before working.")
+    format!(
+        "Continue from {commit}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to."
+    )
 }
 
-pub(super) fn left_out(db: &Connection, task: &str, commit: Option<&str>) -> Result<String> {
-    let task: Value = load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
-    let Some(saved) = task["continues"].as_str() else {
+pub(super) fn left_out(
+    db: &Connection,
+    task: &str,
+    kind: &str,
+    commit: Option<&str>,
+) -> Result<String> {
+    let task: Task = load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    let Some(by) = task.saved() else {
         return Ok(String::new());
     };
-    let within = |commit| {
-        let contains = ["merge-base", "--is-ancestor", saved, commit];
-        checkout(db, &task).is_ok_and(|at| crate::slots::line(&at, &contains).is_ok())
+    let saved = by.commit.as_deref().unwrap_or_default();
+    let missing = format!("\n\nThis {kind} does not include saved commit {saved}.");
+    let Some(commit) = commit else {
+        return Ok(missing);
     };
-    Ok(match commit.is_some_and(within) {
-        true => String::new(),
-        false => format!("\n\nThis report does not include saved commit {saved}."),
+    if commit == saved || Some(&by.sortie) == task.current_sortie.as_ref() {
+        return Ok(String::new());
+    }
+    let read = checkout(db, &json!(task))
+        .and_then(|at| super::landing::share::ensure_commit(&at, commit).map(|()| at));
+    let contains = ["merge-base", "--is-ancestor", saved, commit];
+    Ok(match read {
+        Ok(at) if crate::slots::line(&at, &contains).is_ok() => String::new(),
+        Ok(_) => missing,
+        Err(_) => format!(
+            "\n\nCommit {commit} could not be read, so nobody checked that it includes saved commit {saved}."
+        ),
     })
 }
 

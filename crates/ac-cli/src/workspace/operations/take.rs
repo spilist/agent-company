@@ -89,7 +89,7 @@ pub(super) fn take(
         crate::workspace::report_commit::handoff_branch(&request.actor, task).into();
     let taken: Task =
         crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
-    if let Some(commit) = &taken.continues {
+    if let Some(commit) = taken.saved_commit() {
         result["continues"] = crate::workspace::report_commit::continue_from(commit).into();
     }
     if route.reroute || route.resume {

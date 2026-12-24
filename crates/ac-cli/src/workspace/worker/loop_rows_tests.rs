@@ -381,7 +381,7 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         let attempts = resume::attempts_db(root).unwrap();
         let repair = resume::repair_key(REPORTED, "ws-report");
         for start in [
-            [WAITING, "ws-wait", "reply", "30"],
+            [WAITING, "ws-wait", "reply", "20"],
             [REPORTED, "ws-report", &repair, "50"],
         ] {
             let sql = "INSERT INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'')";
@@ -389,7 +389,7 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         }
         let rest = tick().0.as_secs();
         assert!(
-            (3..=30).contains(&rest),
+            (3..=20).contains(&rest),
             "the nearest retry decides, {rest}"
         );
 

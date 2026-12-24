@@ -177,7 +177,6 @@ pub fn change(
         } => {
             text(summary, "Report summary")?;
             checkpoint(commit)?;
-            task.continues = None;
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),
@@ -205,7 +204,6 @@ pub fn change(
             text(reason, "Waiting reason")?;
             text(resume_when, "Observable resumption condition")?;
             checkpoint(commit)?;
-            task.continues.take_if(|_| commit.is_some());
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),

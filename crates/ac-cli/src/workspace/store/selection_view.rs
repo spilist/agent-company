@@ -111,7 +111,7 @@ impl Reader {
                 let unread = worker::selection::unread(task, &journal.tasks, said, viewer);
                 (!threads.is_empty()).then(|| {
                     json!({"id": task.id, "state": task.state, "current_sortie": task.current_sortie,
-                        "latest_report": task.latest_report, "continues": task.continues,
+                        "latest_report": task.latest_report, "continues": task.saved_commit(),
                         "sorties": task.sorties, "unread": unread})
                 })
             })

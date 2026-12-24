@@ -266,6 +266,7 @@ fn execute(
                 _ => {}
             }
             operations::change(&mut task, &mission, request, judges, related, at)?;
+            task.continues = task.saved().and_then(|r| r.commit.clone());
             save_task(db, &task)?;
             Ok(receipt(
                 request,
@@ -294,7 +295,7 @@ fn receipt(
     }
 }
 
-pub(crate) fn save_task(db: &Connection, task: &Task) -> Result<()> {
+fn save_task(db: &Connection, task: &Task) -> Result<()> {
     db.execute(
         "UPDATE tasks SET document = ?2 WHERE id = ?1",
         params![task.id, serde_json::to_string(task)?],

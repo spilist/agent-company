@@ -391,7 +391,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Assignment generation changed; read it again".into());
             }
             if let Target::Task { id } = threads::target(db, thread)? {
-                let mut task: Task =
+                let task: Task =
                     journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
                 if !generated::seat_assign_allowed(
                     seat_ready.unwrap_or(false),
@@ -417,8 +417,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                                 "Waiting report or restart trigger changed; read it again".into()
                             );
                         }
-                        task.continues = task.saved_commit().map(str::to_owned);
-                        journal::store::save_task(db, &task)?;
                     }
                     (None, None) => (),
                     _ => {

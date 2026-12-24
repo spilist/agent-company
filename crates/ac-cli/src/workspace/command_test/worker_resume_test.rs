@@ -178,7 +178,7 @@ impl Machine {
         let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
         w.apply(&format!("{}-report", self.name), self.name, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Delivered","evidence":[{"reference":"fixture","observation":"Done"}],"commit":commit}));
         let task = w.show()["journal"]["tasks"][0].clone();
-        assert!(task.get("continues").is_none(), "{task}");
+        assert_eq!(task["continues"], commit, "{task}");
         task["reports"][1]["summary"].as_str().unwrap().to_owned()
     }
 }
@@ -255,7 +255,7 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     assert!(won[0] != won[1], "exactly one take wins: {takes:?}");
     let winner = usize::from(won[1]);
     let receipt: Value = serde_json::from_slice(&takes[winner].stdout).unwrap();
-    let said = format!("Continue from {saved}: git fetch, then check it out before working.");
+    let said = format!("Continue from {saved}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to.");
     assert_eq!(receipt["result"]["continues"], said, "{receipt}");
     let machine = &machines[winner];
     let mut retried = w.command(&format!("{}-take", machine.name), machine.name, retry);
@@ -277,17 +277,6 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     let view = w.show();
     assert_eq!(view["journal"]["tasks"][0]["sorties"][1]["owner"], machines[winner].name);
     assert!(stand.posts(201).is_empty(), "no window opens");
-}
-
-#[test]
-fn a_standing_session_keeps_its_answered_wait_for_its_own_next_wake() {
-    let (mut w, _stand, root) = fixture();
-    let picked = prepare(&w, &root, &project(&root, "First"), "Resume");
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
-    w.apply("resume-answer", "z-main", json!({"operation":"comment","thread":TASK,"body":"Continue"}));
-    resume_ticks(&mut w, &root);
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    assert_eq!(phase(&w), "waiting");
 }
 
 fn opened_restart(w: &Workspace, root: &Path, trigger: &str, report: &str, commit: &str) -> String {

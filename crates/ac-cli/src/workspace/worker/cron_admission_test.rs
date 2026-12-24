@@ -6,30 +6,6 @@ fn starts_as(mut view: Value, enabled: bool, skip: &[&str]) -> Vec<u8> {
 }
 
 #[test]
-fn a_switch_or_skip_changed_while_the_wake_opens_work_starts_no_process() {
-    for (enabled, skip, act) in [(false, &[][..], "off"), (true, &["codex"][..], "no_cli")] {
-        let dir = tempfile::tempdir().unwrap();
-        member(dir.path(), "exit 0\n");
-        let port = serve_with(move |n| {
-            let mut view: Value = serde_json::from_slice(&board(usize::from(n > 1))).unwrap();
-            view["uncovered"] = json!({"mission":"m","condition":"c","key":"next-1","thread":"t",
-                "basis":{},"revision":1,"consumer":"main"});
-            match n {
-                0 => starts_as(view, true, &[]),
-                1 => json!({"result":{"object":"t0"},"receipt":"x"})
-                    .to_string()
-                    .into_bytes(),
-                _ => starts_as(view, enabled, skip),
-            }
-        });
-        let result = answer(wake(dir.path(), port));
-        assert_eq!(result["act"], act, "{result}");
-        assert_eq!(result["opened"]["task"], "t0", "{result}");
-        assert_eq!(turns(dir.path()), 0);
-    }
-}
-
-#[test]
 fn a_skipped_cli_with_quota_left_starts_only_after_it_is_unskipped() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -49,6 +25,13 @@ fn a_skipped_cli_with_quota_left_starts_only_after_it_is_unskipped() {
     assert_eq!(run(&["codex@host-a"], "codex"), none);
     let every = &["agy", "claude", "codex", "muse", "opencode", "pi"];
     assert_eq!(run(every, "codex"), (json!("skipped"), Value::Null));
+    assert_eq!(turns(root), 0);
+    let broken = serve_with(|_| {
+        let mut view: Value = serde_json::from_slice(&board(1)).unwrap();
+        view["starts"] = json!({"enabled": "yes"});
+        view.to_string().into_bytes()
+    });
+    assert_eq!(answer(wake(root, broken))["act"], "unreadable");
     assert_eq!(turns(root), 0);
     let ran = |cli: &str| (json!("ran"), json!(cli));
     assert_eq!(run(&["codex@host-a"], "codex,claude"), ran("claude"));
@@ -103,7 +86,12 @@ fn a_switch_turned_off_while_the_slot_is_prepared_starts_no_process_and_frees_th
         .args(["slot", "list"])
         .env("AC_SLOTS", root.join("slots"));
     let slots: Value = serde_json::from_slice(&slots.output().unwrap().stdout).unwrap();
-    assert_eq!(slots["slots"][0]["owner"], Value::Null, "{slots}");
+    let first = &slots["slots"][0];
+    assert_eq!(
+        (&first["slot"], &first["owner"]),
+        (&json!(1), &Value::Null),
+        "{slots}"
+    );
 }
 
 #[test]

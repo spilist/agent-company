@@ -366,10 +366,15 @@ impl Task {
         self.assessments.iter().rfind(|a| a.report == report.id)
     }
 
+    pub fn saved(&self) -> Option<&Report> {
+        let judged = |r: &Report| self.assessment_for(r).map(|a| a.verdict);
+        let open = |r: &&Report| judged(r) != Some(Verdict::Accept);
+        let mut open = self.reports.iter().rev().take_while(open);
+        open.find(|r| r.commit.is_some())
+    }
+
     pub fn saved_commit(&self) -> Option<&str> {
-        let saved = self.reports.iter().rfind(|r| r.commit.is_some())?;
-        let accepted = |a: &Assessment| a.verdict == Verdict::Accept;
-        (!self.assessment_for(saved).is_some_and(accepted)).then_some(saved.commit.as_deref()?)
+        self.saved()?.commit.as_deref()
     }
 
     pub fn requirements(&self) -> &TaskRevision {

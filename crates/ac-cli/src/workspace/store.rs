@@ -1,6 +1,6 @@
 use super::{Result, operations, types::*, wiki};
 use crate::{journal, storage};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -144,21 +144,24 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
+    let named = match &request.command {
+        Command::Report { task, commit, .. } => Some((task, "report", commit)),
+        Command::Wait {
+            task,
+            commit: commit @ Some(_),
+            ..
+        } => Some((task, "wait", commit)),
+        _ => None,
+    };
     let mut left_out = String::new();
-    if let Command::Report { task, commit, .. } = &request.command {
-        let existing: Option<i64> = db
-            .query_row(
-                "SELECT 1 FROM workspace_requests WHERE key=?1",
-                [&request.key],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten();
-        if existing.is_none() {
-            let commit = commit.as_deref();
-            super::report_commit::validate(root, &db, &request.actor, task, commit)?;
-            left_out = super::report_commit::left_out(&db, task, commit)?;
+    if let Some((task, kind, commit)) = named {
+        let commit = commit.as_deref();
+        let known = "SELECT 1 FROM workspace_requests WHERE key=?1";
+        if !db.prepare(known)?.exists([&request.key])? {
+            if kind == "report" {
+                super::report_commit::validate(root, &db, &request.actor, task, commit)?;
+            }
+            left_out = super::report_commit::left_out(&db, task, kind, commit)?;
         }
     }
     let tx = journal::store::begin(&mut db)?;
@@ -176,8 +179,10 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         row.get(0)
     })?;
     let mut noted: Request = serde_json::from_str(&encoded)?;
-    if let Command::Report { summary, .. } = &mut noted.command {
-        summary.push_str(&left_out);
+    if let Command::Report { summary: said, .. } | Command::Wait { reason: said, .. } =
+        &mut noted.command
+    {
+        said.push_str(&left_out);
     }
     let request = if left_out.is_empty() { request } else { &noted };
     super::drafts::leave(&tx, request)?;

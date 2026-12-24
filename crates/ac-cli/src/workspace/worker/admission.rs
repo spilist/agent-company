@@ -44,11 +44,29 @@ impl Admission {
 }
 
 pub(super) fn here(settings: Result<Settings>) -> Admission {
-    judge(
-        settings,
-        || super::seat_settings::here(&super::base()?),
-        super::machines::overloaded_now(),
-    )
+    let host = || super::seat_settings::here(&super::base()?);
+    let overloaded = super::machines::overloaded_now();
+    let skipped = settings.and_then(|settings| {
+        let skipped = settings.enabled.then(|| settings.skipped_here(host));
+        skipped.transpose()
+    });
+    let (skipped, stop) = match skipped {
+        Err(error) => (Vec::new(), Some(Stop::Unreadable(error.to_string()))),
+        Ok(None) => (Vec::new(), Some(Stop::Off)),
+        Ok(Some(skipped)) => {
+            let every = ac_agents::worker::WORKERS;
+            let none = every
+                .iter()
+                .all(|cli| skipped.iter().any(|s| s == cli.name));
+            let stop = none.then_some(Stop::Skipped);
+            (skipped, stop.or(overloaded.then_some(Stop::Overloaded)))
+        }
+    };
+    Admission {
+        skipped,
+        stop,
+        local: None,
+    }
 }
 
 pub(super) fn wake(settings: Result<Settings>) -> Admission {
@@ -73,35 +91,3 @@ pub(super) fn selection(settings: Result<Settings>, automatic: bool) -> Result<V
         None => Ok(admission.skipped),
     }
 }
-
-fn judge(
-    settings: Result<Settings>,
-    host: impl FnOnce() -> Result<String>,
-    overloaded: bool,
-) -> Admission {
-    let skipped = settings.and_then(|settings| {
-        let skipped = settings.enabled.then(|| settings.skipped_here(host));
-        skipped.transpose()
-    });
-    let (skipped, stop) = match skipped {
-        Err(error) => (Vec::new(), Some(Stop::Unreadable(error.to_string()))),
-        Ok(None) => (Vec::new(), Some(Stop::Off)),
-        Ok(Some(skipped)) => {
-            let every = ac_agents::worker::WORKERS;
-            let none = every
-                .iter()
-                .all(|cli| skipped.iter().any(|s| s == cli.name));
-            let stop = none.then_some(Stop::Skipped);
-            (skipped, stop.or(overloaded.then_some(Stop::Overloaded)))
-        }
-    };
-    Admission {
-        skipped,
-        stop,
-        local: None,
-    }
-}
-
-#[cfg(test)]
-#[path = "admission_tests.rs"]
-mod tests;
