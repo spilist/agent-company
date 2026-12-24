@@ -25,7 +25,7 @@ export function clockedStats(source: () => { endpoint: string; token: string; ac
     finally { if (reading === controller) reading = undefined; }
   }
   return {
-    get missed() { return misses > 1; },
+    get missed() { return misses > (held ? 1 : 0); },
     get stats() {
       const { token, actor } = source();
       return held?.actor === actor && held.token === token ? held.stats : undefined;

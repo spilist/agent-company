@@ -203,4 +203,34 @@ fn a_narrow_answer_keeps_each_kind_of_row_that_only_one_rule_names() {
     withdraw("own", RUNNING);
     assert!(held());
     check("a withdrawn question that holds its report");
+    let goal = apply(
+        "goal",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"mission","id":waiting},"body":"About the goal","session":null}),
+    );
+    let goal = goal["result"]["thread"].as_str().unwrap();
+    for key in ["zeta", "alpha"] {
+        let task = apply(
+            key,
+            "commander",
+            json!({"operation":"work","thread":goal,"basis":basis(goal),"mission":waiting,"mission_revision":1,"title":key,"requirements":"1. Check it","consumer":"commander","session":"main"}),
+        );
+        let task = task["result"]["object"].as_str().unwrap();
+        apply(
+            &format!("take-{key}"),
+            "main",
+            json!({"operation":"take","task":task,"expected":expected(task)}),
+        );
+        apply(
+            &format!("report-{key}"),
+            "main",
+            json!({"operation":"report","task":task,"expected":expected(task),"sortie":sortie(&db, task),"summary":"Done","evidence":evidence}),
+        );
+    }
+    let read = Read::Board(&scope, Some(goal));
+    same(root, "two reports of one goal", &["commander"], &[read]);
+    let view = answer(&app(root), "commander", read, false);
+    let cards = view["wiki"]["report_reviews"].as_array().unwrap();
+    let reports: Vec<_> = cards.iter().map(|card| &card["report"]).collect();
+    assert_eq!(reports, ["ws-report-zeta", "ws-report-alpha"]);
 }

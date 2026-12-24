@@ -72,8 +72,7 @@ fn project(
     )?;
     let reach = narrow::reach(kind, screen.as_ref()).filter(|_| task.is_none());
     let first = kind == SnapshotKind::First;
-    let paged = session.is_none() && (first || screen.is_some());
-    let (common, beside) = reads.split(paged);
+    let (common, beside) = reads.split();
     let outline = match common {
         Some(common) => common.every.clone(),
         None => threads::outline(tx)?,
