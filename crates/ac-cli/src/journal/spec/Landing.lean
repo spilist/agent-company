@@ -233,6 +233,8 @@ A saved decision replaces the snapshot separately. -/
 def serialRelease (finished hold inFlight : Bool) : Bool :=
   finished || (hold && !inFlight)
 
+theorem idle_hold_loses_priority : serialRelease false true false = true := by rfl
+
 theorem in_flight_keeps_priority (hold : Bool) :
     serialRelease false hold true = false := by simp [serialRelease]
 

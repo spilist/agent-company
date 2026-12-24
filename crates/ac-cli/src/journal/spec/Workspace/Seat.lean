@@ -26,6 +26,9 @@ delivered the report. A main that inherits the seat never judges its own report.
 def judges (named held live reporter : Bool) : Bool :=
   if held then live && (named || !reporter) else named
 
+theorem the_live_main_inherits_the_seat_of_a_former_main :
+    judges false true true false = true := by decide
+
 theorem an_inherited_seat_never_judges_its_own_report :
     judges false true true true = false := by decide
 

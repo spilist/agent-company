@@ -114,6 +114,9 @@ def proposalLabel (standing : Standing) (current ready : Bool) : String :=
     else if ready then "Ready for adoption"
     else "Independent critique incomplete")
 
+theorem a_proposal_past_its_basis_is_never_offered_for_adoption (ready : Bool) :
+    proposalLabel .settled false ready = "Historical proposal" := by simp [proposalLabel, Standing.tag]
+
 /-- `required` is the number of independent critiques the proposal selected, if it recorded one. -/
 def critiqueLabel (required : Option Nat) (ready : Bool) : String :=
   if required == some 0 then "Independent critique not selected"
