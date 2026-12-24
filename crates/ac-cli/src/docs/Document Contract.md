@@ -89,7 +89,7 @@ The hook runs the checkout through Cargo and can be bypassed locally.
 Verification after a push cannot undo publication.
 
 The [scanner](public/scan.rs) reserves the top-level wiki and worker directories, the wiki directory under docs and both known manuscript filenames.
-It checks paths, commit messages and text lines for common email syntax, home directories containing usernames, tailnet hostnames and machine labels.
+It checks paths, commit messages and text lines for common email syntax other than a package version such as `tool@7.1.0-beta.2`, home directories containing usernames, tailnet hostnames and machine labels.
 The portable fingerprints cover this installation's machine names and aliases.
 When those change, update the lowercase SHA-256 fingerprints and candidate lengths together.
 An explicit `AC_SETTINGS` adds its machine and main labels locally.
