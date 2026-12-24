@@ -108,13 +108,17 @@ for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as co
       const native = window.matchMedia.bind(window);
       window.matchMedia = query => native(query === '(display-mode: standalone)' ? 'all' : query);
     });
-    const f = await started(page);
+    const f = await started(page, phone ? ['Alpha plan', 'Beta plan', 'Gamma plan'] : undefined);
     try {
       const before = (await (await page.request.get(f.origin + '/agent-company/_app/version.json')).json()).version;
       expect(before).toMatch(/^[a-f0-9]{40}$/);
       const thread = (await f.state()).comments[0].thread;
       await f.apply('commander', { operation: 'comment', thread, body: 'Reading\n'.repeat(100) });
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      const stage = page.locator('.stage'), boardAt = async () => { await afterLayout(page); return stage.evaluate(el => el.scrollTop); };
+      if (phone) await stage.evaluate(el => { el.scrollTop = 120; });
+      const board = await boardAt();
+      if (phone) expect(board).toBe(120);
       await open(page, 'Alpha plan');
       const box = pane(page).locator('.pane-body');
       const field = pane(page).getByLabel('Message', { exact: true });
@@ -163,6 +167,7 @@ for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as co
       await expect(pane(page).locator('.thumb')).toHaveCSS('height', '56px');
       await expect(page).toHaveURL(url);
       expect(await readingPosition(page, box)).toEqual(original);
+      if (phone) expect(await boardAt()).toBe(board);
       await field.fill('Send once');
       changed = true;
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -177,6 +182,10 @@ for (const [width, reading] of [[390, 'scrolling'], [1280, 'near-bottom']] as co
       await expect.poll(() => navigations).toBe(2);
       await expect(field).toHaveValue('');
       expect((await f.state()).comments.filter(c => c.body === 'Send once').map(c => c.images[0].client_release)).toEqual([before]);
+      if (!phone) return;
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await expect(pane(page)).toHaveCount(0);
+      expect(await boardAt()).toBe(board);
     } finally { await f.close(); }
   });
 });

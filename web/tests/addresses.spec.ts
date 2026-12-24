@@ -453,6 +453,7 @@ test('Recent waits for a board still being built, and a conversation opened from
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { main } = await said(f, page);
+    await f.apply('fixture-codex', { operation: 'comment', thread: main, body: 'A long answer. '.repeat(100) + 'Its last words.' });
     const phone = await context.newPage(), whole = await gated(phone, 1);
     await f.openAuthenticated(phone, '/agent-company/');
     await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
@@ -460,9 +461,47 @@ test('Recent waits for a board still being built, and a conversation opened from
     expect(whole.bases, 'the full board is not asked for in its place').not.toContain('none');
     await rows(phone).locator(`[data-recent="${main}"] a`).tap();
     const pane = phone.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(pane).toContainText('Reading it now.');
+    const kept = async () => { for (const words of ['Reading it now.', 'Its last words.']) await expect(pane).toContainText(words); return pane.locator('[data-entry]').evaluateAll(all => all.map(entry => (entry as HTMLElement).dataset.entry)); };
+    const before = await kept();
+    const asked = whole.bases.length;
+    await phone.waitForResponse(response => !!response.request().headers()['ac-scope']);
+    expect(whole.bases, 'nobody sees the rest under an open conversation').toHaveLength(asked);
+    await phone.evaluate(() => new MutationObserver(() => { if (document.querySelector('.pane [data-preview]')) document.body.dataset.cut = 'yes'; }).observe(document.body, { subtree: true, childList: true, attributes: true }));
     await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
-    whole.release();
+    const rest = phone.waitForResponse(response => response.request().headers()['ac-view'] === 'board' && !response.request().headers()['ac-scope']);
+    whole.release(); await rest;
     await expect(rows(phone).locator('[data-recent]')).toHaveCount(2);
+    await phone.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('nobody answered');
+    await expect(phone.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link')).toHaveCount(1);
+    expect(await kept()).toEqual(before);
+    await expect(phone.locator('body'), 'the open conversation is never cut').not.toHaveAttribute('data-cut');
   } finally { await context.close(); await f.close(); }
+});
+
+test('a conversation that arrives in parts only gains messages and keeps the line being read', async ({ page, browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset);
+  let release = () => {}; const gate = new Promise<void>(done => { release = done; });
+  try {
+    const { main } = await said(f, page);
+    for (let n = 0; n < 30; n++) await f.apply('fixture-codex', { operation: 'comment', thread: main, body: `Part ${n} ${'word '.repeat(8000)}` });
+    const phone = await context.newPage();
+    await phone.route('**/api/state', async route => { if (route.request().headers()['ac-after']) await gate; await route.continue().catch(() => {}); });
+    await phone.addInitScript(() => {
+      const log = { first: 0, lost: 0 }, seen = new Set<string>(); Object.assign(window, { log });
+      new MutationObserver(() => {
+        const now = new Set([...document.querySelectorAll<HTMLElement>('.pane [data-entry]')].map(entry => entry.dataset.entry!));
+        log.first ||= now.size; log.lost += seen.difference(now).size; now.forEach(id => seen.add(id));
+      }).observe(document, { subtree: true, childList: true });
+    });
+    await f.openAuthenticated(phone, `/agent-company/other/${main}`);
+    const entries = phone.locator('.pane [data-entry]'), box = phone.locator('.pane-body');
+    await expect.poll(() => entries.count()).toBeGreaterThan(20); expect(await entries.count()).toBeLessThan(32); await expect(box).toHaveAttribute('aria-busy', 'true');
+    await box.evaluate(el => { el.scrollTop -= el.scrollHeight / 12; });
+    const line = () => box.evaluate(el => { const { left, top } = el.getBoundingClientRect(), entry = document.elementsFromPoint(left + 100, top + 24).map(at => at.closest<HTMLElement>('[data-entry]')).find(Boolean)!; return [entry.dataset.entry, Math.round(entry.getBoundingClientRect().top)]; });
+    const at = await line();
+    release();
+    await expect(box).toHaveAttribute('aria-busy', 'false', { timeout: 20000 }); await expect(entries).toHaveCount(32);
+    expect(await line()).toEqual(at);
+    expect(await phone.evaluate(() => (window as unknown as { log: unknown }).log)).toEqual({ first: 8, lost: 0 });
+  } finally { release(); await context.close(); await f.close(); }
 });
