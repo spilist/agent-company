@@ -322,8 +322,6 @@ pub(crate) fn tag(root: &Path) -> String {
             // A board names start holds and the seat's reason; every claim and release
             // changes the slot record, and a start writes its worker record.
             super::holdings::tag(root),
-            seat::read_state(root, "reason"),
-            seat::read_state(root, "failing"),
         ))
         .unwrap_or_default(),
     )

@@ -49,12 +49,6 @@ impl std::fmt::Display for CliRefusal {
 
 impl std::error::Error for CliRefusal {}
 
-impl From<CliRefusal> for super::StartFailure {
-    fn from(refusal: CliRefusal) -> Self {
-        Self::from(refusal.reason)
-    }
-}
-
 pub(in crate::workspace) struct Facts<'a> {
     pub settings: std::result::Result<&'a Settings, &'a str>,
     pub base: Option<&'a str>,
@@ -338,13 +332,13 @@ pub(super) fn wake(settings: Result<Settings>) -> Admission {
     admission
 }
 
-pub(super) fn selection(settings: Result<Settings>, automatic: bool) -> Result<Vec<String>> {
+pub(super) fn selection(settings: Result<Settings>) -> Result<Vec<String>> {
     let admission = here(settings.map(|mut settings| {
-        settings.enabled |= !automatic;
+        settings.enabled = true;
         settings
     }));
     match admission.stop {
-        Some(Stop::Overloaded) if !automatic => Ok(admission.skipped),
+        Some(Stop::Overloaded) => Ok(admission.skipped),
         Some(stop) => Err(stop.says().into()),
         None => Ok(admission.skipped),
     }

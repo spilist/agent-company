@@ -1,6 +1,6 @@
-use super::{Failing, Result, generated, seat_settings};
+use super::{Result, generated, seat_settings};
 use crate::slots;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use std::{
     fs,
@@ -9,8 +9,6 @@ use std::{
 };
 
 pub(super) const STATE: &str = "state?seat=true";
-pub(crate) const TRIGGER: &str = "seat";
-
 pub(crate) fn agents_path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("AC_WORKER_AGENTS").filter(|v| !v.is_empty()) {
         return Ok(path.into());
@@ -29,48 +27,6 @@ pub(super) fn reserved_db(store: &Path) -> Result<Connection> {
         [],
     );
     Ok(db)
-}
-
-pub(crate) fn record_start(store: &Path, name: &str, task: &str) -> Result<()> {
-    reserved_db(store)?.execute(
-        "INSERT OR IGNORE INTO seat_starts(name,task,started_at,state) VALUES(?1,?2,unixepoch('now'),'requested')",
-        params![name, task],
-    )?;
-    Ok(())
-}
-
-pub(crate) fn confirm_start(store: &Path, name: &str) -> Result<()> {
-    let n = reserved_db(store)?.execute(
-        "UPDATE seat_starts SET state='confirmed' WHERE name=?1",
-        params![name],
-    )?;
-    if n == 0 {
-        return Err(format!("The start ledger has no row for {name}").into());
-    }
-    Ok(())
-}
-
-pub(crate) fn forget_requested(store: &Path, name: &str) {
-    let _ = reserved_db(store).map(|db| {
-        let _ = db.execute(
-            "DELETE FROM seat_starts WHERE name=?1 AND state='requested'",
-            params![name],
-        );
-    });
-}
-
-/// Before requested starts were recorded, every row was a confirmed start.
-pub(super) fn starts_query(db: &Connection) -> Result<Option<&'static str>> {
-    let columns = db.query_row(
-        "SELECT count(*), count(*) FILTER (WHERE name IN ('name','task','started_at')) FROM pragma_table_info('seat_starts')",
-        [],
-        |row| Ok((row.get::<_,i64>(0)?, row.get::<_,i64>(1)?)),
-    )?;
-    Ok(match columns {
-        (0, _) => None,
-        (3, 3) => Some("SELECT task,name,'confirmed' AS state FROM seat_starts"),
-        _ => Some("SELECT task,name,state FROM seat_starts"),
-    })
 }
 
 pub(super) fn read_db(store: &Path) -> Option<Connection> {
@@ -95,35 +51,18 @@ pub(crate) struct Status {
     pub enabled: bool,
     pub seat: seat_settings::Settings,
     pub version: u64,
-    pub reason: Option<String>,
-    pub failing: Option<Failing>,
 }
 
-pub(crate) fn status(store: &Path, db: &Connection) -> Status {
+pub(crate) fn status(db: &Connection) -> Status {
     let seat = seat_settings::settings(db).unwrap_or_default();
-    let missing = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
-    let current = missing.then_some("needs AC_SEAT_KEY".to_owned());
-    let stored = match (read_state(store, "reason"), read_state(store, "reason_at")) {
-        (Some(reason), Some(at)) => Some(format!("{reason} (at {at} UTC)")),
-        (Some(reason), None) => Some(reason),
-        _ => None,
-    };
-    let recorded =
-        || -> Option<Failing> { serde_json::from_str(&read_state(store, "failing")?).ok()? };
-    let failing = if missing {
-        Some(Failing::Act)
-    } else {
-        recorded().filter(|_| seat.enabled)
-    };
-    let list = slots::peek().unwrap_or_default();
-    let failed = list["slots"].as_array().into_iter().flatten();
-    let notes = failed.filter(|slot| slot["prepare_failed"] == true);
-    let notes = notes.map(|slot| format!("Slot {} failed its last preparation", slot["slot"]));
-    let reason = current.or(stored).into_iter().chain(notes);
-    let reason = reason.reduce(|a, b| format!("{a}. {b}"));
-    Status { enabled: seat.enabled, version: seat.version, seat, reason, failing }
+    Status {
+        enabled: seat.enabled,
+        version: seat.version,
+        seat,
+    }
 }
-pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
+
+pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
     let threads = view["threads"].as_array();
     let questions = view["questions"].as_array();
@@ -143,7 +82,7 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         let id = task["id"].as_str().unwrap_or("");
         let ready = task["state"]["phase"] == "ready";
         let taken = !task["current_sortie"].is_null();
-        if id.is_empty() || !generated::seat_possible(ready, taken, false) {
+        if id.is_empty() || !generated::seat_candidate(ready, taken, false, false, true, true) {
             continue;
         }
         let target = serde_json::json!({"kind":"task","id":id});
@@ -151,7 +90,7 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
             continue;
         };
         let held = thread["hold_seconds"].as_u64().unwrap_or(0) > 0;
-        if !generated::seat_possible(ready, taken, held) {
+        if !generated::seat_candidate(ready, taken, held, false, true, true) {
             continue;
         }
         let predecessor = questions.iter().any(|q| {

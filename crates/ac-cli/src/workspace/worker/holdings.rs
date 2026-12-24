@@ -6,7 +6,7 @@ use super::{Result, cron_recovery, resume, window};
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
 use crate::workspace::board::StartHold;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path};
 
 /// One held local slot: its owner, the task and start time its worker record names, and its number.
@@ -120,55 +120,6 @@ fn ledger_tag_expires_waits_without_a_write() {
     assert_ne!(ledger_tag(&db, 9), ledger_tag(&db, 10));
     assert_ne!(ledger_tag(&db, 10), ledger_tag(&db, 11));
     assert_eq!(ledger_tag(&db, 11), ledger_tag(&db, 12));
-}
-
-pub(crate) fn blockers(
-    store: &Path,
-    journal: &Journal,
-) -> std::collections::BTreeMap<String, String> {
-    if !store.join("worker-resume.sqlite").exists() {
-        return Default::default();
-    }
-    let db = attempts_db(store);
-    journal
-        .tasks
-        .iter()
-        .filter(|task| task.state.phase == Phase::Ready)
-        .filter_map(|task| {
-            let read = db.as_ref().ok_or_else(|| "Unread ledger".into());
-            let reason = read.and_then(|db| blocker(db, task)).unwrap_or_else(|_| {
-                let unknown = crate::workspace::board::UNKNOWN;
-                Some(format!(
-                    "{unknown}the record of start attempts cannot be read"
-                ))
-            });
-            Some((task.id.clone(), reason?))
-        })
-        .collect()
-}
-
-pub(crate) fn shared(reason: &str) -> bool {
-    reason.contains(&format!(" · {} after: ", resume::EVERY_TASK[0]))
-}
-
-fn blocker(
-    db: &rusqlite::Connection,
-    task: &crate::journal::types::Task,
-) -> Result<Option<String>> {
-    let judged = json!({"latest_report": task.latest_report, "assessments": task.assessments});
-    let basis = super::seat_policy::attempt_basis(&judged);
-    let trigger = super::seat::TRIGGER;
-    if db.table_exists(None, "attempts")?
-        && resume::next_attempt(db, &task.id, basis, trigger)?.is_none()
-    {
-        return Ok(Some(format!("restart limit reached · {}", task.id)));
-    }
-    for start in [[&task.id, basis, trigger], resume::EVERY_TASK] {
-        if let Some((_, reason)) = resume::waiting(db, start)? {
-            return Ok(Some(reason));
-        }
-    }
-    Ok(None)
 }
 
 /// Why each ready task is not offered, read once for a board from the slot record as last

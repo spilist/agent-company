@@ -6,7 +6,7 @@ use crate::{
     slots,
     workspace::{
         repositories,
-        worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
+        worker::{base, generated, held, outcome, reclaim, resume, window},
     },
 };
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ fn launch(
     store: &Path,
     [endpoint, target, base]: [&str; 3],
     reply: &Value,
-) -> std::result::Result<Value, StartFailure> {
+) -> Result<Value> {
     let text = |field: &str| reply[field].as_str().unwrap_or_default().to_owned();
     let (name, task, slug, tail) = (text("name"), text("task"), text("repository"), text("tail"));
     crate::journal::store::validate_key(&name)?;
@@ -49,7 +49,6 @@ fn launch(
             checkout: &checkout,
             key: &key,
             tail: &tail,
-            seat: None,
             store: None,
         },
         record,
@@ -377,13 +376,13 @@ fn start(
     }
     match launch(store, [endpoint, target, base], &reply) {
         Ok(answer) => Ok(answer),
-        Err(failure) => {
+        Err(error) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
             if resume::held()?.iter().all(|(owner, _)| owner != &name) {
                 finish(store, command, &name, "")?;
             }
-            Err(failure.message.into())
+            Err(error)
         }
     }
 }

@@ -166,7 +166,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
 
 fn stopped<C>(
     tx: &rusqlite::Connection,
-    root: &Path,
+    _root: &Path,
     goals: &mut [board::Goal],
     (every, asked): (&[Thread<C>], &[QuestionView]),
     journal: &journal::types::Journal,
@@ -187,6 +187,5 @@ fn stopped<C>(
     let delivery = delivery::stopped_refreshed(tx, &owners, every)?;
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
     let works = works.filter(|w| made(&w.task));
-    let delays = worker::holdings::blockers(root, journal);
-    board::stops(tx, works, every, journal, asked, &delivery, delays)
+    board::stops(tx, works, every, journal, asked, &delivery)
 }

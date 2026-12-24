@@ -78,8 +78,6 @@ fn machines(root: &Path, journal: &crate::journal::Journal, sessions: &[Session]
         enabled: true,
         seat: Default::default(),
         version: 1,
-        reason: None,
-        failing: None,
     };
     project(root, journal, sessions, &status)
 }
@@ -125,29 +123,4 @@ fn one_doubtful_run_leaves_the_other_machines_and_clis_idle() {
     let shown = machines(root, &journal, &sessions);
     let said: Vec<String> = shown.iter().map(|m| m.activity()).collect();
     assert!(!said.concat().contains("assignment unknown"), "{said:?}");
-}
-
-#[test]
-fn an_unreadable_start_record_reads_as_unknown_and_a_missing_one_as_no_wait() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut journal, _) = running("s");
-    journal.tasks[0].current_sortie = None;
-    journal.tasks[0].state.phase = crate::journal::generated::Phase::Ready;
-    let read = || crate::workspace::worker::holdings::blockers(dir.path(), &journal);
-    assert!(read().is_empty());
-    let ledger = dir.path().join("worker-resume.sqlite");
-    fs::write(
-        &ledger,
-        "not a database, only text that is long enough to read",
-    )
-    .unwrap();
-    assert_eq!(
-        read()["one"],
-        "Unknown · the record of start attempts cannot be read"
-    );
-    fs::remove_file(&ledger).unwrap();
-    let db = rusqlite::Connection::open(&ledger).unwrap();
-    db.execute_batch("CREATE TABLE seat_state(key TEXT PRIMARY KEY,value TEXT)")
-        .unwrap();
-    assert!(read().is_empty());
 }

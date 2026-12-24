@@ -10,11 +10,6 @@ pub(super) fn route_left(view: &Value, thread: &str, name: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn view(phase: &str, holder: Value, owner: &str) -> Value {
-        json!({"journal":{"tasks":[{"id":"t","state":{"phase":phase},"current_sortie":"s1","sorties":[{"id":"s1","owner":owner}]}]},
-            "threads":[{"id":"t","session":holder}],"sessions":[],"grants":[]})
-    }
-
     #[test]
     fn a_route_leaves_only_when_the_fresh_read_shows_another_holder() {
         let now = |session: Value| json!({"threads":[{"id":"t","session":session}]});

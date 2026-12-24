@@ -67,13 +67,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
-    let restart = super::lost_restart::Restart {
-        store,
-        name,
-        record: &record,
-        starter: acting,
-    };
-    let displaced = restart.displaced(&tree, &view, &facts, &panes)?;
     // A take can commit while the state response or a pane lookup is in flight.
     // Check the recorded task before ordinary exit, close or release effects.
     let check_task = |action: &str| -> Result<()> {
@@ -93,35 +86,12 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
         Ok(())
     };
-    let recheck = || -> Result<()> {
-        let now = client::json_call(endpoint, starter, &mine, None)?;
-        let current = overlord::sessions(&base)?;
-        if !restart.displaced(&tree, &now, &facts, &current)?
-            || (!facts.gone && !current.iter().any(|p| here(&p)))
-            || !matches!(held(name)?, (ref claim, ref checkout, _, ref current) if checkout == &tree && claim == &token && current == &record)
-            || !slots::uncommitted(&tree)?.is_empty()
-        {
-            return Err("Restart evidence changed; keeping the slot".into());
-        }
-        Ok(())
-    };
-    let pending = files.join("restart-exit");
-    let standing = if displaced {
-        super::generated::restart_standing(
-            facts.gone,
-            facts.exited,
-            facts.rested,
-            pending.try_exists()?,
-        )
-    } else {
-        super::generated::stand(&facts)
-    };
+    let standing = super::generated::stand(&facts);
     let worker_key = credentials::path(store, Some(name))?;
     let registered = named(&view["sessions"], "id", &json!(name))
         .filter(|s| s["engine"] == record["agent"])
         .and_then(|s| s["provider_session"].as_str());
     let pre_take = active.is_none()
-        && !displaced
         && task.is_some_and(|t| t["state"]["phase"] == "ready")
         && routed
         && facts.registered
@@ -136,7 +106,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let mut act = super::generated::standing_act(standing);
     let limit_note = if act == Act::Release {
         None
-    } else if let Some(sortie) = active.filter(|_| !displaced) {
+    } else if let Some(sortie) = active {
         let notices = super::outcome::limit_notices(
             &crate::storage::read_database(&store.join("journal.sqlite3"))?,
             task_id.as_str().unwrap_or_default(),
@@ -199,9 +169,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let apply = |key: &str, command: Value| send(&admin, key, acting, command);
     let return_threads = || -> Result<()> {
-        if displaced {
-            return recheck();
-        }
         check_task("cleanup")?;
         for thread in view["threads"]
             .as_array()
@@ -276,23 +243,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 }
                 send(starter, "assign", None, assign)?;
             }
-            if record["resume_report"].is_string() {
-                let now = client::json_call(endpoint, starter, &mine, None)?;
-                if !restart.assigned(&now)? {
-                    return Err("Restart assignment changed before credential delivery".into());
-                }
-            }
             if let Err(error) = super::machines::registered(store, &base, name, &record) {
                 eprintln!("Could not record the worker machine for {name}: {error}");
             }
             credentials::key(store, Some(name))?;
         }
         (Act::Exit, Some(pane), _) => {
-            if displaced {
-                recheck()?;
-            } else {
-                check_task("exit")?;
-            }
+            check_task("exit")?;
             let agent = record["agent"].as_str().unwrap_or_default();
             let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
             let exit = worker.exit;
@@ -302,11 +259,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let request = format!("{id}-exit");
-                    // A lost reply may have sent the input. Only a definite refusal allows retry.
-                    if displaced {
-                        slots::with_claim(&token, |_| fs::File::create_new(&pending))??
-                            .sync_all()?;
-                    }
                     let refused = if worker.exit_key {
                         overlord::exit_key(&base, pane, session, &request, exit)?
                     } else {
@@ -315,7 +267,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     typed = json!(refused.as_deref().unwrap_or(exit));
                     // An agent that cannot report a clear composer is never asked to exit;
                     // its report or wait is recorded, so the pane is closed instead.
-                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) && !displaced {
+                    if refused.as_deref() == Some(UNREADABLE_COMPOSER) {
                         if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                             return Err("The pane changed; nothing was closed".into());
                         }
@@ -323,9 +275,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         typed = json!("closed the pane");
                         false
                     } else if let Some(reason) = refused {
-                        if displaced {
-                            slots::with_claim(&token, |_| fs::remove_file(&pending))??;
-                        }
                         refusal = Some(reason);
                         true
                     } else {
@@ -338,10 +287,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 super::reclaim::clear_exit_refusals(
                     &files, endpoint, starter, name, acting, &view, &token,
                 );
-                // A displaced restart waits for enter's child status even after a guarded send.
-                if !displaced {
-                    window::write(&token, files.join("exit"), "")?;
-                }
+                window::write(&token, files.join("exit"), "")?;
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
                 if super::reclaim::record_exit_refusal(
@@ -356,7 +302,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             }
         }
         (Act::Close, Some(pane), _) => {
-            if !displaced && !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
+            if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
             return_threads()?;
@@ -388,17 +334,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     let mut db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
                     super::reclaim::limit_sequence(&db.transaction()?, name)
                 };
-                let guard = (!displaced)
-                    .then(|| {
-                        super::limit_recovery::release_guard(
-                            &files,
-                            endpoint,
-                            &worker_key,
-                            name,
-                            sequence,
-                        )
-                    })
-                    .transpose();
+                let guard = super::limit_recovery::release_guard(
+                    &files,
+                    endpoint,
+                    &worker_key,
+                    name,
+                    sequence,
+                );
                 if let Err(error) = &guard {
                     act = Act::Look;
                     says = format!(
@@ -420,20 +362,17 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                         &token,
                         &[
                             super::reclaim::subject(name),
+                            super::reclaim::exit_subject(name),
                             super::reclaim::live_subject(name),
                         ],
                     );
-                    if displaced {
-                        recheck()?;
-                    } else {
-                        super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                        if let Some(pane_id) = record["pane"].as_str()
-                            && overlord::sessions(&base)?.iter().any(|p| here(&p))
-                        {
-                            overlord::close(&base, pane_id)?;
-                        }
-                        let _ = fs::remove_file(credentials::path(store, Some(name))?);
+                    super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
+                    if let Some(pane_id) = record["pane"].as_str()
+                        && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                    {
+                        overlord::close(&base, pane_id)?;
                     }
+                    let _ = fs::remove_file(credentials::path(store, Some(name))?);
                     slots::release(&token, false)?;
                 }
             }

@@ -65,8 +65,8 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     assert!(!row.automatic_work && !row.automatic_test);
     let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
     let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
-    seat::record_start(root, "s", "2").unwrap();
-    seat::confirm_start(root, "s").unwrap();
+    let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; INSERT INTO seat_starts VALUES('s','2',1,'confirmed');").unwrap();
     assert_eq!(origin(), true);
     fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
     assert_eq!(origin(), serde_json::Value::Null);
@@ -182,26 +182,6 @@ fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
     ]});
     let q = rotation::observed(&account, 4999).unwrap();
     assert_eq!(q.reset_at, Some(5000));
-}
-
-#[test]
-fn late_registration_and_confirmation_invalidate_the_board() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    seat::record_start(root, "s", "t").unwrap();
-    let before = tag(root);
-    history::save(root, "s", &json!({"task":"t","agent":"codex"}), "local").unwrap();
-    let registered = tag(root);
-    assert_ne!(before, registered);
-    seat::confirm_start(root, "s").unwrap();
-    assert_ne!(registered, tag(root));
-    let delivered = tag(root);
-    history::save(root, "s", &json!({"task":"t","agent":"codex"}), "local").unwrap();
-    seat::confirm_start(root, "s").unwrap();
-    seat::record_start(root, "another", "another").unwrap();
-    assert_eq!(delivered, tag(root));
-    seat::forget_requested(root, "another");
-    assert_eq!(delivered, tag(root));
 }
 
 #[test]
