@@ -1,6 +1,5 @@
 use super::{Event, Result};
 use crate::storage::digest;
-use ac_agents::Lineage;
 use serde_json::Value;
 use std::{fs::File, io::Read, path::Path};
 
@@ -10,16 +9,9 @@ pub struct Snapshot {
     pub digest: String,
     pub bytes: Vec<u8>,
     pub consumed: usize,
-    pub records: Vec<RecordPosition>,
+    pub records: usize,
     pub session: String,
-    pub lineage: Lineage,
     pub events: Vec<(usize, Event)>,
-}
-
-pub struct RecordPosition {
-    pub ordinal: Option<u64>,
-    pub end: usize,
-    pub rollback: bool,
 }
 
 impl Snapshot {
@@ -43,8 +35,7 @@ impl Snapshot {
         }
         let mut session = None;
         let mut consumed = 0;
-        let mut records = Vec::new();
-        let mut first = None;
+        let mut records = 0;
         let mut events = Vec::new();
         for (index, line) in bytes.split_inclusive(|byte| *byte == b'\n').enumerate() {
             if !line.ends_with(b"\n") {
@@ -73,21 +64,13 @@ impl Snapshot {
                 events.push((index + 1, event));
             }
             consumed += line.len();
-            records.push(RecordPosition {
-                ordinal: decoded.ordinal,
-                end: consumed,
-                rollback: decoded.rollback,
-            });
-            if index == 0 {
-                first = Some(record);
-            }
+            records += 1;
         }
         let session = session
             .ok_or_else(|| format!("the {name} log has no complete session identity record"))?;
         let path = path.canonicalize()?.to_string_lossy().into_owned();
         Ok(Self {
             agent: name.into(),
-            lineage: agent.lineage(&path, &session, first.as_ref()),
             path,
             digest: digest(&bytes),
             bytes,

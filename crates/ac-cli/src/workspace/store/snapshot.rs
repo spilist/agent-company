@@ -430,8 +430,10 @@ fn project(
     );
     if let Some(progress) = screen_progress.as_mut() {
         progress.recent_reports = super::linked::recent_reports(&journal);
-        if let Some(narrowed) = &narrowed {
+        if screen.is_some_and(|screen| screen.scope.is_some()) {
             progress.labels = reach::labels(tx, viewer, &journal, &visible, &frames, &boards)?;
+        }
+        if let Some(narrowed) = &narrowed {
             narrowed.trim(&mut journal, &mut goals, &threads);
         }
     }

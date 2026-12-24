@@ -10,15 +10,6 @@ rust_module rules where
   emit_fn launchHook
   emit_type Disposition
   emit_fn classify
-  emit_type HeadAction
-  emit_fn classifyHead
-  emit_type RangeCheck
-  emit_fn RangeCheck.holds
-  emit_fn rangeChecks
-  emit_fn validRange
-  emit_type RetentionCheck
-  emit_fn RetentionCheck.holds
-  emit_fn beforeCut
   emit_type StoreAction
   emit_type Past
   emit_fn pastOf

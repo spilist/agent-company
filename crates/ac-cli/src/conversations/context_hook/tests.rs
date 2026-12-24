@@ -103,10 +103,7 @@ fn input_history_paginates_without_claiming_selection_or_completion() {
     while let Some(after) = cursor {
         let page = input_page(&db, "s", after).unwrap();
         assert!(serde_json::to_vec(&page).unwrap().len() < 20_000);
-        assert_eq!(
-            page["membership"],
-            "unknown; consult the selected source lineage"
-        );
+        assert_eq!(page["membership"], "unknown");
         for entry in page["entries"].as_array().unwrap() {
             assert_eq!(entry["truncated"], true);
             seen.push(entry["id"].as_i64().unwrap());

@@ -52,7 +52,7 @@ fn replaced(name: &str) -> (Workspace, std::path::PathBuf, Value) {
 }
 
 #[test]
-fn an_equal_length_replacement_is_flagged_and_keeps_showing_the_archived_words() {
+fn rewritten_logs_are_flagged_or_imported_without_erasing_the_archived_words() {
     let (w, path, _) = replaced("same");
     log(
         &path,
@@ -70,10 +70,7 @@ fn an_equal_length_replacement_is_flagged_and_keeps_showing_the_archived_words()
     );
     assert_eq!(named(&shown, "a-1")["text"], "Alpha words here.");
     fs::remove_file(&path).unwrap();
-}
 
-#[test]
-fn an_edited_prefix_followed_by_growth_is_flagged_not_counted_as_new_input() {
     let (w, path, _) = replaced("grown");
     log(
         &path,
@@ -91,10 +88,7 @@ fn an_edited_prefix_followed_by_growth_is_flagged_not_counted_as_new_input() {
         "{shown}"
     );
     fs::remove_file(&path).unwrap();
-}
 
-#[test]
-fn a_shorter_replacement_is_imported_and_the_archived_words_remain() {
     let (w, path, _) = replaced("shorter");
     log(&path, &[typed(A, "b-1", 4, "A shorter log.")]);
     let shown = terminal_until(&w, &["a-1", "a-2"], &["a-1", "a-2", "b-1"]);

@@ -1,6 +1,6 @@
 use super::{Conversation, Entry, Event, Result, Source};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use std::{collections::HashSet, path::Path};
+use std::path::Path;
 
 pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
     time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()
@@ -28,12 +28,8 @@ pub(crate) fn names_agents(db: &Connection) -> Result<bool> {
     Ok(db.query_row(column, [], |row| row.get(0))?)
 }
 
-pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
-    read_view(root, session, around, false)
-}
-
 pub fn history(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
-    read_view(root, session, around, true)
+    read_view(root, session, around)
 }
 
 fn open(root: &Path) -> Result<Connection> {
@@ -104,41 +100,13 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
         .collect()
 }
 
-fn read_view(
-    root: &Path,
-    session: &str,
-    around: Option<&str>,
-    archive: bool,
-) -> Result<Conversation> {
+fn read_view(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
     let mut connection = open(root)?;
     let transaction = connection.transaction()?;
-    let version = supported(&transaction)?;
-    let head: Option<String> = if version == 2 {
-        transaction
-            .query_row(
-                "SELECT snapshot FROM conversation_heads WHERE session_id = ?1",
-                [session],
-                |row| row.get(0),
-            )
-            .optional()?
-    } else {
-        None
-    };
-    let selected: HashSet<i64> = if head.is_some() {
-        transaction
-            .prepare("SELECT event_sequence FROM conversation_selection WHERE session_id = ?1")?
-            .query_map([session], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?
-    } else {
-        HashSet::new()
-    };
-    let use_selection = head.is_some() && !archive;
-    let mut query = transaction.prepare(if use_selection {
-        "SELECT e.sequence, e.event_json FROM conversation_selection s
-         JOIN events e ON e.sequence = s.event_sequence WHERE s.session_id = ?1 ORDER BY s.position"
-    } else {
-        "SELECT sequence, event_json FROM events WHERE session_id = ?1 ORDER BY sequence"
-    })?;
+    supported(&transaction)?;
+    let mut query = transaction.prepare(
+        "SELECT sequence, event_json FROM events WHERE session_id = ?1 ORDER BY sequence",
+    )?;
     let rows = query.query_map([session], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -161,26 +129,18 @@ fn read_view(
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        entries.push(Entry {
-            event,
-            sources,
-            selected: head.as_ref().map(|_| selected.contains(&sequence)),
-        });
+        entries.push(Entry { event, sources });
     }
-    if !use_selection {
-        entries.sort_by_cached_key(|entry| instant(&entry.event.timestamp));
-    }
-    if entries.is_empty() && head.is_none() {
+    entries.sort_by_cached_key(|entry| instant(&entry.event.timestamp));
+    if entries.is_empty() {
         return Err(format!("no preserved conversation for session {session}").into());
     }
     let total_events = entries.len();
     let first_event = if let Some(id) = around {
-        let index = entries.iter().position(|entry| entry.event.id == id)
-            .ok_or_else(|| if use_selection {
-                format!("event {id} is not in the selected conversation; use conversations history to inspect preserved versions")
-            } else {
-                format!("event {id} is not present in session {session}")
-            })?;
+        let index = entries
+            .iter()
+            .position(|entry| entry.event.id == id)
+            .ok_or_else(|| format!("event {id} is not present in session {session}"))?;
         let first = index.saturating_sub(2);
         entries.truncate((index + 3).min(total_events));
         entries.drain(..first);
@@ -190,8 +150,6 @@ fn read_view(
     };
     Ok(Conversation {
         session: session.into(),
-        head,
-        view: if use_selection { "selected" } else { "archive" },
         total_events,
         first_event,
         entries,

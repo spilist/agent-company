@@ -333,30 +333,6 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
 }
 
 #[test]
-fn an_abandoned_automatic_resume_holds_three_hours_then_reopens() {
-    let f = Fixture::new("main");
-    f.request_repair(10790);
-    let automatic = [(format!("{}3", resume::prefix(TASK)), None, None)];
-    f.sweep(Some(&automatic));
-    assert_eq!(f.phase(), "reported");
-    f.sweep(None);
-    assert_eq!(
-        f.phase(),
-        "reported",
-        "unread holders wait like a starting resume"
-    );
-    f.age(10810);
-    assert!(f.sweep(Some(&automatic)).is_empty());
-    assert_eq!(f.phase(), "ready");
-    let handed = task(&f.db);
-    let summary = handed["assessments"].as_array().unwrap().last().unwrap()["summary"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert!(summary.contains("3시간 동안"), "{summary}");
-}
-
-#[test]
 fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
     let f = Fixture::new("main");
     f.request_repair(10799);

@@ -69,7 +69,11 @@ fn scoped(mut value: Value, selected: Option<&str>) -> Value {
         let id = row["thread"].as_str().unwrap();
         crate::workspace::wiki::sent(id, done, false, selected, Some(&board))
     });
-    let labels = super::oracle::labels(&value);
+    let labels = json!({
+        "threads": [],
+        "tasks": value["journal"]["tasks"].as_array().unwrap().iter()
+            .map(|task| json!({"id": task["id"], "mission": task["mission"]})).collect::<Vec<_>>(),
+    });
     scope_value(&mut value, "mission:m", selected, labels);
     value
 }

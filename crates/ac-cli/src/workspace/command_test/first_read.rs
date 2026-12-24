@@ -47,10 +47,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .unwrap();
     assert_eq!(kept.status().as_u16(), 200);
 
-    let folded = agent.put(format!("{}/api/conversation-fold", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .send_json(json!({"thread":main,"digest":thread(&w,&main)["coverage"]["digest"],"revision":0,"done":true})).unwrap();
-    assert_eq!(folded.status().as_u16(), 200);
     let journal = w.hold_revision();
     let (_, board_tag, board) = state("commander", "board", "none");
     let (status, first_tag, bytes) = state("commander", "first", "none");
@@ -121,7 +117,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         "{threads:?}"
     );
     assert_eq!(row("threads", &json!(main))["done"], false);
-    assert_eq!(row("threads", &json!(main))["fold_revision"], 1);
     // The board row carries the work made from the conversation; the first view leaves it out.
     assert!(
         !row("threads", &json!(main))["derived"]

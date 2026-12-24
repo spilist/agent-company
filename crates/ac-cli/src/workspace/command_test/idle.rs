@@ -128,20 +128,6 @@ fn read(w: &Workspace) -> u64 {
     bytes.unwrap().parse().unwrap()
 }
 
-fn observe(w: &Workspace, key: &str, level: &str, seconds: [u64; 3]) {
-    let [valid, unknown, settle] = seconds;
-    w.apply(key, "worker-a", json!({"operation":"observe","valid_seconds":valid,"unknown_seconds":unknown,"settle_seconds":settle,"readings":[{"subject":"build","level":level,"summary":""}]}));
-}
-
-fn occurrences(w: &Workspace, filter: &str) -> i64 {
-    // A busy timeout, as in production opens: the server ticks while this test
-    // polls, so without it the open races the server's writes (disk I/O error).
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
-    let count = format!("SELECT COUNT(*) FROM workspace_occurrences WHERE {filter}");
-    db.query_row(&count, [], |row| row.get(0)).unwrap()
-}
-
 #[test]
 fn an_unchanged_state_answers_not_modified_and_a_comment_a_reading_or_its_silence_changes_the_tag()
 {
@@ -243,51 +229,6 @@ fn an_idle_controller_skips_reads_until_the_store_changes() {
     let idle = read(&w) - before;
     // Preserve the previous idle I/O budget.
     assert!(idle <= 28 * 12, "{idle} bytes read while idle");
-}
-
-#[test]
-fn an_idle_controller_still_begins_an_occurrence_when_unknown_has_lasted() {
-    let w = Workspace::new();
-    observe(&w, "unknown", "unknown", [600, 4, 300]);
-    let version = counter(&w);
-    let stored = version();
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(occurrences(&w, "1"), 0);
-    until("the lasting unknown begins an occurrence", || {
-        (occurrences(&w, "cause='unknown' AND kind='condition'") == 1).then_some(())
-    });
-    assert_ne!(version(), stored);
-}
-
-#[test]
-fn an_idle_controller_still_ends_an_outage_when_its_reporter_has_been_back_for_the_settle_time() {
-    let w = Workspace::new();
-    observe(&w, "quiet", "ok", [1, 1, 5]);
-    until("the outage begins", || {
-        (occurrences(&w, "kind='outage' AND ended_at IS NULL") == 1).then_some(())
-    });
-    std::thread::sleep(Duration::from_secs(5));
-    observe(&w, "back", "ok", [600, 1, 5]);
-    std::thread::sleep(Duration::from_millis(3500));
-    assert_eq!(occurrences(&w, "kind='outage' AND ended_at IS NULL"), 1);
-    until("the outage ends", || {
-        (occurrences(&w, "kind='outage' AND ended_at IS NOT NULL") == 1).then_some(())
-    });
-}
-
-#[test]
-fn an_idle_controller_still_sees_a_reading_dated_ahead_once_its_time_arrives() {
-    let w = Workspace::new();
-    observe(&w, "ahead", "ok", [600, 900, 300]);
-    sql(
-        &w,
-        "UPDATE workspace_readings SET level='attention',observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+6 seconds'),since=strftime('%Y-%m-%dT%H:%M:%fZ','now','+6 seconds')",
-    );
-    std::thread::sleep(Duration::from_millis(2500));
-    assert_eq!(occurrences(&w, "1"), 0);
-    until("the reading's time arrives", || {
-        (occurrences(&w, "cause='attention'") == 1).then_some(())
-    });
 }
 
 #[test]

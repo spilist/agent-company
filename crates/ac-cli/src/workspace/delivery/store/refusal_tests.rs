@@ -52,21 +52,6 @@ fn request_head(stream: &mut impl Read) -> String {
     }
 }
 
-#[test]
-fn an_interrupted_read_does_not_end_the_fake_overlord() {
-    struct Interrupted<'a>(bool, &'a [u8]);
-    impl Read for Interrupted<'_> {
-        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-            if !std::mem::replace(&mut self.0, true) {
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            self.1.read(buffer)
-        }
-    }
-    let mut stream = Interrupted(false, b"GET /api/sessions HTTP/1.1\r\n\r\n");
-    assert_eq!(request_head(&mut stream), "get /api/sessions http/1.1");
-}
-
 fn close_refusing(listener: TcpListener) {
     rustix::net::shutdown(&listener, rustix::net::Shutdown::Read).unwrap();
     drop(listener);
@@ -275,18 +260,5 @@ fn a_refusal_keeps_its_cause_apart_from_the_held_message_and_only_an_unclear_inp
             .pending
             .iter()
             .all(|p| p.session != "worker-a" || p.count == 0)
-    );
-}
-
-#[test]
-fn a_receiver_that_refused_nothing_costs_no_message_query() {
-    let seen = serde_json::from_value(json!({
-        "session": "worker-a", "receiver": "ready", "detail": "", "observed_at": "",
-    }))
-    .unwrap();
-    let without_messages = rusqlite::Connection::open_in_memory().unwrap();
-    assert_eq!(
-        super::refusing_now(&without_messages, &seen).unwrap(),
-        Refusal::Absent
     );
 }

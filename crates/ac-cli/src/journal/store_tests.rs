@@ -27,14 +27,13 @@ fn a_store_from_each_recent_schema_reaches_the_same_tables_and_keeps_its_rows() 
     };
     let recent = [
         "mission_outcomes",
-        "workspace_issue_watches",
         "workspace_tailscale_plans",
         "workspace_report_gates",
     ];
     for (version, missing) in [
         (26, &recent[..]),
-        (26, &recent[..3]),
-        (27, &recent[..2]),
+        (26, &recent[..2]),
+        (27, &recent[..1]),
         (28, &recent[..1]),
         (29, &[][..]),
     ] {
