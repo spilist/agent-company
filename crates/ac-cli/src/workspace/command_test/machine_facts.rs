@@ -32,6 +32,7 @@ fn survey(w: &Workspace, config: &std::path::Path) -> Value {
                 fs::read_to_string(root.join("overlord")).unwrap(),
             )
             .env("AC_WORKER_AGENTS", config.join("agents.json"))
+            .env("HOME", root)
             .output()
             .unwrap(),
     )
