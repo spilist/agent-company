@@ -33,6 +33,7 @@ fn handed_back(w: &Workspace) -> Vec<String> {
 fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them_back() {
     for ready in [true, false] {
         let w = Workspace::new();
+        let stand = crate::delivery::Overlord::start(&w, vec![]);
         crate::seat_loop::enable(&w);
         let main = start(&w);
         let goal = w.apply("goal", "worker-a", interpret(&w, &main));
@@ -74,18 +75,16 @@ fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them
         fs::create_dir(&bin).unwrap();
         std::os::unix::fs::symlink("/usr/bin/true", bin.join("claude")).unwrap();
         let began = root.join("wake-state/cron-cursor");
-        let wake = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "cron"])
-            .arg(root.join("wake-state"))
-            .arg(&w.endpoint)
-            .arg(w.credential("worker-b"))
-            .arg(&repo)
-            .arg("claude")
-            .env("AC_SLOTS", root.join("slots"))
-            .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
-            .env("HOME", "/nonexistent")
-            .env("AC_SLOT_COUNT", "2")
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        let wake = w
+            .wake_command(
+                &stand,
+                &w.endpoint,
+                &root.join("wake-state"),
+                "worker-b",
+                &repo,
+                "claude",
+                &bin,
+            )
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&wake.stderr);
@@ -189,6 +188,7 @@ fn controller_holding_the_sixth_return(
 #[test]
 fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member() {
     let w = Workspace::new();
+    let stand = crate::delivery::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let main = start(&w);
     let goal = w.apply("goal", "worker-a", interpret(&w, &main));
@@ -227,21 +227,18 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
     fs::create_dir(&bin).unwrap();
     std::os::unix::fs::symlink("/usr/bin/true", bin.join("claude")).unwrap();
     let wake = |endpoint: &str| {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "cron"])
-            .arg(root.join("wake-state"))
-            .arg(endpoint)
-            .arg(w.credential("worker-b"))
-            .arg(&repo)
-            .arg("claude")
-            .env("AC_SLOTS", root.join("slots"))
-            .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
-            .env("HOME", "/nonexistent")
-            .env("AC_SLOT_COUNT", "2")
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap()
+        w.wake_command(
+            &stand,
+            endpoint,
+            &root.join("wake-state"),
+            "worker-b",
+            &repo,
+            "claude",
+            &bin,
+        )
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap()
     };
     let (seen, open) = (Arc::default(), Arc::<AtomicBool>::default());
     let slow = controller_holding_the_sixth_return(&w.endpoint, Arc::clone(&seen), open.clone());

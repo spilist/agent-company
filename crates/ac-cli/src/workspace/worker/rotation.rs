@@ -402,6 +402,7 @@ fn choose_with(
                 accounts,
                 (probe.credits)(&entry.agent).as_ref(),
                 now,
+                false,
             );
             let (allowance, reading) = match gate {
                 Ok(reading) => reading,

@@ -161,7 +161,7 @@ fn start(
                 store: Some(&store),
                 automatic,
             };
-            facts.admit(agent, named.as_ref())?
+            facts.admit(agent, named.as_ref(), false)?
         }
     };
     let delivery = overlord::capabilities(&base)
@@ -433,6 +433,7 @@ fn enter(name: &str) -> Result<()> {
             rotation::accounts(&snap),
             credits.as_ref(),
             admission::now_ms(),
+            pair.is_some(),
         )?;
         admission::admit(agent_name, rotation_generated::Switch::On, allowance)
     } else {
@@ -449,7 +450,7 @@ fn enter(name: &str) -> Result<()> {
             store: store_path,
             automatic: record["seat_start"] == true,
         };
-        facts.admit(agent_name, binding.as_ref())
+        facts.admit(agent_name, binding.as_ref(), pair.is_some())
     };
     let admitted = match admitted {
         Ok(admitted) => admitted,

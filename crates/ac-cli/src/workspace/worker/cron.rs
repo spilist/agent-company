@@ -266,7 +266,7 @@ pub(super) fn tick(
             store: Some(state),
             automatic: true,
         };
-        facts.admit(cli, None)
+        facts.admit(cli, None, false)
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
     let usable = |cli: &str| {

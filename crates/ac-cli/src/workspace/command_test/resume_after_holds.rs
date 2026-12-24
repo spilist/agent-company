@@ -154,6 +154,7 @@ fn an_uncertain_wait_over_an_open_hold_names_the_hold_first() {
 #[test]
 fn a_released_wait_a_slot_still_names_is_held_like_ready_work() {
     let w = Workspace::new();
+    let stand = crate::delivery::Overlord::start(&w, vec![]);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
     w.apply(
@@ -201,7 +202,7 @@ fn a_released_wait_a_slot_still_names_is_held_like_ready_work() {
     assert_eq!(turn(&w, draft)["step"], next.as_str());
     let home = blocked(&w, draft);
     assert_eq!(home["state"], "on_hold", "{home}");
-    let woken = wake(&w, "worker-b");
+    let woken = wake(&w, &stand, "worker-b");
     let held = format!("{draft} (start_held)");
     assert!(
         woken["not_now"].as_array().unwrap().contains(&json!(held)),

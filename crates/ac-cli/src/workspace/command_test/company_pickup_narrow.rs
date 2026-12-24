@@ -7,6 +7,7 @@ use std::{os::unix::fs::PermissionsExt, process::Command};
 fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     for whole in [false, true] {
         let w = Workspace::new();
+        let stand = crate::delivery::Overlord::start(&w, vec![]);
         crate::seat_loop::enable(&w);
         w.open();
         let apply = |key: &str, actor: &str, command: Value| w.apply(key, actor, command);
@@ -95,18 +96,16 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         crate::fixture::executable::script(&cli, crate::delivery::worker::AGENT);
         let (endpoint, reads) = recorded(&w.endpoint, whole);
         let wake = || {
-            let mut wake = Command::new(env!("CARGO_BIN_EXE_ac"));
-            wake.args(["worker", "cron"])
-                .arg(root.join("wake-state"))
-                .arg(&endpoint)
-                .arg(w.credential("worker-a"))
-                .arg(&repo)
-                .arg("claude")
-                .env("AC_SLOTS", root.join("slots"))
-                .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
-                .env("HOME", "/nonexistent")
-                .env("AC_SLOT_COUNT", "1")
-                .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+            let mut wake = w.wake_command(
+                &stand,
+                &endpoint,
+                &root.join("wake-state"),
+                "worker-a",
+                &repo,
+                "claude",
+                &bin,
+            );
+            wake.env("AC_SLOT_COUNT", "1");
             wake
         };
         if whole {

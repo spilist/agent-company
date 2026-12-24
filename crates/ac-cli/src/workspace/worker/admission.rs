@@ -68,6 +68,7 @@ impl Facts<'_> {
         &self,
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
+        opencode_pair: bool,
     ) -> std::result::Result<Admitted, CliRefusal> {
         let (state, skip, switch_err) = switch_state(self.settings, self.automatic, self.base);
         let switch = if state == Switch::On && skip.iter().any(|name| name == cli) {
@@ -82,6 +83,7 @@ impl Facts<'_> {
             rotation::accounts(self.quotas),
             read_credits(self.store, cli).as_ref(),
             now_ms(),
+            opencode_pair,
         )?;
         admit(cli, switch, allowance).map_err(|r| r.with_detail(switch_err))
     }
@@ -94,12 +96,19 @@ pub(super) fn decide(
     accounts: &[Value],
     credits: Option<&machines::credit::Reading>,
     now_ms: u64,
+    opencode_pair: bool,
 ) -> std::result::Result<(Allowance, Allowance), CliRefusal> {
     let found = binding
         .is_none()
         .then(|| rotation::discovered_binding(cli).ok())
         .flatten();
     let binding = binding.or(found.as_ref());
+    let account = binding.map(|b| b.account().to_owned()).or_else(|| {
+        binding
+            .is_none()
+            .then(|| ac_agents::account::profile_account(cli, rotation::PROVIDER_KEYS).ok())
+            .flatten()
+    });
     let unreadable = cli != "pi" && binding.is_some_and(rotation::usage_unreadable);
     let entries = match path.map(rotation::configured).transpose() {
         Err(error) if unreadable => {
@@ -111,7 +120,9 @@ pub(super) fn decide(
         entries => entries.ok().flatten().flatten(),
     };
     let listed = entries.as_ref().is_some_and(|entries| {
-        binding.is_some_and(|b| rotation::names_account(entries, cli, b.account()))
+        account
+            .as_deref()
+            .is_some_and(|account| rotation::names_account(entries, cli, account))
     });
     if !listed && (entries.is_some() || unreadable) {
         let reason = if unreadable {
@@ -125,9 +136,10 @@ pub(super) fn decide(
             reason,
         });
     }
-    let reading = read_allowance(cli, binding.map(|b| b.account()), accounts, credits, now_ms);
+    let reading = read_allowance(cli, account.as_deref(), accounts, credits, now_ms);
     let free = cli == "opencode"
         && (binding.is_none()
+            || opencode_pair
             || ac_agents::worker::worker(cli).is_some_and(|spec| {
                 super::launch::automatic(spec).is_ok_and(|(_, pair)| pair.is_some())
             }));
