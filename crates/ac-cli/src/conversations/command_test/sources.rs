@@ -80,25 +80,6 @@ impl Archive {
         self.store.join("sources").join(name)
     }
 
-    /// Turns the store into what the executable before containers left: one file per snapshot.
-    fn make_original(&self, snapshots: &[&[u8]]) {
-        let db = self.database();
-        for bytes in snapshots {
-            let name = digest(bytes);
-            fs::write(self.file(&format!("{name}.jsonl")), bytes).unwrap();
-            db.execute("DELETE FROM stored_snapshots WHERE digest = ?1", [&name])
-                .unwrap();
-        }
-        db.execute_batch("DROP TABLE stored_snapshots; DROP TABLE containers;")
-            .unwrap();
-        for entry in fs::read_dir(self.store.join("sources")).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|kind| kind == "container") {
-                fs::remove_file(path).unwrap();
-            }
-        }
-    }
-
     /// Lets a writer append and sync but not commit, then kills it once `file` holds `bytes`.
     fn kill_before_commit(&self, mut command: Command, file: &Path, bytes: u64) {
         let reader = self.database();
@@ -201,7 +182,7 @@ fn restored_database_never_replaces_or_overwrites_what_a_newer_one_recorded() {
         &[("a-1", "one"), ("a-9", "not what the newer one holds")],
     );
     let apart = archive.import("a.jsonl", &rewritten);
-    assert!(String::from_utf8_lossy(&apart.stderr).contains("does not continue container 1"));
+    assert!(String::from_utf8_lossy(&apart.stderr).contains("stored apart from container 1"));
     let apart = done(apart);
     assert_eq!(
         (apart[0]["stored"].clone(), apart[0]["apart_from"].clone()),
@@ -233,16 +214,13 @@ fn restored_database_never_replaces_or_overwrites_what_a_newer_one_recorded() {
 }
 
 #[test]
-fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_container() {
+fn check_reads_back_snapshots_and_citations_and_names_a_damaged_container() {
     let archive = Archive::new();
     let a1 = log("a", &[("a-1", "one")]);
     let a2 = log("a", &[("a-1", "one"), ("a-2", "two")]);
     let a3 = log("a", &[("a-1", "one"), ("a-2", "two"), ("a-3", "three")]);
     done(archive.import("a.jsonl", &a1));
     done(archive.import("a.jsonl", &a2));
-    archive.make_original(&[&a1, &a2]);
-    let stray = b"bytes that no snapshot row names\n";
-    fs::write(archive.file(&format!("{}.jsonl", digest(stray))), stray).unwrap();
     let journal = Connection::open(archive.store.join("journal.sqlite3")).unwrap();
     journal
         .execute_batch("CREATE TABLE missions (id TEXT PRIMARY KEY, document TEXT NOT NULL);")
@@ -255,36 +233,15 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
         .unwrap();
 
     let before = done(archive.migrate("--check"));
-    assert_eq!(before["original_files"], 3);
-    assert_eq!(before["original_bytes"], a1.len() + a2.len() + stray.len());
-    assert_eq!(before["snapshots"]["verified_from_originals"], 2);
     assert_eq!(before["journal"]["total"], 1);
-    assert_eq!(before["journal"]["verified_from_originals"], 1);
-    assert_eq!(
-        before["unreferenced"],
-        json!([{"digest": digest(stray), "bytes": stray.len(), "container": null}])
-    );
     assert_eq!(
         before["citations"],
         json!([{"session": "a", "event": "a-1", "snapshot": digest(&a1)}])
     );
 
-    let original = archive.file(&format!("{}.jsonl", digest(&a2)));
-    let mut damaged = a2.clone();
-    damaged[3] ^= 1;
-    fs::write(&original, &damaged).unwrap();
-    let checked = archive.migrate("--check");
-    assert_eq!(checked.status.code(), Some(1));
-    let checked: Value = serde_json::from_slice(&checked.stdout).unwrap();
-    assert_eq!(checked["snapshots"]["failed"][0]["digest"], digest(&a2));
-    let refused = archive.import("a.jsonl", &a3);
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("digest in its name"));
-    assert!(!refused.status.success());
-    fs::write(&original, &a2).unwrap();
     let grown = done(archive.import("a.jsonl", &a3));
     assert_eq!(grown[0]["stored"], "extend");
     let after = done(archive.migrate("--check"));
-    assert_eq!(after["original_files"], 3);
     assert_eq!(after["snapshots"]["verified_from_containers"], 3);
     assert_eq!(after["stored"]["verified_from_containers"], 3);
     assert_eq!(after["journal"]["verified_from_containers"], 1);
@@ -327,15 +284,8 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
     ] {
         db.execute(sql, rusqlite::params![unnamed, bytes]).unwrap();
     }
-    fs::write(archive.file(&format!("{unnamed}.jsonl")), b"unnamed").unwrap();
     let checked = done(archive.migrate("--check"));
-    let listed = json!({"digest": unnamed, "bytes": bytes, "container": 2});
-    assert!(
-        checked["unreferenced"]
-            .as_array()
-            .unwrap()
-            .contains(&listed)
-    );
+    assert_eq!(checked["stored"]["total"], 4);
     fs::write(archive.file("2.container"), b"damaged").unwrap();
     let checked = archive.migrate("--check");
     assert_eq!(checked.status.code(), Some(1));

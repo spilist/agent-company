@@ -249,9 +249,10 @@ test('the board is told the pane the frame really shows', () => {
   assert.deepEqual(framedPane(parseRoute('/embed/t/mac/9'), host()), { state: 'missing', host: 'mac', pane: '%9' });
   assert.deepEqual(framedPane(route, undefined), { state: 'missing', host: 'mac', pane: '%1' });
   assert.deepEqual(framedPane(null, host()), { state: 'missing', host: '', pane: '' });
-  // Before the host answers nothing is claimed; after repeated misses it is unreachable, with Overlord's own reason.
-  assert.equal(framedPane(route, host({ online: false, sessions: undefined })), null);
-  assert.equal(framedPane(route, host({ online: false })), null);
+  // Before the host answers only the pane is named; after repeated misses it is unreachable, with Overlord's own reason.
+  const opening = { state: 'opening', host: 'mac', pane: '%1' };
+  assert.deepEqual(framedPane(route, host({ online: false, sessions: undefined })), opening);
+  assert.deepEqual(framedPane(route, host({ online: false })), opening);
   assert.deepEqual(framedPane(route, host({ online: false, failed: true, reason: 'mac: asleep/offline' })), {
     state: 'unreachable',
     host: 'mac',

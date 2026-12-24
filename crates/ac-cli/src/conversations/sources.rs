@@ -10,16 +10,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const SCHEMA: &str = include_str!("containers.sql");
-
 const REMEDY: &str = "Restore the file from a copy of `sources`; `ac conversations migrate-sources STORE --check` then reads everything back.";
 
 pub fn container_path(archive: &Path, id: i64) -> PathBuf {
     archive.join(format!("{id}.container"))
-}
-
-pub fn original_path(archive: &Path, digest: &str) -> PathBuf {
-    archive.join(format!("{digest}.jsonl"))
 }
 
 fn hex(hash: Sha256) -> String {
@@ -31,8 +25,6 @@ fn hex(hash: Sha256) -> String {
 
 pub struct Hashed {
     pub digest: String,
-    /// The digest of the first `mark` bytes, when at least that many were read.
-    pub marked: Option<String>,
     pub size: u64,
 }
 
@@ -40,11 +32,9 @@ pub struct Hashed {
 pub fn hash_stream(
     reader: &mut impl Read,
     limit: u64,
-    mark: Option<u64>,
     mut observe: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<Hashed> {
     let mut hash = Sha256::new();
-    let mut marked = (mark == Some(0)).then(|| hex(Sha256::new()));
     let mut buffer = [0u8; 64 * 1024];
     let mut size = 0u64;
     let mut bounded = reader.take(limit);
@@ -56,47 +46,31 @@ pub fn hash_stream(
         if read == 0 {
             break;
         }
-        let before = size;
         size = size
             .checked_add(read as u64)
             .ok_or("Source size overflow")?;
-        match mark.filter(|mark| before < *mark && *mark <= size) {
-            Some(mark) => {
-                let head = usize::try_from(mark - before)?;
-                hash.update(&buffer[..head]);
-                marked = Some(hex(hash.clone()));
-                hash.update(&buffer[head..read]);
-            }
-            None => hash.update(&buffer[..read]),
-        }
+        hash.update(&buffer[..read]);
         observe(&buffer[..read])?;
     }
     Ok(Hashed {
         digest: hex(hash),
-        marked,
         size,
     })
 }
 
-/// One snapshot's bytes: the first `length` bytes of its container, or its own original file.
 pub struct Stored {
     file: File,
     path: PathBuf,
     digest: String,
     pub length: u64,
-    pub container: Option<i64>,
 }
 
 impl Stored {
     /// Streams the snapshot to `observe`; what was observed counts only when this returns `Ok`.
     /// Damage is reported before any error of `observe`, which may only be a symptom of it.
     pub fn verify(mut self, mut observe: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
-        let limit = match self.container {
-            Some(_) => self.length,
-            None => self.length.saturating_add(1),
-        };
         let mut refused = None;
-        let hashed = hash_stream(&mut self.file, limit, None, |chunk| {
+        let hashed = hash_stream(&mut self.file, self.length, |chunk| {
             if refused.is_none() {
                 refused = observe(chunk).err();
             }
@@ -115,14 +89,6 @@ impl Stored {
 }
 
 fn locate(db: &Connection, digest: &str) -> Result<Option<(i64, u64)>> {
-    let known: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'stored_snapshots')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !known {
-        return Ok(None);
-    }
     let found: Option<(i64, i64)> = db
         .query_row(
             "SELECT container, length FROM stored_snapshots WHERE digest = ?1",
@@ -136,18 +102,16 @@ fn locate(db: &Connection, digest: &str) -> Result<Option<(i64, u64)>> {
 }
 
 pub fn open_in(db: &Connection, archive: &Path, digest: &str) -> Result<Stored> {
-    let (path, length, container) = match locate(db, digest)? {
-        Some((container, length)) => (container_path(archive, container), length, Some(container)),
-        None => (original_path(archive, digest), 0, None),
-    };
+    let (container, length) =
+        locate(db, digest)?.ok_or_else(|| format!("No container holds snapshot {digest}"))?;
+    let path = container_path(archive, container);
     let file = crate::storage::open_regular(&path, true).map_err(|error| {
         format!(
             "{} cannot be opened for snapshot {digest} ({error}). {REMEDY}",
             path.display()
         )
     })?;
-    let available = file.metadata()?.len();
-    if container.is_some() && available < length {
+    if file.metadata()?.len() < length {
         return Err(format!(
             "{} is shorter than snapshot {digest}. {REMEDY}",
             path.display()
@@ -158,12 +122,7 @@ pub fn open_in(db: &Connection, archive: &Path, digest: &str) -> Result<Stored> 
         file,
         path,
         digest: digest.into(),
-        length: if container.is_some() {
-            length
-        } else {
-            available
-        },
-        container,
+        length,
     })
 }
 
@@ -172,61 +131,8 @@ pub fn open_snapshot(root: &Path, digest: &str) -> Result<Stored> {
     if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("A source snapshot is named by its SHA-256 digest".into());
     }
-    let archive = root.join("sources");
-    let database = root.join("conversations.sqlite3");
-    if !database.exists() {
-        let db = Connection::open_in_memory()?;
-        return open_in(&db, &archive, digest);
-    }
-    open_in(&crate::storage::read_database(&database)?, &archive, digest)
-}
-
-/// The bytes one store action receives, held in memory or in an original snapshot file.
-pub enum Incoming<'a> {
-    Bytes(&'a [u8]),
-    File {
-        path: &'a Path,
-        length: u64,
-        marked: Option<(u64, &'a str)>,
-    },
-}
-
-impl Incoming<'_> {
-    fn length(&self) -> u64 {
-        match self {
-            Self::Bytes(bytes) => bytes.len() as u64,
-            Self::File { length, .. } => *length,
-        }
-    }
-
-    fn range_digest(&self, start: u64, end: u64) -> Result<String> {
-        match self {
-            Self::Bytes(bytes) => Ok(crate::storage::digest(
-                &bytes[usize::try_from(start)?..usize::try_from(end)?],
-            )),
-            Self::File { marked, .. } if start == 0 && marked.is_some_and(|(at, _)| at == end) => {
-                Ok(marked
-                    .map(|(_, digest)| digest.to_owned())
-                    .unwrap_or_default())
-            }
-            Self::File { path, .. } => range_digest(path, start, end),
-        }
-    }
-
-    fn write_from(&self, start: u64, output: &mut File) -> Result<()> {
-        match self {
-            Self::Bytes(bytes) => output.write_all(&bytes[usize::try_from(start)?..])?,
-            Self::File { path, length, .. } => {
-                let mut file = crate::storage::open_regular(path, true)?;
-                file.seek(SeekFrom::Start(start))?;
-                let copied = std::io::copy(&mut file.take(length - start), output)?;
-                if copied != length - start {
-                    return Err(format!("{} changed while it was copied", path.display()).into());
-                }
-            }
-        }
-        Ok(())
-    }
+    let db = crate::storage::read_database(&root.join("conversations.sqlite3"))?;
+    open_in(&db, &root.join("sources"), digest)
 }
 
 /// Container files a transaction created; they are removed unless it reaches its commit.
@@ -272,7 +178,7 @@ pub fn action_name(action: StoreAction) -> &'static str {
 pub fn range_digest(path: &Path, start: u64, end: u64) -> Result<String> {
     let mut file = crate::storage::open_regular(path, true)?;
     file.seek(SeekFrom::Start(start))?;
-    let hashed = hash_stream(&mut file, end - start, None, |_| Ok(()))?;
+    let hashed = hash_stream(&mut file, end - start, |_| Ok(()))?;
     if hashed.size != end - start {
         return Err(format!("{} is shorter than its record. {REMEDY}", path.display()).into());
     }
@@ -287,13 +193,13 @@ pub fn agrees(
     stored: u64,
     stored_digest: &str,
     digest: &str,
-    incoming: &Incoming,
+    incoming: &[u8],
 ) -> Result<bool> {
-    if incoming.length() >= stored {
-        Ok(incoming.range_digest(0, stored)? == stored_digest)
+    if incoming.len() as u64 >= stored {
+        Ok(crate::storage::digest(&incoming[..usize::try_from(stored)?]) == stored_digest)
     } else {
         let path = container_path(archive, container);
-        Ok(range_digest(&path, 0, incoming.length())? == digest)
+        Ok(range_digest(&path, 0, incoming.len() as u64)? == digest)
     }
 }
 
@@ -339,9 +245,9 @@ fn fresh(db: &Connection, archive: &Path) -> Result<i64> {
 pub fn store(
     db: &Connection,
     archive: &Path,
-    target: Option<i64>,
+    target: Option<(i64, bool)>,
     digest: &str,
-    incoming: &Incoming,
+    incoming: &[u8],
     created: &mut Created,
 ) -> Result<Placement> {
     if let Some((container, _)) = locate(db, digest)? {
@@ -353,19 +259,23 @@ pub fn store(
             apart_from: None,
         });
     }
-    let length = incoming.length();
+    let length = incoming.len() as u64;
     let held = target
-        .map(|id| container(db, id).map(|(stored, digest)| (id, stored, digest)))
+        .map(|(id, joins)| container(db, id).map(|(stored, digest)| (id, stored, digest, joins)))
         .transpose()?;
     let (stored, agreed, past, on_disk) = match &held {
-        Some((id, stored, stored_digest)) => {
+        Some((id, stored, stored_digest, joins)) => {
             let path = container_path(archive, *id);
             let on_disk = available(&path)?;
             let end = on_disk.min(length);
             let tail = end <= *stored
-                || range_digest(&path, *stored, end)? == incoming.range_digest(*stored, end)?;
+                || range_digest(&path, *stored, end)?
+                    == crate::storage::digest(
+                        &incoming[usize::try_from(*stored)?..usize::try_from(end)?],
+                    );
             let past = generated::past_of(on_disk, *stored, tail);
-            let agreed = past != Past::Missing
+            let agreed = *joins
+                && past != Past::Missing
                 && agrees(archive, *id, *stored, stored_digest, digest, incoming)?;
             (*stored, agreed, past, on_disk)
         }
@@ -390,7 +300,7 @@ pub fn store(
                 .write(true)
                 .open(container_path(archive, id))?;
             file.seek(SeekFrom::Start(start))?;
-            incoming.write_from(start, &mut file)?;
+            file.write_all(&incoming[usize::try_from(start)?..])?;
             file.sync_all()?;
             db.execute(
                 "UPDATE containers SET length = ?2, digest = ?3 WHERE id = ?1",
@@ -411,7 +321,7 @@ pub fn store(
             let path = container_path(archive, id);
             let mut file = create(&path, true)?;
             created.paths.push(path);
-            incoming.write_from(0, &mut file)?;
+            file.write_all(incoming)?;
             file.sync_all()?;
             File::open(archive)?.sync_all()?;
             record(id)?;
@@ -432,91 +342,6 @@ pub fn store(
         added,
         apart_from,
     })
-}
-
-/// Stores every snapshot of one source that still lives in its own file, oldest first.
-pub fn adopt(
-    db: &Connection,
-    archive: &Path,
-    source: &str,
-    created: &mut Created,
-) -> Result<Vec<(String, Placement)>> {
-    let mut pending = db.prepare(
-        "SELECT s.rowid, s.digest, s.source_bytes FROM snapshots s
-         LEFT JOIN stored_snapshots l ON l.digest = s.digest
-         WHERE s.original_path = ?1 AND l.digest IS NULL ORDER BY s.rowid",
-    )?;
-    let pending = pending
-        .query_map([source], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut placed = Vec::new();
-    for (row, digest, bytes) in pending {
-        let target: Option<i64> = db
-            .query_row(
-                "SELECT l.container FROM snapshots s JOIN stored_snapshots l ON l.digest = s.digest
-                 WHERE s.original_path = ?1 ORDER BY s.rowid > ?2, abs(s.rowid - ?2) LIMIT 1",
-                params![source, row],
-                |found| found.get(0),
-            )
-            .optional()?;
-        let expected = Some(u64::try_from(bytes)?);
-        let placement = adopt_file(db, archive, target, &digest, expected, created)?;
-        placed.push((digest, placement));
-    }
-    Ok(placed)
-}
-
-/// Checks that an original snapshot file has the digest in its name and returns its length.
-pub fn checked_original(
-    archive: &Path,
-    digest: &str,
-    mark: Option<u64>,
-) -> Result<(u64, Option<String>)> {
-    let path = original_path(archive, digest);
-    let mut file = crate::storage::open_regular(&path, true)?;
-    let length = file.metadata()?.len();
-    let hashed = hash_stream(&mut file, length.saturating_add(1), mark, |_| Ok(()))?;
-    if hashed.digest != digest || hashed.size != length {
-        return Err(format!(
-            "{} does not have the digest in its name; restore it from a copy of `sources`",
-            path.display()
-        )
-        .into());
-    }
-    Ok((length, hashed.marked))
-}
-
-pub fn adopt_file(
-    db: &Connection,
-    archive: &Path,
-    target: Option<i64>,
-    digest: &str,
-    expected: Option<u64>,
-    created: &mut Created,
-) -> Result<Placement> {
-    let path = original_path(archive, digest);
-    let stored = target.map(|id| container(db, id)).transpose()?;
-    let mark = stored.as_ref().map(|(stored, _)| *stored);
-    let (length, marked) = checked_original(archive, digest, mark)?;
-    if expected.is_some_and(|bytes| bytes != length) {
-        return Err(format!(
-            "{} does not have the length its snapshot row records; restore it from a copy of `sources`",
-            path.display()
-        )
-        .into());
-    }
-    let incoming = Incoming::File {
-        path: &path,
-        length,
-        marked: mark.zip(marked.as_deref()),
-    };
-    store(db, archive, target, digest, &incoming, created)
 }
 
 fn create(path: &Path, new: bool) -> std::io::Result<File> {

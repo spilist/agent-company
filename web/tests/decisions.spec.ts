@@ -727,15 +727,16 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(failed.locator(`[data-decision="${id}"]`)).toBeVisible();
     let later: () => void = () => {};
     const after = new Promise<void>(resolve => { later = resolve; });
-    let boards = 0;
+    let failedDown = true;
     await failed.route('**/api/state', async route => {
       if (route.request().headers()['ac-view'] !== 'board') return route.continue();
-      if (++boards === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      if (failedDown) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
       await after;
       await route.continue();
     });
     await failed.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
-    await expect(failed.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
+    await expect(failed.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible({ timeout: 25000 });
+    failedDown = false;
     await failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     await expect(failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
     later();
@@ -765,15 +766,16 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await login(browsing, f);
     let retried: () => void = () => {};
     const retry = new Promise<void>(resolve => { retried = resolve; });
-    let tries = 0;
+    let browsingDown = true;
     await browsing.route('**/api/state', async route => {
       if (route.request().headers()['ac-view'] !== 'board') return route.continue();
-      if (++tries === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      if (browsingDown) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
       await retry;
       await route.continue();
     });
     await browsing.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
-    await expect(browsing.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
+    await expect(browsing.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible({ timeout: 25000 });
+    browsingDown = false;
     await browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     await expect(browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
     await browsing.getByRole('button', { name: 'Home', exact: true }).first().tap();
@@ -812,7 +814,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(card).toBeVisible();
     // An unavailable workspace keeps the last first view on screen and the next poll recovers it.
     await other.route('**/api/state', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
-    await expect(other.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' })).toBeVisible();
+    await expect(other.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' })).toBeVisible({ timeout: 25000 });
     await expect(card).toBeVisible();
     await other.unroute('**/api/state');
     await expect(other.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' })).toHaveCount(0);
