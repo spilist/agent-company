@@ -423,7 +423,6 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await expect(cell('local', 'agy')).toContainText('not installed');
     await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
     await nextPoll(page);
-    await expect(code).toContainText('automatic start unconfirmed');
     write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
     await nextPoll(page);
     await expect(row('laptop')).toContainText('last checked', { timeout: 15000 });

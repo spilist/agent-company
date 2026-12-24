@@ -112,8 +112,6 @@ pub(super) enum Window {
     Held(Value),
 }
 
-/// Claims a slot labelled NAME, writes the prompt and record, asks overlord for a window beside
-/// TARGET and types the enter line.
 pub(super) struct WindowStart<'a> {
     pub name: &'a str,
     pub task: &'a str,

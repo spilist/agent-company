@@ -65,7 +65,7 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
     let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
     let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
-    db.execute_batch("CREATE TABLE seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; INSERT INTO seat_starts VALUES('s','2',1,'confirmed');").unwrap();
+    db.execute_batch("CREATE TABLE seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; CREATE TABLE start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT; INSERT INTO seat_starts VALUES('s','2',1,'confirmed'); INSERT INTO start_waits VALUES('t','r','seat',4102444800,'old');").unwrap();
     assert_eq!(origin(), true);
     fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
     assert_eq!(origin(), serde_json::Value::Null);
