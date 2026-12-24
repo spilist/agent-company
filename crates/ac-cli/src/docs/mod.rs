@@ -2,9 +2,7 @@ mod notices;
 pub(crate) mod public;
 mod sources;
 mod styles;
-pub(crate) use generated::{
-    mutation_failed, mutation_succeeded, publish_mutation, test_review_advances, test_review_clear,
-};
+pub(crate) use generated::{mutation_failed, mutation_succeeded, publish_mutation};
 mod comments;
 mod generated;
 mod length;

@@ -19,7 +19,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
 use tower_http::{
     compression::{Compression, CompressionLayer},
@@ -56,7 +56,6 @@ pub(super) struct App {
     address: SocketAddr,
     overlord: Option<(String, String)>,
     host: std::sync::OnceLock<String>,
-    watch: super::delivery::Watch,
     started: SystemTime,
     push_lock: Arc<std::sync::Mutex<()>>,
     push_generation: std::sync::atomic::AtomicU64,
@@ -126,7 +125,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         address,
         overlord: dashboard,
         host: std::sync::OnceLock::new(),
-        watch: Default::default(),
         started: SystemTime::now(),
         push_lock: Arc::new(std::sync::Mutex::new(())),
         push_generation: std::sync::atomic::AtomicU64::new(0),
@@ -170,15 +168,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "resolve login decisions",
         move |store| login::tick(store, login_base.as_deref(), login_page.as_deref()),
     );
-    if let Some((base, _)) = state.overlord.clone() {
-        let app = state.clone();
-        clock::named("panes", move || {
-            loop {
-                app.watch.observe(&base);
-                std::thread::sleep(Duration::from_secs(2));
-            }
-        });
-    }
     let perf_endpoint = local.clone();
     let mut idle_series = None;
     every(

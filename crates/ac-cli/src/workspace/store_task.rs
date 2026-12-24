@@ -154,7 +154,6 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
 pub(in crate::workspace) struct CommentFacts {
     pub spoken: bool,
     pub opened_by_commander: bool,
-    pub said_at: Option<String>,
 }
 
 pub(super) type Facts = std::collections::HashMap<String, CommentFacts>;
@@ -196,9 +195,9 @@ pub(super) fn comment_facts(
         threads.iter().map(|thread| thread.id.as_str()).collect();
     let mut facts: HashMap<String, CommentFacts> = HashMap::new();
     let mut first: HashMap<String, String> = HashMap::new();
-    let mut messages: Vec<(String, String, String, String)> = Vec::new();
+    let mut messages: Vec<(String, String, String)> = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id,recorded_at FROM workspace_comments
+        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id FROM workspace_comments
          WHERE thread IN (SELECT value FROM json_each(?1)) ORDER BY thread,sequence",
     )?;
     let mut rows = statement.query([serde_json::to_string(&visible)?])?;
@@ -225,16 +224,15 @@ pub(super) fn comment_facts(
         if actor != "controller" {
             first.entry(thread.clone()).or_insert(actor.clone());
         }
-        messages.push((thread, actor, row.get::<_, String>(3)?, row.get(4)?));
+        messages.push((thread, actor, row.get::<_, String>(3)?));
     }
     for (thread, entry) in facts.iter_mut() {
         entry.opened_by_commander = first.get(thread).is_some_and(|actor| actor == "commander");
     }
     let mut kept: HashMap<String, Vec<String>> = HashMap::new();
-    for (thread, actor, id, at) in messages {
+    for (thread, actor, id) in messages {
         let entry = facts.entry(thread.clone()).or_default();
         if !is_dropped(viewer, entry.opened_by_commander, &actor, &id) {
-            entry.said_at = entry.said_at.take().max(Some(at));
             kept.entry(thread).or_default().push(id);
         }
     }

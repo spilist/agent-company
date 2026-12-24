@@ -1,5 +1,3 @@
-//! What the seat switch and each machine's survey say about its CLIs, for the reach reading and
-//! the switch's own display.
 use super::{LOCAL, PEERS, Survey, WORKERS, load, now, rules};
 use std::{collections::BTreeMap, path::Path};
 
