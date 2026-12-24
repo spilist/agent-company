@@ -194,7 +194,7 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
     const { page, close } = await patched(browser, f, PHONE, change);
     await expect(page.locator('main [data-workers] summary')).toHaveText(/^New work is paused · 3 ready tasks\s*finished reports land first\.$/);
     await close();
-    seat = { ...seat, reason: `No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC). ${SLOT}`, failing: true };
+    seat = { ...seat, reason: `backoff until 2026-12-22 07:04:00 UTC · every task after: No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC). ${SLOT}`, failing: true };
     const skipped = await patched(browser, f, PHONE, state => { change(state); state.seat!.machines = [machine('here', true, true)]; state.home!.machines = ['here · 0 working']; });
     const workers = skipped.page.locator('main [data-workers]');
     await expect(workers.locator('b + span')).toHaveText(`Every worker CLI is skipped on this machine in Settings. ${SLOT}`);
@@ -211,7 +211,7 @@ const SLOT = 'Slot 1 failed its last preparation';
 const machine = (host: string, local: boolean, skipped: boolean, more: object = {}) => ({ host, local, checked_at: 1, fresh: false, agents: [{ name: 'codex', label: 'Codex', profile: null, skipped, availability: 'No reading', pickup: 'off', last: null, test: null }], ...more }) as NonNullable<NonNullable<Workspace['seat']>['machines']>[number];
 
 test('the start line speaks only for this machine and keeps every recorded failure', () => {
-  const choice = 'No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', key = 'key_mismatch: mint a key';
+  const choice = 'backoff until 2026-12-22 07:04:00 UTC · every task after: No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', key = 'key_mismatch: mint a key';
   const login = machine('peer', false, false, { fresh: true, agents: [{ ...machine('', false, false).agents[0], profile: 'login_required', availability: 'Login required' }] });
   const skip = 'Every worker CLI is skipped on this machine in Settings', full = 'slots_full (at 2026-12-22 07:00:00 UTC)';
   const table: [string | null, boolean, ReturnType<typeof machine>[], string | null, boolean?][] = [
