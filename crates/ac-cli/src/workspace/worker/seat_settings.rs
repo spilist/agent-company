@@ -161,7 +161,7 @@ fn agents_readable() -> super::Result<()> {
     super::rotation::configured(&path).map(|_| ())
 }
 
-const SEAT_KEYS: [&str; 1] = ["AC_WORKER_RESUME_KEY"];
+const RESUME_KEYS: [&str; 1] = ["AC_WORKER_RESUME_KEY"];
 
 pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -> Vec<String> {
     init_problems_with(file, agents_readable)
@@ -171,11 +171,11 @@ pub(super) fn init_problems_with(
     file: &std::collections::BTreeMap<String, String>,
     agents_readable: impl FnOnce() -> super::Result<()>,
 ) -> Vec<String> {
-    if !SEAT_KEYS.iter().any(|key| file.contains_key(*key)) {
+    if !RESUME_KEYS.iter().any(|key| file.contains_key(*key)) {
         return Vec::new();
     }
     let mut problems = Vec::new();
-    for key in SEAT_KEYS {
+    for key in RESUME_KEYS {
         if file.get(key).is_none_or(|value| value.is_empty()) {
             problems.push(format!(
                 "MISSING {key} for the resume tick in the settings file. Fix: write {key} to the settings file (it must name the current main) and restart the service."
@@ -278,12 +278,12 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
         return Err("A seat_loop operation is required".into());
     };
     if reason.trim().is_empty() {
-        return Err("Seat-loop reason cannot be empty".into());
+        return Err("Automatic starts reason cannot be empty".into());
     }
     for entry in skip {
         let (name, host) = scoped(entry);
         if !known_cli(name) {
-            return Err(format!("Unknown CLI {name} in seat-loop skip list").into());
+            return Err(format!("Unknown CLI {name} in automatic starts skip list").into());
         }
         if host.as_ref().is_some_and(|host| {
             host.is_empty()
@@ -292,19 +292,19 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         }) {
             return Err(format!(
-                "Seat-loop skip entry {entry} must be CLI or CLI@HOST, HOST being a machine's Overlord roster name of letters, digits, - and _"
+                "Skip entry {entry} must be CLI or CLI@HOST, HOST being a machine's Overlord roster name of letters, digits, - and _"
             )
             .into());
         }
         if host.is_some() && skip.iter().any(|other| other == name) {
             return Err(format!(
-                "Seat-loop skip list names {name} for every machine and for one; keep one of them"
+                "The skip list names {name} for every machine and for one; keep one of them"
             )
             .into());
         }
     }
     if skip.len() != skip.iter().collect::<std::collections::HashSet<_>>().len() {
-        return Err("Seat-loop skip list must not repeat a CLI".into());
+        return Err("The skip list must not repeat a CLI".into());
     }
     for (cli, list) in models.iter().flatten() {
         if !known_cli(cli) {
@@ -326,7 +326,7 @@ pub(crate) fn execute(db: &Connection, request: &Request) -> Result<Value> {
     let version = setting(db, "seat_loop_version")?.unwrap_or(0).max(0) as u64;
     if *expected != version {
         return Err(
-            "Seat loop changed since this page loaded; read the current switch and save again"
+            "Automatic starts changed since this page loaded; read the current switch and save again"
                 .into(),
         );
     }

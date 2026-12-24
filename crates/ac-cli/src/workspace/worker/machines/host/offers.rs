@@ -95,7 +95,6 @@ impl Controller<'_> {
             }
         }
         // Keep journal writers out through the ledger insert. Never call the
-        // workspace service under this lock. The seat lock pins the ledger.
         let mut writer = crate::storage::database(&self.root.join("journal.sqlite3"))?;
         let guard = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let journal = &*guard;

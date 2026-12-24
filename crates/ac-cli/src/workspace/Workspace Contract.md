@@ -19,9 +19,9 @@ Unknown operations fail, and it grants no authority.
 
 Credentials live in `commander.key`, `administration.key` and `credentials/SESSION.key`, never in request documents, receipts, URLs or server logs.
 `administration` passes only register, grant and revoke, unbounded by scope or issuer.
-Every request carries `acting`, the represented registered session, and that session's credential in `acting-authorization`.
-`apply` reads that from a last argument, while other requests may not carry `acting`.
-A reserved name is never a session, holds no capability or commission and cannot act.
+Every request by that key carries `acting`, the represented registered session, and that session's credential in `acting-authorization`; a missing or mismatched name or credential is refused, and the receipt and grant record `acting`.
+`apply` reads that credential from a last argument; no other request may carry `acting`.
+A reserved name is never a session, holds no capability or commission, cannot act and cannot be named as `acting`.
 `controller` stays the server's own post author.
 
 `ac workspace key STORE [SESSION]` bootstraps a private credential without replacement, reading only the session registry, so it runs while the controller runs.
@@ -329,6 +329,7 @@ Optional `image_releases` stores one full Git revision or null per image as clie
 
 `frame`, `interpret` and `work` record interpretation, links and journal work against the exact basis without erasing history or manufacturing acceptance.
 `question` appends a proposal with respondent and alternatives; `answer` binds exact subject and premise and otherwise only records the response.
+A question still awaiting an answer is replaced only by a request naming it in `supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 
 Main sees `main_brief.possible_answers`.
 A comment leaves the choice open until main calls `recognize_answer` with `manage`, complete basis, question, comment, source digest and choice.

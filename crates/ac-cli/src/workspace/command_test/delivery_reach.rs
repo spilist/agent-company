@@ -91,7 +91,7 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
         let held = row(&reading, host, "%1");
         assert_eq!((&held["input"], &held["receiver"]), (&json!(false), &json!("ambiguous")), "{host}");
     }
-    assert!(row(&reading, "build", "%3")["missing"].to_string().contains("No current seat reading"));
+    assert!(row(&reading, "build", "%3")["missing"].to_string().contains("No current CLI settings"));
     let only = success(reach(&w, "commander", Some("build")));
     assert_eq!(only["hosts"].as_array().unwrap().len(), 1);
     assert!(row(&reading, "build", "%1")["problem"].as_str().unwrap().contains("ambiguous"));

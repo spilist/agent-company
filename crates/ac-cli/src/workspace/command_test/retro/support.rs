@@ -85,14 +85,12 @@ pub(super) fn retro_body(view: &serde_json::Value) -> &str {
         .unwrap()
 }
 
-/// Reports the daily mutation run's test review as its observe request does.
-pub(super) fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
+pub(super) fn exchange(w: &Workspace, key: &str, valid: u64, summary: &str) {
     w.apply(
         key,
         "worker-a",
         json!({"operation":"observe","valid_seconds":valid,"readings":[
-        {"subject":"mutation test review","level":"attention","summary":summary},
-        {"subject":"Overlord exchange","level":"unknown","summary":"upstream unavailable"}]}),
+        {"subject":"Overlord exchange","level":"unknown","summary":summary}]}),
     );
 }
 

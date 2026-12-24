@@ -116,7 +116,8 @@ For a conversation assigned to main, the controller supplies the route through t
 Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused.
 `ac workspace reply THREAD "TEXT"` posts a comment.
 `ac workspace ask THREAD "TEXT"` posts a level-0 decision.
-`ask` takes `--option TEXT`, `--grounds TEXT` or `--grounds-file FILE`, `--evidence-file FILE` for HTML evidence, `--image` or `--image-file`, and `--respondent SESSION` defaulting to commander.
+`ask` takes `--option TEXT`, `--grounds TEXT` or `--grounds-file FILE`, `--evidence-file FILE` for HTML evidence, `--image` or `--image-file`, `--respondent SESSION` defaulting to commander, and `--supersedes QUESTION` to replace the open, stale or last answered question in that conversation.
+An open question is replaced only when named with `--supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 Use `ask` (needs manage) to ask the commander; otherwise use `reply`.
 `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why text needs no reply and refuses if text changes.
 If uncertain, repeat with `AC_REPLY_KEY` from the error.
@@ -536,10 +537,7 @@ With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, **Terminals** in the rail lists e
 A copy command appears below its conversation header; a stored path opens in the same tab with `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item returning to `from`, and on phones back returns in one press.
 
-The controller asks Overlord for panes every two seconds while a page requested state within the last ten, never inside a request.
-State carries choice as `overlord` and `panes`.
-Its tag changes only when a conversation's chosen pane does, and `show` counts them.
-Every identity that can read state sees Overlord's page address and the host and pane of every conversation receiver in it.
+State carries Overlord's page address as `overlord`, and every identity that can read state sees it.
 `AC_OVERLORD_PAGE` must be an exact origin like the browser origin, or the server does not start.
 
 While open and visible, the browser asks authenticated `/api/sidebar` once, then again five seconds after each answer, whatever host count.

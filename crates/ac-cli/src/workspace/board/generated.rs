@@ -366,8 +366,12 @@ pub fn replacement(explicit: bool, matches_last: bool, same_content: bool, state
         }
     } else if !unsettled(state) {
         Replacement::Fresh
-    } else if same_content && ((state == Asking::Waiting) || (state == Asking::Yours)) {
-        Replacement::Reuse
+    } else if (state == Asking::Waiting) || (state == Asking::Yours) {
+        if same_content {
+            Replacement::Reuse
+        } else {
+            Replacement::Refuse
+        }
     } else {
         Replacement::Replace
     }
