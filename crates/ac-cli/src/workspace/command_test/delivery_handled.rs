@@ -41,6 +41,7 @@ fn decide(w: &Workspace, thread: &str, how: &str) {
 fn a_report_is_typed_only_while_its_task_waits_on_it() {
     for how in ["revise", "cancel", "accept", "reject"] {
         let (w, stand, thread, _) = held();
+        stand.set(vec![]);
         w.apply("said","worker-c",json!({"operation":"comment","thread":thread,"body":"An unrelated remark."}));
         assert_eq!(waiting(&w), ["report-b"], "a remark decides nothing");
         decide(&w, &thread, how);
