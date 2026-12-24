@@ -1,7 +1,6 @@
 mod context_hook;
 mod generated;
 mod launcher;
-mod lineage;
 mod migrate;
 mod reader;
 mod snapshot;
@@ -21,11 +20,10 @@ pub use ac_agents::Event;
 pub(crate) use ac_agents::citable;
 pub(crate) use context_hook::input_db_path;
 pub(crate) use launcher::{retire_session_state, retire_slot_hooks};
-pub use reader::{history, read};
+pub use reader::history;
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Found, Statement, statements};
-pub use store::{import, select};
-pub use view::markdown;
+pub use store::import;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -41,14 +39,11 @@ pub struct Source {
 pub struct Entry {
     pub event: Event,
     pub sources: Vec<Source>,
-    pub selected: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Conversation {
     pub session: String,
-    pub head: Option<String>,
-    pub view: &'static str,
     pub total_events: usize,
     pub first_event: usize,
     pub entries: Vec<Entry>,
@@ -72,24 +67,12 @@ pub struct Receipt {
     pub apart_from: Option<i64>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct SelectionReceipt {
-    pub session: String,
-    pub head: String,
-    pub imports: Vec<Receipt>,
-}
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations migrate-sources STORE [--check]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json] [--status]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
-pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json] [--status]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+const HELP: &str = "Preserve agent sessions' messages and read their historical context.
 
-const HELP: &str = "Preserve agent sessions' messages and read their selected or historical context.
-
-  import        Archive explicit logs of AGENT and print snapshot receipts; leave the selected
-                head unchanged. An agent whose logs record no lineage has no selection, so views
-                of its sessions report archive membership as unknown.
-  select        Import and select the supplied head with its retained-history ancestors atomically.
-  show          Print selected JSON, or the full archive if no head has been selected.
+  import        Archive explicit logs of AGENT and print snapshot receipts.
   history       Print every preserved version, including messages excluded by prompt edits.
-  export        Print Markdown; --history includes excluded messages.
   migrate-sources  Read back every stored snapshot and cited source and report; see below.
   statements    Print a person's messages of a session from the archive, in order, each with its
                 time, event identity and full original text, and nothing else. First catch up
@@ -102,15 +85,11 @@ const HELP: &str = "Preserve agent sessions' messages and read their selected or
   recent        Read the newest local prompt evidence across sessions in this checkout.
                 Follow next_before for older entries.
                 Capture order does not establish intent, selection, human authorship or approval.
-  inputs        Read captured input history in pages; selected-lineage membership is unknown.
+  inputs        Read captured input history in pages; membership is unknown.
   input         Read one captured input in character-offset chunks, without inferring membership.
 
 AGENT names the adapter that reads the CLI's logs and hook events, one of: {AGENTS}. STORE is a
 persistent directory outside the source checkout. SESSION is the provider's thread ID. EVENT_ID limits a read to that event and up to two neighbors on each side.
-Read HEAD_LOG from the agent's authoritative thread state, then supply every referenced
-ancestor. Filenames and import order do not select the live conversation.
-Use none for the first EXPECTED_HEAD; otherwise use head from the previous selection
-receipt or show output. A stale head is rejected; inspect it before choosing again.
 
 statements reads every archived user message of SESSION, rewound branches included, and keeps
 those whose provider row records a person, carries no provider mark and names no delivery. A
@@ -150,7 +129,7 @@ overwritten with different bytes.
 
 Writes preserve old snapshots. Retry identical inputs to recover a lost receipt.
 Receipts report deferred_bytes when a writer has not finished its last record;
-repeat the import after it finishes. Unsupported lineage is rejected explicitly.";
+repeat the import after it finishes.";
 
 fn agents() -> String {
     ac_agents::ids().collect::<Vec<_>>().join(", ")
@@ -161,8 +140,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     match args.as_slice() {
         ["--help" | "-h"]
         | [
-            "recent" | "import" | "select" | "show" | "history" | "export" | "statements"
-            | "migrate-sources",
+            "recent" | "import" | "history" | "statements" | "migrate-sources",
             "--help" | "-h",
         ] => println!("{USAGE}\n\n{}", HELP.replace("{AGENTS}", &agents())),
         ["import", agent, root, paths @ ..] if !paths.is_empty() => {
@@ -195,30 +173,10 @@ pub fn run(args: &[String]) -> Result<bool> {
         ["input", session, id, offset] => {
             context_hook::read_input(session, id.parse()?, offset.parse()?)?
         }
-        ["select", agent, root, expected, paths @ ..] if !paths.is_empty() => {
-            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
-            let expected = (*expected != "none").then_some(*expected);
-            deliver_receipt(&select(agent, Path::new(root), expected, &paths)?)?;
-        }
-        [old, root, expected, paths @ ..] if old.starts_with("select-") && !paths.is_empty() => {
-            let paths: Vec<_> = paths.iter().map(PathBuf::from).collect();
-            let expected = (*expected != "none").then_some(*expected);
-            deliver_receipt(&select(&old[7..], Path::new(root), expected, &paths)?)?;
-        }
-        [action @ ("show" | "history"), root, session, tail @ ..] if tail.len() <= 1 => {
+        ["history", root, session, tail @ ..] if tail.len() <= 1 => {
             let around = tail.first().copied();
-            let conversation = if *action == "history" {
-                history(Path::new(root), session, around)?
-            } else {
-                read(Path::new(root), session, around)?
-            };
+            let conversation = history(Path::new(root), session, around)?;
             println!("{}", serde_json::to_string_pretty(&conversation)?);
-        }
-        ["export", root, session] => {
-            print!("{}", markdown(&read(Path::new(root), session, None)?));
-        }
-        ["export", root, session, "--history"] => {
-            print!("{}", markdown(&history(Path::new(root), session, None)?));
         }
         ["statements", root, session, options @ ..] => {
             let (mut deliveries, mut sender, mut json, mut status) =

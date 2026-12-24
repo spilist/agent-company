@@ -26,70 +26,6 @@ pub fn classify(present: bool, identical: bool) -> Disposition {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeadAction {
-    Select,
-    Replay,
-    Conflict,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn classify_head(already_selected: bool, matches_expected: bool) -> HeadAction {
-    if already_selected {
-        HeadAction::Replay
-    } else if matches_expected {
-        HeadAction::Select
-    } else {
-        HeadAction::Conflict
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RangeCheck {
-    StartsBeforeEnd,
-    EndsWithinSource,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn range_check_holds(check: RangeCheck, start: u64, stop: u64, available: u64) -> bool {
-    match check {
-        RangeCheck::StartsBeforeEnd => start < stop,
-        RangeCheck::EndsWithinSource => stop <= available,
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn range_checks() -> Vec<RangeCheck> {
-    vec![RangeCheck::StartsBeforeEnd, RangeCheck::EndsWithinSource]
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn valid_range(start: u64, stop: u64, available: u64) -> bool {
-    (&range_checks()).iter().all(|&check| range_check_holds(check, start, stop, available))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetentionCheck {
-    BeforeEnd,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retention_check_holds(x: RetentionCheck, ordinal: u64, stop: u64) -> bool {
-    ordinal < stop
-}
-
-/// Whether an event at `ordinal` lies before the cut at `stop`.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn before_cut(ordinal: u64, stop: u64) -> bool {
-    retention_check_holds(RetentionCheck::BeforeEnd, ordinal, stop)
-}
-
 /// What storing a snapshot does, given how its bytes relate to the container of its source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreAction {
@@ -174,60 +110,6 @@ impl crate::test_lean::Case for Disposition {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for HeadAction {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Select" => Self::Select,
-            "Replay" => Self::Replay,
-            "Conflict" => Self::Conflict,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Select => serde_json::json!(["Select"]),
-            Self::Replay => serde_json::json!(["Replay"]),
-            Self::Conflict => serde_json::json!(["Conflict"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for RangeCheck {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "StartsBeforeEnd" => Self::StartsBeforeEnd,
-            "EndsWithinSource" => Self::EndsWithinSource,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::StartsBeforeEnd => serde_json::json!(["StartsBeforeEnd"]),
-            Self::EndsWithinSource => serde_json::json!(["EndsWithinSource"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for RetentionCheck {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "BeforeEnd" => Self::BeforeEnd,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::BeforeEnd => serde_json::json!(["BeforeEnd"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 impl crate::test_lean::Case for StoreAction {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -283,12 +165,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "launch_hook" => launch_hook(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "classify" => classify(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "classify_head" => classify_head(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "range_check_holds" => range_check_holds(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "range_checks" => range_checks().show(),
-        "valid_range" => valid_range(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "retention_check_holds" => retention_check_holds(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "before_cut" => before_cut(Case::read(&args[0]), Case::read(&args[1])).show(),
         "past_of" => past_of(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "store_action" => store_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,

@@ -37,7 +37,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/delivery/schema.sql"),
             include_str!("../workspace/conversation.sql"),
             include_str!("../workspace/provider.sql"),
-            include_str!("../workspace/source_observations.sql"),
+            "PRAGMA user_version = 8;",
             include_str!("../workspace/hold.sql"),
             include_str!("../workspace/readings.sql"),
             include_str!("../workspace/duty/schema.sql"),
@@ -50,7 +50,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/wip.sql"),
             include_str!("../workspace/delivery/nudge.sql"),
             "PRAGMA user_version = 20;",
-            include_str!("../workspace/terminal.sql"),
+            "PRAGMA user_version = 21;",
             include_str!("../workspace/retro.sql"),
             include_str!("../workspace/schedule/schema.sql"),
             include_str!("../workspace/report_anchor.sql"),
@@ -60,7 +60,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
                 include_str!("../workspace/report_gate.sql"),
                 "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;"
             ),
-            "CREATE TABLE IF NOT EXISTS workspace_issue_watches (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), repository TEXT NOT NULL, number INTEGER NOT NULL CHECK(number > 0), baseline TEXT NOT NULL CHECK(json_valid(baseline)), stopped_at TEXT, stop_reason TEXT, attempted_at INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT) STRICT; CREATE INDEX IF NOT EXISTS workspace_issue_watches_open ON workspace_issue_watches(stopped_at) WHERE stopped_at IS NULL; PRAGMA user_version = 28;",
+            "PRAGMA user_version = 28;",
             super::outcomes::SCHEMA,
         ],
     )?;

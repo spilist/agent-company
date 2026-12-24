@@ -301,7 +301,6 @@ fn domain_models(domain: &str) -> Result<Vec<Model>> {
             "Receipt",
             "Rotation",
             "Continuation",
-            "ConversationFold",
             "SerialPublication",
             "PeerHost",
         ],

@@ -53,24 +53,9 @@ pub enum ReceiptRow {
     },
 }
 
-#[derive(Default)]
 pub struct Decoded {
     pub session: Option<String>,
     pub event: Option<Event>,
-    pub ordinal: Option<u64>,
-    pub rollback: bool,
-}
-
-#[derive(Clone)]
-pub struct Base {
-    pub rollout: String,
-    pub end_ordinal: u64,
-    pub end_byte: u64,
-}
-
-pub struct Lineage {
-    pub rollout: Option<String>,
-    pub base: std::result::Result<Option<Base>, String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +137,6 @@ pub trait Agent: Sync {
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
-    fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage;
     fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Located;
     fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>);
     fn unarchived_receipt_rows(&self, _log: &[u8]) -> Vec<ReceiptRow> {
