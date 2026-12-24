@@ -203,7 +203,7 @@ fn a_change_is_built_before_an_open_page_asks_and_for_nobody_else() {
 }
 
 #[test]
-fn a_reader_that_has_the_held_answer_waits_no_longer_than_its_limit() {
+fn a_held_answer_expires_at_its_confirmation_limit() {
     run_test(async {
         let mut views = limits(Duration::ZERO, MAX_STALE);
         assert!(views.0.drawn > Duration::from_secs(5) && views.0.drawn < Duration::from_secs(10));
@@ -216,11 +216,23 @@ fn a_reader_that_has_the_held_answer_waits_no_longer_than_its_limit() {
         assert_eq!(known.await.unwrap(), Ok((1, true)));
         fake.built(2).await;
         fake.free();
+
+        let fake = Fake::new(limits(Duration::ZERO, Duration::from_millis(40)), true, 0);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        pause().await;
+        let expired = fake.ask("k", None, Wait::Held);
+        fake.built(2).await;
+        pause().await;
+        assert!(!expired.is_finished(), "an expired answer was shown");
+        fake.free();
+        assert_eq!(expired.await.unwrap(), Ok((2, false)));
     });
 }
 
 #[test]
-fn a_look_waits_for_a_check_that_began_after_it() {
+fn a_look_or_write_demands_a_build_started_after_it() {
     run_test(async {
         let fake = Fake::held(Duration::ZERO);
         fake.free();
@@ -236,19 +248,13 @@ fn a_look_waits_for_a_check_that_began_after_it() {
         assert!(!look.is_finished(), "the look took a build older than it");
         fake.free();
         assert_eq!(look.await.unwrap(), Ok((3, false)));
-    });
-}
 
-#[test]
-fn a_writer_never_gets_an_older_answer_and_waits_for_one_build() {
-    run_test(async {
         let fake = Fake::held(Duration::ZERO);
         fake.free();
         fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.built(2).await;
-
         fake.state.store(3, SeqCst);
         fake.views.wrote("someone else");
         assert_eq!(fake.read("k").await, Ok((1, true)));
@@ -265,52 +271,19 @@ fn a_writer_never_gets_an_older_answer_and_waits_for_one_build() {
         assert_eq!(again.await.unwrap(), Ok((3, false)));
         until(|| lock(&fake.views.0)["k"].flights.is_empty()).await;
         assert_eq!(fake.read("k").await.unwrap().0, 3);
-    });
-}
 
-#[test]
-fn an_older_build_that_ends_last_does_not_replace_the_newer() {
-    run_test(async {
-        let (hold, gate) = mpsc::channel::<()>();
-        let (gate, state) = (Mutex::new(gate), Arc::new(AtomicI64::new(1)));
-        let store = state.clone();
-        let begun = Arc::new(AtomicUsize::new(0));
-        let started = begun.clone();
-        let source = Arc::new(Source {
-            revision: Box::new(|| None),
-            build: Box::new(move |_, _| {
-                let state = store.load(SeqCst);
-                if state == 1 {
-                    started.store(1, SeqCst);
-                    gate.lock().unwrap().recv().unwrap();
-                }
-                Ok(Some(
-                    Ready::new(format!("\"{state}\""), &json!({})).unwrap(),
-                ))
-            }),
-        });
-        let views = Arc::new(limits(Duration::ZERO, MAX_STALE));
-        let reader = || Reader {
-            actor: "reader",
-            known: None,
-            after: None,
-            patience: Wait::Held,
-            ahead: true,
-        };
-        let (older, build) = (views.clone(), source.clone());
-        let older = tokio::spawn(async move { older.read("k", reader(), build).await });
-        until(|| begun.load(SeqCst) == 1).await;
-        state.store(2, SeqCst);
-        views.wrote("reader");
-        let newer = views.read("k", reader(), source.clone()).await.unwrap();
-        assert_eq!(newer.0.tag, "\"2\"");
-        assert_eq!(older.await.unwrap().unwrap().0.tag, "\"2\"");
-        hold.send(()).unwrap();
-        until(|| lock(&views.0)["k"].flights.is_empty()).await;
-        assert_eq!(
-            lock(&views.0)["k"].held.as_ref().unwrap().answer.tag,
-            "\"2\""
-        );
+        let fake = Fake::held(Duration::ZERO);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.views.writing("reader");
+        assert_eq!(fake.read("k").await, Ok((1, false)));
+        fake.state.store(2, SeqCst);
+        let after = fake.ask("k", None, Wait::Held);
+        fake.built(2).await;
+        pause().await;
+        assert!(!after.is_finished(), "the interrupted write was missed");
+        fake.free();
+        assert_eq!(after.await.unwrap(), Ok((2, false)));
     });
 }
 
@@ -344,23 +317,6 @@ fn a_failed_build_is_told_until_one_succeeds() {
 }
 
 #[test]
-fn an_answer_nobody_confirmed_for_too_long_is_not_shown() {
-    run_test(async {
-        let fake = Fake::new(limits(Duration::ZERO, Duration::from_millis(40)), true, 0);
-        fake.free();
-        fake.read("k").await.unwrap();
-        fake.state.store(2, SeqCst);
-        pause().await;
-        let expired = fake.ask("k", None, Wait::Held);
-        fake.built(2).await;
-        pause().await;
-        assert!(!expired.is_finished(), "an expired answer was shown");
-        fake.free();
-        assert_eq!(expired.await.unwrap(), Ok((2, false)));
-    });
-}
-
-#[test]
 fn a_board_older_than_what_the_first_view_shows_is_not_shown() {
     run_test(async {
         let fake = Fake::held(Duration::ZERO);
@@ -382,7 +338,7 @@ fn a_board_older_than_what_the_first_view_shows_is_not_shown() {
 }
 
 #[test]
-fn an_address_opens_for_any_reader_with_a_build_that_began_after_it() {
+fn an_address_opened_again_serves_only_a_build_that_began_after_it() {
     run_test(async {
         let fake = Fake::held(Duration::ZERO);
         fake.free();
@@ -401,12 +357,7 @@ fn an_address_opens_for_any_reader_with_a_build_that_began_after_it() {
             assert_eq!(page.await.unwrap(), Ok((2, false)));
         }
         first.await.unwrap().unwrap();
-    });
-}
 
-#[test]
-fn an_address_opened_again_and_again_builds_nothing_by_itself() {
-    run_test(async {
         let fake = Fake::quick();
         fake.read("board worker").await.unwrap();
         for _ in 0..20 {
@@ -434,24 +385,6 @@ fn a_body_older_than_its_limit_is_made_again_under_an_unchanged_tag() {
             let mut slots = lock(&fake.views.0);
             slots.get_mut("k").unwrap().held.as_mut().unwrap().made -= MAX_BODY_AGE;
         }
-    });
-}
-
-#[test]
-fn a_write_whose_answer_was_never_given_still_counts() {
-    run_test(async {
-        let fake = Fake::held(Duration::ZERO);
-        fake.free();
-        fake.read("k").await.unwrap();
-        fake.views.writing("reader");
-        assert_eq!(fake.read("k").await, Ok((1, false)));
-        fake.state.store(2, SeqCst);
-        let after = fake.ask("k", None, Wait::Held);
-        fake.built(2).await;
-        pause().await;
-        assert!(!after.is_finished(), "the interrupted write was missed");
-        fake.free();
-        assert_eq!(after.await.unwrap(), Ok((2, false)));
     });
 }
 

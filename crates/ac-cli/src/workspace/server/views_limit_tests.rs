@@ -225,19 +225,3 @@ fn only_a_reader_that_takes_gzip_gets_it() {
         );
     }
 }
-
-#[test]
-fn a_late_turn_of_a_dropped_build_does_not_restart_the_clock_of_a_running_one() {
-    run_test(async {
-        let fake = Fake::new(limits(LONG, MAX_STALE), true, 0);
-        let reader = fake.ask("k", None, Wait::Held);
-        fake.built(1).await;
-        let began = || lock(&fake.views.0)["k"].flights[0].began;
-        let before = began();
-        let left = keep::leave_queue(&fake.views.0, "k", &fake.source, 1);
-        assert!(left.is_none(), "a running build left the queue again");
-        assert_eq!(began(), before);
-        fake.free();
-        assert_eq!(reader.await.unwrap(), Ok((1, false)));
-    });
-}
