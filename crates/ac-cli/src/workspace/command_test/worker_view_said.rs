@@ -318,14 +318,14 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
         "worker-a",
         json!({"operation":"comment","thread":main,"body":"On it."}),
     );
-    w.apply("vow", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify it.","deadline":"1900-12-20T00:00:00Z"}));
-    w.apply("soon", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will read it.","deadline":"1900-12-20T00:00:00Z"}));
+    w.apply("vow", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify it.","deadline":"2999-12-20T00:00:00Z"}));
+    w.apply("soon", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will read it.","deadline":"2999-12-20T00:00:00Z"}));
     let more = json!({"operation":"comment","thread":main,"body":"And the other one?"});
     w.apply("other", "commander", more);
     w.apply("read", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"soon","evidence":"reply","reason":null}));
     assert_eq!(row("other")["answer"], Value::Null, "a machine line");
     assert_eq!(row("intent")["answer"]["id"], "reply");
-    w.apply("kept", "worker-a", json!({"operation":"promise","thread":main,"source":"other","body":"That one too.","deadline":"1900-12-20T00:00:00Z"}));
+    w.apply("kept", "worker-a", json!({"operation":"promise","thread":main,"source":"other","body":"That one too.","deadline":"2999-12-20T00:00:00Z"}));
     assert_eq!(
         (&row("other")["promises"], &row("intent")["promises"]),
         (&json!(["kept"]), &json!(["vow"]))
@@ -339,8 +339,9 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
         json!({"operation":"comment","thread":main,"body":"Done."}),
     );
     assert_eq!(row("other")["answer"]["id"], "really", "over the promise");
-    w.apply("again", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Once more.","deadline":"1900-12-20T00:00:00Z"}));
+    w.apply("again", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Once more.","deadline":"2999-12-20T00:00:00Z"}));
     assert_eq!(row("intent")["promises"], json!(["again"]));
+    assert_eq!(row("intent")["answer"]["id"], "unvow");
     let (_, task) = create_work(&w, &main);
     assert_eq!(row("other")["work"][0]["task"], task);
     assert_eq!(row("intent")["work"], Value::Null);
@@ -357,4 +358,11 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
         (&now["work"], &now["promises"]),
         (&Value::Null, &Value::Null)
     );
+    w.apply(
+        "now-reply",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Done.","in_reply_to":"intent"}),
+    );
+    w.apply("stale", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"again","evidence":null,"reason":"Asked otherwise."}));
+    assert_eq!(row("intent")["answer"]["id"], "now-reply");
 }
