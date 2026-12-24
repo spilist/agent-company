@@ -216,3 +216,4 @@ p.board-alert { margin: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: any
   .board-row > summary::after { grid-column: 2; }
   .board-row > summary > span { grid-column: 1; }
 }
+.settings-backdrop .settings-dialog.settings-dialog { --mono: var(--sans); font-family: var(--sans); }

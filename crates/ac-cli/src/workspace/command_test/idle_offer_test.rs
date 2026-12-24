@@ -118,7 +118,7 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
     assert_eq!(turn["next"], "hold");
     assert_eq!(
         turn["step"],
-        "Respect the recorded wait and check its release"
+        "On hold until its recorded wait ends"
     );
     let held_phase = w.show()["journal"]["tasks"]
         .as_array()
@@ -381,7 +381,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     drop(journal_frozen);
     w.apply("hold-slot", "commander", hold(&in_slot, 60));
     let both = w.show();
-    let wait = "Respect the recorded wait and check its release";
+    let wait = "On hold until its recorded wait ends";
     assert_eq!(turn(&both, &in_slot)["step"], wait);
     assert_eq!(held(&both, &in_slot).unwrap()["kind"], "hold");
     w.apply("release-slot", "commander", hold(&in_slot, 0));
