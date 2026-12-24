@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shot } from './comment-fixture.ts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Fixture, nextPoll, pauseClock } from './workspace-fixture.ts';
 import { lastChecked } from '../src/goals.ts';
 import { clock } from '../src/workspace.ts';
@@ -34,6 +34,11 @@ async function holdCommands(page: Page) {
   await page.route('**/api/commands', async route => { await gate.promise; await route.fallback().catch(() => {}); });
   return gate.resolve;
 }
+// A person reads the word on a switch, a screen reader its state.
+async function reads(control: Locator, on: boolean, timeout = 10000) {
+  await expect(control).toHaveText(on ? 'On' : 'Off', { timeout });
+  await expect(control).toHaveAttribute('aria-checked', String(on));
+}
 const everywhere = (page: Page) => dialog(page).locator('summary').filter({ hasText: 'Every machine' });
 
 test('a phone opens Settings on the first view alone and changes automatic starts by tapping', async ({ browser }, info) => {
@@ -53,7 +58,7 @@ test('a phone opens Settings on the first view alone and changes automatic start
     await expect(dialog(page)).toBeVisible({ timeout: 1000 });
     await expect(row(page, 'Automatic starts').locator('small')).toHaveText('Cannot check: needs AC_SEAT_KEY');
     await dialog(page).locator('summary').filter({ hasText: 'desk' }).tap();
-    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
+    await reads(flip(page, 'Claude on desk'), false);
     await expect(flip(page, 'Muse on desk')).toBeDisabled();
     await expect(row(page, 'Claude is off on old-laptop')).toContainText('Turns nothing off: unknown machine.');
     // Neither tap loses an entry that no switch here stands for.
@@ -62,7 +67,7 @@ test('a phone opens Settings on the first view alone and changes automatic start
     await expect.poll(() => sent.length).toBe(2);
     await expect(row(page, 'Codex')).not.toContainText('Saving…');
     await expect(row(page, 'Claude').locator('small')).toHaveText('May not start: limit reached');
-    await expect(flip(page, 'Codex on desk')).toHaveAttribute('aria-checked', 'true');
+    await reads(flip(page, 'Codex on desk'), true);
     expect(sent).toEqual([
       { operation: 'seat_loop', enabled: true, skip: long.filter(e => e !== 'claude@desk'), reason: 'Settings: claude on at desk', expected: 1 },
       { operation: 'seat_loop', enabled: true, skip: ['agy@desk', 'claude@old-laptop', 'muse', 'opencode@laptop'], reason: 'Settings: codex on at desk', expected: 2 },
@@ -74,11 +79,11 @@ test('a phone opens Settings on the first view alone and changes automatic start
     expect(await row(page, 'Goal limit').boundingBox()).toEqual(place);
     await everywhere(page).tap();
     await flip(page, 'Muse on every machine').tap();
-    await expect(flip(page, 'Muse on desk')).toHaveAttribute('aria-checked', 'true');
+    await reads(flip(page, 'Muse on desk'), true);
     await flip(page, 'Codex on desk').tap();
     await flip(page, 'Automatic starts').tap();
     await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['agy@desk', 'codex@desk', 'opencode@laptop'], version: 7 });
-    await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', 'false');
+    await reads(flip(page, 'Automatic starts'), false);
     await expect(row(page, 'Automatic starts').locator('small')).toHaveText(/^Last checked [^:]*Jan[^:]*:\d\d[^:]*: no task was ready$/);
     await shot(page, info, 'settings-390');
     const small = await dialog(page).evaluate(el => Array.from(el.querySelectorAll('button, select, input, textarea, summary')).filter(c => { const r = c.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map(c => c.outerHTML.slice(0, 90)));
@@ -99,8 +104,15 @@ test('a switch changed somewhere else first says so in its row and shows the val
     await pauseClock(page);
     await f.connect(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await dialog(page).locator('summary').filter({ hasText: 'desk' }).click();
-    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'true');
+    const machine = dialog(page).locator('summary').filter({ hasText: 'desk' }), folded = async (...on: string[]) => {
+      await machine.click();
+      await expect(flip(page, 'Claude on desk')).toBeHidden();
+      await expect(machine.locator('small')).toHaveText(`On: ${on.join(', ')}`);
+      await machine.click();
+    };
+    await machine.click();
+    await folded('Pi', 'Claude', 'OpenCode', 'agy');
+    await reads(flip(page, 'Claude on desk'), true);
     // The page has not read this change when the switch is tapped.
     await f.apply('commander', { operation: 'seat_loop', enabled: false, skip: ['codex@desk', 'codex@laptop'], reason: 'From elsewhere', expected: 1 });
     const refused = page.waitForResponse('**/api/commands');
@@ -109,19 +121,21 @@ test('a switch changed somewhere else first says so in its row and shows the val
     expect(response.request().postDataJSON().command).toEqual({ operation: 'seat_loop', enabled: true, skip: ['codex@desk', 'muse', 'claude@desk'], reason: 'Settings: claude off at desk', expected: 1 });
     expect(response.status()).toBe(409);
     await expect(row(page, 'Claude').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
-    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'true');
-    await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', 'false');
-    await expect(flip(page, 'Muse on desk')).toHaveAttribute('aria-checked', 'true');
+    await reads(flip(page, 'Claude on desk'), true);
+    await reads(flip(page, 'Automatic starts'), false);
+    await reads(flip(page, 'Muse on desk'), true);
+    await folded('Pi', 'Claude', 'Muse', 'OpenCode', 'agy');
     expect((await f.state()).seat).toMatchObject({ enabled: false, skip: ['codex@desk', 'codex@laptop'], version: 2 });
     await flip(page, 'Claude on desk').click();
-    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
+    await reads(flip(page, 'Claude on desk'), false);
     await expect(row(page, 'Claude').getByRole('alert')).toHaveCount(0);
     await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['claude@desk', 'codex@desk', 'codex@laptop'], version: 3 });
+    await folded('Pi', 'Muse', 'OpenCode', 'agy');
     // An open screen follows a later change, also back to what it saved itself.
     for (const [expected, enabled] of [[3, true], [4, false]] as const) {
       await f.apply('commander', { operation: 'seat_loop', enabled, skip: ['codex@desk'], reason: 'From elsewhere', expected });
       // A poll that falls into a read still on its way asks nothing, so the paused clock moves until one does.
-      await expect(async () => { await nextPoll(page); await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', String(enabled), { timeout: 1000 }); }).toPass({ timeout: 15000 });
+      await expect(async () => { await nextPoll(page); await reads(flip(page, 'Automatic starts'), enabled, 1000); }).toPass({ timeout: 15000 });
     }
   } finally { await f.close(); }
 });
@@ -135,7 +149,7 @@ test('on the first view a refused switch says it is reading the value until a fr
     await f.openAuthenticated(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).tap();
     const starts = flip(page, 'Automatic starts');
-    await expect(starts).toHaveAttribute('aria-checked', 'true');
+    await reads(starts, true);
     held = new Promise<void>(resolve => { release = resolve; });
     await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 1 });
     await starts.tap();
@@ -149,8 +163,8 @@ test('on the first view a refused switch says it is reading the value until a fr
     release();
     await expect(said).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
     await everywhere(page).tap();
-    await expect(flip(page, 'Muse on every machine')).toHaveAttribute('aria-checked', 'false');
-    await expect(starts).toHaveAttribute('aria-checked', 'true');
+    await reads(flip(page, 'Muse on every machine'), false);
+    await reads(starts, true);
     await expect(starts).toBeEnabled();
     expect((await f.state()).seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
   } finally { release(); await context.close(); await f.close(); }
@@ -163,16 +177,16 @@ test('from an empty store a CLI is turned off for every machine and on again, an
     await fixture.connect(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const starts = flip(page, 'Automatic starts'), muse = flip(page, 'Muse on every machine');
-    await expect(starts).toHaveAttribute('aria-checked', 'false');
+    await reads(starts, false);
     await everywhere(page).click();
-    await expect(muse).toHaveAttribute('aria-checked', 'true');
+    await reads(muse, true);
     const steps = [[starts, true, []], [muse, true, ['muse']], [starts, false, ['muse']], [muse, false, []]] as const;
     for (const [i, [control, enabled, skip]] of steps.entries()) {
       await control.click();
       await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled, skip, version: i + 1 });
       await expect(control).toBeEnabled();
-      await expect(starts).toHaveAttribute('aria-checked', String(enabled));
-      await expect(muse).toHaveAttribute('aria-checked', String(!skip.length));
+      await reads(starts, enabled);
+      await reads(muse, !skip.length);
     }
     await muse.click();
     await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['muse'], version: 5 });
@@ -195,7 +209,7 @@ test('nothing is sent on a value another device changed while the save before it
     release();
     await expect(row(page, 'Claude').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
     await expect(starts).toBeEnabled();
-    await expect(starts).toHaveAttribute('aria-checked', 'false');
+    await reads(starts, false);
     expect(sent).toHaveLength(1);
     expect((await f.state()).seat).toMatchObject({ enabled: false, skip: [], version: 2 });
   } finally { await f.closeRouted(page); }
@@ -261,22 +275,22 @@ test('an untouched Settings screen follows another writer but an older edit cann
     // The writer updates behind the screen's back before the edit.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
     await follow('Muse');
-    await expect(starts).toHaveAttribute('aria-checked', 'true');
+    await reads(starts, true);
     const saved = page.waitForResponse('**/api/commands');
     await starts.click();
     expect((await saved).ok()).toBe(true);
-    await expect(starts).toHaveAttribute('aria-checked', 'false');
+    await reads(starts, false);
     expect((await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['muse'], version: 2 });
 
     // This time the other writer acts after the local edit.
     await page.reload();
     await gear.click();
     await everywhere(page).click();
-    await expect(starts).toHaveAttribute('aria-checked', 'false');
+    await reads(starts, false);
     await expect(off('Muse')).toBeVisible();
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
     await follow('Codex');
-    await expect(starts).toHaveAttribute('aria-checked', 'true');
+    await reads(starts, true);
     const refused = page.waitForResponse('**/api/commands');
     // The refusal must reveal a further update without a polling tick.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['claude'], reason: 'Second update', expected: 3 });
@@ -285,31 +299,85 @@ test('an untouched Settings screen follows another writer but an older edit cann
     expect(response.request().postDataJSON().command).toEqual({ operation: 'seat_loop', enabled: false, skip: ['codex'], reason: 'Settings: automatic starts off', expected: 3 });
     expect(response.status()).toBe(409);
     await expect(row(page, 'Automatic starts').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
-    await expect(starts).toHaveAttribute('aria-checked', 'true');
+    await reads(starts, true);
     await expect(off('Claude')).toBeVisible();
     await expect(off('Codex')).toHaveCount(0);
     expect((await fixture.state()).seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
   } finally { await fixture.close(); }
 });
 
-test('an idle tab loaded while On keeps Off after one CLI is turned off', async ({ page }) => {
+for (const [group, name, entry] of [['Every machine', 'Muse on every machine', 'muse'], ['desk', 'Claude on desk', 'claude@desk']] as const) test(`an idle tab loaded while On keeps Off after turning off ${entry}`, async ({ page }) => {
   const fixture = new Fixture();
   try {
     await twoMachines(fixture, []);
     await fixture.connect(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const starts = flip(page, 'Automatic starts');
-    await expect(starts).toHaveAttribute('aria-checked', 'true');
+    await reads(starts, true);
     // Another device turns it off; this tab receives the new state.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
-    await expect(starts).toHaveAttribute('aria-checked', 'false', { timeout: 15000 });
-    await dialog(page).locator('summary').filter({ hasText: 'desk' }).click();
-    await flip(page, 'Claude on desk').click();
-    await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['claude@desk'], version: 3 });
-    await expect(flip(page, 'Claude on desk')).toBeEnabled();
-    await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
-    await expect(starts).toHaveAttribute('aria-checked', 'false');
+    await reads(starts, false, 15000);
+    await dialog(page).locator('summary').filter({ hasText: group }).click();
+    await flip(page, name).click();
+    await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: [entry], version: 3 });
+    await expect(flip(page, name)).toBeEnabled();
+    await reads(flip(page, name), false);
+    await reads(starts, false);
   } finally { await fixture.close(); }
+});
+
+test('an unconfirmed save is still offered for Retry after a reload on a phone', async ({ browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
+  try {
+    await twoMachines(f, []);
+    await page.route('**/api/commands', route => route.fulfill({ status: 502, body: '' }));
+    await f.openAuthenticated(page);
+    const gear = page.getByRole('button', { name: 'Settings', exact: true }), starts = flip(page, 'Automatic starts');
+    const retry = dialog(page).getByRole('button', { name: 'Retry saved submission', exact: true });
+    await gear.tap();
+    await starts.tap();
+    await expect(row(page, 'Automatic starts').getByRole('alert')).toHaveText('No answer came, so this may not be saved. Retry above.');
+    await expect(retry).toBeVisible();
+    await page.reload();
+    await gear.tap();
+    await expect(retry).toBeVisible();
+    await expect(starts).toBeDisabled();
+    await page.unroute('**/api/commands');
+    await retry.tap();
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, version: 2 });
+    await reads(starts, false);
+    await expect(starts).toBeEnabled();
+  } finally { await f.closeRouted(page); await context.close(); }
+});
+
+test('turning a CLI off on every machine replaces its entries for single machines in the same save', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await twoMachines(f, ['claude@desk', 'claude@laptop', 'codex@desk']);
+    writeFileSync(join(f.store, 'worker-peers.json'), '{}');
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const sent = commands(page), claude = flip(page, 'Claude on every machine');
+    await everywhere(page).click();
+    await reads(claude, true);
+    await claude.click();
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: true, skip: ['claude', 'codex@desk'], version: 2 });
+    await expect(claude).toBeEnabled();
+    await reads(claude, false);
+    expect(sent).toEqual([{ operation: 'seat_loop', enabled: true, skip: ['codex@desk', 'claude'], reason: 'Settings: claude off at every machine', expected: 1 }]);
+    // What the save replaced is named, and can be put back once the CLI is on everywhere again.
+    const back = (host: string) => dialog(page).getByRole('button', { name: `Put back claude@${host}`, exact: true });
+    for (const host of ['desk', 'laptop']) {
+      await expect(row(page, `Claude was off on ${host}`)).toContainText('Off on every machine now, see above.');
+      await expect(back(host)).toBeDisabled();
+    }
+    await claude.click();
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ skip: ['codex@desk'], version: 3 });
+    await back('desk').click();
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ skip: ['claude@desk', 'codex@desk'], version: 4 });
+    await expect(row(page, 'Claude is off on desk')).not.toContainText('Turns nothing off');
+    await expect(back('laptop')).toBeEnabled();
+  } finally { await f.close(); }
 });
 
 test('the last check of automatic starts reads as what was recorded', () => {

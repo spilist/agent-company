@@ -32,7 +32,8 @@
     const { enabled, skip, version: expected } = seat!;
     void edits.save(id, value, what, { operation: 'seat_loop', enabled, skip, ...next, expected });
   }
-  const put = (entry: string, listed: boolean) => ({ skip: listed ? [...seat!.skip, entry] : seat!.skip.filter(e => e !== entry) });
+  const within = (entry: string) => seat!.skip.filter(e => e.startsWith(`${entry}@`));
+  const put = (entry: string, listed: boolean) => ({ skip: listed ? [...seat!.skip.filter(e => !within(entry).includes(e)), entry] : seat!.skip.filter(e => e !== entry) });
   onDestroy(() => edits.close());
   function change(next: AppSettings) {
     saveLocalSettings(next);
@@ -59,13 +60,13 @@
             <details bind:open={() => edits.opened[m.host] ?? (!all && machines.length === 1), open => edits.opened[m.host] = open}>
               <summary><span>{all ? 'Every machine' : m.host}<small>{m.agents.some(a => !off(a.name)) ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
               {#each m.agents as a (a.name)}{@const entry = all ? a.name : `${a.name}@${m.host}`}{@const fixed = !all && skip.includes(a.name)}{@const why = verdict({ ...a, availability: a.availability === 'Skipped' ? 'Fit' : a.availability }, undefined)[0]}
-                {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))), fixed, ` on ${m.host}`)}
+                {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => { edits.removed = [...edits.removed, ...within(entry)]; saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))); }, fixed, ` on ${m.host}`)}
               {/each}
             </details>
           {/if}
         {/each}
-        {#each [...new Set([...loose, ...edits.removed])].sort() as entry (entry)}{@const gone = !skip.includes(entry)}{@const [cli, host] = entry.split('@')}{@const label = machines[0]?.agents.find(a => a.name === cli)?.label ?? cli}
-          <SettingRow title={`${label} ${gone ? 'was' : 'is'} off on ${host ?? 'every machine'}`} {...status(entry, gone ? 'Removed.' : host ? machines.some(unnamed) ? 'Its machine is not read yet.' : 'Turns nothing off: unknown machine.' : '')}><button type="button" aria-label={`${gone ? 'Put back' : 'Remove'} ${entry}`} disabled={locked} onclick={() => { edits.removed = [...edits.removed, entry]; saveSeat(entry, true, `${gone ? 'put back' : 'remove'} ${entry}`, put(entry, gone)); }}>{gone ? 'Put back' : 'Remove'}</button></SettingRow>
+        {#each [...new Set([...loose, ...edits.removed])].sort() as entry (entry)}{@const gone = !skip.includes(entry)}{@const [cli, host] = entry.split('@')}{@const everywhere = !!host && skip.includes(cli!)}{@const label = machines[0]?.agents.find(a => a.name === cli)?.label ?? cli}
+          <SettingRow title={`${label} ${gone ? 'was' : 'is'} off on ${host ?? 'every machine'}`} {...status(entry, gone ? everywhere ? 'Off on every machine now, see above.' : 'Removed.' : loose.includes(entry) && host ? machines.some(unnamed) ? 'Its machine is not read yet.' : 'Turns nothing off: unknown machine.' : '')}><button type="button" aria-label={`${gone ? 'Put back' : 'Remove'} ${entry}`} disabled={locked || everywhere} onclick={() => { edits.removed = [...edits.removed, entry]; saveSeat(entry, true, `${gone ? 'put back' : 'remove'} ${entry}`, put(entry, gone)); }}>{gone ? 'Put back' : 'Remove'}</button></SettingRow>
         {/each}
       {:else}<SettingRow title="Automatic starts" said="Not read yet." />{/if}
     </section>
