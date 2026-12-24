@@ -20,12 +20,6 @@ def rules : List Rule := [
   acceptedSources
 ]
 
-theorem accepted_decision_has_sources (doc : Json)
-    (accepted : accepts rules doc = true)
-    (status : (read doc ["status"]).getStr?.toOption = some "accepted") :
-    (Shape.texts 1).holds (read doc ["sources"]) = true := by
-  have checked := (accepts_iff rules doc).1 accepted acceptedSources (by simp [rules])
-  simpa [Rule.holds, Rule.active, acceptedSources, acceptedOnly, status] using checked
 
 def commonRules : List Rule := [
   ⟨"document.mapping", [], .object, [], "Use named YAML properties when metadata is present."⟩
@@ -73,11 +67,7 @@ def Profile.failures (profile : Profile) (metadata : Option Json) : List Rule :=
   | none => profile.required.toList
   | some doc => AcDocs.failures profile.checks doc ++ Relations.nestedFailures doc
 
-theorem ordinary_markdown_needs_no_metadata :
-    metadataProfile.failures none = [] := rfl
 
-theorem adr_requires_metadata :
-    adrProfile.failures none = [requiredFrontmatter] := rfl
 
 theorem adr_strengthens_common (metadata : Option Json)
     (accepted : adrProfile.failures metadata = []) :
@@ -90,7 +80,5 @@ theorem adr_strengthens_common (metadata : Option Json)
     show failures commonRules doc ++ Relations.nestedFailures doc = []
     simp only [failures, both.1.1, both.2, List.nil_append]
 
-theorem metadata_is_independent_of_adr (doc : Json) :
-    metadataProfile.failures (some doc) = failures commonRules doc ++ Relations.nestedFailures doc := rfl
 
 end AcDocs

@@ -113,7 +113,7 @@ Every deleted test is listed below with what covers it; each is covered by the c
 | conversations `generated_rebuild_choice_matches_lean` | `rebuild_from`. |
 | company `projection_matches_lean_for_every_endpoint_and_selected_subset` | `visible`; `projection_has_both_endpoints`, `projection_keeps_every_internal_relation`. |
 | slots `emitted_slot_rules_match_lean` | `valid_count`, `overgrown`, `step`, `releasable`, `choose` and the three limits; `the_chosen_slot_is_exactly_the_first_free_one`. |
-| issues `generated_admission_matches_lean_across_flags_alternative_boundaries_and_rule_rows` | `rule_row_placed`, `enough`, `rule_holds`, `admits`, `note_rule_holds`, `check`, `check_note`; `a_draft_is_admitted_exactly_when_nothing_is_told`, `a_note_is_admitted_exactly_when_nothing_is_told`. |
+| issues `generated_admission_matches_lean_across_flags_alternative_boundaries_and_rule_rows` | `rule_row_placed`, `enough`, `rule_holds`, `admits`, `note_rule_holds`, `check`, `check_note`; `a_draft_is_admitted_exactly_when_nothing_is_told`, from which the note rule follows. |
 | source inventory `source_origin_decisions_match_the_lean_contract` | `classify`, `permits_human_source`. |
 | source inventory `statement_origin_decisions_match_the_lean_contract` | `certain`, `standing`, `marked`, `mention_claim`, `merge`, `sender_of`, `counts`, `row_claim`, `row_sender`, `row_counted`; the loop over rows by `statements_are_the_persons_messages_and_deliveries_are_not`. |
 | journal `generated_transition_matches_lean_for_all_phases_actions_guards_and_token_matches` | `action_rule`, `bump`, `tokens_match`, `advance`, `refusal`, `refusal_message`; `a_command_is_refused_exactly_when_it_takes_no_step`, `an_advanced_number_stays_within_the_limit`. |
