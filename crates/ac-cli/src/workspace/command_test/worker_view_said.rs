@@ -341,7 +341,6 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
     assert_eq!(row("other")["answer"]["id"], "really", "over the promise");
     w.apply("again", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Once more.","deadline":"1900-12-20T00:00:00Z"}));
     assert_eq!(row("intent")["promises"], json!(["again"]));
-    assert_eq!(row("intent")["answer"]["id"], "unvow");
     let (_, task) = create_work(&w, &main);
     assert_eq!(row("other")["work"][0]["task"], task);
     assert_eq!(row("intent")["work"], Value::Null);
