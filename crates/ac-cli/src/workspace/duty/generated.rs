@@ -150,13 +150,7 @@ pub fn stale_seconds() -> u64 {
 pub fn healthy_age(age: Option<u64>) -> bool {
     match age {
         None => false,
-        Some(n) => {
-            if n <= stale_seconds() {
-                true
-            } else {
-                false
-            }
-        }
+        Some(n) => n <= stale_seconds(),
     }
 }
 
@@ -199,13 +193,7 @@ pub fn aggregate_level(latency: u64, size: u64, latency_fresh: bool, size_fresh:
 pub fn stale_age(age: Option<u64>) -> bool {
     match age {
         None => false,
-        Some(n) => {
-            if stale_seconds() < n {
-                true
-            } else {
-                false
-            }
-        }
+        Some(n) => stale_seconds() < n,
     }
 }
 

@@ -39,14 +39,16 @@ def staleSeconds : Nat := 172800
 def healthyAge (age : Option Nat) : Bool :=
   match age with
   | none => false
-  | some n => if n ≤ staleSeconds then true else false
+  | some n => n ≤ staleSeconds
 
 theorem healthy_requires_age_within_the_interval (age : Option Nat) :
     healthyAge age = true ↔ ∃ n, age = some n ∧ n ≤ staleSeconds := by
   cases age with
   | none => simp [healthyAge]
   | some n =>
-    by_cases h : n ≤ staleSeconds <;> simp [healthyAge, h]
+    constructor
+    · intro h; exact ⟨n, rfl, of_decide_eq_true h⟩
+    · intro ⟨m, same, h⟩; cases same; exact decide_eq_true h
 
 inductive PerfLevel where
   | unknown | ok | warning | attention
@@ -75,16 +77,16 @@ theorem only_fresh_healthy_levels_are_ok (latency size : Nat) (lf sf : Bool) :
 def staleAge (age : Option Nat) : Bool :=
   match age with
   | none => false
-  | some n => if staleSeconds < n then true else false
+  | some n => staleSeconds < n
 
 theorem stale_age_iff (age : Option Nat) :
     staleAge age = true ↔ ∃ n, age = some n ∧ staleSeconds < n := by
   cases age with
   | none => simp [staleAge]
   | some n =>
-    by_cases h : staleSeconds < n
-    · simp [staleAge, h]
-    · simp [staleAge, h]
+    constructor
+    · intro h; exact ⟨n, rfl, of_decide_eq_true h⟩
+    · intro ⟨m, same, h⟩; cases same; exact decide_eq_true h
 
 def stale (first compressed : Option Nat) : Bool :=
   staleAge first || staleAge compressed
