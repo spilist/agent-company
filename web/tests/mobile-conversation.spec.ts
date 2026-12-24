@@ -431,6 +431,8 @@ test('dictation gives the same focused field to the phone keyboard, and a swipe 
     await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await field.evaluate(el => el.addEventListener('blur', () => { el.dataset.blurred = ''; }));
     await pane(page).getByRole('button', { name: 'Dictate', exact: true }).tap();
+    await expect(kbd).toHaveCount(0);
+    await expect(field).toBeFocused();
     await expect(field).toHaveAttribute('inputmode', 'text');
     await expect(field, 'WebKit drops a mode change that follows a blur').not.toHaveAttribute('data-blurred');
     await expect(field).toHaveValue('ㅎ');
