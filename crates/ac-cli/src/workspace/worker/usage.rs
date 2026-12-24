@@ -1,4 +1,4 @@
-use super::{overlord, Result, machines, rotation, rotation_generated as rules};
+use super::{Result, machines, overlord, rotation, rotation_generated as rules};
 use crate::storage;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};

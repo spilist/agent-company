@@ -89,8 +89,6 @@ fn an_ac_store_only_file_does_not_name_a_missing_store() {
     let key = root.path().join("absent.key").display().to_string();
     for name in ["AC_STORE", "STORE"] {
         let file = std::collections::BTreeMap::from([
-            ("AC_SEAT_KEY".to_owned(), key.clone()),
-            ("AC_SEAT_TARGET".to_owned(), "%1".to_owned()),
             ("AC_WORKER_RESUME_KEY".to_owned(), key.clone()),
             (name.to_owned(), root.path().display().to_string()),
         ]);

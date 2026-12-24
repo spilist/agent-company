@@ -20,16 +20,6 @@ pub(crate) fn worker_record(stand: &Overlord, task: &str) -> (Value, Value) {
     (created, record)
 }
 
-pub(crate) fn worker_entry(stand: &Overlord) -> Value {
-    until("worker entry", || {
-        stand.posts(200).into_iter().find(|p| {
-            p["text"]
-                .as_str()
-                .is_some_and(|s| s.contains(" worker enter ar-"))
-        })
-    })
-}
-
 pub(crate) fn registered(w: &super::Workspace, name: &str) {
     let began = std::time::Instant::now();
     until("worker registration", || {

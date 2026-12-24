@@ -19,11 +19,7 @@ pub(in crate::workspace) use facts::serve_facts;
 use key::{keep, key_path};
 use transport::ask;
 
-fn launch(
-    store: &Path,
-    [endpoint, target, base]: [&str; 3],
-    reply: &Value,
-) -> Result<Value> {
+fn launch(store: &Path, [endpoint, target, base]: [&str; 3], reply: &Value) -> Result<Value> {
     let text = |field: &str| reply[field].as_str().unwrap_or_default().to_owned();
     let (name, task, slug, tail) = (text("name"), text("task"), text("repository"), text("tail"));
     crate::journal::store::validate_key(&name)?;

@@ -140,8 +140,7 @@ pub(super) fn window(
     }
     let claim = slots::claim(checkout, name, "HEAD")?;
     let token = claim["token"].as_str().unwrap_or_default();
-    let tree =
-        fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
+    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
     let files = tree.join(".worker");
     fs::create_dir(&files)?;
     fs::write(files.join(".gitignore"), "*\n")?;
@@ -174,20 +173,11 @@ You may use subagents for independent parts and for read-only review that does n
     let files = files.join(CONTROL);
     fs::create_dir(&files)?;
     fs::write(files.join("prompt.txt"), prompt)?;
-    let request = format!(
-        "acw-{:x}",
-        std::time::UNIX_EPOCH
-            .elapsed()
-            ?
-            .as_nanos()
-    );
+    let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
     record["request"] = json!(request);
     if record["agent"] == "pi" {
-        record["pi_concurrency"] = json!(
-            super::launch::pi_concurrency()
-                ?
-                .unwrap_or_else(|| "1".into())
-        );
+        record["pi_concurrency"] =
+            json!(super::launch::pi_concurrency()?.unwrap_or_else(|| "1".into()));
     }
     record["quota_base"] = json!(base);
     let (begun, _) = begin(&record, &tree, &files)?;
@@ -212,10 +202,9 @@ You may use subagents for independent parts and for read-only review that does n
         Err(overlord::CreateError::Down(error)) => return release(error.to_string()),
         Err(overlord::CreateError::Refused(error)) => return release(error.to_string()),
         Err(overlord::CreateError::Uncertain(error)) => {
-            return Err(format!(
-                "Window creation is uncertain; the slot stays held: {error}"
-            )
-            .into());
+            return Err(
+                format!("Window creation is uncertain; the slot stays held: {error}").into(),
+            );
         }
     };
     let listed = overlord::sessions(base)?;
@@ -243,12 +232,8 @@ You may use subagents for independent parts and for read-only review that does n
         write(token, files.join("exit"), "network hold")?;
         return Ok(Window::Held(hold));
     }
-    if let Some(refusal) =
-        overlord::keys(base, &pane, None, &request, &line)?
-    {
-        return Err(format!(
-            "The enter line was not typed: {refusal}"
-        ).into());
+    if let Some(refusal) = overlord::keys(base, &pane, None, &request, &line)? {
+        return Err(format!("The enter line was not typed: {refusal}").into());
     }
     Ok(Window::Started(record, files))
 }

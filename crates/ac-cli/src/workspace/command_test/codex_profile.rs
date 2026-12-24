@@ -1,6 +1,6 @@
 use super::codex_paths::vault;
 use super::*;
-use std::fs;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 const KEY: &str = "gate-secret-value";
 const GATE: &str = "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
@@ -97,10 +97,23 @@ fn allow(root: &Path, account: &str, enabled: bool) {
 }
 
 fn starts_nothing_by_itself(w: &Workspace, stand: &Overlord) {
-    let shell = json!({"pid":77,"started":5,"cwd":w.directory.path().join("slots/1")});
+    let root = w.directory.path();
+    let shell = json!({"pid":77,"started":5,"cwd":root.join("slots/1")});
     stand.set(vec![pane("%5", "shell", "", "running", shell)]);
-    seat_loop::enable(w);
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    let setting = root.join("codex-profile").exists().then_some("og");
+    let mut start = ac(root, setting, &["worker", "start"]);
+    start
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "%1"])
+        .env("AC_REPOSITORIES", root.join("repositories.json"));
+    let output = start.output().unwrap();
+    assert!(
+        !output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(stand.posts(201).is_empty());
 }
 
@@ -213,6 +226,19 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     assert_eq!(listed["configured"], true);
     w.start();
     assert_eq!(board(&w, true), "Fit");
+    let mut start = ac(&root, profile, &["worker", "start"]);
+    start
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["w5", TASK, "%1"])
+        .env("AC_REPOSITORIES", root.join("repositories.json"));
+    let started = start.output().unwrap();
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
     let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["agent"], "codex");
     assert_eq!(record["account_binding"]["account"], account);
