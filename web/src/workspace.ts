@@ -387,7 +387,6 @@ export interface Publication { id: string; thread: string; proposal: string; bas
 
 /** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */
 export const isLandingRecord = (comment: Pick<Comment, 'landing_review'>) => comment.landing_review != null;
-/** Written by the controller or for the landing check: instructions between machines, not words of the conversation. */
 export const isSystemNote = (comment: Pick<Comment, 'landing_review' | 'actor'>) => comment.actor === 'controller' || isLandingRecord(comment);
 /** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
 export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {

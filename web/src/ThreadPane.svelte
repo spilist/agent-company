@@ -89,7 +89,6 @@
   const current = $derived(thread.interpretation?.current);
   const links = $derived(data.interpretations.filter(i => i.thread === thread.id || i.object === (thread.target.kind === 'main' || thread.target.kind === 'document' ? '' : thread.target.id)));
   const tasks = $derived(data.journal.tasks.filter(t => (thread.target.kind === 'task' && thread.target.id === t.id) || (thread.target.kind === 'mission' && thread.target.id === t.mission) || links.some(i => i.object === t.id)));
-  // The notice of a report carries the report's own id: the conversation draws the card there, and only older reports without a notice stand above it.
   const told = $derived(new Set(data.comments.filter(c => c.thread === thread.id).map(c => `ws-${c.id}`)));
   const cards = $derived(new Map(tasks.flatMap(one => one.reports.map(card => [card.id, { one, card }] as const))));
   // A report's preview follows from that report alone: no commit means no preview, a commit
