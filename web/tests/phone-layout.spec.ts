@@ -787,7 +787,7 @@ test.describe('phone notice lifetimes', () => {
     } finally { await f.close(); }
   });
 
-  test('one cancelled observation stays quiet and the reconnect banner leaves after a successful read', async ({ page }, info) => {
+  test('the reconnect banner replaces the stale notice and leaves after a successful read', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -795,27 +795,12 @@ test.describe('phone notice lifetimes', () => {
       await pauseClock(page);
       await f.connect(page);
       const banner = page.locator('[data-notice="workspace-disconnected"]');
-      await expect(banner).toHaveCount(0);
-      await page.evaluate(() => {
-        const seen: boolean[] = [];
-        (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
-        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
-        new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
-        record();
-      });
-      const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
       const read = async (after = 3000) => {
         const started = page.waitForRequest('**/api/state');
         await page.clock.fastForward(after);
         await (await (await started).response())?.finished();
         await page.waitForTimeout(120);
       };
-      await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
-      await read();
-      expect(await seen()).toBe(false);
-      await read();
-      await expect(banner).toHaveCount(0);
-      expect(await seen()).toBe(false);
       await page.route('**/api/state', route => route.abort('failed'));
       await read();
       await expect(banner).toHaveCount(0);

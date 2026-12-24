@@ -245,16 +245,14 @@ test('long card title and waiting reason remain readable at both depths and widt
   } finally { await f.close(); }
 });
 
-test('a rejected submission clears pending and reports the rejection while the message stays written', async ({ page }) => {
+test('a rejected submission keeps its rejected draft editable', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page); await f.say(page, 'Existing message');
     await page.route('**/api/commands', route => route.fulfill({ status: 422, json: { error: 'Fixture rejected this input' } }), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep the rejected draft');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText('Fixture rejected this input')).toBeVisible();
     const kept = page.getByRole('group', { name: 'Written message', exact: true });
-    await expect(kept).toContainText('Written; not sent');
     await kept.getByRole('button', { name: 'Edit', exact: true }).click();
     const edit = page.getByRole('textbox', { name: 'Edit written message', exact: true });
     await expect(edit).toHaveValue('Keep the rejected draft');

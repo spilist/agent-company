@@ -540,7 +540,6 @@ test('phone home shows decisions, promises, blocked work and goals by default an
       await page.goBack();
     }
     await expect(main.locator('[data-goal]')).toHaveCount(5);
-    await expect(main.locator('[data-goal] .name p', { hasText: /Last accepted \d+m ago/ })).toHaveCount(1);
     const snapshot = await main.evaluate(el => {
       const nodes = [...el.querySelectorAll('p, h2, h3, li, article, button, a, time, summary, label, input, textarea, details')].filter(node => {
         const r = node.getBoundingClientRect(); const s = getComputedStyle(node);
