@@ -248,22 +248,22 @@ test('search says what it searched once a search fails, and searches again', asy
   } finally { await f.closeRouted(page); }
 });
 
-for (const [viewport, tap] of [[sizes[0]!, 'later'], [sizes[0]!, 'at once'], [sizes[1]!, 'later']] as const) test(`Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns at ${viewport.width}, tapped ${tap}`, async ({ page }) => {
+for (const [viewport, tap, early] of [[sizes[0]!, 'later', true], [sizes[0]!, 'later', false], [sizes[0]!, 'at once', false], [sizes[1]!, 'later', false]] as const) test(`${early ? 'Recent lists every message of yours before the rest' : 'Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns'} at ${viewport.width}, tapped ${tap}`, async ({ page }) => {
   test.setTimeout(60000);
   const { f, threads: [long] } = await talks(1);
   let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
     for (let n = 0; n < 40; n++) await f.apply('commander', { operation: 'comment', thread: long!, body: `Order ${n} ${'word '.repeat(7000)}` });
-    let failing = false; await page.route('**/api/state', route => failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
+    let failing = false; await page.route('**/api/state', route => !early && route.request().headers()['ac-scope'] === 'recent' ? route.fulfill({ status: 404 }) : failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
     await page.setViewportSize(viewport); await f.openAuthenticated(page, `/agent-company/other/${long}`); if (tap === 'later') await expect(page.locator('.pane-body')).toContainText('Order 39');
     await page.evaluate(() => { let seen = false; new MutationObserver(() => { const now = !!document.querySelector('[aria-label="Recent conversations"]')?.textContent?.includes('Order 20 word'); if (seen && !now) document.body.dataset.lost = ''; seen ||= now; }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
     await page.getByRole('button', { name: 'Recent', exact: true }).click(); const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
-    await expect(recent).toContainText('Loading conversations…');
+    await expect(recent).toContainText(early ? 'Order 0 word' : 'Loading conversations…');
     await expect(recent).not.toContainText('No messages from you yet.');
     failing = true;
     release();
-    await expect(recent).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
-    await page.unroute('**/api/state');
+    if (!early) await expect(recent).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
+    await page.unrouteAll({ behavior: 'wait' });
     await expect(recent).not.toContainText(/could not be loaded|Loading conversations/, { timeout: 20000 });
     for (const n of [0, 1, 20, 39]) await expect(recent).toContainText(`Order ${n} word`); await expect(page.locator('body')).not.toHaveAttribute('data-lost');
   } finally { release(); await f.closeRouted(page); }

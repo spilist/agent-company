@@ -133,11 +133,11 @@ export class PageRelease {
     // Another account never inherits this view, its scroll or its open lists; null names no account, and an older release saved none.
     if (saved?.url !== location.href || (saved.actor !== undefined && saved.actor !== actor)) return;
     setView(saved.view);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => {
       if (saved.url !== location.href) return;
       restore('.stage', saved.stage);
       restore('.pane-body', saved.pane);
-    }));
+    })));
   }
 
   private async check() {
