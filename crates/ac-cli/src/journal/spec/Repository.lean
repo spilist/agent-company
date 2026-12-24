@@ -27,6 +27,11 @@ def repositoryOf (task mission : Option String) : String :=
     | some named => named
     | none => home
 
+theorem repository_prefers_task_then_mission_then_home (task goal : String) (mission : Option String) :
+    repositoryOf (some task) mission = task ∧
+      repositoryOf none (some goal) = goal ∧
+      repositoryOf none none = home := by simp [repositoryOf]
+
 /-- What the first segment of an address under the company's base is: a registered repository,
 a board of the company's old addresses (it holds a colon, or is `other`), or neither. -/
 inductive Segment where
