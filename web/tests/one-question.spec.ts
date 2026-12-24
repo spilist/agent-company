@@ -195,12 +195,12 @@ test('a History tap survives an unavailable board and refuses a partial response
     await page.setViewportSize({ width: 390, height: 844 });
     // The page's own three-second poll would take one of the counted answers; only the taps may read.
     await pauseClock(page);
-    let attempt = 0;
+    let stage = 0, attempt = 0;
     await page.route('**/api/state', async route => {
       const headers = route.request().headers();
       if (headers['ac-view'] !== 'board') return route.continue();
-      if (++attempt === 1) return route.fulfill({ status: 503, json: {} });
-      if (attempt === 2) return route.continue({ headers: { ...headers, 'ac-view': 'first' } });
+      if (!stage) return route.fulfill({ status: 503, json: {} });
+      if (++attempt === 1) return route.continue({ headers: { ...headers, 'ac-view': 'first' } });
       return route.continue();
     });
     await page.goto(`${f.origin}/agent-company/`);
@@ -208,14 +208,17 @@ test('a History tap survives an unavailable board and refuses a partial response
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await page.getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByRole('region', { name: 'Decision history' });
+    await expect(page.locator('.first-read')).toContainText('Loading the full board…');
+    await page.clock.runFor(12_000);
     for (const message of ['Workspace unavailable (503)', 'Expected the full board.']) {
       await expect(page.locator('.first-read')).toContainText(message);
       await expect(history).toHaveCount(0);
+      stage++;
       await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
     }
     await expect(history).toBeInViewport();
     await expect(history).toContainText('No past decisions in this view.');
-    expect(attempt).toBe(3);
+    expect(attempt).toBe(2);
   } finally { await f.close(); }
 });
 

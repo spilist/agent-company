@@ -27,7 +27,8 @@ def pastOf (available stored : Nat) (tailAgrees : Bool) : Past :=
   else .differing
 
 /-- `recorded`: the digest already has a record. `present`: the source has a container.
-`agrees`: the shorter of the recorded bytes and the incoming bytes is a prefix of the longer. -/
+`agrees`: the shorter of the recorded bytes and the incoming bytes is a prefix of the longer,
+and the caller lets the snapshot join that container. -/
 def storeAction (recorded present : Bool) (stored incoming : Nat) (agrees : Bool)
     (past : Past) : StoreAction :=
   if recorded then .known

@@ -9,7 +9,7 @@ The decision tables and boundary-check IL generate the Rust predicates used by [
 
 Proofs apply to the declared string, byte-list, and ordinal models.
 The emitter, Rust comparisons, source adapter, filesystem, and SQLite transaction machinery remain outside the proof.
-Real-boundary tests cover exact content, question context, concurrent import, replay, source rewrites, incomplete records, damaged containers, an import and a migration killed before their commit, schema migration, and transaction rollback.
+Real-boundary tests cover exact content, question context, concurrent import, replay, source rewrites, incomplete records, damaged containers, an import killed before its commit, schema migration, and transaction rollback.
 
 ## Agent adapters
 
@@ -24,8 +24,6 @@ Help text takes the agents' names from the registry, and the earlier command nam
 `owns` says whether a stored row is the adapter's own, and `marks` reads the origin fields of a provider row, stored or just read, without decoding an event from it.
 `unarchived_receipt_rows` lists the rows of a raw source log that the adapter does not decode as messages but that may account for a prompt receipt, and `command_surface` gives the typed form of a structured command; both answer nothing by default, see [Statements](#statements).
 Every import records its adapter's registry name in the nullable `agent` column of `snapshots`, and an import of bytes that were recorded without one fills it in.
-The first import by a binary that knows the column adds it to an existing store, and the schema version stays, because a binary refuses every version it does not know.
-An older binary therefore reads and writes such a store as before: it ignores the column, and the snapshots it records have no adapter.
 A stored row is read with the adapter recorded on the snapshot that is cited for it, and the registry functions `marks`, `citable` and `record` ask that adapter alone; `statements` cites no snapshot, so it reads a row through each snapshot that holds it and takes the first reading by an adapter that owns the row, and an import under another name cannot change what an earlier snapshot says.
 The recorded name comes from the import command's argument, is never overwritten once recorded, and grants nothing by itself: the adapter's own `owns` still decides from the row's shape, so a row it does not own has no marks and is never a person's source, whatever its snapshot records, and a name that is no adapter reads nothing.
 The one effect is that a Claude Code record its adapter owns is read back exactly by `record`, so [intent admission](../journal/intent.rs) can verify it as a journal source, which the choice by row shape refuses.
@@ -65,7 +63,12 @@ Every import preserves each full snapshot as stored source bytes.
 
 Source bytes, events, occurrences, source heads, and receipts commit together under the [schema](schema.sql) and the [container tables](containers.sql).
 On Linux a stored file is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
-The backward-compatible [occurrence index](occurrence_lookup.sql) resolves a particular event and snapshot without scanning all snapshots containing that event; it is built by import without changing the schema version.
+The container tables keep one row per event and container line, with the smallest record count of a snapshot that listed it.
+A snapshot lists the lines of its container whose count it reaches, so the `occurrences` view derives every snapshot's exact lines and another import of a grown log adds rows only for its new events.
+A snapshot joins the container of its source only if the view then lists exactly the lines its import selected and no recorded snapshot lists a line more or less, whatever adapter or adapter version read them; otherwise it is [stored apart](store.rs#listings_hold).
+Importing recorded bytes again adds lines only under the adapter recorded on that snapshot and only if no other snapshot then lists one more; otherwise an event that only the repeated import selects has no source until the log grows.
+The first import into a schema version 2 store [converts](store.rs#prepare) it in that import's transaction, refuses it unchanged unless every snapshot is in a container and the view gives as many rows as were stored, and returns the freed space after the commit; a failed return is repeated by the next import.
+Version 2 stores that already carry the `agent` column stay readable until then, and every other version is refused, so an older build refuses a converted store and a rollback needs the backup taken before the install.
 A failed transaction may leave bytes past a container's recorded length, but cannot publish a partial receipt or advance source coverage.
 A lost reply does not undo a commit; retrying the same source identities recovers the result without rewriting messages.
 
@@ -75,7 +78,6 @@ Each source log is stored once, as a container file `sources/N.container` that i
 A snapshot is a row naming a container and a length, and its identity stays the SHA-256 of those first bytes, so every digest recorded before containers existed still names the same bytes.
 `open_snapshot` in [sources.rs](sources.rs) is the one reader: it streams exactly that length through a fixed buffer and fails unless the bytes have the digest.
 The `--check` report and the [journal](<../journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action touches files under `sources`.
-A snapshot that is not yet in a container is read by the same reader from its original `sources/DIGEST.jsonl` file, so a store from before containers stays readable.
 
 The store action is decided by `storeAction` in [Containers.lean](spec/Containers.lean) from six facts, and the generated function is the only place that decides it.
 A digest that is already recorded stores nothing.
@@ -83,6 +85,7 @@ Bytes equal to what the database recorded for the container of their source refe
 Bytes that do not agree with it are never refused and never appended: they open a new container that records the earlier one in `apart_from`, the receipt says `apart`, and the command says so on stderr.
 A source without an earlier container opens its first one.
 The container of a source is the one that holds the snapshot its last import recorded.
+Bytes whose events would break a listing count as not agreeing, so they also open a new container.
 The sixth fact is what the container file holds past the recorded length, as `pastOf` classifies it.
 Bytes there that agree with the incoming ones are adopted and only the rest is appended; bytes that differ are left alone and the incoming bytes are stored apart; a file shorter than its record is damaged and the import fails naming it.
 A new container takes a number above every container row and every container file and is created only if no file has that name, so no existing file is ever truncated or reused.
@@ -127,11 +130,9 @@ A `.container` file listed there may instead be the only copy of what another ge
 A database restored from an earlier backup beside newer containers still reads its snapshots, because a container only grows.
 Imports into it are safe: a new source takes a number above the files it does not know, a source that still continues a newer file adopts its bytes, and one that does not is stored apart, so the snapshots of the newer database stay readable if it is put back.
 
-`ac conversations migrate-sources STORE`, also with `--check`, writes nothing and reports the original files from before containers, the containers, each snapshot, each digest a container row records and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, and files it does not know.
+`ac conversations migrate-sources STORE`, also with `--check`, writes nothing and reports the containers, each snapshot, each digest a container row records and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, and files it does not know.
 It exits with status 1 when a snapshot or citation fails to verify; restore the named container from a copy of `sources`.
-A store that still has original files stays readable, and an import first stores the earlier snapshots of that one source in its container after checking each file against the digest in its name.
-One bad original blocks the adoption of its whole source.
-A build up to c7a39a69 can still convert a whole older store with `--apply` and `--drop-originals`.
+A store from before containers is not read; a build up to c7a39a69 converts it with `--apply` and `--drop-originals`.
 Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
 
 ## Statements

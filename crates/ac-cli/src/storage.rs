@@ -100,14 +100,6 @@ pub fn writer_lock(root: &Path) -> Result<fs::File, Box<dyn std::error::Error>> 
     Ok(file)
 }
 
-pub fn transaction<'a>(
-    connection: &'a mut rusqlite::Connection,
-    domain: &str,
-    migrations: &[&str],
-) -> Result<rusqlite::Transaction<'a>, Box<dyn std::error::Error>> {
-    Ok(upgrade(connection, domain, migrations)?.0)
-}
-
 pub fn upgrade<'a>(
     connection: &'a mut rusqlite::Connection,
     domain: &str,

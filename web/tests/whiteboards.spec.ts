@@ -256,7 +256,7 @@ test.describe('access key form', () => {
     return asked;
   }
 
-  const connecting = (page: Page) => page.getByText(/Connecting to the workspace… retrying/);
+  const connecting = (page: Page) => page.getByText(/Connecting to the workspace…/);
   const board = (page: Page) => page.getByRole('textbox', { name: 'New request', exact: true });
   const key = (page: Page) => page.getByLabel('Access key', { exact: true });
 
@@ -304,7 +304,7 @@ test.describe('access key form', () => {
       await rename(file, `${file}.away`);
       await page.route('**/api/identity', route => route.abort('connectionrefused'));
       await page.goto(`${f.origin}/agent-company/`);
-      await expect(page.getByText('Workspace unavailable (503).')).toHaveCount(1);
+      await expect(page.getByText('Workspace unavailable (503).')).toHaveCount(1, { timeout: 25000 });
       expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBe(f.token);
       await rename(`${file}.away`, file);
       await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });

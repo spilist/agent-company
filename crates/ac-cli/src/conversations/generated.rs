@@ -63,7 +63,8 @@ pub fn past_of(available: u64, stored: u64, tail_agrees: bool) -> Past {
 }
 
 /// `recorded`: the digest already has a record. `present`: the source has a container.
-/// `agrees`: the shorter of the recorded bytes and the incoming bytes is a prefix of the longer.
+/// `agrees`: the shorter of the recorded bytes and the incoming bytes is a prefix of the longer,
+/// and the caller lets the snapshot join that container.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn store_action(recorded: bool, present: bool, stored: u64, incoming: u64, agrees: bool, past: Past) -> StoreAction {

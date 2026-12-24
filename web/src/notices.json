@@ -11,12 +11,6 @@
     "where": "routes/+page.svelte: statusNotice Disconnected banner and Reconnect",
     "disappears": "Cause: a later workspace observation succeeds and connected becomes true"
   },
-  "workspace-stale": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: Last updated Ns ago while a brief disconnection is still inside the grace period",
-    "disappears": "Cause: a later workspace observation succeeds, or the disconnection outlasts the grace period and the Disconnected banner replaces it"
-  },
   "workspace-error": {
     "role": "status",
     "lifetime": { "kind": "cause" },
