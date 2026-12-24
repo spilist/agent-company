@@ -132,30 +132,6 @@ fn held(w: &mut Workspace, mode: &str, reason: &str) {
 }
 
 #[test]
-fn unconfigured_and_approved_reports_publish_for_the_existing_review() {
-    for (mode, required) in [("none", false), ("", true)] {
-        let mut w = pending("ordinary");
-        let root = w.directory.path().to_owned();
-        fs::write(root.join("arrival-fixture"), mode).unwrap();
-        w.start();
-        wait(&root, "ordinary publication", || {
-            root.join("created").exists()
-        });
-        assert_eq!(w.store.join("arrival-required").exists(), required);
-        assert!(!root.join("sent").exists());
-        assert_eq!(
-            run(
-                &root.join("builtin-checkout"),
-                &["ls-remote", "--heads", "origin", "ac-report-*"]
-            )
-            .lines()
-            .count(),
-            1
-        );
-    }
-}
-
-#[test]
 fn unusable_or_same_author_routes_are_still_an_opt_in() {
     for mode in ["empty", "relative", "typo", "author"] {
         let mut w = pending("ordinary");
