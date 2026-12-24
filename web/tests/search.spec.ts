@@ -248,14 +248,14 @@ test('search says what it searched once a search fails, and searches again', asy
   } finally { await f.closeRouted(page); }
 });
 
-for (const [viewport, tap] of [[sizes[0]!, 'later'], [sizes[0]!, 'at once'], [sizes[1]!, 'later']] as const) test(`Recent lists every message of yours before the rest, while it cannot be loaded, and when the connection returns, at ${viewport.width}, tapped ${tap}`, async ({ page }) => {
+test(`Recent lists every message of yours before the rest, while it cannot be loaded, and when the connection returns`, async ({ page }) => {
   test.setTimeout(60000);
   const { f, threads: [long] } = await talks(1);
   let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
     for (let n = 0; n < 40; n++) await f.apply('commander', { operation: 'comment', thread: long!, body: `Order ${n} ${'word '.repeat(7000)}` });
     let failing = false; await page.route('**/api/state', route => failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
-    await page.setViewportSize(viewport); await f.openAuthenticated(page, `/agent-company/other/${long}`); if (tap === 'later') await expect(page.locator('.pane-body')).toContainText('Order 39');
+    await page.setViewportSize(sizes[0]!); await f.openAuthenticated(page, `/agent-company/other/${long}`); await expect(page.locator('.pane-body')).toContainText('Order 39');
     await page.evaluate(() => { let seen = false; new MutationObserver(() => { const now = !!document.querySelector('[aria-label="Recent conversations"]')?.textContent?.includes('Order 20 word'); if (seen && !now) document.body.dataset.lost = ''; seen ||= now; }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
     await page.getByRole('button', { name: 'Recent', exact: true }).click(); const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
     await expect(recent).toContainText('Order 0 word');

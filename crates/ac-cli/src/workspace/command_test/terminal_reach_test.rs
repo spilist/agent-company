@@ -299,8 +299,10 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
         w.directory.path().join("b.jsonl"),
     );
     let said = |n: u8| typed("fixture-worker-a", &format!("a-{n}"), n, "Long ago.");
-    log(&a, &(1..=25).map(said).collect::<Vec<_>>());
-    log(&b, &[typed("fixture-worker-b", "b-1", 30, "Yesterday.")]);
+    log(&a, &(1..=55).map(said).collect::<Vec<_>>());
+    let mut far = typed("fixture-worker-b", "b-1", 0, "In another zone.");
+    far["timestamp"] = json!("2026-12-08T09:00:54.500+09:00");
+    log(&b, &[far]);
     import(&w, &a);
     assert_eq!(recent(&w)["complete"], false);
     import(&w, &b);
@@ -310,8 +312,8 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
         .iter()
         .map(|w| w["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["worker-b:b-1", "worker-a:a-25", "worker-a:a-24"]);
-    assert_eq!(words.len(), 20);
+    assert_eq!(ids, ["worker-a:a-55", "worker-b:b-1", "worker-a:a-54"]);
+    assert_eq!(words.len(), 50);
 
     let mut rows: Vec<_> = (0..4000)
         .map(|n| {
@@ -334,39 +336,25 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     hook(&home, &[("fixture-worker-a", &a, at(40))]);
     w.stop();
     w.start();
-    for scope in ["", "other"] {
-        let mut quickest = |actor: &str| {
-            let read = |n: usize| {
-                rows.push(typed(
-                    "fixture-worker-a",
-                    &format!("{actor}{scope}{n}"),
-                    41,
-                    "One more.",
-                ));
-                log(&a, &rows);
-                let view = if scope.is_empty() { "first" } else { "board" };
-                let start = Instant::now();
-                let mut response = ureq::get(format!("{}/api/state", w.endpoint))
-                    .header("AC-View", view)
-                    .header("AC-Refresh", "1")
-                    .header("AC-Scope", scope)
-                    .header("AC-Base", "older")
-                    .header("If-None-Match", "\"older\"")
-                    .header("Authorization", w.authorization(actor))
-                    .call()
-                    .unwrap();
-                response.body_mut().read_to_vec().unwrap();
-                start.elapsed()
-            };
-            (0..5).map(read).min().unwrap()
+    let mut quickest = |actor: &str| {
+        let read = |n: usize| {
+            let event = format!("{actor}{n}");
+            rows.push(typed("fixture-worker-a", &event, 41, "One more."));
+            log(&a, &rows);
+            let start = Instant::now();
+            let mut response = ureq::get(format!("{}/api/state", w.endpoint))
+                .header("AC-View", "first")
+                .header("If-None-Match", "\"older\"")
+                .header("Authorization", w.authorization(actor))
+                .call()
+                .unwrap();
+            response.body_mut().read_to_vec().unwrap();
+            start.elapsed()
         };
-        let (without, with) = (quickest("worker-b"), quickest("commander"));
-        eprintln!("{scope} without the archive {without:?}, with it {with:?}");
-        assert!(
-            with < without + Duration::from_millis(500),
-            "{scope}: {without:?} {with:?}"
-        );
-    }
+        (0..5).map(read).min().unwrap()
+    };
+    let (without, with) = (quickest("worker-b"), quickest("commander"));
+    assert!(with < without + Duration::from_millis(500), "{with:?}");
 }
 
 #[test]

@@ -6,32 +6,31 @@ use crate::workspace::{
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
-const RELAY: &str = "json_extract(c.source,'$.record.relay') IS 1";
+const RELAY: &str = "(c.id GLOB 'mcp-*' AND json_extract(c.source,'$.record.relay') IS 1)";
 const SAID: &str = "said AS (
-         SELECT *,iif(relay,0,lead(made,1,9223372036854775807) OVER (PARTITION BY relay,thread ORDER BY made)) AS next,
-                row_number() OVER (PARTITION BY relay ORDER BY at DESC,made DESC) AS newest FROM posts)";
+         SELECT *,iif(relay,0,lead(version,1,9223372036854775807) OVER (PARTITION BY relay,thread ORDER BY version)) AS next,
+                row_number() OVER (PARTITION BY relay ORDER BY at DESC,version DESC) AS newest FROM posts)";
 const ABOUT: &str = "coalesce(
          (SELECT json_extract(q.document,'$.body') FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question WHERE a.id=said.id),
          (SELECT json_extract(document,'$.title') FROM workspace_frames WHERE thread=said.thread ORDER BY sequence DESC LIMIT 1),
          (SELECT json_extract(document,'$.revisions[#-1].title') FROM tasks WHERE id=said.thread),
          (SELECT latest_body FROM delivery_posts c WHERE thread=said.thread AND actor<>'controller'";
-const ANSWER: &str = "WITH vows AS (SELECT * FROM workspace_promises),
-     linked AS (SELECT source,reference FROM workspace_message_outcomes WHERE kind IN ('answered','declined')
-             AND reference NOT IN (SELECT id FROM vows UNION SELECT resolution FROM vows WHERE evidence IS NOT NULL)
-         UNION SELECT source,resolution FROM vows WHERE resolution IS NOT NULL AND evidence IS NULL),
-     apart AS (SELECT reference FROM linked UNION SELECT id FROM vows UNION SELECT resolution FROM vows WHERE evidence IS NOT NULL
-         UNION SELECT id FROM workspace_questions UNION SELECT id FROM workspace_answers)
+const ANSWER: &str = "WITH links AS (SELECT o.source,o.reference,r.sequence AS made,p.id IS NOT NULL AS vow
+             FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id LEFT JOIN workspace_promises p ON p.id=o.reference
+             WHERE o.kind IN ('answered','declined')
+         UNION ALL SELECT p.source,p.resolution,r.sequence,0 FROM workspace_promises p JOIN workspace_requests r ON r.key=p.resolution
+             WHERE p.evidence IS NULL)
      SELECT c.id,c.latest_body,coalesce(e.sequence,r.sequence) AS version,
-            (SELECT max(version) FROM workspace_answer_reads WHERE comment='' OR (actor=?1 AND comment=c.id))";
+            (SELECT max(version) FROM workspace_answer_reads WHERE comment='' OR (actor=?1 AND comment=c.id)),substr(c.latest_digest,1,12)";
 const POSTS: &str = "FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
      LEFT JOIN workspace_amendments a ON a.sequence=c.latest LEFT JOIN workspace_requests e ON e.key=a.id";
 const WORK: &str = "SELECT id,json_extract(document,'$.state.phase') AS phase FROM tasks WHERE ?4>0 AND id IN (
          SELECT json_extract(target,'$.id') FROM workspace_threads WHERE id=?1
-         UNION SELECT o.reference FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         UNION SELECT o.reference FROM workspace_message_outcomes o CROSS JOIN workspace_requests r ON r.key=o.id
              WHERE o.source=?2 AND o.kind='work' AND r.sequence>?3
-         UNION SELECT json_extract(i.document,'$.object') FROM workspace_interpretations i JOIN workspace_requests r ON r.key=i.id
+         UNION SELECT json_extract(i.document,'$.object') FROM workspace_interpretations i CROSS JOIN workspace_requests r ON r.key=i.id
              WHERE i.thread=?1 AND r.sequence>?3 AND r.sequence<?4
-                 AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE reference=json_extract(i.document,'$.object')))
+                 AND json_extract(i.document,'$.object') NOT IN (SELECT reference FROM workspace_message_outcomes))
      AND phase<>'cancelled' AND (phase<>'accepted' OR json_extract(document,'$.assessments[#-1].recorded_at')>?5)";
 
 #[derive(Debug, Serialize)]
@@ -56,6 +55,8 @@ pub struct Said {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub promises: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub work: Vec<Work>,
 }
 
@@ -63,6 +64,7 @@ pub struct Said {
 pub struct Answer {
     pub id: String,
     pub version: i64,
+    pub digest: String,
     pub text: String,
     pub unseen: bool,
 }
@@ -104,11 +106,13 @@ pub(super) fn read(
     };
     let threads: Vec<&str> = visible.iter().map(|t| t.id.as_str()).collect();
     let mut rows = tx.prepare(&format!(
-        "WITH posts AS (SELECT c.id,c.thread,c.latest_body AS text,coalesce(c.latest_at,c.recorded_at) AS at,r.sequence AS made,
+        "WITH posts AS (SELECT c.id,c.thread,c.latest_body AS text,coalesce(c.latest_at,c.recorded_at) AS at,
                 coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay {POSTS}
              WHERE {MESSAGE} AND (c.actor=?1 OR {RELAY}) AND c.thread IN (SELECT value FROM json_each(?2))), {SAID}
-         SELECT id,thread,at,text,version,next,{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1)),relay,written
-         FROM said WHERE newest<=50 ORDER BY at DESC,made DESC"
+         SELECT id,thread,at,text,version,next,{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1)),relay,written,
+                (SELECT json_group_array(p.id) FROM workspace_promises p CROSS JOIN workspace_requests r ON r.key=p.id
+                 WHERE p.source=said.id AND p.resolution IS NULL AND r.sequence>said.version)
+         FROM said WHERE newest<=50 ORDER BY at DESC,version DESC"
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
     let mut said = Vec::new();
@@ -130,6 +134,7 @@ pub(super) fn read(
             about: clipped(&row.get::<_, String>(6)?),
             answer: None,
             owner: None,
+            promises: serde_json::from_str(&row.get::<_, String>(9)?)?,
             work: Vec::new(),
         };
         let until = (row.get(4)?, row.get(5)?);
@@ -157,10 +162,13 @@ fn answer(
     (version, next): (i64, i64),
 ) -> Result<Option<Answer>> {
     let mut found = tx.prepare_cached(&format!(
-        "{ANSWER} {POSTS} WHERE {MESSAGE} AND NOT {RELAY} AND c.actor NOT IN (?1,'controller') AND c.thread=?2 AND r.sequence>?4
-         AND (c.id IN (SELECT reference FROM linked WHERE source=?3 UNION SELECT id FROM vows WHERE source=?3)
-             OR (r.sequence<?5 AND json_extract(r.request,'$.command.request_reply') IS NOT 1 AND c.id NOT IN apart))
-         ORDER BY iif(c.id IN (SELECT reference FROM linked WHERE source=?3),-r.sequence,iif(r.sequence<?5,0,?5)+r.sequence) LIMIT 1"
+        "{ANSWER} {POSTS} LEFT JOIN links l ON l.reference=c.id AND l.source=?3 AND l.made>?4
+         WHERE {MESSAGE} AND NOT {RELAY} AND c.actor NOT IN (?1,'controller') AND c.thread=?2
+             AND c.id NOT IN (SELECT id FROM workspace_questions) AND c.id NOT IN (SELECT id FROM workspace_answers)
+             AND (l.made IS NOT NULL OR (r.sequence>?4 AND r.sequence<?5 AND c.id NOT IN (SELECT reference FROM workspace_message_outcomes WHERE kind IN ('answered','declined'))
+                 AND c.id NOT IN (SELECT resolution FROM workspace_promises WHERE resolution IS NOT NULL)
+                 AND json_extract(r.request,'$.command.request_reply') IS NOT 1))
+         ORDER BY iif(l.vow IS NULL,1,l.vow*2),iif(l.vow=0,-l.made,r.sequence) LIMIT 1"
     ))?;
     let mut found = found.query(params![viewer, said.thread, said.id, version, next])?;
     let Some(row) = found.next()? else {
@@ -172,6 +180,7 @@ fn answer(
         text: clipped(&row.get::<_, String>(1)?),
         version,
         unseen: version > row.get(3)?,
+        digest: row.get(4)?,
     }))
 }
 
@@ -208,7 +217,7 @@ fn clipped(text: &str) -> String {
 }
 
 fn spoken(terminal: Terminal) -> Spoken {
-    let words = terminal.statements.into_iter().rev().take(20);
+    let words = terminal.statements.into_iter().rev().take(50);
     Spoken {
         complete: terminal.captured_later == Some(0),
         words: words

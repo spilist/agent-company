@@ -3,16 +3,16 @@
   import { STATES, taskState } from './goals.ts';
   import { oneLine } from './messageText.ts';
   import { actorName, addressOf, clock, inside, stamp, type First, type Said, type Workspace } from './workspace.ts';
-  let { data, root, open }: { data: First | Workspace; root: string; open: (thread: string, answer?: string) => void } = $props();
+  let { data, root, open, failed }: { failed: boolean; data: First | Workspace; root: string; open: (thread: string, answer?: string) => void } = $props();
   const line = (text: string) => oneLine(text).replace(/^- /, '') || 'Attached image';
   function doing(work: NonNullable<Said['work']>) {
     const states = work.filter(w => w.phase !== 'accepted').map(w => taskState(data, w));
     if (states.length === 1) return states[0]![1];
-    const counts = STATES.map(([state, word]) => [states.filter(one => one[0] === state).length, word.toLowerCase()]);
+    const counts = [...STATES.map(([, word]) => word), 'Unknown'].map(word => [states.filter(one => (one[1] === 'Unknown' ? one[1] : STATES.find(([state]) => state === one[0])![1]) === word).length, word.toLowerCase()]);
     return counts.filter(([n]) => n).map(count => count.join(' ')).join(', ') || (work.length ? 'Accepted' : '');
   }
   function now(row: Said) {
-    const promises = (data.home?.promises ?? []).filter(p => p.source === row.id).map(p => `Promised by ${clock(p.deadline)}${p.overdue ? ', late' : ''}`);
+    const promises = (data.home?.promises ?? []).filter(p => row.promises?.includes(p.id)).map(p => `Promised by ${clock(p.deadline)}${p.overdue ? ', late' : ''}`);
     return [!row.answer && 'No answer yet', row.owner && `Reply due from ${actorName(data, row.owner)}`, doing(row.work ?? []), ...promises].filter(Boolean).join(' · ');
   }
   const rows = $derived((data.recent?.said ?? []).map((row, at, all) => {
@@ -24,7 +24,7 @@
   const terminal = $derived(data.recent?.terminal);
   const shown = $derived.by(() => {
     const left = [...terminal?.words ?? []];
-    const take = (since: string) => { const at = left.findIndex(w => w.at <= since); return left.splice(0, at < 0 ? left.length : at); };
+    const take = (since: string) => { const at = left.findIndex(w => Date.parse(w.at) <= Date.parse(since)); return left.splice(0, at < 0 ? left.length : at); };
     return [...rows.filter(row => !done.includes(row)).map(row => ({ words: take(row.at), row })), { words: left, row: undefined }];
   });
   const empty = $derived(!rows.length && !terminal?.words.length && terminal?.complete !== false);
@@ -35,7 +35,7 @@
     {#if row.about}<span class="about">{row.about}</span>{/if}
     <span class="said">{row.text}</span><time datetime={row.at} title={clock(row.at)}>{stamp(row.at)}</time>
     {#if row.answer}<span class="answer">{#if row.answer.unseen}<i role="img" aria-label="New answer">{'● '}</i>{/if}{line(row.answer.text)}</span>{/if}
-    {#if row.asked || row.now}<span class="now" class:yours={row.asked}>{row.asked ? 'Waiting for you' : row.now}</span>{/if}
+    {#if row.asked || row.now}<span class="now" class:yours={row.asked}>{[row.asked && 'Waiting for you', row.now].filter(Boolean).join(' · ')}</span>{/if}
   </a>
 {/snippet}
 {#snippet spoken(word: NonNullable<typeof terminal>['words'][number])}
@@ -53,7 +53,8 @@
   {/each}
   {#if done.length}<details class="done"><summary>{done.length} accepted</summary>{#each done as row (row.id)}{@render card(row)}{/each}</details>{/if}
   {#if data.recent}<p class="muted">{empty ? 'No messages from you yet.' : 'Up to 50 of your newest messages are shown, and up to 50 relayed ones. Search above for older ones.'}
-    {terminal?.words.length ? `Terminal words shown up to ${clock(terminal.words[0]!.at)}, the newest ${terminal.words.length}. Their answers are in the terminal.` : ''} {terminal?.complete === false ? 'Some terminal messages may be missing.' : ''}</p>{/if}
+    {terminal?.words.length ? `Terminal words shown up to ${clock(terminal.words[0]!.at)}, the newest ${terminal.words.length}. Their answers are in the terminal.` : ''} {terminal?.complete === false ? 'Some terminal messages may be missing.' : ''}</p>
+  {:else}<p class="muted" role="status">{failed ? 'Your messages could not be loaded. Trying again…' : 'Loading your messages…'}</p>{/if}
 </section>
 
 <style>

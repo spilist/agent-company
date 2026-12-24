@@ -23,7 +23,7 @@ pub(crate) use context_hook::input_db_path;
 pub(crate) use launcher::{retire_session_state, retire_slot_hooks};
 pub use reader::{history, read};
 pub use sources::{Stored, open_snapshot};
-pub use statements::{Found, Statement, statements};
+pub use statements::{Found, Statement, newest, statements};
 pub use store::{import, select};
 pub use view::markdown;
 

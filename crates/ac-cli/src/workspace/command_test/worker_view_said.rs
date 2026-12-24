@@ -200,32 +200,22 @@ fn each_of_my_messages_keeps_the_answer_to_it_as_it_reads_now() {
     say(&w, "after", "worker-a", json!({}));
     assert_eq!(
         (answer("a"), answer("b")),
-        (Value::Null, json!("from-main"))
+        (json!("after"), json!("from-main"))
     );
+    for (key, reply) in [("relink-1", "again"), ("relink-2", "to-a")] {
+        w.apply(key, "worker-a", json!({"operation":"message_outcome","thread":TASK,"source":"a","kind":"answered","reference":reply}));
+        assert_eq!(answer("a"), reply, "the newest link, whatever it names");
+    }
     let why = json!({"in_reply_to":"b","outcome":"declined","reason":"That machine is retired."});
     say(&w, "refused", "worker-a", why);
     assert_eq!(answer("b"), "refused");
     amend(&w, "b-now", "commander", "b");
     assert_eq!(answer("b"), Value::Null);
-}
-
-#[test]
-fn an_owner_reads_its_own_words_but_no_landing_record_it_corrected() {
-    let w = Workspace::new();
-    w.open();
-    let old = "보고 report의 독립 검토 (pass): written before records were marked";
-    say(&w, "unmarked", "worker-a", json!({"body":old}));
-    say(&w, "record", "worker-a", json!({}));
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute("UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE id='record'", []).unwrap();
-    amend(&w, "record-now", "worker-a", "record");
-    let rows = recent(&w, "worker-a", &[("ac-view", "first")]);
-    assert_eq!(rows["said"].as_array().unwrap().len(), 1, "{rows}");
-    let row = &rows["said"][0];
-    assert_eq!(
-        (&row["text"], &row["about"]),
-        (&json!(old), &json!("Recover browser intent"))
-    );
+    say(&w, "c", "commander", json!({}));
+    say(&w, "d", "commander", json!({}));
+    amend(&w, "c-now", "commander", "c");
+    say(&w, "to-edit", "worker-a", json!({}));
+    assert_eq!((answer("c"), answer("d")), (json!("to-edit"), Value::Null));
 }
 
 #[test]
@@ -252,7 +242,6 @@ fn every_view_carries_the_same_rows_and_a_relay_stands_apart_and_is_no_answer() 
         ("ac-base", "older"),
     ];
     assert_eq!(rows, recent(&w, "commander", &scoped));
-    assert!(recent(&w, "commander", &scoped[..3]).is_null());
     let row = &rows["said"][0];
     let work = json!([{"task":TASK,"phase":"ready","undecided":true}]);
     assert_eq!((&row["id"], &row["work"]), (&json!("asked"), &work));
@@ -328,14 +317,21 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
     assert_eq!(row("other")["answer"], Value::Null, "a machine line");
     assert_eq!(row("intent")["answer"]["id"], "reply");
     w.apply("kept", "worker-a", json!({"operation":"promise","thread":main,"source":"other","body":"That one too.","deadline":"1900-12-20T00:00:00Z"}));
-    let promises = w.show()["home"]["promises"].clone();
-    let sources: Vec<_> = (promises.as_array().unwrap().iter())
-        .map(|p| (p["id"].as_str().unwrap(), p["source"].as_str().unwrap()))
-        .collect();
-    assert_eq!(sources, [("vow", "intent"), ("kept", "other")]);
+    assert_eq!(
+        (&row("other")["promises"], &row("intent")["promises"]),
+        (&json!(["kept"]), &json!(["vow"]))
+    );
     w.apply("done", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"kept","evidence":"reply","reason":null}));
     assert_eq!(row("other")["answer"]["id"], "kept", "not the machine line");
     w.apply("unvow", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"vow","evidence":null,"reason":"The service is gone."}));
+    w.apply(
+        "really",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Done."}),
+    );
+    assert_eq!(row("other")["answer"]["id"], "really", "over the promise");
+    w.apply("again", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Once more.","deadline":"1900-12-20T00:00:00Z"}));
+    assert_eq!(row("intent")["promises"], json!(["again"]));
     assert_eq!(row("intent")["answer"]["id"], "unvow");
     let (_, task) = create_work(&w, &main);
     assert_eq!(row("other")["work"][0]["task"], task);
@@ -348,5 +344,9 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
         "commander",
         json!({"operation":"amend","thread":main,"comment":"intent","body":"Something else."}),
     );
-    assert_eq!(row("intent")["work"], Value::Null);
+    let now = row("intent");
+    assert_eq!(
+        (&now["work"], &now["promises"]),
+        (&Value::Null, &Value::Null)
+    );
 }

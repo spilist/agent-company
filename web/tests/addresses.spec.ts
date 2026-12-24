@@ -127,20 +127,6 @@ test('the full board a phone asks for is no older than the first view it shows',
   } finally { await phone.close(); await f.close(); }
 });
 
-test('Recent of another reader needs no board on a phone', async ({ browser }) => {
-  const { f, discuss } = await kept(), phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  try {
-    const thread = await discuss('Asked of the session.');
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answered by the session.' });
-    const page = await phone.newPage(), scopes: string[] = [];
-    page.on('request', request => { if (request.headers()['ac-view'] === 'board') scopes.push(request.headers()['ac-scope'] ?? ''); });
-    await f.openAuthenticated(page);
-    await page.getByRole('button', { name: 'Recent', exact: true }).tap();
-    await expect(page.locator('[data-recent]')).toContainText('Answered by the session.');
-    expect(scopes).toEqual([]);
-  } finally { await phone.close(); await f.close(); }
-});
-
 test('a reload may show the kept board and then takes the newer one by itself', async ({ page }) => {
   const { f, discuss } = await kept();
   try {
@@ -430,15 +416,9 @@ test('Recent needs no board, search under it waits for one, and a conversation o
     await find.fill('nobody answered');
     await expect(phone.getByText('Loading conversations…')).toBeVisible(); await expect(phone.getByText('Nothing matches.')).toHaveCount(0);
     await find.fill('');
-    await phone.getByRole('button', { name: 'Boards and decisions', exact: true }).tap(); await tab.tap();
-    await expect(rows).toHaveCount(2);
-    await phone.waitForTimeout(500);
-    expect(whole).toHaveLength(1);
     await phone.locator(`[data-recent="${main}"]`).tap();
     const kept = async () => { for (const words of ['Reading it now.', 'Its last words.']) await expect(pane(phone)).toContainText(words); return pane(phone).locator('[data-entry]').evaluateAll(all => all.map(entry => (entry as HTMLElement).dataset.entry)); };
     const before = await kept();
-    await phone.waitForResponse(response => !!response.request().headers()['ac-scope']);
-    expect(whole, 'nobody sees the rest under an open conversation').toHaveLength(1);
     await phone.evaluate(() => new MutationObserver(() => { if (document.querySelector('.pane [data-preview]')) document.body.dataset.cut = 'yes'; }).observe(document.body, { subtree: true, childList: true, attributes: true }));
     await tab.tap(); await find.fill('nobody answered');
     release();

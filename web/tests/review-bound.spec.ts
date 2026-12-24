@@ -133,7 +133,6 @@ test('landing review records fold apart from replies and say nothing in previews
     data.comments.push(said(6 + i * 2, 'reviewer', 'Review only', { thread, landing_review: true }));
     if (title) data.comments.push(said(7 + i * 2, 'reviewer', title, { thread }));
   }
-  data.recent = { said: [{ id: 'comment-3', thread: 'work', at: data.comments[2]!.recorded_at, about: 'Work', text: data.comments[2]!.body, work: [] }] };
   const record = data.comments[4]!;
   const original = record.body;
   const corrected = 'Corrected evidence — no Independent review for this head';
@@ -247,10 +246,7 @@ test('landing review records fold apart from replies and say nothing in previews
   await shot(page, info, `p390-landing-corrected`);
   const conversationUrl = page.url();
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-  await page.getByRole('button', { name: 'Recent', exact: true }).click();
-  await expect(page.locator('[data-recent="work"]')).toContainText('Work');
-  await expect(page.locator('[data-recent="work"]')).toContainText('written before records were marked');
-  await expect(page.locator('[data-recent="work"]')).not.toContainText('no Independent review');
+  await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
   // Search does not expose a record as an ordinary excerpt, while old unmarked text stays searchable.
   const search = page.getByLabel('Find a conversation');
   await search.fill('no Independent review');

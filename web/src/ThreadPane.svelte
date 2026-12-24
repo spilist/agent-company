@@ -80,12 +80,12 @@
       else if (response.status === 409) marked = '';
     } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => { retry = undefined; void markSeen(force); }, 3000 * 2 ** tries++); }
   }
-  function unseen(id: string) {
-    const answer = opened && available && !filling && mode === 'conversation' && data.recent?.said.find(row => row.answer?.id === id)?.answer;
-    if (!answer || !answer.unseen) return;
+  function unseen(message: Comment) {
+    const answer = opened && available && !filling && mode === 'conversation' && message.body.trim() && data.recent?.said.find(row => row.answer?.id === message.id)?.answer;
+    if (!answer || !answer.unseen || !(message.amended?.digest ?? message.source.snapshot).startsWith(answer.digest)) return;
     return whenShown(() => {
       const speculative = observedSpeculatively;
-      put('answer-read', [id, answer.version]).then(response => { if (response.ok) void refresh(speculative); }, () => {});
+      put('answer-read', [message.id, answer.version]).then(response => { if (response.ok) void refresh(speculative); }, () => {});
     });
   }
   const landing = $derived(data.comments.some(c => c.id === reading?.id) ? reading : undefined);
@@ -178,7 +178,7 @@
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
                 {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
-                <div class="reply" data-entry={`message:${reply.id}`} data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<div {@attach unseen(reply.id)}><Message text={reply.body} links={references} {data} {root} repo={taskRepo} /></div>{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
+                <div class="reply" data-entry={`message:${reply.id}`} data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<div {@attach unseen(reply)}><Message text={reply.body} links={references} {data} {root} repo={taskRepo} /></div>{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
                 {@render receipt(reply)}{/if}
               {/each}
               <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>

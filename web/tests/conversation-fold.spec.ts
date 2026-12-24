@@ -108,7 +108,8 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     const thread = await start('commander', 'First message'), first = (await f.said(thread)).id;
     const also = (await comment('commander', thread, 'Also fix the other')).key as string;
     const reply = `“First message”: **Ready** today.\n\n${'A line of the answer.\n\n'.repeat(80)}Its end.`;
-    await comment('fixture-codex', thread, reply, { in_reply_to: first });
+    const { key: answeredBy } = await comment('fixture-codex', thread, reply);
+    await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: first, kind: 'answered', reference: answeredBy });
     const second = await start('commander', 'Second message'), topic = await start('fixture-codex', 'Agent started a topic');
     await comment('commander', topic, 'Short answer in a context');
     const phone = await context.newPage(), boards: string[] = [];
@@ -177,16 +178,61 @@ test('a reply on a report above a long conversation opens from its row, and each
     await comment('commander', 'And the next one?');
     await f.apply('commander', { operation: 'comment', thread: original, body: 'Make another.' });
     await f.apply('fixture-codex', { operation: 'work', thread: original, basis: (await f.thread(original)).basis, mission: goal, mission_revision: 1, title: 'Another', requirements: 'Another.', consumer: 'commander', session: 'fixture-codex' });
+    const lost = (await f.apply('fixture-codex', { operation: 'work', thread: original, basis: (await f.thread(original)).basis, mission: goal, mission_revision: 1, title: 'Lost', requirements: 'Lost.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
     const phone = await context.newPage();
+    await phone.route('**/api/state', async route => { const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response }); const view = await response.json(); view.home?.blocked.push({ mission: goal, goal_title: '', task: lost, title: 'Lost', thread: null, state: 'unknown', reason: '', since: null }); await route.fulfill({ response, json: view }); });
     await f.openAuthenticated(phone, '/agent-company/');
     await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
     const rows = phone.locator(`[data-recent="${task}"]`);
     expect(await parts(rows.first())).toEqual(['Finish the thread', 'And the next one?', 'No answer yet · Reply due from main']);
-    expect((await parts(phone.locator(`[data-recent="${original}"]`).first())).at(-1)).toBe('No answer yet · Reply due from main · Ready');
+    expect((await parts(phone.locator(`[data-recent="${original}"]`).first())).at(-1)).toBe('No answer yet · Reply due from main · 1 ready, 1 unknown');
     expect((await parts(rows.last())).slice(-2)).toEqual(['● It is right at this commit.', expect.stringMatching(/^Promised by Dec 20, [^·]+ · Promised by Dec 20, [^·]+$/)]);
     await rows.last().tap();
+    await phone.unrouteAll({ behavior: 'ignoreErrors' });
     await expect(phone.locator(`[data-entry="message:${reply}"]`)).toBeInViewport();
     await expect.poll(async () => (await f.said(task, 'Is the report right?')).answer!.unseen).toBe(false);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Recent of a conversation opened by its address says what is missing, and an answer is seen only as its newest words, and never as a picture alone', async ({ page, browser }) => {
+  const f = new Fixture(), context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'Show me.'), token = { Authorization: `Bearer ${f.token}` };
+    await page.close();
+    const phone = await context.newPage(); let blocked = (view?: string): boolean => view === 'none';
+    const say = async (more = {}) => (await f.apply('fixture-codex', { operation: 'comment', thread, body: '', ...more })).key as string;
+    const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    const image = await (await phone.request.post(`${f.origin}/agent-company/api/images`, { data: picture, headers: token })).json();
+    await say({ images: [image.id] });
+    await phone.route('**/api/state', route => blocked(route.request().headers()['ac-view']) ? route.abort('connectionrefused') : route.continue());
+    const recent = phone.getByRole('region', { name: 'Recent conversations' }), pane = phone.getByRole('complementary', { name: 'Selected conversation' }), tab = phone.getByRole('button', { name: 'Recent', exact: true });
+    const unseen = async () => (await f.said(thread)).answer!.unseen;
+    await f.openAuthenticated(phone, `/agent-company/other/${thread}`);
+    await expect(pane.locator('article img')).toBeVisible();
+    blocked = () => true;
+    await tab.tap();
+    await expect(recent).toContainText('Your messages could not be loaded. Trying again…');
+    blocked = () => false;
+    await expect(recent.locator('[data-recent]')).toHaveCount(1, { timeout: 20000 });
+    await recent.locator('[data-recent]').tap();
+    await expect(pane.locator('article img')).toBeVisible(); await phone.waitForTimeout(4000);
+    expect(await unseen()).toBe(true);
+
+    const reply = await say({ body: 'The old words.', in_reply_to: (await f.said(thread)).id });
+    await phone.goto('about:blank');
+    await f.openAuthenticated(phone, `/agent-company/other/${thread}`);
+    await expect(pane).toContainText('The old words.');
+    blocked = view => view === 'board';
+    await f.apply('fixture-codex', { operation: 'amend', thread, comment: reply, body: 'The new words.', expected_digest: (await f.state()).comments.find(c => c.id === reply)!.source.snapshot });
+    await tab.tap();
+    await expect(recent.locator('[data-recent]')).toContainText('The new words.');
+    await recent.locator('[data-recent]').tap();
+    await expect(pane).toContainText('The old words.'); await phone.waitForTimeout(1000);
+    expect(await unseen()).toBe(true);
+    blocked = () => false;
+    await expect(pane).toContainText('The new words.', { timeout: 20000 });
+    await expect.poll(unseen).toBe(false);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -197,13 +243,14 @@ test('a tap on a waiting row opens its question under later messages, when the r
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Set it up', session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const asked = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which day suits you?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    await f.apply('fixture-codex', { operation: 'promise', thread, source: (await f.said(thread)).id, body: 'I will set it up.', deadline: '2099-12-20T00:00:00Z' });
     for (let n = 0; n < 12; n++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Note ${n} ${'word '.repeat(8000)}` });
     const phone = await context.newPage();
     await phone.route('**/api/state', async route => { if (route.request().headers()['ac-after']) await new Promise(done => setTimeout(done, 1500)); await route.continue().catch(() => {}); });
     await f.openAuthenticated(phone, '/agent-company/');
     await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
     const row = phone.locator('[data-recent]');
-    expect((await parts(row)).at(-1)).toMatch(/^Waiting for you/);
+    expect((await parts(row)).at(-1)).toMatch(/^Waiting for you · Promised by Dec 20, /);
     await row.tap();
     const question = phone.locator(`[data-decision-target="${asked}"]`);
     await expect(phone.locator('.pane-body')).toHaveAttribute('aria-busy', 'false', { timeout: 20000 });
@@ -241,12 +288,11 @@ test('Recent shows what I said to main in the terminal beside web posts, without
     const box = await terminal.locator('.said').boundingBox(); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     await expect(page.locator('[data-recent]')).toHaveCount(1);
     expect(await parts(page.locator('[data-recent]'))).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
-    await expect(page.getByText(/^Up to 50 of your newest messages are shown, and up to 50 relayed ones\. Search above for older ones\.\s+Terminal words shown up to Dec 8, .+, the newest 1\. Their answers are in the terminal\./)).toBeVisible();
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
     const later = (Date.now() - Date.UTC(2026, 11, 8)) / 1000;
     writeFileSync(log, Array.from({ length: 60 }, (_, n) => row(`later-${n}`, later + n, `Terminal order ${n}`)).join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
-    await expect(terminal.locator('summary')).toContainText('In the terminal, 20 messages', { timeout: 15000 });
+    await expect(terminal.locator('summary')).toContainText('In the terminal, 50 messages', { timeout: 15000 });
     await expect(terminal.locator('summary .said'), 'the fold names the newest words').toHaveText('Terminal order 59');
     await expect(page.locator('[data-recent]'), 'a long run leaves the board message on the first screen').toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => scrollY)).toBe(0);

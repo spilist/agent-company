@@ -1,6 +1,6 @@
 use crate::{
     conversations::{Found, input_db_path},
-    workspace::{Result, lifecycle::Mains, types::Session},
+    workspace::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
@@ -67,7 +67,7 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
     }
     terminal
         .statements
-        .sort_by(|a, b| a.recorded_at.cmp(&b.recorded_at));
+        .sort_by_cached_key(|s| timestamp(&s.recorded_at));
     terminal.read_through = terminal.statements.last().map(|s| s.recorded_at.clone());
     terminal.captured_later = terminal
         .sessions

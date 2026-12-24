@@ -11,7 +11,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { amending } from './compose.generated.ts';
   import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, clock, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, unseen, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; unseen?: (id: string) => Attachment | undefined; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, unseen, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; unseen?: (message: Comment) => Attachment | undefined; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
@@ -85,7 +85,7 @@
     {@const message = entry.value}
       {@render controls(message)}
       {#if editing !== message.id}
-      <div class="prose" {@attach unseen?.(message.id)}><Message text={message.preview && !message.amended && question && !question.body_preview ? question.body : message.body} {links} {data} {root} {repo} /></div>
+      <div class="prose" {@attach unseen?.(message)}><Message text={message.preview && !message.amended && question && !question.body_preview ? question.body : message.body} {links} {data} {root} {repo} /></div>
       {/if}
       {@render receipt?.(message)}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><div class="prose"><Message text={message.amended.original} {links} {data} {root} {repo} /></div></details>{/if}

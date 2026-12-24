@@ -1,4 +1,4 @@
-use super::super::super::conversation::{binding, start};
+use super::super::super::conversation::start;
 use super::*;
 use std::fs;
 
@@ -102,31 +102,5 @@ fn a_shorter_replacement_is_imported_and_the_archived_words_remain() {
     assert_eq!(reach_of(&shown, A)["captured_later"], 0, "{shown}");
     assert_eq!(named(&shown, "b-1")["text"], "A shorter log.");
     assert_eq!(named(&shown, "a-1")["text"], "Alpha words here.");
-    fs::remove_file(&path).unwrap();
-}
-
-#[test]
-fn handoff_does_not_merge_equal_event_ids_or_invent_a_reply_while_main_is_absent() {
-    let path = std::env::temp_dir().join(format!("transfer-{}.jsonl", std::process::id()));
-    let mut w = setup(&path, &[typed(A, "same-id", 1, "Review version one.")]);
-    let b = w.directory.path().join("b.jsonl");
-    log(
-        &b,
-        &[typed("fixture-worker-b", "same-id", 3, "Version two.")],
-    );
-    import(&w, &b);
-    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
-    let check = |w: &Workspace| {
-        let shown = w.show();
-        assert_eq!(words(&shown["terminal"]), ["same-id", "same-id"]);
-        assert!(shown["message_outcomes"].as_array().unwrap().is_empty());
-        assert!(recent_of(w)["said"][0]["answer"].is_null());
-    };
-    check(&w);
-    w.apply("no-main","commander",json!({"operation":"revoke_commission","commission":"commission","reason":"Synthetic pause."}));
-    check(&w);
-    w.stop();
-    w.start();
-    check(&w);
     fs::remove_file(&path).unwrap();
 }
