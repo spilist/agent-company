@@ -170,6 +170,9 @@ impl Book {
         COUNTS.lock().unwrap().ran += 1;
         let done = work();
         let after = inputs()?;
+        if super::overlap::stopped() {
+            return done;
+        }
         if done.is_err() {
             self.failed(name, &[&before, &after])?;
             return done;
