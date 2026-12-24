@@ -63,9 +63,7 @@ pub(in crate::workspace) fn told(seen: &crate::workspace::delivery::Observation)
         Receiver::Unanswered => Some(format!(
             "{UNKNOWN}Overlord did not answer, so whether it still runs cannot be read"
         )),
-        Receiver::Unmatched | Receiver::Ambiguous => {
-            Some(seen.label.trim_start_matches("Waiting: ").to_owned())
-        }
+        Receiver::Ambiguous => Some(seen.label.trim_start_matches("Waiting: ").to_owned()),
         _ => None,
     }
 }
