@@ -386,7 +386,7 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     let (tree, _) = owner.member(&w);
     let prompt = std::fs::read_to_string(tree.join("seen")).unwrap();
     let holds = format!("git merge-base --is-ancestor {saved} origin/{branch}");
-    assert!(prompt.contains(&format!("only if `{holds}` succeeds, else check out {saved}")), "{prompt}");
+    assert!(prompt.contains(&format!("only if `{holds}` succeeds, else check out {saved}; if origin lacks it, wait and say so")), "{prompt}");
     git(&tree, &["fetch", "--quiet"]);
     let held = Command::new("git").current_dir(&tree).args(holds.split(' ').skip(1)).status();
     assert_eq!(held.unwrap().code(), Some(1), "the branch moved on without the saved commit");

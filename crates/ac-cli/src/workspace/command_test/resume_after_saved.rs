@@ -22,6 +22,7 @@ fn every_way_to_take_a_task_again_names_its_saved_commit_until_acceptance() {
         ("wait c,cancel,revise", "c"),
         ("wait c,revoke,assign", "c"),
         ("wait c,assign,take,assign", "c"),
+        ("wait c,answer,take,wait,assign", "c"),
         ("wait c,report,reject", "c"),
         ("report c,reject", "c"),
         ("report c,repair", "c"),

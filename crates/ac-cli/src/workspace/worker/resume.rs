@@ -267,7 +267,6 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
         rest = TICK;
     }
     let _launch = serialize_launches(store)?;
-    let active = held_all(store)?;
     let decoded = prerequisites::decoded(tasks);
     for task in tasks {
         let (Some(id), Some(work)) = (task["id"].as_str(), asked(&db, task, &decoded, &main)?)
@@ -280,6 +279,7 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
             continue;
         }
         rest = TICK;
+        let active = held_all(store)?;
         let any_held = already_held(&active, id, true) || active.iter().any(|(o, _)| o == owner);
         if generated::resume(true, true, any_held, false)
             && let Err(error) = return_answered(&db, endpoint, &key, id, &work)

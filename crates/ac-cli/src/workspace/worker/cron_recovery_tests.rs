@@ -407,8 +407,8 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
     let dir = fixture();
     let tree = dir.path().join("repo");
     let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
-    let covers =
-        |task: &str, sortie: &str, fresh| Cover::read(&tree).covers(&stopped(task, sortie, fresh));
+    let cover = || Cover::read(&json!({"tree": tree}));
+    let covers = |task: &str, sortie: &str, fresh| cover().covers(&stopped(task, sortie, fresh));
     let covered = || {
         ["handed", "taken", "newer", "older"].map(|task| {
             let sortie = if task == "newer" { "s-new" } else { "s-old" };

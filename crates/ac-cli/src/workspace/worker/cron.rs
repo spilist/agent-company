@@ -153,7 +153,7 @@ pub(super) fn prompt(turn: &Turn) -> String {
                 continues.as_ref().map_or_else(
                     || format!("from the saved commits of its handoff branch {branch}"),
                     |saved| format!(
-                        "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}"
+                        "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}; if origin lacks it, wait and say so"
                     )
                 )
             ),
