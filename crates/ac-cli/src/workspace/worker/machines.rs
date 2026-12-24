@@ -150,8 +150,13 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     for spec in WORKERS {
         let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
+        // One read: the key that passed verification is the one whose credit is read.
+        let verified = binding
+            .as_ref()
+            .ok()
+            .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok());
         let profile = match &binding {
-            Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+            Ok(_) if verified.is_some() => Profile::Recognized,
             Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
@@ -181,16 +186,7 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
         let credits = (spec.name == "pi" && profile == Profile::Recognized)
-            .then(|| binding.as_ref().ok())
-            .flatten()
-            .map(|b| {
-                live_credits(
-                    b.verified_provider_key(rotation::PROVIDER_KEYS)
-                        .ok()
-                        .flatten()
-                        .as_ref(),
-                )
-            });
+            .then(|| live_credits(verified.flatten().as_ref()));
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
