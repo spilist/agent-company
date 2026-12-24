@@ -2,9 +2,11 @@
 export type Theme = 'system' | 'light' | 'dark';
 
 const KEY = 'ac.theme';
-const ORDER: Theme[] = ['system', 'light', 'dark'];
+let unkept: Theme | undefined;
+export const themeKept = () => !unkept;
 
 export function storedTheme(): Theme {
+  if (unkept) return unkept;
   try {
     const value = localStorage.getItem(KEY);
     return value === 'light' || value === 'dark' ? value : 'system';
@@ -18,16 +20,13 @@ export function applyTheme(theme: Theme): void {
   else document.documentElement.setAttribute('data-theme', theme);
 }
 
-export function nextTheme(theme: Theme): Theme {
-  return ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length];
-}
-
 export function chooseTheme(theme: Theme): void {
   try {
     if (theme === 'system') localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, theme);
+    unkept = undefined;
   } catch {
-    /* The choice then lasts until the page is closed. */
+    unkept = theme;
   }
   applyTheme(theme);
 }

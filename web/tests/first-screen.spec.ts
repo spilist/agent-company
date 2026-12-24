@@ -599,6 +599,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await page.locator('button[title="Settings"]').click();
+    await page.getByText('About this page', { exact: true }).click();
     await expect(page.locator('[data-installed]')).toBeVisible();
     await expect(page.locator('[data-installed]')).toContainText(/^aaaaaaaa, start not confirmed\. Accepted work may not be in it yet\.$/);
     await page.keyboard.press('Escape');
@@ -1270,8 +1271,10 @@ test('Boards tapped after Links, Recent or Settings is the tap that counts', asy
       await expect(firstView(page)).toBeVisible();
       const read = await hold(page, headers => headers['ac-view'] === 'board');
       const tab = (label: string) => views(page).getByRole('button', { name: label, exact: true });
+      if (name === 'Settings') await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
       await tab(name).tap();
       await expect.poll(read.asked).toBeGreaterThan(0);
+      if (name === 'Settings') await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close', exact: true }).tap();
       const boards = page.getByRole('button', { name: 'Boards and decisions', exact: true });
       await boards.tap();
       if (await boards.getAttribute('aria-pressed') !== 'true') await boards.tap();

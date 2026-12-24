@@ -75,4 +75,4 @@
   .field-head { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); }
   textarea { display: block; }
   textarea:focus::placeholder { color: transparent; }
-  @media (max-width: 650px), (pointer: coarse) { textarea { font-size: var(--fs-input); } }</style>
+</style>

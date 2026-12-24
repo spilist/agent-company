@@ -21,9 +21,8 @@
   });
 </script>
 
-<h3>Viewport</h3>
 <span hidden bind:this={probe}></span>
-<code>{reading}</code>
+<p>Viewport <code>{reading}</code></p>
 
 <style>
   /* A hidden element exposes the independent computed lengths without adding a scrollable box. */

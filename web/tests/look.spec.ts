@@ -249,7 +249,7 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
     await expect(workers.locator('p')).toHaveText(['here · 0 working']);
     await expect(workers.getByText('Every worker CLI is skipped')).toHaveCount(1);
     await workers.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(skipped.page.getByRole('heading', { name: 'Seat loop', exact: true })).toBeVisible();
+    await expect(skipped.page.getByRole('switch', { name: 'Automatic starts', exact: true })).toBeVisible();
     await skipped.close();
   } finally { await setup.close(); await f.close(); }
 });

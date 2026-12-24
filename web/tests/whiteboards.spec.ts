@@ -460,18 +460,18 @@ test.describe('access key form', () => {
         await page.setViewportSize(size);
         await f.connect(page);
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        const seat = page.locator('form', { has: page.getByRole('button', { name: 'Save seat loop' }) });
-        await seat.getByLabel('On', { exact: true }).check();
-        await seat.getByLabel('Reason').fill('Unanswered save');
         await page.route('**/api/commands', badGateway);
         await page.route('**/api/state', badGateway);
-        const save = seat.getByRole('button', { name: 'Save seat loop' });
+        const save = page.getByRole('switch', { name: 'Automatic starts', exact: true });
         await save.click();
         const notice = page.locator('.company-settings [data-notice="workspace-pending"]');
         await expect(notice).toContainText('This change is not confirmed saved.');
         await save.scrollIntoViewIfNeeded();
         await expect(notice).toBeInViewport();
         await expect(save).toBeDisabled();
+        await expect(save).toHaveAttribute('aria-checked', 'false');
+        const said = page.locator('.company-settings [data-notice="setting-not-saved"]');
+        await expect(said).toHaveText('No answer came, so this may not be saved. Retry above.');
         await page.screenshot({ path: info.outputPath(`unconfirmed-save-${size.width}.png`) });
         expect((await f.state()).seat?.enabled ?? false).toBe(false);
         await page.unroute('**/api/commands');
@@ -480,6 +480,8 @@ test.describe('access key form', () => {
         await retry.click();
         await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
         await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
+        await expect(save).toHaveAttribute('aria-checked', 'true');
+        await expect(said).toHaveCount(0);
         await expect(key(page)).toHaveCount(0);
       } finally { await f.closeRouted(page); }
     });

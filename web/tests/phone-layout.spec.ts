@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, kept, shot, longBoard, readingPosition, afterLayout } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
@@ -29,6 +31,38 @@ test('composer stays at least 16px on a coarse pointer wider than 650px', async 
     await open(page, 'Alpha plan');
     const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
     expect(Number.parseFloat(msgFs), 'Message on a coarse pointer must not zoom on focus').toBeGreaterThanOrEqual(16);
+  } finally { await context.close(); await f.close(); }
+});
+
+for (const [width, isMobile] of [[390, true], [700, false]] as const) test(`no field makes a touch screen of ${width}px zoom`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile }), page = await context.newPage();
+  const f = await started(page);
+  const small = () => page.evaluate(() => Array.from(document.querySelectorAll('input, textarea, select, [contenteditable]')).filter(el => parseFloat(getComputedStyle(el).fontSize) < 16).map(el => el.outerHTML.slice(0, 160)));
+  try {
+    await expect(message(page).or(page.getByRole('textbox', { name: 'New post-it', exact: true })).first()).toBeVisible();
+    expect(await small()).toEqual([]);
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await expect(page.getByRole('combobox', { name: 'Notification delivery', exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder('auto (e.g. host-a, host-b)')).toBeVisible();
+    expect(await small()).toEqual([]);
+    // A field drawn only sometimes: give each kind of field every style that any screen or any part of Overlord scopes to a class, except the forced one of a plain link.
+    const styles = readdirSync('dist/workspace', { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.css')).map(name => readFileSync(join('dist/workspace', name), 'utf8'));
+    for (const content of styles) await page.addStyleTag({ content });
+    const pairs = [...new Set(styles.join().match(/\.[\w-]+\.svelte-\w+/g))];
+    expect(pairs.length).toBeGreaterThan(300);
+    expect(await page.evaluate(pairs => {
+      const wrong: string[] = [];
+      for (const pair of pairs) for (const tag of ['input', 'textarea', 'select']) for (const own of [true, false]) {
+        const outer = document.createElement('div'), field = document.createElement(tag), names = pair.slice(1).split('.');
+        outer.className = own ? '' : names.join(' ');
+        field.className = own ? names.join(' ') : names[1]!;
+        outer.append(field);
+        document.body.append(outer);
+        if (names[0] !== 'plain' && parseFloat(getComputedStyle(field).fontSize) < 16) wrong.push(`${tag} ${own ? 'as' : 'in'} ${pair}`);
+        outer.remove();
+      }
+      return wrong;
+    }, pairs)).toEqual([]);
   } finally { await context.close(); await f.close(); }
 });
 

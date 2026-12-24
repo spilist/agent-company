@@ -60,7 +60,8 @@ test('device settings preserve the selected route on errors and verify Overlord 
       expect(response.headers()['content-type']).toContain('image/png');
     }
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(page.getByText(/On iPhone or iPad, add this page to your Home Screen/)).toBeVisible();
+    await expect(page.getByText(/On iPhone or iPad, first add this page to the Home Screen/)).toBeVisible();
+    await page.getByText('Alert delivery record', { exact: true }).click();
     await expect(page.getByText(/5 notifications are retrying; 4 may have been delivered/)).toBeVisible();
     await expect(page.getByText(/3 notifications were rejected, 2 were dropped/)).toBeVisible();
     const delivery = page.getByRole('combobox', { name: 'Notification delivery' });
@@ -71,7 +72,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     expect(writes.at(-1)).toMatchObject({ route: 'ac', comments: false });
     refuse = true;
     await delivery.selectOption('off');
-    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Save failed');
+    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert').filter({ hasText: 'Save failed' })).toBeVisible();
     await expect(delivery).toHaveValue('ac');
     refuse = false;
     await delivery.selectOption('overlord');
@@ -97,7 +98,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     const initialDevice = await page.evaluate(() => localStorage.getItem('ac.push.device'));
     refuse = true;
     await page.getByRole('button', { name: 'Forget this device' }).click();
-    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Forget failed');
+    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert').filter({ hasText: 'Forget failed' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('ac.push.device'))).toBe(initialDevice);
     await expect(delivery).toHaveValue('overlord');
     refuse = false;
