@@ -161,6 +161,7 @@
       <div use:track={reading}>
       {#each tasks as one (one.id)}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
+          {#if thread.target.kind === 'task' && thread.target.id === one.id && one.revisions.at(-1)?.requirements}<details><summary>What was asked</summary><div class="prose"><Message text={one.revisions.at(-1)!.requirements} links={references} {data} {root} {repo} /></div></details>{/if}
           {#if !one.reports.length}<p class="muted" class:unsaid={filling}>No report yet.</p>{/if}
           {#each filling ? [] : one.reports.filter(r => !told.has(r.id)).reverse() as card (card.id)}{@render reportCard(one, card)}{/each}</section>
       {/each}
