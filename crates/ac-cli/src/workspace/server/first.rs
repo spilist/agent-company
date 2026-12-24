@@ -107,9 +107,6 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
             threads.extend(text(&last["thread"]));
         }
         if let Some(check) = goal["check"].as_object() {
-            if let Some(moved) = check["moved"].as_object() {
-                threads.extend(moved.get("thread").and_then(text));
-            }
             for item in check["items"].as_array().into_iter().flatten() {
                 threads.extend(text(&item["task"]));
                 if let Some(comment) = item["comment"].as_object() {
@@ -160,9 +157,6 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     }
     for goal in home["goals"].as_array().into_iter().flatten() {
         if let Some(check) = goal["check"].as_object() {
-            if let Some(moved) = check["moved"].as_object() {
-                sessions.extend(moved.get("by").and_then(text));
-            }
             for item in check["items"].as_array().into_iter().flatten() {
                 if let Some(comment) = item["comment"].as_object() {
                     sessions.extend(comment.get("by").and_then(text));

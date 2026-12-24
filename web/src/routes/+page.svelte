@@ -4,7 +4,7 @@
   import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
   import { setContext, onMount, tick, untrack } from 'svelte';
-  import CompanySettings from '../CompanySettings.svelte'; import { SettingEdits } from '../settingEdits.svelte.ts'; import { loadLocalSettings, type AppSettings } from '../../../vendor/overlord/web/src/settings';
+  import CompanySettings from '../CompanySettings.svelte'; import { EARLIER, SettingEdits } from '../settingEdits.svelte.ts'; import { loadLocalSettings, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { snapshot } from '$app/navigation';
   import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
@@ -273,6 +273,7 @@
   }
   async function saveSetting(command: Record<string, unknown>) {
     if (sending || blocked) return 'The board is not connected or is still sending.';
+    if (unconfirmed()) return EARLIER;
     if (await answerHere(command)) return '';
     const text = error; error = ''; return text || 'The board gave no reason.';
   }

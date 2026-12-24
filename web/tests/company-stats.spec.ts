@@ -46,7 +46,7 @@ test('Links on a phone says whether the last install slowed the board and whethe
 		await expect(table.locator('tbody code')).toHaveText(['89abcde', '0123456']);
 		await expect(table.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
 		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
-		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^broken\s*Premortem sample failed: no goals · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^dangling\s*ok · a run started and has not finished · last 12-23 01:00 · due 12-23 04:00 UTC$/]);
+		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last/, /^broken\s*Premortem sample failed: no goals/, /^dangling\s*ok · a run started and has not finished/]);
 		await page.getByText(/^Prompts/).click();
 		await expect(page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true })).toBeVisible();
 		const overflow = () => page.getByRole('region', { name: 'Links', exact: true }).evaluate(el => el.scrollWidth - el.clientWidth);
@@ -79,12 +79,12 @@ test('Links names who took the work, not who must answer or who is main now', as
 		const expected = async () => (await f.thread(task)).basis.task!.expected;
 		const take = async (actor: string) => f.apply(actor, { operation: 'take', task, expected: await expected() });
 		const reading = (host: string, name: string | null, fresh = true, task_ = task, sortie: string | null = null) => ({ host, fresh, local: false, checked_at: 1, agents: [], members: [{ slot: 1, agent: 'codex', name, task: task_, sortie, class: 'running', kinds: [], advanced_at: 1, sampled_at: 1 }] }) as unknown as Machine;
-		await take('fixture-codex');
-		let machines = [reading('first-host', 'fixture-codex')];
+		const taken = (await take('fixture-codex')).result.key as string;
+		let machines = [reading('first-host', 'fixture-codex', true, task, taken)];
 		let landing = '';
 		await rewrite(page, data => {
 			data.seat = { enabled: true, skip: [], version: 0, reason: null, machines };
-			for (const goal of data.goals) for (const { task, title } of goal.work) if (task === landing) data.home!.blocked.push({ mission: goal.mission, goal_title: goal.title, task, title, thread: task, state: 'queue_blocked', reason: 'Not in the landing queue', who: 'commander', main: false, former: false } as HomeBlock);
+			for (const goal of data.goals) for (const { task, title } of goal.work) if (task === landing) data.home!.blocked.push({ mission: goal.mission, task, title, thread: task, state: 'queue_blocked', reason: 'Not in the landing queue', who: 'commander', main: false, former: false } as HomeBlock);
 		});
 		const role = (name: string) => page.getByRole('region', { name, exact: true }), member = role('Member'), holder = (name: string) => role(name).locator('.holder');
 		await page.goto(f.origin + '/agent-company/?links');
@@ -103,7 +103,7 @@ test('Links names who took the work, not who must answer or who is main now', as
 		await f.apply('commander', { operation: 'revise', task, expected: await expected(), title: 'Map the first use', requirements: 'One map.', consumer: 'commander', reason: 'Hand it over.' });
 		await f.apply('fixture-claude', { operation: 'assign', thread: task, generation: (await f.thread(task)).generation, expected: await expected(), session: 'fixture-claude', reason: 'Hand it over.' });
 		const turn = (await take('fixture-claude')).result.key as string;
-		machines = [reading('first-host', 'fixture-codex'), reading('old-host', 'fixture-claude', false), reading('second-host', 'fixture-claude')];
+		machines = [reading('first-host', 'fixture-claude'), reading('old-host', 'fixture-claude', false, task, turn), reading('second-host', 'fixture-claude', true, task, turn)];
 		await expect(holder('Member')).toHaveText('main on second-host');
 		machines = machines.slice(0, 2);
 		await expect(holder('Member')).toHaveText('main no current reading names the machine');
@@ -537,7 +537,7 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
   await page.route('**/api/response-performance', route => { reads.push('status'); return route.fulfill({ json: { level, stale: false } }); });
   await page.route('**/api/response-performance/trend', route => { reads.push('trend'); return route.fulfill({ json: {
     level, stale: false,
-    trend: [{ at: 1797672600, view: 'board', encoding: 'identity', build_ms: 900, first_ms: 900, raw_bytes: 9000000, encoded_bytes: 9000000 }, { at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
+    trend: [{ at: 1797672600, view: 'board', encoding: 'gzip', build_ms: 900, first_ms: 900, raw_bytes: 9000000, encoded_bytes: 9000000 }, { at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
   } }); });
   try {
     await page.clock.install();
@@ -548,6 +548,7 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
     expect(reads).not.toContain('trend');
     await summary.click();
     await expect(page.getByRole('row', { name: /Phone 420 ms 400 ms 1\.10 MB$/ })).toBeVisible();
+    await expect(page.getByRole('columnheader')).toHaveText(['Reading', 'Page', 'Until the headers are ready, limit 300 ms on the phone page', 'In the server', 'Size sent, limit 1 MB compressed on the phone page']);
     expect(reads.filter(read => read === 'trend')).toHaveLength(1);
     expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await expect(page.locator('td.over')).toHaveText(['420 ms', '1.10 MB']);

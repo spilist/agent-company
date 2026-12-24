@@ -1,10 +1,5 @@
 use super::{BTreeMap, Machine, now};
 impl Machine {
-    pub(in crate::workspace) fn names(&self, task: &str) -> bool {
-        self.agents
-            .iter()
-            .any(|a| a.running.iter().chain(&a.unmatched).any(|id| id == task))
-    }
     pub(in crate::workspace) fn activity(&self) -> String {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for a in &self.agents {

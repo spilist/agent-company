@@ -49,7 +49,7 @@ fn a_missing_late_or_uncertain_sample_is_never_clear() {
         let c = read_goal(&db, sample, goal, now, uncertain).unwrap();
         assert_eq!(c.state, state, "{goal} {now} {uncertain}");
         if goal == "new" {
-            assert_eq!((c.at, c.age_seconds), (None, None));
+            assert_eq!(c.at, None);
         }
     }
     let damaged: [fn(&mut Value); 2] = [
@@ -69,11 +69,10 @@ fn a_missing_late_or_uncertain_sample_is_never_clear() {
 fn every_open_task_is_counted_once_and_a_stall_outranks_the_rest() {
     let c = check("g", |_| ());
     assert_eq!(
-        (c.state, c.stalled, c.watching, c.unconfirmed, c.silent),
-        ("stalled", 1, 1, 1, 1)
+        (c.state, c.stalled, c.unconfirmed, c.silent),
+        ("stalled", 1, 1, 1)
     );
     assert_eq!((c.unrouted, c.recovered), (0, 0));
-    assert_eq!(c.oldest_since.as_deref(), Some("2026-12-19T01:00:00Z"));
     assert_eq!(c.items.len(), 2);
 
     let c = check("g", |s| {
@@ -82,10 +81,7 @@ fn every_open_task_is_counted_once_and_a_stall_outranks_the_rest() {
     assert_eq!((c.stalled, c.unrouted), (1, 1));
 
     let c = check("g", |s| s["checks"]["s2"]["task"] = json!("a"));
-    assert_eq!(
-        (c.stalled, c.watching, c.unconfirmed, c.items.len()),
-        (1, 0, 2, 1)
-    );
+    assert_eq!((c.stalled, c.unconfirmed, c.items.len()), (1, 2, 1));
 
     let c = check("g", |s| {
         s["goals"]["g"]["open"]["w"] = json!({"phase":"waiting"});
@@ -102,16 +98,15 @@ fn only_a_real_comment_on_stalled_work_counts_as_a_move() {
     s["checks"]["s1"]["latest_main_comment"] = json!("orphaned-comment");
     comment(&db, "m2", "b", "main");
     let c = read_goal(&db, Some(&s), "g", NOW, false).unwrap();
-    assert_eq!((c.commented, c.silent, c.moved), (0, 1, None));
+    assert_eq!(c.silent, 1);
     assert_eq!(c.items[0].comment, None);
     assert!(c.items[1].comment.is_some());
 
     comment(&db, "m1", "a", "commander");
     let c = read_goal(&db, Some(&s), "g", NOW, false).unwrap();
-    assert_eq!((c.commented, c.silent), (1, 0));
-    let moved = c.moved.unwrap();
+    assert_eq!(c.silent, 0);
+    let moved = c.items[0].comment.as_ref().unwrap();
     assert_eq!((moved.by.as_str(), moved.id.as_str()), ("commander", "m1"));
-    assert_eq!(c.items[0].comment.as_ref().unwrap().id, "m1");
 }
 
 #[test]

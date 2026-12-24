@@ -97,8 +97,10 @@ pub struct GoalWork {
     pub since: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dated_by: Option<generated::Since>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub stopped: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<PendingAnswer>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).
@@ -204,6 +206,16 @@ pub struct PendingAnswer {
     pub who: String,
     pub thread: String,
     pub question: String,
+}
+
+impl PendingAnswer {
+    pub fn of(question: &crate::workspace::types::Question) -> Self {
+        Self {
+            who: question.respondent.clone(),
+            thread: question.thread.clone(),
+            question: question.id.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

@@ -459,11 +459,7 @@ pub fn pulse<C>(
                     .any(|w| {
                         w.undecided && generated::undecided(&w.task, &target, &affects, q.state)
                     })
-                    .then(|| super::PendingAnswer {
-                        who: question.respondent.clone(),
-                        thread: thread.id.clone(),
-                        question: question.id.clone(),
-                    })
+                    .then(|| super::PendingAnswer::of(question))
             })
             .collect();
         goal.pulse = Pulse {

@@ -46,12 +46,12 @@ export function rowsOf(data: Listing, goal: Card, repo = ''): Row[] {
     const [state, word] = stateOf(block, work, turn);
     const open = state === 'ready' && !block, any = open && (turn?.pickup ?? work?.resumes_by?.kind === 'member');
     const holder = state === 'ready' ? undefined : turn ?? block ?? work?.holder, from = [block, turn, work].find(r => r?.dated_by), [dated, natural] = DATED[from?.dated_by ?? ''] ?? ['', []], whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
-    const asked = state === 'undecided' && holder?.who === data.actor ? data.questions.find(q => q.current && !q.answer && q.respondent === data.actor && (q.thread === task || q.affects.some(a => a.kind === 'task' && a.id === task))) : undefined;
-    const listed = !!asked && !!data.decisions?.some(d => d.question === asked.id && (!repo || d.repository === repo));
+    const asked = state === 'undecided' ? work?.asked : undefined, yours = asked?.who === data.actor;
+    const listed = yours && !!data.decisions?.some(d => d.question === asked.question && (!repo || d.repository === repo));
     return {
       task, state, word, title: oneLine((work ?? turn ?? block)!.title), repository: work?.repository ?? turn?.repository ?? goal.repository,
       thread: asked?.thread ?? turn?.thread ?? block?.thread ?? (data.threads.some(t => t.id === task) ? task : null),
-      reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? listed ? 'Asked under Decisions' : work?.why ?? (asked ? 'Waits for your answer' : 'Waits for an answer') : named(data, whole ?? turn?.step ?? (open ? work?.why : state === 'waiting' ? work?.standing : '') ?? ''),
+      reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? listed ? 'Asked under Decisions' : work?.why ?? (yours ? 'Waits for your answer' : 'Waits for an answer') : named(data, whole ?? turn?.step ?? (open ? work?.why : state === 'waiting' ? work?.standing : '') ?? ''),
       who: any ? 'Any member' : holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
       since: block?.stopped ?? from?.since ?? turn?.since ?? block?.since ?? work?.since ?? null, dated: block?.stopped || natural.includes(word) ? '' : dated,
     };
@@ -80,7 +80,7 @@ const OUTCOMES: Record<string, string> = { ...HOLDS, no_work: 'no task was ready
 export function lastChecked(seat: NonNullable<Workspace['seat']>): string {
   const reason = seat.reason ?? '', [, said, day, at, slots] = /^(.*) \(at (\d{4}-\S+) (\S+) UTC\)(.*)$/s.exec(reason) ?? [];
   if (said === undefined) return reason.startsWith('needs ') ? `Cannot check: ${reason}` : `No check is recorded. ${reason}`.trim();
-  return `Last checked ${clock(`${day}T${at}Z`)}: ${OUTCOMES[said.replace(/: .*$/s, '')] ?? causeOf(said).replace(/^starting \S+$/, 'a worker was started')}${slots}`;
+  return `Last checked ${clock(`${day}T${at}Z`)}: ${OUTCOMES[said.replace(/: .*$/s, '')] ?? causeOf(said).replace(/^starting \S+$/, 'a worker start was requested')}${slots}`;
 }
 export interface Pickup { act: boolean; said: string; why: string; settings?: string }
 export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {

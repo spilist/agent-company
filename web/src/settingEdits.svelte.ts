@@ -1,3 +1,4 @@
+export const EARLIER = 'an earlier change or message from this browser is not confirmed. Retry it above, then change this again.';
 export class SettingEdits {
   opened = $state<Record<string, boolean>>({});
   removed = $state<string[]>([]);
@@ -21,8 +22,8 @@ export class SettingEdits {
     const text = await this.send({ ...command, reason: `Settings: ${what}` });
     this.saving = text ? undefined : { id, value, sent: true };
     if (!text) return;
-    this.failure = { id, text, unsure: this.unsure() };
-    if (!this.unsure()) this.closed(`Settings: ${what} was not saved. ${text}`);
+    this.failure = { id, text, unsure: text !== EARLIER && this.unsure() };
+    if (!this.failure.unsure) this.closed(`Settings: ${what} was not saved. ${text}`);
   }
   landed() { if (this.saving?.sent && this.fresh()) this.saving = undefined; }
   close() {
