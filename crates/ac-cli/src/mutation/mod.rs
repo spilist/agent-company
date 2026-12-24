@@ -1,7 +1,6 @@
 mod daily;
 mod items;
 mod report;
-mod review;
 mod switch;
 
 use items::Item;
@@ -147,6 +146,24 @@ fn judge(built: &Built, items: &[Item], jobs: usize, timeout: u64) -> (Vec<Value
     )
 }
 
+fn git(dir: &Path, args: &[&str]) -> std::result::Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(err.lines().next().unwrap_or("git failed").to_owned());
+    }
+    String::from_utf8(out.stdout).map_err(|e| e.to_string())
+}
+
+fn short(commit: &str) -> String {
+    commit.chars().take(8).collect()
+}
+
 fn status(files: &BTreeSet<&str>) -> Result<String> {
     Ok(String::from_utf8(output(
         Command::new("git")
@@ -163,7 +180,7 @@ fn today() -> Result<String> {
     )?)
 }
 
-const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | review [--advance REASON [--to COMMIT]] [--registry PATH] | list | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--jobs N] [--check-clean]";
+const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | list | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--jobs N] [--check-clean]";
 
 pub fn run(args: &[String]) -> Result<bool> {
     let mut iter = args.iter().map(String::as_str);
@@ -178,22 +195,19 @@ pub fn run(args: &[String]) -> Result<bool> {
             );
             return Ok(true);
         }
-        "run" | "list" | "review" => (),
+        "run" | "list" => (),
         _ => return Err(USAGE.into()),
     }
     let (mut only, mut limit, mut timeout) = (None, None, 120);
     let mut jobs = std::thread::available_parallelism()?.get() / 2;
     let mut registry = "tools/mutation/registry.json";
-    let (mut report, mut observe, mut advance, mut to) = (None, None, None, None);
+    let (mut report, mut observe) = (None, None);
     while let Some(arg) = iter.next() {
         if arg == "--check-clean" {
             continue;
         }
         let value = iter.next().ok_or(USAGE)?;
         match arg {
-            "--advance" | "--to" if action != "review" => return Err(USAGE.into()),
-            "--advance" => advance = Some(value),
-            "--to" => to = Some(value),
             "--only" => only = Some(value),
             "--limit" => limit = Some(value.parse()?),
             "--jobs" => jobs = value.parse()?,
@@ -203,22 +217,6 @@ pub fn run(args: &[String]) -> Result<bool> {
             "--report" => report = Some(Path::new(value)),
             _ => return Err(USAGE.into()),
         }
-    }
-    if action == "review" {
-        let to = to.unwrap_or("HEAD");
-        let data: Value = match advance {
-            Some(reason) => {
-                review::advance(Path::new("."), Path::new(registry), reason, to, &today()?)?
-            }
-            None => serde_json::from_slice(&fs::read(registry)?)?,
-        };
-        let (reading, detail, _) = review::review(Path::new("."), &data, to);
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({"reading":reading,"review":detail}))?
-        );
-        // Unreviewed files are the expected daily state; only an unobserved range fails.
-        return Ok(reading["level"] != "unknown");
     }
     let rules = items::enumerate()?;
     let mut items = items::build(&rules, only)?;
@@ -262,8 +260,7 @@ pub fn run(args: &[String]) -> Result<bool> {
         )
     }
     let rev = String::from_utf8(output(Command::new("git").args(["rev-parse", "HEAD"]))?)?;
-    let (reading, review, _) = review::review(Path::new("."), &data, "HEAD");
-    let summary = json!({"version":1,"date":started,"commit":rev.trim(),"expected_count":items.len(),"attempted":results.len(),"mutants":results,"survivors":survivors,"errors":errors,"invalid":invalid,"registry":registry,"test_review":review});
+    let summary = json!({"version":1,"date":started,"commit":rev.trim(),"expected_count":items.len(),"attempted":results.len(),"mutants":results,"survivors":survivors,"errors":errors,"invalid":invalid,"registry":registry});
     println!(
         "summary: killed={killed} survived={} errors={} invalid={} judged {} of {} generated",
         survivors.len(),
@@ -275,7 +272,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     for error in &errors {
         eprintln!("not judged: {} {}", error["name"], error["result"]);
     }
-    report::publish(report, observe, summary, &data, &survivors, reading)
+    report::publish(report, observe, summary, &data, &survivors)
 }
 
 #[cfg(test)]

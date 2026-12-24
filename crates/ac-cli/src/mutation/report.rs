@@ -47,7 +47,6 @@ pub(super) fn publish(
     mut summary: Value,
     data: &Value,
     survivors: &[String],
-    review: Value,
 ) -> Result<bool> {
     let mut invalid = false;
     let allowed = listed(&data["survivors"], &mut invalid)?;
@@ -114,7 +113,6 @@ pub(super) fn publish(
                 }
             ),
         ),
-        review,
     ];
     for name in survivors.iter().take(46) {
         readings.push(reading(
