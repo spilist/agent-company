@@ -111,7 +111,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     const { key: answeredBy } = await comment('fixture-codex', thread, reply);
     await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: first, kind: 'answered', reference: answeredBy });
     const second = await start('commander', 'Second message'), topic = await start('fixture-codex', 'Agent started a topic');
-    await comment('commander', topic, 'Short answer in a context');
+    await comment('commander', topic, '- 100 USD (fee)');
     const phone = await context.newPage(), boards: string[] = [];
     phone.on('request', r => { if (r.headers()['ac-view'] === 'board') boards.push(r.headers()['ac-scope'] ?? 'whole'); });
     await f.openAuthenticated(phone, '/agent-company/');
@@ -119,7 +119,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     const tab = phone.getByRole('button', { name: 'Recent', exact: true });
     await tab.tap();
     await expect.poll(() => recent.locator('[data-recent]').evaluateAll(all => all.map(one => one.getAttribute('data-recent')))).toEqual([topic, second, thread, thread, original]);
-    expect(await parts(of(topic))).toEqual(['Agent started a topic', 'Short answer in a context', 'No answer yet · Reply due from main']);
+    expect(await parts(of(topic))).toEqual(['Agent started a topic', '- 100 USD (fee)', 'No answer yet · Reply due from main']);
     expect(await parts(of(second))).toEqual(['Second message', 'No answer yet · Reply due from main']);
     expect(await parts(said(also)), 'not the answer to the other message').toEqual(['First message', 'Also fix the other', 'No answer yet']);
     const ready = expect.stringMatching(/^● “First message”: Ready today\. (A line of the answer\. )+A?[a-z ]*…$/);
@@ -176,8 +176,10 @@ test('a reply on a report above a long conversation opens from its row, and each
     const reply = await comment('fixture-codex', 'It is right at this commit.', { in_reply_to: asked, report: (await f.state()).journal.tasks.find(t => t.id === task)!.latest_report! });
     for (let n = 0; n < 12; n++) await comment('fixture-claude', `Note ${n} ${'word '.repeat(300)}`);
     await comment('commander', 'And the next one?');
-    await f.apply('commander', { operation: 'comment', thread: original, body: 'Make another.' });
-    await f.apply('fixture-codex', { operation: 'work', thread: original, basis: (await f.thread(original)).basis, mission: goal, mission_revision: 1, title: 'Another', requirements: 'Another.', consumer: 'commander', session: 'fixture-codex' });
+    const { key: more } = await f.apply('commander', { operation: 'comment', thread: original, body: 'Make another.' });
+    const { result: { object: dropped } } = await f.apply('fixture-codex', { operation: 'work', thread: original, basis: (await f.thread(original)).basis, mission: goal, mission_revision: 1, title: 'Another', requirements: 'Another.', consumer: 'commander', session: 'fixture-codex' });
+    await f.apply('fixture-codex', { operation: 'message_outcome', thread: original, source: more, kind: 'work', reference: dropped });
+    await f.apply('commander', { operation: 'cancel', task: dropped, expected: (await f.thread(dropped)).basis.task!.expected, reason: 'Not needed.' });
     const lost = (await f.apply('fixture-codex', { operation: 'work', thread: original, basis: (await f.thread(original)).basis, mission: goal, mission_revision: 1, title: 'Lost', requirements: 'Lost.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
     const phone = await context.newPage();
     await phone.route('**/api/state', async route => { const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response }); const view = await response.json(); view.home?.blocked.push({ mission: goal, goal_title: '', task: lost, title: 'Lost', thread: null, state: 'unknown', reason: '', since: null }); await route.fulfill({ response, json: view }); });
@@ -185,7 +187,7 @@ test('a reply on a report above a long conversation opens from its row, and each
     await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
     const rows = phone.locator(`[data-recent="${task}"]`);
     expect(await parts(rows.first())).toEqual(['Finish the thread', 'And the next one?', 'No answer yet · Reply due from main']);
-    expect((await parts(phone.locator(`[data-recent="${original}"]`).first())).at(-1)).toBe('No answer yet · Reply due from main · 1 ready, 1 unknown');
+    expect((await parts(phone.locator(`[data-recent="${original}"]`).first())).at(-1)).toBe('No answer yet · Reply due from main · 1 unknown, 1 cancelled');
     expect((await parts(rows.last())).slice(-2)).toEqual(['● It is right at this commit.', expect.stringMatching(/^Promised by Dec 20, [^·]+ · Promised by Dec 20, [^·]+$/)]);
     await rows.last().tap();
     await phone.unrouteAll({ behavior: 'ignoreErrors' });

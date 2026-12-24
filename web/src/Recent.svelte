@@ -2,14 +2,15 @@
   import { boardKeyOf } from './boardScope.ts';
   import { STATES, taskState } from './goals.ts';
   import { oneLine } from './messageText.ts';
+  import Notice from './Notice.svelte';
   import { actorName, addressOf, clock, inside, stamp, type First, type Said, type Workspace } from './workspace.ts';
   let { data, root, open, failed }: { failed: boolean; data: First | Workspace; root: string; open: (thread: string, answer?: string) => void } = $props();
-  const line = (text: string) => oneLine(text).replace(/^- /, '') || 'Attached image';
+  const line = (text: string) => oneLine(text) || 'Attached image';
+  const ENDS: Record<string, string> = { accepted: 'Accepted', cancelled: 'Cancelled' };
   function doing(work: NonNullable<Said['work']>) {
-    const states = work.filter(w => w.phase !== 'accepted').map(w => taskState(data, w));
-    if (states.length === 1) return states[0]![1];
-    const counts = [...STATES.map(([, word]) => word), 'Unknown'].map(word => [states.filter(one => (one[1] === 'Unknown' ? one[1] : STATES.find(([state]) => state === one[0])![1]) === word).length, word.toLowerCase()]);
-    return counts.filter(([n]) => n).map(count => count.join(' ')).join(', ') || (work.length ? 'Accepted' : '');
+    const words = work.map(w => { const [state, word] = taskState(data, w); return ENDS[w.phase] ?? (work.length === 1 || word === 'Unknown' ? word : STATES.find(one => one[0] === state)![1]); });
+    if (new Set(words).size === 1 && (work.length === 1 || words[0] === 'Accepted')) return words[0];
+    return [...STATES.map(([, word]) => word), 'Unknown', ...Object.values(ENDS)].map(word => [words.filter(one => one === word).length, word.toLowerCase()]).filter(([n]) => n).map(count => count.join(' ')).join(', ');
   }
   function now(row: Said) {
     const promises = (data.home?.promises ?? []).filter(p => row.promises?.includes(p.id)).map(p => `Promised by ${clock(p.deadline)}${p.overdue ? ', late' : ''}`);
@@ -54,7 +55,8 @@
   {#if done.length}<details class="done"><summary>{done.length} accepted</summary>{#each done as row (row.id)}{@render card(row)}{/each}</details>{/if}
   {#if data.recent}<p class="muted">{empty ? 'No messages from you yet.' : 'Up to 50 of your newest messages are shown, and up to 50 relayed ones. Search above for older ones.'}
     {terminal?.words.length ? `Terminal words shown up to ${clock(terminal.words[0]!.at)}, the newest ${terminal.words.length}. Their answers are in the terminal.` : ''} {terminal?.complete === false ? 'Some terminal messages may be missing.' : ''}</p>
-  {:else}<p class="muted" role="status">{failed ? 'Your messages could not be loaded. Trying again…' : 'Loading your messages…'}</p>{/if}
+  {:else if failed}<Notice id="recent-unavailable" class="muted">Your messages could not be loaded. Trying again…</Notice>
+  {:else}<p class="muted">Loading your messages…</p>{/if}
 </section>
 
 <style>

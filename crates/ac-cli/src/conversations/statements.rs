@@ -47,17 +47,7 @@ pub struct Found {
 /// The archived user messages of `session` attributed to `sender`, in archive order, rewound
 /// branches included; `deliveries` is the workspace store whose delivery table is consulted.
 pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender) -> Result<Found> {
-    newest(root, deliveries, session, sender, -1)
-}
-
-pub fn newest(
-    root: &Path,
-    deliveries: &Path,
-    session: &str,
-    sender: Sender,
-    limit: i64,
-) -> Result<Found> {
-    let entries = said(root, session, limit)?;
+    let entries = said(root, session)?;
     let events: Vec<&Event> = entries.iter().map(|(event, _)| event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
     let archived_through = events

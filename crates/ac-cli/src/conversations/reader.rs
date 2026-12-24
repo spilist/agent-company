@@ -52,7 +52,7 @@ fn supported(db: &Connection) -> Result<u32> {
 
 type Log = (Option<String>, Option<String>);
 
-pub(super) fn said(root: &Path, session: &str, newest: i64) -> Result<Vec<(Event, Vec<Log>)>> {
+pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>> {
     let mut connection = open(root)?;
     let db = connection.transaction()?;
     supported(&db)?;
@@ -60,9 +60,9 @@ pub(super) fn said(root: &Path, session: &str, newest: i64) -> Result<Vec<(Event
         .prepare(
             "SELECT sequence, event_json FROM events WHERE session_id = ?1
              AND json_extract(event_json,'$.role') = 'user'
-             AND json_extract(event_json,'$.kind') = 'message' ORDER BY timestamp DESC, sequence DESC LIMIT ?2",
+             AND json_extract(event_json,'$.kind') = 'message' ORDER BY sequence",
         )?
-        .query_map((session, newest), |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
         .map(|row| {
             let (sequence, encoded): (i64, String) = row?;
             Ok((sequence, serde_json::from_str::<Event>(&encoded)?))
@@ -73,7 +73,7 @@ pub(super) fn said(root: &Path, session: &str, newest: i64) -> Result<Vec<(Event
         history(root, session, None)?;
         return Ok(Vec::new());
     }
-    said.sort_by_cached_key(|(sequence, event)| (instant(&event.timestamp), *sequence));
+    said.sort_by_cached_key(|(_, event)| instant(&event.timestamp));
     let (log, same) = match names_agents(&db)? {
         true => (
             "agent, original_path",

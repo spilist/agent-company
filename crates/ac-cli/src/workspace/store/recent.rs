@@ -31,7 +31,7 @@ const WORK: &str = "SELECT id,json_extract(document,'$.state.phase') AS phase FR
          UNION SELECT json_extract(i.document,'$.object') FROM workspace_interpretations i CROSS JOIN workspace_requests r ON r.key=i.id
              WHERE i.thread=?1 AND r.sequence>?3 AND r.sequence<?4
                  AND json_extract(i.document,'$.object') NOT IN (SELECT reference FROM workspace_message_outcomes))
-     AND phase<>'cancelled' AND (phase<>'accepted' OR json_extract(document,'$.assessments[#-1].recorded_at')>?5)";
+     AND (phase<>'cancelled' OR id IN (SELECT reference FROM workspace_message_outcomes WHERE source=?2 AND kind='work')) AND (phase<>'accepted' OR json_extract(document,'$.assessments[#-1].recorded_at')>?5)";
 
 #[derive(Debug, Serialize)]
 pub struct Recent {
@@ -162,13 +162,18 @@ fn answer(
     (version, next): (i64, i64),
 ) -> Result<Option<Answer>> {
     let mut found = tx.prepare_cached(&format!(
-        "{ANSWER} {POSTS} LEFT JOIN links l ON l.reference=c.id AND l.source=?3 AND l.made>?4
+        "{ANSWER},iif(l.vow IS NULL,1,l.vow*2),iif(l.vow=0,-l.made,r.sequence) {POSTS} LEFT JOIN links l ON l.reference=c.id AND l.source=?3 AND l.made>?4
          WHERE {MESSAGE} AND NOT {RELAY} AND c.actor NOT IN (?1,'controller') AND c.thread=?2
              AND c.id NOT IN (SELECT id FROM workspace_questions) AND c.id NOT IN (SELECT id FROM workspace_answers)
              AND (l.made IS NOT NULL OR (r.sequence>?4 AND r.sequence<?5 AND c.id NOT IN (SELECT reference FROM workspace_message_outcomes WHERE kind IN ('answered','declined'))
                  AND c.id NOT IN (SELECT resolution FROM workspace_promises WHERE resolution IS NOT NULL)
                  AND json_extract(r.request,'$.command.request_reply') IS NOT 1))
-         ORDER BY iif(l.vow IS NULL,1,l.vow*2),iif(l.vow=0,-l.made,r.sequence) LIMIT 1"
+         UNION ALL SELECT o.source,'Closed: '||o.reason,r.sequence,
+             (SELECT max(version) FROM workspace_answer_reads WHERE comment='' OR (actor=?1 AND comment=o.source)),
+             (SELECT substr(latest_digest,1,12) FROM delivery_posts WHERE id=o.source),0,-r.sequence
+         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         WHERE o.source=?3 AND o.kind='resolved' AND r.sequence>?4
+         ORDER BY 6,7 LIMIT 1"
     ))?;
     let mut found = found.query(params![viewer, said.thread, said.id, version, next])?;
     let Some(row) = found.next()? else {

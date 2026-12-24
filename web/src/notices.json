@@ -437,6 +437,12 @@
     "where": "Reach.svelte: pane missing or problem details",
     "disappears": "Cause: the next reading shows the pane registered"
   },
+  "recent-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Recent.svelte: no messages have arrived and the last read failed",
+    "disappears": "Cause: a later read brings the messages"
+  },
   "usage-unavailable": {
     "role": "status",
     "lifetime": { "kind": "cause" },
