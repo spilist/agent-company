@@ -291,7 +291,7 @@ The file example below feeds a real check list.
 
 ```json
 {"every_seconds": 60, "valid_seconds": 600, "unknown_seconds": 900, "settle_seconds": 300, "checks": [
-  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z "$out" ] || { echo "$(printf '%s\n' "$out" | grep -c .) failed"; exit 1; }"]},
+  {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]},
   {"subject": "overlord", "owner": "SESSION", "command": ["sh", "-c", "curl -fsS -m 5 -H 'X-Overlord: ac' -o /dev/null 'http://127.0.0.1:7378/api/sessions?watcher=1' || { echo 'overlord does not answer'; exit 1; }"]}
 ]}
 ```
@@ -424,29 +424,29 @@ Repeat whenever the device is replaced, because a rejoining device starts withou
 2. Start the entry on its own loopback port; first start creates the token file.
 
    ```sh
-      ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-company SESSION_CREDENTIAL THREAD read
-      ```
+   ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-company SESSION_CREDENTIAL THREAD read
+   ```
 
 3. Publish only `/mcp` of that port on a port serving nothing else.
    A client whose device joined the tailnet needs only Serve:
 
    ```sh
-      tailscale serve --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
-      ```
+   tailscale serve --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
 
    A provider-server-only client needs [Funnel](https://tailscale.com/docs/features/tailscale-funnel), which the policy must allow and which puts the hostname in certificate transparency logs:
 
    ```sh
-      tailscale funnel --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
-      ```
+   tailscale funnel --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
 
 4. Confirm with `tailscale serve status` and `tailscale funnel status` that only this handler has your scope and the workspace port keeps tailnet scope.
 5. Give the client the URL with full tailnet name, port and `/mcp`, and header `Authorization: Bearer` plus token.
 6. From the client repeat one call without header, with one token character changed and with token; only the last may return anything but `401`.
 
    ```sh
-      curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer TOKEN' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' https://MACHINE.TAILNET:10000/mcp
-      ```
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer TOKEN' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' https://MACHINE.TAILNET:10000/mcp
+   ```
 
    On Serve, a request from outside the tailnet must fail to connect.
 7. When client calls fail with the token, read the entry's standard error: `403` means an `Origin` header, and `400` names another protocol version. Either line shows the value. With no line, the token differed; repeat the previous step.
