@@ -278,9 +278,10 @@ test.describe('standalone keyboard', () => {
       await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
       await expect(opinion).toHaveValue('ㅎ');
       const actions = pane(page).locator('[data-decision-composer] .row button');
-      await expect(actions).toHaveCount(5);
+      await expect(actions).toHaveCount(6);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
+      expect(await actions.evaluateAll(items => items.filter((el, i) => { const r = el.getBoundingClientRect(); return r.left < (items[i - 1] ?? el.closest('form')!.parentElement!).getBoundingClientRect()[i ? 'right' : 'left'] || el.scrollWidth > el.clientWidth; }).length), 'no control covers another').toBe(0);
       await tokens.tap();
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
