@@ -14,6 +14,10 @@ If that baseline is unavailable, say so and establish one.
 
 Keep the target unchanged while planning.
 For each concrete problem show the evidence, smallest useful change, benefit, cost, what it removes, a reason to keep the current approach and how to verify the outcome.
+For every separately locked or configured part, show which everyday command runs type checks, lint, dependency boundaries and documentation links, and which files each one reads.
+Count a check only when that command leads to it and it reported a result on this revision.
+A settings file, an installed tool or a command that only a document names is not evidence.
+Mark the rest missing, unavailable, excepted until a stated condition, or unknown.
 Consider shorter instructions, awiki, nose, a move to Rust and Lean 4, TLA+ or a translator for [proofs replacing tests](<../../../docs/design/Proofs Replace Tests.md>) only where they solve a demonstrated problem.
 Recommend no changes when appropriate.
 
