@@ -144,8 +144,8 @@ test('stopped work takes the same few lines however much there is, on the phone 
           const why = lines.filter({ hasText: LONG }).first().locator('.why');
           await card.locator('button.counts').click();
           await expect(lines).toHaveCount(viewport === PHONE ? 25 : 27);
-          await expect(card.locator('[data-state="stopped"]')).toHaveCount(5);
-          await expect(card.locator('[data-count="stopped"]')).toContainText('5');
+          await expect(card.locator('[data-state="stopped"]')).toHaveCount(4);
+          await expect(card.locator('[data-count="stopped"]')).toContainText('4');
           await expect(why).toContainText(LONG);
           expect(await why.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
@@ -248,12 +248,12 @@ test('each task gets one state, reason and holder from the records the server se
     [{ phase: 'ready', block: 'stopped' }, 'stopped Stopped', 'why'],
     [{ phase: 'reported', block: 'verify_failed', wait: 'judge' }, 'stopped Check failed Judge', 'why'],
     [{ phase: 'reported', block: 'queue_blocked', wait: 'judge' }, 'stopped Not queued Judge', 'why'],
-    [{ phase: 'running', block: 'unknown' }, 'stopped Unknown', 'why'],
     [{ phase: 'ready', undecided: true }, 'undecided Undecided You', 'Which way?'],
     [{ phase: 'reported', undecided: true, turn: 'assess' }, 'undecided Undecided You', 'Which way?'],
     [{ phase: 'waiting', block: 'waiting', why: long }, 'waiting Waiting', long],
     [{ phase: 'ready', block: 'on_hold' }, 'waiting On hold', 'why'],
     [{ phase: 'reported', block: 'queued', wait: 'judge' }, 'waiting In queue Judge', 'why'],
+    [{ phase: 'running', block: 'unknown' }, 'progress Unknown', 'why'],
     [{ phase: 'reported', wait: 'judge' }, 'progress Checking Judge', ''],
     [{ phase: 'running' }, 'progress Working main', ''],
     [{ phase: 'waiting' }, 'ready Ready', ''],
@@ -270,10 +270,10 @@ test('each task gets one state, reason and holder from the records the server se
   const rows = rowsOf(shared, card);
   for (const [n, [, state, reason]] of table.entries()) { const row = rows.find(r => r.task === `t${n}`)!; expect([`${row.state} ${row.word} ${row.who}`.trim(), row.reason]).toEqual([state, reason]); }
   expect(rows.map(r => r.task)).toEqual(table.map((_, n) => `t${n}`));
-  const counts = { accepted: 2, left: 13, stopped: 4, undecided: 2, waiting: 3, progress: 2, ready: 2 }, first = { mission: 'm', repository: 'ac' } as unknown as Workspace['goals'][number];
+  const counts = { accepted: 2, left: 13, stopped: 3, undecided: 2, waiting: 3, progress: 3, ready: 2 }, first = { mission: 'm', repository: 'ac' } as unknown as Workspace['goals'][number];
   expect(tallyOf(shared, card)).toEqual(counts);
   expect(tallyOf(shared, first)).toEqual(counts);
   const old = structuredClone(shared), before = old.home!.goals[0]!;
   delete before.undecided; before.ready = 13;
-  expect(tallyOf(old, first)).toEqual({ ...counts, undecided: 0, progress: 0, ready: 6 });
+  expect(tallyOf(old, first)).toEqual({ ...counts, undecided: 0, progress: 0, ready: 7 });
 });

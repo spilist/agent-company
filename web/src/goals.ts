@@ -8,7 +8,7 @@ export type Tally = Record<State | 'accepted' | 'left', number>;
 export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; since: string | null }
 
 const DAY = 86_400_000, NOT_STARTING = 'New work is not starting', SKIPPED = 'Every worker CLI is skipped on this machine in';
-const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped', 'Stopped'], verify_failed: ['stopped', 'Check failed'], queue_blocked: ['stopped', 'Not queued'], unknown: ['stopped', 'Unknown'], waiting: ['waiting', 'Waiting'], on_hold: ['waiting', 'On hold'], queued: ['waiting', 'In queue'], paused: ['ready', 'Ready'] };
+const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped', 'Stopped'], verify_failed: ['stopped', 'Check failed'], queue_blocked: ['stopped', 'Not queued'], unknown: ['progress', 'Unknown'], waiting: ['waiting', 'Waiting'], on_hold: ['waiting', 'On hold'], queued: ['waiting', 'In queue'], paused: ['ready', 'Ready'] };
 export const STATES: [State, string][] = [['stopped', 'Stopped'], ['undecided', 'Undecided'], ['progress', 'In progress'], ['ready', 'Ready'], ['waiting', 'Waiting']];
 const ORDER: State[] = ['stopped', 'undecided', 'waiting', 'progress', 'ready'];
 const HOLDS: Record<string, string> = { landing: 'finished reports land first', slots_full: 'every worker slot is in use', overloaded: 'this machine is overloaded' };
@@ -30,7 +30,7 @@ const named = (data: Listing, reason: string) => oneLine(reason.replace(/\bws-[a
 type Work = Goal['work'][number];
 export function stateOf(block?: HomeBlock, work?: Pick<Work, 'undecided' | 'phase'>, turn?: Pick<Pulse['turns'][number], 'next'>): [State, string] {
   if (work?.undecided) return ['undecided', 'Undecided'];
-  if (block) return BLOCKS[block.state] ?? ['stopped', 'Unknown'];
+  if (block) return BLOCKS[block.state] ?? BLOCKS.unknown;
   if (work?.phase === 'reported' || turn?.next === 'assess') return ['progress', 'Checking'];
   return work?.phase === 'running' || turn?.next === 'work' ? ['progress', 'Working'] : ['ready', 'Ready'];
 }
