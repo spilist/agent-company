@@ -5,8 +5,7 @@
   import Recent from './Recent.svelte';
   import { findMessages, heard as heardIn, type FoundMessage } from './find.ts';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, inside, type First, type Whiteboard, type Workspace } from './workspace.ts';
-  // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
-  let { whole, recentRows, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => void; recentRows?: Workspace; disclosure?: { active: boolean; toggle: () => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  let { recentFailed, whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { recentFailed: boolean; whole?: () => void; disclosure?: { active: boolean; toggle: () => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string, answer?: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -77,7 +76,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{!full ? reading('Loading conversations…') : complete ? 'Nothing matches.' : 'No match yet.'}</p>{/each}{#if full && !complete}<p class="muted">{(found && !found.rows) || !online ? 'Only the messages loaded here were searched.' : 'Searching every message…'}</p>{/if}</section>
       {:else if view === 'recent'}
-        {#if full ?? recentRows}<Recent data={(full ?? recentRows)!} {root} {open} />{:else}<p class="muted">{reading('Loading conversations…')}</p>{/if}
+        <Recent {data} {root} {open} failed={recentFailed} />
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import DecisionSubject from './DecisionSubject.svelte';
   import { tick } from 'svelte';
-  import { shiftConversation, syncConversationLayout } from './reading.ts';
+  import { landOn, shiftConversation, syncConversationLayout } from './reading.ts';
   import { answerTarget } from './answer-target.svelte.ts';
   import { answerKey, lostImage, unsent, uploads } from './drafts.svelte.ts';
   import { SteadyChoices } from './steady.svelte.ts';
@@ -47,9 +47,7 @@
       if (!message) return;
       message.tabIndex = -1;
       message.focus({ preventScroll: true });
-      const box = message.closest('.pane-body');
-      if (box) syncConversationLayout(box);
-      message.scrollIntoView({ block: 'start' });
+      landOn(message);
     });
   });
   let table = $state(''), tableFailed = $state(false);

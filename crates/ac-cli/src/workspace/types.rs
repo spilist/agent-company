@@ -428,6 +428,8 @@ pub struct View {
     pub interpretations: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,
     pub goals: Vec<super::board::Goal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent: Option<super::store::Recent>,
     /// The whiteboards of level 0 and which conversation is on which.
     pub boards: super::board::Boards,
     /// Every main address, listed from what exists.

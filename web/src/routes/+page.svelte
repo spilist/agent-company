@@ -24,7 +24,7 @@
   import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { rememberOverlord } from '../theme';
-  import { applyChange } from '../screenMerge.ts'; import { bySilence } from '../silence.ts'; import { recentFirst } from '../recentFirst.ts'; import { updateFavicon } from '../favicon';
+  import { applyChange } from '../screenMerge.ts'; import { bySilence } from '../silence.ts'; import { updateFavicon } from '../favicon';
   import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
@@ -41,7 +41,7 @@
   let receipt = $state<{ said: string; thread: string } | null>(null), restoring = $state(false);
   const isSetting = (command?: Record<string, unknown>) => ['wip', 'seat_loop'].includes(String(command?.operation));
   const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor) && pending?.input.command.operation !== 'answer' && !isSetting(pending?.input.command), composing(seen.actor), first?.actor === seen.actor);
-  const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && needsRecovery(seen), asked);
+  const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view !== 'links', !!seen?.written, !!seen && needsRecovery(seen), asked);
   let token = $state(''), accessKey = $state('');
   let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
   const staleAlertMs = 9000;
@@ -68,7 +68,7 @@
   let visited = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'navigate'; let landing = $state<string[] | null>(null), lost = $state(false), showCompany = $state(false), filesRepo = $state('');
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {}, base: { tag: string; answer?: unknown } = { tag: 'none' };
-  let early = $state.raw<Workspace>(), showRecent: (() => void) | undefined; const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
+  const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
@@ -150,9 +150,6 @@
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false; const later = (wait: number) => { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); let active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
-      if (!firstOnly && !scoping && (!data || scope) && !early && (data ?? first)?.actor === 'commander' && (queued ? queued.run === showRecent : view === 'recent')) {
-        const cut = await recentFirst(endpoint, sent, silence, controller.signal); if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
-        if (typeof cut === 'number') return later(cut); if (cut?.answer.actor === 'commander') { base = cut; early = cut.answer; if (queued && queued.run === showRecent) { const { run } = queued; queued = undefined; run(); await tick(); if (epoch !== refreshEpoch) return; } } } if (early && !scoping) active = filling = '';
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.
@@ -187,7 +184,7 @@
         forget(pending); pending = null;
       }
       if (!data) placed = false;
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; proven ||= latest; early = undefined; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; proven ||= latest; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
       if (gone && pending === gone && response.headers.get('AC-Stale') !== '1' && !snapshot.screen_pending && (snapshot.own_messages || !snapshot.lacking?.has(settling))) { pending = outbox.posted(gone.input.key) ? { ...gone, committed: true } : null; if (pending && gone.draft) spend(gone.draft, gone.actor); } if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (!scoped && next(snapshot) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
@@ -214,7 +211,7 @@
   function reconnect(kind: RefreshKind = 'confirm') { if (token) void refresh(kind); else if (!needsLogin) void identify(); }
   async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
-    token = ''; tag = ''; early = undefined; base = { tag: 'none' }; sessionStorage.removeItem(workspaceAccessKey);
+    token = ''; tag = ''; base = { tag: 'none' }; sessionStorage.removeItem(workspaceAccessKey);
     if (data) data = readingPage ? null : { ...data, comment_cursors: {}, amendment_cursors: {} };
   }
   async function disconnect() {
@@ -323,7 +320,8 @@
   const scopeFor = (key: string) => narrow() && !(data && !scope) ? key : ''; function openThere(id: string, decision?: string) { const key = shown ? scopeFor(boardKeyOf(shown, id) || 'other') : ''; need(() => open(id, decision), false, key, id); }
   const zoomThere = (key: string) => need(() => zoomTo(key), false, key ? scopeFor(key) : ''), visitThere = (destination: Target) => need(() => visit(destination), false, shown ? scopeFor(keyOfTarget(shown, destination)) : '');
   function leaveScope() { const waited = intent?.kind === 'scope'; drop(); if (!scope) { if (waited) supersede(); return; } if (first) { unsure = Date.now(); staleReads = 0; } data = null; scope = ''; tag = ''; intent = null; rooted = true; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
-  const loadedBoard = $derived(!!data), spans = $derived(view === 'links' || (view === 'recent' && (wide || menu))); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } $effect(() => { if ((readingPage ? token : spans) && loadedBoard) untrack(wholeNow); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
+  const loadedBoard = $derived(!!data), spans = $derived(view === 'links'); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } $effect(() => { if ((readingPage ? token : spans) && loadedBoard) untrack(wholeNow); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
+  let recentFailed = $state(false); $effect(() => { if (view === 'recent' && data && !data.recent) untrack(() => void fetch(`${endpoint}/state`, { headers: { 'AC-View': 'first', Authorization: `Bearer ${token}` } }).then(response => response.json()).then((answer: First) => { recentFailed = !answer.recent; if (data && !data.recent && answer.recent && answer.actor === data.actor) data = { ...data, recent: answer.recent }; }).catch(() => { recentFailed = true; })); });
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (sending || blocked) return false; sending = true; receipt = null; observation?.abort(); try { return await send(command); } finally { sending = false; void refresh('confirm'); } }
   $effect(() => { if ((wide || spans) && first && !data) untrack(() => view === 'boards' ? need(undefined, true) : wholeNow()); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
@@ -458,7 +456,7 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={keying || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={wholeNow} recentRows={early} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={openSettings} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; showRecent = v === 'recent' ? go : undefined; if (v === 'boards') go(); else if (v === 'recent' && early) { drop(); go(); wholeNow(); } else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar {recentFailed} whole={wholeNow} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={openSettings} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'links') need(go); else { drop(); go(); } }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <div class="board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}><main class="workspace stage">
       {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => { lost = false; if (scope) company(); }}>Go to the boards</button></Notice>{/if}
       {#if !data || !home}{#if first}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span class="receipt"><span>{receipt.said}</span> <button type="button" onclick={() => openThere(receipt!.thread)}>Open it ↗</button></span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button>{#if unsure && clockNow - unsure >= 1000 && !asked}<span class="updating" aria-live="off">Updating…</span>{/if}</Notice>

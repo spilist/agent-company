@@ -113,8 +113,9 @@ fn project(
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let mains = lifecycle::Mains::read(tx)?;
-    let speech = (kind == SnapshotKind::Full
-        && reach.is_none()
+    let rows = first || screen.is_some_and(|screen| !screen.opening);
+    let speech = (kind != SnapshotKind::Look
+        && (rows || screen.is_none())
         && (viewer, session, task) == (Some("commander"), None, None))
         .then(|| history::terminal::hear(root, &mains, &sessions));
     let grants = match &narrowed {
@@ -342,11 +343,11 @@ fn project(
             comment_facts,
         },
     )?;
-    if let (Some(speech), Some(history)) = (speech, history.as_mut()) {
-        let context = (&threads[..], &frames[..]);
-        history.terminal = Some(history::terminal::read(
-            tx, root, speech, &journal, context,
-        )?);
+    let mut terminal = speech.map(history::terminal::read).transpose()?;
+    let reader = viewer.filter(|_| rows);
+    let recent = super::recent::read(tx, reader, &visible, &goals, &mut terminal)?;
+    if let Some(history) = history.as_mut() {
+        history.terminal = terminal;
     }
     let uncovered = match first {
         true => None,
@@ -442,6 +443,7 @@ fn project(
         .map(|state| (state.registered, state.enabled));
     Ok(View {
         screen_progress,
+        recent,
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",

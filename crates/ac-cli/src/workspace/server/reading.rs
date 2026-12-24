@@ -10,6 +10,23 @@ pub(super) struct Revision {
     digest: String,
 }
 
+pub(super) async fn seen(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+    Json((comment, version)): Json<(String, i64)>,
+) -> ApiResult {
+    blocking(move || {
+        let db = storage::database(&app.root.join("journal.sqlite3"))?;
+        db.execute(
+            "INSERT INTO workspace_answer_reads(actor,comment,version) VALUES (?1,?2,?3)
+             ON CONFLICT(actor,comment) DO UPDATE SET version=max(version,excluded.version)",
+            (&actor, &comment, version),
+        )?;
+        Ok(json!({}))
+    })
+    .await
+}
+
 pub(super) async fn record(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,

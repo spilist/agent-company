@@ -47,7 +47,7 @@ export function carry(first: First | null, data: Workspace, selected: string): F
   const own = new Set([selected, ...data.boards.list.find(b => b.key === data.scope)?.threads ?? []]), said = new Set(data.comments.map(c => c.thread));
   const drawn = new Set(first?.goals.filter(g => g.pulse).map(g => g.mission));
   return {
-    ...first, view: 'first', written: first?.written ?? 0, actor: data.actor, decisions: data.decisions, boards: data.boards, labels: data.labels, repositories: data.repositories, home: data.home ?? first?.home, seat: data.seat ?? first?.seat,
+    ...first, view: 'first', written: first?.written ?? 0, actor: data.actor, decisions: data.decisions, boards: data.boards, labels: data.labels, repositories: data.repositories, home: data.home ?? first?.home, recent: data.recent ?? first?.recent, seat: data.seat ?? first?.seat,
     goal_proposals: [...first?.goal_proposals?.filter(row => !own.has(row.thread)) ?? [], ...data.owed_replies?.filter(row => row.goal_proposal && own.has(row.thread)) ?? []],
     questions: over(data.questions, first?.questions), threads: over(data.threads, first?.threads.filter(t => !calls(t))),
     goals: data.goals.map(({ work, ...g }) => (g.closed && !work.length ? drawn.has(g.mission) : !isSettled({ ...g, work })) ? g : { ...g, pulse: undefined }),
