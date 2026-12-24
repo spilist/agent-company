@@ -48,11 +48,7 @@ pub(super) fn held_after(w: &Workspace, stand: &Overlord, previous: &str, expect
         if decision == previous {
             return None;
         }
-        assert!(
-            decision == expected
-                || (expected == "skip_error" && decision.starts_with("skip_error: ")),
-            "expected {expected}, saw {reason}"
-        );
+        assert!(decision == expected, "expected {expected}, saw {reason}");
         Some(view)
     })
 }

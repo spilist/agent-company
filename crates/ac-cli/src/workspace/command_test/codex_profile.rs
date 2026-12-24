@@ -162,7 +162,7 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     seat_loop::ready_task(&w);
     let unread = "ac cannot read its usage";
     start_refused(&w, &stand, profile, unread, |_| {});
-    allow(&root, account, false);
+    allow(&root, "codex:other", false);
     start_refused(&w, &stand, profile, unread, |_| {});
     start_refused(&w, &stand, profile, unread, |start| {
         start.env_remove("AC_WORKER_AGENTS");
@@ -193,7 +193,7 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     fs::write(root.join("agents.json"), "[").unwrap();
     start_refused(&w, &stand, profile, "EOF", |_| {});
     let said = named(&w, Some("-"), |_| {});
-    assert!(said.contains("no checkout"), "{said}");
+    assert!(said.contains("EOF"), "{said}");
 
     allow(&root, own, true);
     let board = |w: &Workspace, listed: bool| {

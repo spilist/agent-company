@@ -70,6 +70,21 @@ fn wake(root: &Path, port: u16) -> Child {
 }
 
 fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
+    let codex = root.join(".codex");
+    let _ = fs::create_dir_all(&codex);
+    if !codex.join("auth.json").exists() {
+        let _ = fs::write(
+            codex.join("auth.json"),
+            r#"{"tokens":{"account_id":"account-private"}}"#,
+        );
+    }
+    if !root.join(".claude.json").exists() {
+        let _ = fs::write(
+            root.join(".claude.json"),
+            r#"{"oauthAccount":{"accountUuid":"account-private"}}"#,
+        );
+    }
+    let overlord = admission::serve_overlord();
     let path = format!(
         "{}:{}",
         root.join("bin").display(),
@@ -86,6 +101,7 @@ fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+        .env("AC_OVERLORD", format!("http://127.0.0.1:{overlord}"))
         .env("HOME", root)
         .env("AC_SLOT_COUNT", "3")
         .stdout(Stdio::piped())

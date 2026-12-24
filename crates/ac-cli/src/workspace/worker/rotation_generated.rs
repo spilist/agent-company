@@ -392,12 +392,6 @@ pub struct Candidate {
     pub available: bool,
 }
 
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn enabled_for_rotation(configured: bool, skipped: bool) -> bool {
-    configured && !skipped
-}
-
 /// Whether a skip entry reaches HOST: an entry without a host scope reaches every machine and a
 /// scoped one only the machine it names.
 #[rustfmt::skip]
@@ -426,32 +420,51 @@ pub fn refresh_due(elapsed_seconds: u64) -> bool {
     300 <= elapsed_seconds
 }
 
-/// A candidate is eligible only if the operator enabled it, quota is known positive,
-/// and the observed login and launcher capability match.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn eligible(enabled: bool, quota: bool, login: bool) -> bool {
-    (enabled && quota) && login
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Switch {
+    On,
+    Off,
+    Skipped,
+    Unreadable,
 }
 
-/// The quota input of `eligible`. A configured free route spends no Go balance, so it
-/// starts while Go is exhausted or unknown; every other start needs a known positive balance.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn quota_admits(free_route: bool, positive: bool) -> bool {
-    free_route || positive
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Allowance {
+    Left,
+    Uncounted,
+    Exhausted,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliVerdict {
+    Allow,
+    Off,
+    Skipped,
+    SettingsUnreadable,
+    Exhausted,
+    QuotaUnreadable,
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn usage_admits(free_route: bool, unreadable: bool, listed: bool, positive: bool) -> bool {
-    quota_admits(free_route, positive) || (unreadable && listed)
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn named_admits(unreadable: bool, listed: bool) -> bool {
-    usage_admits(false, unreadable, listed, !unreadable)
+pub fn admit_cli(switch: Switch, allowance: Allowance) -> CliVerdict {
+    match switch {
+        Switch::Unreadable => CliVerdict::SettingsUnreadable,
+        Switch::Off => CliVerdict::Off,
+        Switch::Skipped => CliVerdict::Skipped,
+        Switch::On => {
+            match allowance {
+                Allowance::Left => CliVerdict::Allow,
+                Allowance::Uncounted => CliVerdict::Allow,
+                Allowance::Exhausted => CliVerdict::Exhausted,
+                Allowance::Unreadable => CliVerdict::QuotaUnreadable,
+            }
+        }
+    }
 }
 
 /// The paid Go model of the pair opens as the free model's fallback only with a known
@@ -724,6 +737,76 @@ impl crate::test_lean::Case for Candidate {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Switch {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "On" => Self::On,
+            "Off" => Self::Off,
+            "Skipped" => Self::Skipped,
+            "Unreadable" => Self::Unreadable,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::On => serde_json::json!(["On"]),
+            Self::Off => serde_json::json!(["Off"]),
+            Self::Skipped => serde_json::json!(["Skipped"]),
+            Self::Unreadable => serde_json::json!(["Unreadable"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Allowance {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Left" => Self::Left,
+            "Uncounted" => Self::Uncounted,
+            "Exhausted" => Self::Exhausted,
+            "Unreadable" => Self::Unreadable,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Left => serde_json::json!(["Left"]),
+            Self::Uncounted => serde_json::json!(["Uncounted"]),
+            Self::Exhausted => serde_json::json!(["Exhausted"]),
+            Self::Unreadable => serde_json::json!(["Unreadable"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for CliVerdict {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Allow" => Self::Allow,
+            "Off" => Self::Off,
+            "Skipped" => Self::Skipped,
+            "SettingsUnreadable" => Self::SettingsUnreadable,
+            "Exhausted" => Self::Exhausted,
+            "QuotaUnreadable" => Self::QuotaUnreadable,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Allow => serde_json::json!(["Allow"]),
+            Self::Off => serde_json::json!(["Off"]),
+            Self::Skipped => serde_json::json!(["Skipped"]),
+            Self::SettingsUnreadable => serde_json::json!(["SettingsUnreadable"]),
+            Self::Exhausted => serde_json::json!(["Exhausted"]),
+            Self::QuotaUnreadable => serde_json::json!(["QuotaUnreadable"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Walk {
     fn read(value: &serde_json::Value) -> Self {
         Self { passed: crate::test_lean::Case::read(&value[0]), first: crate::test_lean::Case::read(&value[1]), after: crate::test_lean::Case::read(&value[2]) }
@@ -769,15 +852,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "controller_recent" => controller_recent(Case::read(&args[0])).show(),
         "replace_last" => replace_last(&<Delivery>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "skip_covers" => skip_covers(&<Option<String>>::read(&args[0]), &<String>::read(&args[1])).show(),
         "reading_fresh" => reading_fresh(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
-        "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "quota_admits" => quota_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "usage_admits" => usage_admits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "named_admits" => named_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "admit_cli" => admit_cli(Case::read(&args[0]), Case::read(&args[1])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "free_limit_fallback" => free_limit_fallback(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

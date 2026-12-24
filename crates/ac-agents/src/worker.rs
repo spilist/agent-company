@@ -148,19 +148,30 @@ impl Worker {
     }
 }
 
-pub const TURNS: &[(&str, &[&str])] = &[
-    (
-        "codex",
-        &[
+pub struct Turn {
+    pub name: &'static str,
+    pub argv: &'static [&'static str],
+    pub prompt_flag: Option<&'static str>,
+    pub env: &'static [(&'static str, &'static str)],
+    pub credits: bool,
+}
+
+pub const TURNS: &[Turn] = &[
+    Turn {
+        name: "codex",
+        argv: &[
             "codex",
             "exec",
             "--json",
             "--dangerously-bypass-approvals-and-sandbox",
         ],
-    ),
-    (
-        "claude",
-        &[
+        prompt_flag: None,
+        env: &[],
+        credits: false,
+    },
+    Turn {
+        name: "claude",
+        argv: &[
             "claude",
             "-p",
             "--output-format",
@@ -168,14 +179,47 @@ pub const TURNS: &[(&str, &[&str])] = &[
             "--verbose",
             "--dangerously-skip-permissions",
         ],
-    ),
+        prompt_flag: None,
+        env: &[],
+        credits: false,
+    },
+    Turn {
+        name: "agy",
+        argv: &[
+            "agy",
+            "--output-format",
+            "stream-json",
+            "--dangerously-skip-permissions",
+        ],
+        prompt_flag: Some("-p"),
+        env: &[("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1")],
+        credits: false,
+    },
+    Turn {
+        name: "pi",
+        argv: &[
+            "pi",
+            "-p",
+            "--mode",
+            "json",
+            "--no-approve",
+            "--no-extensions",
+            "--no-skills",
+            "--no-prompt-templates",
+            "--no-themes",
+            "--no-context-files",
+            "--no-mcp",
+            "--provider",
+            "opengateway",
+        ],
+        prompt_flag: None,
+        env: &[("AC_WORKER_PI", "1")],
+        credits: true,
+    },
 ];
 
-pub fn turn(name: &str) -> Option<&'static [&'static str]> {
-    TURNS
-        .iter()
-        .find(|(known, _)| *known == name)
-        .map(|(_, words)| *words)
+pub fn turn(name: &str) -> Option<&'static Turn> {
+    TURNS.iter().find(|turn| turn.name == name)
 }
 
 #[cfg(test)]
