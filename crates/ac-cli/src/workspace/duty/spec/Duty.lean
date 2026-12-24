@@ -281,7 +281,7 @@ theorem every_counted_occurrence_among_the_newest_is_kept (ageDays rank : Nat)
     (counted : ageDays ≤ countDays) (newest : rank < keptRows) : kept ageDays rank = true := by grind [AcDuty.countDays, AcDuty.kept, AcDuty.keptDays, AcDuty.keptRows]
 
 theorem an_occurrence_is_kept_exactly_within_35_days_and_the_newest_2000 (ageDays rank : Nat) :
-    kept ageDays rank = true ↔ ageDays ≤ 35 ∧ rank < 2000 := by simp [kept, keptDays, keptRows]
+    kept ageDays rank = true ↔ ageDays ≤ 35 ∧ rank < 2000 := by grind [kept, keptDays, keptRows]
 
 /-- Request keys that begin with `duty-` are reserved for the posts of this rule. -/
 def reservedPrefix : List Char := "duty-".toList
