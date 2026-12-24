@@ -50,6 +50,8 @@ pub(super) fn overlord(w: &Workspace) -> super::super::Overlord {
 pub(super) fn start_with_pi(w: &mut Workspace) {
     let path = w.store.join("worker-local.json");
     let _ = fs::remove_file(&path);
+    let pending = w.directory.path().join("arrival-awaits-pi-reading");
+    fs::write(&pending, "").unwrap();
     w.start();
     let root = w.directory.path();
     wait(root, "initial survey", || path.exists());
@@ -63,6 +65,7 @@ pub(super) fn start_with_pi(w: &mut Workspace) {
         }}
     }}});
     fs::write(path, json!([survey, []]).to_string()).unwrap();
+    fs::remove_file(pending).unwrap();
 }
 
 impl Workspace {
