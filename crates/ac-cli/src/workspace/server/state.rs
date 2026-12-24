@@ -124,15 +124,13 @@ pub(super) fn build(
         let _ = app.host.set(host);
     }
     let overlord = app.overlord.as_ref().zip(app.host.get());
-    let panes = overlord.map_or_else(Vec::new, |_| app.watch.panes());
     let session = if selection.task.is_some() {
         Some(actor.0.as_str())
     } else {
         selection.session.as_deref()
     };
-    let chosen = delivery::chosen(&app.root, &panes)?;
     let view = format!(
-        "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}{scope:?}{opening}",
+        "{:?}{}{session:?}{overlord:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}{scope:?}{opening}",
         app.started,
         actor.0,
         (&selection.task, &selection.status),
@@ -199,15 +197,6 @@ pub(super) fn build(
         if let Some(((_, page), host)) = overlord {
             value["files"] = json!(format!("{page}/f/{host}"));
             value["overlord"] = json!(page);
-            let mut panes = serde_json::Map::new();
-            for thread in value["threads"].as_array().into_iter().flatten() {
-                if let Some(id) = thread["id"].as_str()
-                    && let Some(pane) = chosen.get(id)
-                {
-                    panes.insert(id.to_owned(), json!({"host":host,"pane":pane}));
-                }
-            }
-            value["panes"] = Value::Object(panes);
         }
         value["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         return Ok((tag, Some(value)));
@@ -220,7 +209,7 @@ pub(super) fn build(
                 row.remove("body");
             }
         }
-        let mut view = json!({
+        let view = json!({
             "schema": shown.schema,
             "actor": &shown.actor,
             "questions": &shown.questions,
@@ -248,14 +237,6 @@ pub(super) fn build(
             "perf": &shown.perf,
             "installed": &shown.installed,
         });
-        if let Some((_, host)) = overlord {
-            view["panes"] = json!({});
-            for thread in &shown.threads {
-                if let Some(pane) = chosen.get(&thread.thread.id) {
-                    view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
-                }
-            }
-        }
         if let Some(id) = selection.status.clone() {
             let thread = shown.threads.iter().find(|row| row.thread.id == id);
             let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
@@ -319,11 +300,6 @@ pub(super) fn build(
     if let Some(((_, page), host)) = overlord {
         view["files"] = json!(format!("{page}/f/{host}"));
         view["overlord"] = json!(page);
-        for thread in &shown.threads {
-            if let Some(pane) = chosen.get(&thread.thread.id) {
-                view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
-            }
-        }
     }
     if let Some((tasks, comments)) = rows {
         return Ok((tag, Some(first::project(&view, &tasks, &comments)?)));

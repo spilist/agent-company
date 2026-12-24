@@ -460,14 +460,6 @@ pub fn receiver_certain(known: Receiver) -> bool {
     (((known == Receiver::Busy) || (known == Receiver::Question)) || (known == Receiver::Occupied)) || (known == Receiver::Ready)
 }
 
-/// Panes are observed for a page while its last request is this many seconds old; after that the
-/// last observation is forgotten.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn watched(age: u64) -> bool {
-    age < 10
-}
-
 /// An unseen attempt of this age in seconds still keeps its session to itself.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -1040,7 +1032,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "receiver_blocked" => receiver_blocked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "receiver_action_for" => receiver_action_for(Case::read(&args[0]), Case::read(&args[1])).show(),
         "receiver_certain" => receiver_certain(Case::read(&args[0])).show(),
-        "watched" => watched(Case::read(&args[0])).show(),
         "in_flight" => in_flight(Case::read(&args[0])).show(),
         "occupied" => occupied(&<Vec<u64>>::read(&args[0])).show(),
         "answer_limit" => answer_limit().show(),

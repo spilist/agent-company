@@ -24,7 +24,6 @@ pub(super) fn app(root: &Path) -> App {
         address: "127.0.0.1:1".parse().unwrap(),
         overlord: None,
         host: Default::default(),
-        watch: Default::default(),
         started: SystemTime::UNIX_EPOCH,
         push_lock: Default::default(),
         push_generation: Default::default(),

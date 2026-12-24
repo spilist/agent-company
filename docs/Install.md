@@ -280,7 +280,7 @@ Add `NEW` to the existing service on a Linux `MAIN`:
 ### Let the machine start workers
 
 Main enrolls `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>): an SSH key limited to one command on `MAIN`, and a timer on `NEW`.
-The commander's seat switch then covers every machine.
+The commander's **Automatic starts** switch then covers every machine.
 For OpenCode, put its [model pair](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-opencode-model-pair>) in the timer's environment.
 
 Enrollment is complete when a real task on `NEW`, started by its peer timer and not by hand, is taken, reported and its slot released.

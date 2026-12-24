@@ -396,7 +396,7 @@ test('Recent needs no board, search under it waits for one, and a conversation o
   const f = new Fixture(), context = await browser.newContext(handset);
   let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
-    const { main, asked } = await said(f, page);
+    const { main, asked } = await said(f, page); await page.goto('about:blank');
     await f.apply('fixture-codex', { operation: 'comment', thread: main, body: 'A long answer. '.repeat(100) + 'Its last words.', in_reply_to: (await f.said(main)).id });
     const phone = await context.newPage(), whole: string[] = [];
     await phone.route('**/api/state', async route => {

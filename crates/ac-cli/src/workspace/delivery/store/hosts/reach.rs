@@ -73,15 +73,13 @@ fn missing(pane: &overlord::Pane, host: &str, seat: Option<&Value>) -> Vec<Strin
             pane.agent,
             cli["profile"].as_str().unwrap_or("unread"),
             word(&cli["configured"], "enabled in that machine's configuration", "disabled in that machine's configuration"),
-            word(&cli["skipped"], "skipped by the seat switch", "not skipped by the seat switch"),
+            word(&cli["skipped"], "skipped in Settings", "not skipped in Settings"),
         ),
-        None => format!("No current seat reading for {} on {host}, so why automatic starts report it unavailable is not observed", pane.agent),
+        None => format!("No current CLI settings for {} on {host}, so why automatic starts report it unavailable is not observed", pane.agent),
     });
     lines
 }
 
-/// The reading. BASE is the workspace's Overlord, ONLY one roster name to keep, SETTINGS each
-/// machine's CLI settings by roster name as the seat reads them.
 pub(in crate::workspace) fn reach(
     root: &Path,
     base: Option<&str>,

@@ -153,10 +153,10 @@ theorem old_report_reaches_main (age : Nat) (old : period ≤ age) :
 
 -- These are directions for a person. The queue still owns every landing decision.
 def followUp (paused ready running : Bool) (step : String) : String :=
-  if paused then "Respect the recorded wait and check its release"
-  else if ready && step == "" then "Main to check pickup eligibility, available machines and slot holds before intervening"
-  else if running then "Main to check progress with the owner against the original and verify consumer effect. This does not establish a stall"
-  else if step == "" then "Main to verify scope, installation and judge handoff"
+  if paused then "On hold until its recorded wait ends"
+  else if ready && step == "" then "Main checks why nobody has picked it up"
+  else if running then "Main checks progress with its owner"
+  else if step == "" then "Main checks the installed result and judges it"
   else step
 
 

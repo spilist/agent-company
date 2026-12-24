@@ -144,13 +144,6 @@ theorem addressed_with_two_holders_is_ambiguous
     (configured downed : Bool) (panes : List Pane) (flying : Bool) :
     addressed configured downed true panes flying = .ambiguous ∨ configured = false := by simp [AcDelivery.addressed]
 
-/-- Panes are observed for a page while its last request is this many seconds old; after that the
-last observation is forgotten. -/
-def watched (age : Nat) : Bool := decide (age < 10)
-
-theorem panes_are_watched_and_shown_for_ten_seconds (age : Nat) :
-    watched age = true ↔ age < 10 := by simp [watched]
-
 /-- Whether overlord certainly names the one pane that runs the session; a conversation links to
 its receiver's pane only then. -/
 def Receiver.certain (known : Receiver) : Bool :=
@@ -399,7 +392,6 @@ rust_module rules where
   emit_fn Receiver.blocked
   emit_fn Receiver.actionFor
   emit_fn Receiver.certain
-  emit_fn watched
   emit_fn inFlight
   emit_fn occupied
   emit_fn answerLimit

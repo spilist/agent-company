@@ -5,7 +5,6 @@ use super::launch::Pair;
 use ac_agents::account::Binding;
 use std::time::Duration;
 
-/// The legacy seat runner's bound on its pre-start OpenCode call.
 const LIMIT: Duration = Duration::from_secs(60);
 
 fn missing<'a>(listing: &str, pair: &'a Pair, fallback: bool) -> Option<&'a str> {
