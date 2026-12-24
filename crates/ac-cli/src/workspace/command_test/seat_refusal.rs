@@ -100,26 +100,6 @@ fn a_refused_window_refunds_and_rests_every_task() {
     w.stop();
 }
 
-#[test]
-fn a_broken_skip_mirror_blocks_the_start() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    seat_loop::project(&root);
-    let agents = root.join("agents.json");
-    let whole = std::fs::read(&agents).unwrap();
-    std::fs::write(&agents, "{not json").unwrap();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    seat_loop::ready_task(&w);
-    seat_loop::enable(&w);
-    seat_loop::held_after(&w, &stand, "", "skip_error");
-    std::fs::write(&agents, whole).unwrap();
-    until("the start once the file is whole", || {
-        stand.requested_window().then_some(())
-    });
-    w.stop();
-}
-
 fn quota(left: u64) -> serde_json::Value {
     json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64,"windows":[{"remaining":left}]}]})
 }

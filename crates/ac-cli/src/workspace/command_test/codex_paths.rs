@@ -72,6 +72,7 @@ fn enter(root: &Path, name: &str) -> Output {
         .args(["worker", "enter", name])
         .env_clear()
         .env("AC_SLOTS", root.join("slots"))
+        .env("AC_WORKER_AGENTS", root.join("agents.json"))
         .env("HOME", root.join("pane-home"))
         .env("PATH", format!("{}/pane-bin:/usr/bin:/bin", root.display()))
         .env("CODEX_HOME", root.join("pane-codex"))

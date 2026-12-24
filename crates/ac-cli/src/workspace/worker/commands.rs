@@ -40,7 +40,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 || {
                     ac_agents::worker::TURNS
                         .iter()
-                        .map(|(name, _)| *name)
+                        .map(|turn| turn.name)
                         .collect()
                 },
                 |list| list.split(',').collect(),

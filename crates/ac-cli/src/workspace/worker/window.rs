@@ -114,15 +114,31 @@ pub(super) enum Window {
 
 /// Claims a slot labelled NAME, writes the prompt and record, asks overlord for a window beside
 /// TARGET and types the enter line. With `seat`, keeps that store's start ledger in step.
+pub(super) struct WindowStart<'a> {
+    pub name: &'a str,
+    pub task: &'a str,
+    pub endpoint: &'a str,
+    pub target: &'a str,
+    pub base: &'a str,
+    pub checkout: &'a Path,
+    pub key: &'a Path,
+    pub tail: &'a str,
+    pub seat: Option<&'a Path>,
+    pub store: Option<&'a Path>,
+}
+
 pub(super) fn window(
-    [name, task, endpoint, target]: [&str; 4],
-    base: &str,
-    checkout: &Path,
-    key: &Path,
-    tail: &str,
+    s: WindowStart<'_>,
     mut record: Value,
-    seat: Option<&Path>,
+    admitted: &super::admission::Admitted,
 ) -> std::result::Result<Window, StartFailure> {
+    let (name, task, endpoint, target, base, checkout, key, tail, seat, store) = (
+        s.name, s.task, s.endpoint, s.target, s.base, s.checkout, s.key, s.tail, s.seat, s.store,
+    );
+    record["agent"] = json!(admitted.cli());
+    if let Some(store) = store {
+        record["store"] = json!(store);
+    }
     let forget = || {
         if let Some(store) = seat {
             seat::forget_requested(store, name);
@@ -185,10 +201,7 @@ You may use subagents for independent parts and for read-only review that does n
                 .unwrap_or_else(|| "1".into())
         );
     }
-    if record["go_fallback"] == true {
-        // The pane need not inherit the selecting service's environment.
-        record["quota_base"] = json!(base);
-    }
+    record["quota_base"] = json!(base);
     let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| {

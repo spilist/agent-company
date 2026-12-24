@@ -446,6 +446,37 @@ pub(super) fn begin(
     Ok((worker.start(tree, &prompt, model, profile), None))
 }
 
+pub(super) fn prepare_turn(
+    admitted: &super::admission::Admitted,
+    binding: &ac_agents::account::Binding,
+    secret: Option<(String, String)>,
+    argv: &mut Vec<std::ffi::OsString>,
+    command: &mut std::process::Command,
+) -> Result<Option<PiCredential>> {
+    let spec = ac_agents::worker::turn(admitted.cli()).ok_or("unsupported CLI")?;
+    for &(name, value) in spec.env {
+        command.env(name, value);
+    }
+    binding.apply(command);
+    if !spec.credits {
+        if let Some((variable, value)) = secret {
+            command.env(variable, value);
+        }
+        return Ok(None);
+    }
+    let root = binding.pi_root()?;
+    super::pi_setup::add_session_dir(argv, &root);
+    super::pi_setup::add_extensions(argv, &root);
+    let limit = pi_concurrency()?;
+    let overlord_socket = std::env::var_os("OVERLORD_SOCK");
+    configure_pi_environment(command, limit.as_deref(), &root, overlord_socket.as_deref());
+    let (variable, value) = secret.ok_or("Pi start requires its verified provider key")?;
+    if variable != "OPENGATEWAY_API_KEY" {
+        return Err(format!("Pi start requires OPENGATEWAY_API_KEY, not {variable}").into());
+    }
+    Ok(Some(configure_pi_credential(command, &value)?))
+}
+
 #[cfg(test)]
 #[path = "launch_tests.rs"]
 mod tests;

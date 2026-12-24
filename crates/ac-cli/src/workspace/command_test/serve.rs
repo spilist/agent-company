@@ -157,13 +157,13 @@ impl Workspace {
             server.env("AC_TAILSCALE_API", base.trim());
         }
         server.env("CODEX_HOME", root.join("codex-home"));
-        server.env("AC_WORKER_AGENTS", root.join("agents.json"));
         if root.join("discovery").exists() {
             server.env_remove("AC_WORKER_AGENTS");
             server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
             server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
             fixture_bin = Some(root.join("bin"));
         } else if root.join("agents.json").exists() {
+            server.env("AC_WORKER_AGENTS", root.join("agents.json"));
             let bin = root.join(if root.join("builtin-landing").exists() {
                 "builtin-bin"
             } else {
@@ -174,6 +174,8 @@ impl Workspace {
                 crate::fixture::executable::script(bin.join("codex"), "#!/bin/sh\nexit 1\n");
             }
             fixture_bin = Some(bin);
+        } else {
+            server.env_remove("AC_WORKER_AGENTS");
         }
         if root.join("codex-profile").exists() {
             server.env("AC_WORKER_PROFILE_CODEX", "og");
