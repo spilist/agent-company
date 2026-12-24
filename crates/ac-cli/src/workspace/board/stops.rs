@@ -17,7 +17,6 @@ pub fn stops<'a, C>(
     journal: &Journal,
     asked: &[super::QuestionView],
     delivery: &crate::workspace::delivery::Projection,
-    mut delays: std::collections::BTreeMap<String, String>,
 ) -> super::Result<()> {
     for work in works {
         if work.undecided {
@@ -47,8 +46,6 @@ pub fn stops<'a, C>(
             }
         } else if let Some(start) = &work.start {
             work.stopped = start.since.clone();
-        } else if work.phase == Phase::Ready {
-            work.why = delays.remove(&work.task);
         } else if work.phase == Phase::Running {
             (work.why, work.stopped) = match running_stop(db, work, journal, delivery)? {
                 Some((why, at)) => (Some(why), at),

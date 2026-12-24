@@ -169,8 +169,6 @@ for the same session and task. Neither origin can borrow the other's evidence. -
 def automaticDelivery (localHost confirmed peerRegistered : Bool) : Bool :=
   if localHost then confirmed else peerRegistered
 
-def controllerRecent (ageSeconds : Nat) : Bool := ageSeconds < 30
-
 def replaceLast (d : Delivery) (test : Bool) (previous reported : Nat) : Bool :=
   attributed d && !test && previous < reported
 
@@ -179,29 +177,6 @@ theorem test_never_replaces_work (d : Delivery) (previous reported : Nat) :
 
 theorem another_engine_never_counts (d : Delivery) (h : d.matchingEngine = false) :
     attributed d = false := by simp [attributed, h]
-
-inductive Pickup where
-  | off | unobserved | testOnly | inUse
-  deriving Repr, DecidableEq
-
-/-- `ready` says the start loop on this host was observed current. Only the local seat tick
-is such an observation; a peer's timer is not observed, so a peer never reaches `inUse`. -/
-def pickup (enabled ready fit automaticWork automaticTest : Bool) : Pickup :=
-  if !enabled then .off
-  else if !ready then .unobserved
-  else if fit && automaticWork then .inUse
-  else if automaticTest && !automaticWork then .testOnly
-  else .unobserved
-
-theorem disabled_overrides_history (fit work test : Bool) :
-    pickup false true fit work test = .off := by simp [pickup]
-
-theorem stalled_controller_cannot_claim_use (fit work test : Bool) :
-    pickup true false fit work test = .unobserved := by simp [pickup]
-
-theorem use_requires_fit_and_automatic_work (enabled ready fit work test : Bool) :
-    pickup enabled ready fit work test = .inUse → ready = true ∧ fit = true ∧ work = true := by
-  cases ready <;> cases enabled <;> cases fit <;> cases work <;> cases test <;> decide
 
 theorem local_delivery_never_uses_peer_evidence (peerRegistered : Bool) :
     automaticDelivery true false peerRegistered = false := by simp [automaticDelivery]
@@ -427,10 +402,7 @@ rust_module rules where
   emit_fn attributed
   emit_fn testMarked
   emit_fn automaticDelivery
-  emit_fn controllerRecent
   emit_fn replaceLast
-  emit_type Pickup "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn pickup
   emit_type Candidate
   emit_fn skipCovers
   emit_fn readingFresh

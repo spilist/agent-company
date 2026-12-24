@@ -102,7 +102,7 @@ impl Reading {
             && [&limit.daily, &limit.weekly, &limit.monthly]
                 .into_iter()
                 .flatten()
-                .any(|w| w.resets_at > now && w.remaining_micros <= 0)
+                .any(|w| w.remaining_micros <= 0)
         {
             return Some(false);
         }

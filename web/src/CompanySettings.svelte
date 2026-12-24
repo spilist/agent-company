@@ -5,7 +5,6 @@
   import PushSettings from './PushSettings.svelte';
   import SettingRow from './SettingRow.svelte';
   import ViewportReading from './ViewportReading.svelte';
-  import { lastChecked, named } from './goals.ts';
   import { verdict } from './readiness.ts';
   import type { SettingEdits } from './settingEdits.svelte.ts';
   import { chooseTheme, storedTheme, themeKept, type Theme } from './theme';
@@ -53,7 +52,7 @@
     {#if !commander}<p class="muted">Only the commander changes automatic starts and the goal limit.</p>{/if}
     <section aria-label="Automatic starts">
       {#if seat}{@const { enabled, skip } = seat}
-        {@render toggle('starts', 'Automatic starts', enabled, named(data, lastChecked(seat)), () => saveSeat('starts', !enabled, `automatic starts ${enabled ? 'off' : 'on'}`, { enabled: !enabled }))}
+        {@render toggle('starts', 'Automatic starts', enabled, '', () => saveSeat('starts', !enabled, `automatic starts ${enabled ? 'off' : 'on'}`, { enabled: !enabled }))}
         {#each every.agents.length ? [every, ...machines] : machines as m (m.host)}
           {#if unnamed(m)}<SettingRow title={m.host} said="Not read yet, so its CLIs cannot be switched here." />{:else}
             {@const off = (cli: string) => skip.includes(cli) || skip.includes(`${cli}@${m.host}`)}{@const all = m === every}

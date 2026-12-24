@@ -131,8 +131,6 @@ pub(super) struct Records {
     pub unmatched: Vec<String>,
     pub last: Option<Work>,
     pub test: Option<Work>,
-    pub automatic_work: bool,
-    pub automatic_test: bool,
 }
 
 type History = HashMap<(String, String), Records>;
@@ -265,11 +263,9 @@ pub(super) fn collect(
         let row = out.entry(key.clone()).or_default();
         let rank = ranks.entry(key).or_insert(0);
         if rules::replace_last(&delivery, run.test, *rank, index as u64 + 1) {
-            row.automatic_work |= automatic;
             row.last = Some(work);
             *rank = index as u64 + 1;
         } else if run.test {
-            row.automatic_test |= automatic;
             row.test = Some(work);
         }
     }

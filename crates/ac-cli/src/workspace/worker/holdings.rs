@@ -6,7 +6,7 @@ use super::{Result, cron_recovery, resume, window};
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
 use crate::workspace::board::StartHold;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path};
 
 /// One held local slot: its owner, the task and start time its worker record names, and its number.
@@ -56,13 +56,9 @@ fn attempts_db(store: &Path) -> Option<rusqlite::Connection> {
     Some(db)
 }
 
-fn ledger_tag(db: &rusqlite::Connection, now: i64) -> String {
-    let rows = |sql: &str| db.query_row(sql, [now], |r| r.get::<_, String>(0)).ok();
+fn ledger_tag(db: &rusqlite::Connection) -> String {
     let attempts = db.query_row("SELECT json_group_array(json_array(task,report,trigger,last,count) ORDER BY task) FROM attempts", [], |r| r.get::<_, String>(0)).ok();
-    let waits = rows(
-        "SELECT json_group_array(json_array(task,report,deadline) ORDER BY task) FROM start_waits WHERE deadline>?1",
-    );
-    crate::storage::digest(&serde_json::to_vec(&(attempts, waits)).unwrap_or_default())
+    crate::storage::digest(&serde_json::to_vec(&attempts).unwrap_or_default())
 }
 
 fn records() -> Vec<Option<String>> {
@@ -87,7 +83,6 @@ pub(crate) fn beside_store(store: &Path) -> String {
     let ledger = attempts_db(store).map(|db| {
         [
             "SELECT json_group_array(json_array(task,report,trigger,last,count)) FROM attempts",
-            "SELECT json_group_array(json_array(task,report,trigger,deadline)) FROM start_waits",
             "SELECT json_group_array(json_array(name,task,host,generation,state)) FROM peer_starts",
         ]
         .map(|sql| db.query_row(sql, [], |r| r.get::<_, String>(0)).ok())
@@ -103,72 +98,8 @@ pub(crate) fn beside_store(store: &Path) -> String {
 pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) {
     let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
     let records = records();
-    let ledger = attempts_db(root).map_or_else(String::new, |db| {
-        ledger_tag(&db, time::OffsetDateTime::now_utc().unix_timestamp())
-    });
+    let ledger = attempts_db(root).map_or_else(String::new, |db| ledger_tag(&db));
     (slots::stamp().map(digest), records, ledger)
-}
-
-#[test]
-fn ledger_tag_expires_waits_without_a_write() {
-    let db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute_batch(
-        "CREATE TABLE start_waits(task,report,trigger,deadline);
-        INSERT INTO start_waits VALUES('a','','seat',10),('every task','','machine',11);",
-    )
-    .unwrap();
-    assert_ne!(ledger_tag(&db, 9), ledger_tag(&db, 10));
-    assert_ne!(ledger_tag(&db, 10), ledger_tag(&db, 11));
-    assert_eq!(ledger_tag(&db, 11), ledger_tag(&db, 12));
-}
-
-pub(crate) fn blockers(
-    store: &Path,
-    journal: &Journal,
-) -> std::collections::BTreeMap<String, String> {
-    if !store.join("worker-resume.sqlite").exists() {
-        return Default::default();
-    }
-    let db = attempts_db(store);
-    journal
-        .tasks
-        .iter()
-        .filter(|task| task.state.phase == Phase::Ready)
-        .filter_map(|task| {
-            let read = db.as_ref().ok_or_else(|| "Unread ledger".into());
-            let reason = read.and_then(|db| blocker(db, task)).unwrap_or_else(|_| {
-                let unknown = crate::workspace::board::UNKNOWN;
-                Some(format!(
-                    "{unknown}the record of start attempts cannot be read"
-                ))
-            });
-            Some((task.id.clone(), reason?))
-        })
-        .collect()
-}
-
-pub(crate) fn shared(reason: &str) -> bool {
-    reason.contains(&format!(" · {} after: ", resume::EVERY_TASK[0]))
-}
-
-fn blocker(
-    db: &rusqlite::Connection,
-    task: &crate::journal::types::Task,
-) -> Result<Option<String>> {
-    let judged = json!({"latest_report": task.latest_report, "assessments": task.assessments});
-    let basis = super::seat_policy::attempt_basis(&judged);
-    let trigger = super::seat::TRIGGER;
-    if db.table_exists(None, "attempts")?
-        && resume::next_attempt(db, &task.id, basis, trigger)?.is_none()
-    {
-        return Ok(Some(format!("restart limit reached · {}", task.id)));
-    }
-    for start in [[&task.id, basis, trigger], resume::EVERY_TASK] {
-        if let Some((_, reason)) = resume::waiting(db, start)? {
-            return Ok(Some(reason));
-        }
-    }
-    Ok(None)
 }
 
 /// Why each ready task is not offered, read once for a board from the slot record as last

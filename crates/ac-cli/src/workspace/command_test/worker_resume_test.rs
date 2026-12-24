@@ -261,51 +261,6 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     assert!(stand.posts(201).is_empty(), "no window opens");
 }
 
-fn opened_restart(w: &Workspace, root: &Path, trigger: &str, report: &str, commit: &str) -> String {
-    let name = format!("ar-{}-2", hex(TASK, 8));
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT;").unwrap();
-    db.execute("INSERT INTO attempts VALUES(?1,?2,?3,'2',1)", [TASK, report, trigger]).unwrap();
-    let project = root.join("project");
-    git(&project, &["checkout", "--quiet", "--detach", commit]);
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    crate::fixture::executable::script(root.join("bin/codex"), super::AGENT);
-    let started = super::begin(w, &name, "codex", "%1").output().unwrap();
-    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
-    git(&project, &["checkout", "--quiet", "-"]);
-    let path = root.join("slots/1/tree/.worker/.ac/worker.json");
-    let mut record: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    record["resume_report"] = json!(report);
-    record["resume_trigger"] = json!(trigger);
-    std::fs::write(path, record.to_string()).unwrap();
-    name
-}
-
-#[test]
-fn an_opened_restart_registers_and_reports_as_a_hand_start() {
-    let (w, stand, root) = fixture();
-    let picked = prepare(&w, &root, &project(&root, "First"), "Resume");
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
-    w.apply("answer", "z-main", json!({"operation":"comment","thread":TASK,"body":"Continue"}));
-    let cwd = root.join("slots/1");
-    stand.set(vec![pane("%5", "shell", "", "running", json!({"session_id":null,"pid":77,"started":5,"cwd":cwd}))]);
-    let name = opened_restart(&w, &root, "answer", "ws-old-wait", "HEAD");
-    std::fs::write(cwd.join("tree/.worker/.ac/agent"), "123").unwrap();
-    stand.set(vec![pane("%5", "codex", "native", "running", json!({"pid":123,"started":6,"cwd":cwd,"task":{"finished_at":null}}))]);
-    assert!(super::worker_ended_test::pass_raw(&w, &name).status.success());
-    let taken = w.apply("resumed-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis()}));
-    assert_eq!(w.basis()["generation"], 2);
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    db.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT, task TEXT, state TEXT);").unwrap();
-    w.apply("resumed-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":taken["result"]["key"],"summary":"Delivered","evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let view = w.show();
-    let agents = view["seat"]["machines"][0]["agents"].as_array().unwrap();
-    let codex = agents.iter().find(|agent| agent["name"] == "codex").unwrap();
-    assert_eq!(codex["last"]["task"], TASK);
-    assert_eq!(codex["last"]["seat_start"], false);
-    assert_ne!(codex["pickup"], "in_use");
-}
-
 fn request_repair(w: &Workspace) {
     w.apply(
         &format!("repair-{}", hex(&format!("{TASK}:ws-old-report"), 16)),
@@ -416,10 +371,6 @@ fn grant_live(w: &Workspace, grant: &str) -> bool {
         .any(|g| g["id"] == grant && g["revoked_at"].is_null())
 }
 
-#[path = "revised_wait.rs"]
-mod revised_wait;
-#[path = "revised_repair.rs"]
-mod revised_repair;
 
 #[path = "queue_pass_local.rs"]
 mod queue_pass_local;

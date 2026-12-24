@@ -83,7 +83,7 @@ test('Links names who took the work, not who must answer or who is main now', as
 		let machines = [reading('first-host', 'fixture-codex', true, task, taken)];
 		let landing = '';
 		await rewrite(page, data => {
-			data.seat = { enabled: true, skip: [], version: 0, reason: null, machines };
+			data.seat = { enabled: true, skip: [], version: 0, machines };
 			for (const goal of data.goals) for (const { task, title } of goal.work) if (task === landing) data.home!.blocked.push({ mission: goal.mission, task, title, thread: task, state: 'queue_blocked', reason: 'Not in the landing queue', who: 'commander', main: false, former: false } as HomeBlock);
 		});
 		const role = (name: string) => page.getByRole('region', { name, exact: true }), member = role('Member'), holder = (name: string) => role(name).locator('.holder');

@@ -49,7 +49,7 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         .map(|row| row["task"].clone())
         .collect();
     let offers = crate::workspace::idle_offer::project(&tx, &journal, threads.iter(), &goals)?;
-    let status = worker::seat::status(root, &tx);
+    let status = worker::seat::status(&tx);
     let machines = worker::machines::project(root, &journal, &sessions, &status);
 
     let tasks: Vec<_> = journal.tasks.iter().map(task_view).collect();

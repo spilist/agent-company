@@ -1,6 +1,6 @@
 //! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
 //! typed enter line. A local start and a peer start both use it.
-use super::{Result, StartFailure, launch::begin, named, seat};
+use super::{Result, launch::begin, named};
 use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{
@@ -112,8 +112,6 @@ pub(super) enum Window {
     Held(Value),
 }
 
-/// Claims a slot labelled NAME, writes the prompt and record, asks overlord for a window beside
-/// TARGET and types the enter line. With `seat`, keeps that store's start ledger in step.
 pub(super) struct WindowStart<'a> {
     pub name: &'a str,
     pub task: &'a str,
@@ -123,7 +121,6 @@ pub(super) struct WindowStart<'a> {
     pub checkout: &'a Path,
     pub key: &'a Path,
     pub tail: &'a str,
-    pub seat: Option<&'a Path>,
     pub store: Option<&'a Path>,
 }
 
@@ -131,33 +128,21 @@ pub(super) fn window(
     s: WindowStart<'_>,
     mut record: Value,
     admitted: &super::admission::Admitted,
-) -> std::result::Result<Window, StartFailure> {
-    let (name, task, endpoint, target, base, checkout, key, tail, seat, store) = (
-        s.name, s.task, s.endpoint, s.target, s.base, s.checkout, s.key, s.tail, s.seat, s.store,
+) -> Result<Window> {
+    let (name, task, endpoint, target, base, checkout, key, tail, store) = (
+        s.name, s.task, s.endpoint, s.target, s.base, s.checkout, s.key, s.tail, s.store,
     );
     record["agent"] = json!(admitted.cli());
     if let Some(store) = store {
         record["store"] = json!(store);
     }
-    let forget = || {
-        if let Some(store) = seat {
-            seat::forget_requested(store, name);
-        }
-    };
-    let claim = match slots::claim(checkout, name, "HEAD") {
-        Ok(claim) => claim,
-        Err(error) => {
-            forget();
-            return Err(StartFailure::from(error.to_string()));
-        }
-    };
+    let claim = slots::claim(checkout, name, "HEAD")?;
     let token = claim["token"].as_str().unwrap_or_default();
-    let tree =
-        fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
+    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())?;
     let files = tree.join(".worker");
-    fs::create_dir(&files).map_err(StartFailure::held)?;
-    fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
-    let ac = std::env::current_exe().map_err(StartFailure::held)?;
+    fs::create_dir(&files)?;
+    fs::write(files.join(".gitignore"), "*\n")?;
+    let ac = std::env::current_exe()?;
     // The installer retains only two releases. A prompt can outlive both.
     let client = ac
         .ancestors()
@@ -184,39 +169,27 @@ You may use subagents for independent parts and for read-only review that does n
     );
     prompt.push_str(tail);
     let files = files.join(CONTROL);
-    fs::create_dir(&files).map_err(StartFailure::held)?;
-    fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
-    let request = format!(
-        "acw-{:x}",
-        std::time::UNIX_EPOCH
-            .elapsed()
-            .map_err(StartFailure::held)?
-            .as_nanos()
-    );
+    fs::create_dir(&files)?;
+    fs::write(files.join("prompt.txt"), prompt)?;
+    let request = format!("acw-{:x}", std::time::UNIX_EPOCH.elapsed()?.as_nanos());
     record["request"] = json!(request);
     if record["agent"] == "pi" {
-        record["pi_concurrency"] = json!(
-            super::launch::pi_concurrency()
-                .map_err(StartFailure::from)?
-                .unwrap_or_else(|| "1".into())
-        );
+        record["pi_concurrency"] =
+            json!(super::launch::pi_concurrency()?.unwrap_or_else(|| "1".into()));
     }
     record["quota_base"] = json!(base);
-    let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
+    let (begun, _) = begin(&record, &tree, &files)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| {
         let saved = write(token, files.join("worker.json"), record.to_string());
         slots::moved();
         saved
     };
-    let release_slot = || slots::release(token, false).map_err(StartFailure::held);
-    save(&record).map_err(StartFailure::held)?;
-    let release = |error: String| {
+    let release_slot = || slots::release(token, false);
+    save(&record)?;
+    let release = |error: String| -> Result<Window> {
         release_slot()?;
-        forget();
-        Err(StartFailure::every_task(format!(
-            "No window was created; the slot is released: {error}"
-        )))
+        Err(format!("No window was created; the slot is released: {error}").into())
     };
     if let Some(hold) = super::machines::network::before_start(&record)? {
         release_slot()?;
@@ -227,36 +200,25 @@ You may use subagents for independent parts and for read-only review that does n
         Err(overlord::CreateError::Down(error)) => return release(error.to_string()),
         Err(overlord::CreateError::Refused(error)) => return release(error.to_string()),
         Err(overlord::CreateError::Uncertain(error)) => {
-            return Err(StartFailure::pre(format!(
-                "Window creation is uncertain; the slot stays held: {error}"
-            )));
+            return Err(
+                format!("Window creation is uncertain; the slot stays held: {error}").into(),
+            );
         }
     };
-    let listed = overlord::sessions(base).map_err(StartFailure::held)?;
+    let listed = overlord::sessions(base)?;
     let mut shells = listed
         .iter()
         .filter(|p| p.agent == "shell" && p.started.is_some());
     let Some(shell) = shells.find(|p| p.pane == pane && p.cwd == cwd) else {
-        return Err(StartFailure::held(format!(
+        return Err(format!(
             "Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held"
-        )));
+        ).into());
     };
     record["pane"] = json!(pane);
     record["pid"] = json!(shell.pid);
     record["started"] = json!(shell.started);
     record["cwd"] = json!(shell.cwd);
-    save(&record).map_err(StartFailure::held)?;
-    if let Some(store) = seat
-        && let Err(error) = seat::confirm_start(store, name)
-    {
-        if super::resume::held()
-            .map(|held| held.iter().all(|(owner, _)| owner != name))
-            .unwrap_or(false)
-        {
-            seat::forget_requested(store, name);
-        }
-        return Err(StartFailure::held(error));
-    }
+    save(&record)?;
     // This dedicated pane should end with the worker even if its slot is released
     // before the next close pass. Replacing the shell also keeps its recorded PID.
     let line = format!(
@@ -265,15 +227,11 @@ You may use subagents for independent parts and for read-only review that does n
     );
     if let Some(hold) = super::machines::network::before_start(&record)? {
         // The shell exists. Let the ordinary identity-checked close and release finish it.
-        write(token, files.join("exit"), "network hold").map_err(StartFailure::held)?;
+        write(token, files.join("exit"), "network hold")?;
         return Ok(Window::Held(hold));
     }
-    if let Some(refusal) =
-        overlord::keys(base, &pane, None, &request, &line).map_err(StartFailure::held)?
-    {
-        return Err(StartFailure::held(format!(
-            "The enter line was not typed: {refusal}"
-        )));
+    if let Some(refusal) = overlord::keys(base, &pane, None, &request, &line)? {
+        return Err(format!("The enter line was not typed: {refusal}").into());
     }
     Ok(Window::Started(record, files))
 }

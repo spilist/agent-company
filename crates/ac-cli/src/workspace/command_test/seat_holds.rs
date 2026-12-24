@@ -1,116 +1,7 @@
 use super::Workspace;
 use super::delivery::Overlord;
-use super::delivery::worker::STARTER;
-use super::seat_loop;
 use serde_json::json;
 use std::process::Command;
-
-#[test]
-fn ten_recorded_slots_count_only_the_claimable_five() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    seat_loop::project(&root);
-    let claim = |owner: &str| -> serde_json::Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["slot", "claim"])
-            .arg(root.join("project"))
-            .arg(owner)
-            .env("AC_SLOTS", root.join("slots"))
-            .env("AC_SLOT_COUNT", "10")
-            .env("HOME", &root)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "claim {owner}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        serde_json::from_slice(&output.stdout).unwrap()
-    };
-    let fillers: Vec<_> = (0..5).map(|i| claim(&format!("filler-{i}"))).collect();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    seat_loop::ready_task(&w);
-    let token = std::fs::read_to_string(w.credential(STARTER)).unwrap();
-    std::fs::write(
-        root.join("seat.key"),
-        format!("{STARTER}:{}\n", "0".repeat(64)),
-    )
-    .unwrap();
-    w.stop();
-    w.start();
-    seat_loop::enable(&w);
-    let invalid_key = "authenticate main: invalid seat key";
-    seat_loop::held_after(&w, &stand, "", invalid_key);
-    assert_eq!(w.show()["seat"]["failing"], "act");
-    std::fs::write(root.join("seat.key"), format!("{token}\n")).unwrap();
-    let view = seat_loop::held_after(&w, &stand, invalid_key, "slots_full");
-    assert!(view["seat"].get("failing").is_none(), "{}", view["seat"]);
-    // An earlier start of the task keeps a sixth recorded slot; with one claimable slot free the
-    // tick refuses the task as already held and records the grounds the board shows for it.
-    let task = view["journal"]["tasks"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let hash: String = {
-        use sha2::{Digest, Sha256};
-        Sha256::digest(task.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    };
-    let earlier = format!("ar-{}-1", &hash[..16]);
-    assert_eq!(claim(&earlier)["slot"], 6);
-    let released = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args([
-            "slot",
-            "release",
-            fillers[4]["token"].as_str().unwrap(),
-            "--discard",
-        ])
-        .env("AC_SLOTS", root.join("slots"))
-        .env("AC_SLOT_COUNT", "10")
-        .output()
-        .unwrap();
-    assert!(released.status.success());
-    let grounds = format!("slot_held {task}: {earlier} in slot 6");
-    let view = seat_loop::held_after(&w, &stand, "slots_full", &grounds);
-    let pool = view["idle_offer"]["held"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|h| h["task"] == task)
-        .unwrap();
-    assert_eq!(pool["grounds"], grounds);
-    let row = view["goals"][0]["work"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["task"] == task)
-        .unwrap();
-    assert_eq!(row["start"]["grounds"], grounds);
-    assert!(view["home"]["blocked"].to_string().contains(&earlier));
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
-        CREATE TABLE landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT);
-        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
-        INSERT INTO landing_progress VALUES('l1','r1','active'),('l2','r2','active'),('l3','r3','active');
-        INSERT INTO landing_checks SELECT report,'{\"ready\":true}' FROM landing_progress;
-        INSERT INTO tasks SELECT p.task,t.mission,json_set(t.document,'$.id',p.task,'$.state.phase','reported','$.latest_report',p.report) FROM landing_progress p,tasks t;").unwrap();
-    seat_loop::held_after(&w, &stand, &grounds, "landing");
-    std::fs::write(
-        root.join("seat.key"),
-        format!("{STARTER}:{}\n", "0".repeat(64)),
-    )
-    .unwrap();
-    seat_loop::held_after(&w, &stand, "landing", invalid_key);
-    assert_eq!(w.show()["seat"]["failing"], "act", "a slot is free");
-    std::fs::write(w.credential(STARTER), format!("{STARTER}:broken\n")).unwrap();
-    let damaged = "authenticate main: Invalid credential file; restore or rotate it explicitly";
-    let view = seat_loop::held_after(&w, &stand, invalid_key, damaged);
-    assert_eq!(view["seat"]["failing"], "act");
-    w.stop();
-}
 
 fn blocked(w: &Workspace, task: &str) -> serde_json::Value {
     let home = w.show()["home"].clone();
@@ -185,13 +76,10 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
         attention.contains("red main · merges frozen"),
         "{attention}"
     );
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    db.execute_batch("CREATE TABLE seat_state(key TEXT PRIMARY KEY,value TEXT); INSERT INTO seat_state VALUES('reason','restart limit reached · ws-ready-task');").unwrap();
     let lines = look(&w);
     for expected in [
         "ready 0 reported 0 waiting 1",
         "main releases the slot",
-        "restart limit reached · ws-ready-task",
         "red main",
         "merges frozen",
         "PATH missing CLI · 403",

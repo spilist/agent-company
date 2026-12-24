@@ -255,7 +255,6 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
                         list(view, "questions").iter().any(|q| q["thread"] == task
                             && q["id"].as_str().unwrap().starts_with("trust-"))
                     ),
-                    json!(lost_seat::lost_to_other(view, &id, name)),
                     json!(lost_seat::route_left(view, task, name)),
                     json!(
                         reclaim::conversation(view, &id, name)
@@ -277,15 +276,11 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
             };
             let told = decide(&whole);
             assert_eq!(told, decide(&rows), "{name}");
-            let (lost, trusted, limited) = (name == "loser", name == "runner", name == "runner");
+            let (trusted, limited) = (name == "runner", name == "runner");
+            assert_eq!(told[7], json!(trusted), "{name}");
+            assert_eq!(told[13].is_object(), limited, "{name}");
             assert_eq!(
-                (&told[8], &told[7]),
-                (&json!(lost), &json!(trusted)),
-                "{name}"
-            );
-            assert_eq!(told[14].is_object(), limited, "{name}");
-            assert_eq!(
-                told[12] == json!({"Ok":null}),
+                told[11] == json!({"Ok":null}),
                 matches!(name, "runner" | "holder"),
                 "{name}"
             );

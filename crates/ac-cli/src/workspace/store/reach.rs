@@ -8,7 +8,7 @@ use crate::workspace::{
 };
 use rusqlite::Connection;
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(super) struct Reach<'a> {
     pub scope: Option<&'a str>,
@@ -222,15 +222,9 @@ fn strings<'a>(value: &'a Value, into: &mut BTreeSet<&'a str>) {
     }
 }
 
-pub(super) fn moving<'a>(
-    journal: &'a Journal,
-    delays: &BTreeMap<String, String>,
-) -> HashSet<&'a str> {
-    let moving = |task: &&journal::types::Task| match task.state.phase {
-        Phase::Reported | Phase::Running => true,
-        Phase::Ready => delays.contains_key(&task.id),
-        _ => false,
-    };
+pub(super) fn moving(journal: &Journal) -> HashSet<&str> {
+    let moving =
+        |task: &&journal::types::Task| matches!(task.state.phase, Phase::Reported | Phase::Running);
     let tasks = journal.tasks.iter().filter(moving);
     tasks.map(|t| t.id.as_str()).collect()
 }
