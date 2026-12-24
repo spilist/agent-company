@@ -7,6 +7,7 @@ use std::{os::unix::fs::PermissionsExt, process::Command};
 fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     for whole in [false, true] {
         let w = Workspace::new();
+        crate::seat_loop::enable(&w);
         w.open();
         let apply = |key: &str, actor: &str, command: Value| w.apply(key, actor, command);
         apply(
@@ -102,6 +103,8 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
                 .arg(&repo)
                 .arg("claude")
                 .env("AC_SLOTS", root.join("slots"))
+                .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+                .env("HOME", "/nonexistent")
                 .env("AC_SLOT_COUNT", "1")
                 .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
             wake

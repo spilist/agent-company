@@ -22,7 +22,7 @@ impl Controller<'_> {
         }
         Ok(
             json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug, None)}),
+            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug)}),
         )
     }
 
@@ -144,8 +144,7 @@ impl Controller<'_> {
             let slug = repository(&self.view, &json!(task))?;
             let candidate = json!({"task":task,"goal":entry["mission"],"repository":slug,
                 "expected":thread["basis"]["task"]["expected"],"route":thread["generation"],
-                "seat":self.settings.version,"last":last,
-                "commit":crate::workspace::worker::seat_policy::report_commit(entry)});
+                "seat":self.settings.version,"last":last});
             let Some((choice, repositories)) = nomination else {
                 offers.push(candidate);
                 continue;

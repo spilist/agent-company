@@ -2,6 +2,9 @@ use super::*;
 
 #[path = "resume_after_holds.rs"]
 mod holds;
+#[path = "resume_after_saved.rs"]
+#[rustfmt::skip]
+mod saved;
 
 pub(super) struct Pair {
     pub composer: String,
@@ -117,6 +120,8 @@ fn wake(w: &Workspace, actor: &str) -> Value {
         .arg(root)
         .arg("claude")
         .env("AC_SLOTS", root.join("slots"))
+        .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+        .env("HOME", "/nonexistent")
         .env("AC_SLOT_COUNT", "1")
         .env("PATH", "/nonexistent")
         .output()
@@ -152,6 +157,7 @@ fn company(w: &Workspace, key: &str, session: &str) {
 #[test]
 fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     let w = Workspace::new();
+    crate::seat_loop::enable(&w);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
     w.reject(
@@ -367,6 +373,7 @@ fn a_prerequisite_only_reassigned_after_the_wait_still_releases_it() {
 #[test]
 fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
     let w = Workspace::new();
+    crate::seat_loop::enable(&w);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
     w.apply(
@@ -437,6 +444,7 @@ fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
 fn restart_and_acceptance_in_either_order_resume_the_wait_once() {
     for accepted_first in [false, true] {
         let mut w = Workspace::new();
+        crate::seat_loop::enable(&w);
         let p = pair(&w);
         let (composer, draft) = (p.composer.clone(), p.draft.clone());
         company(&w, "standing-b", "worker-b");

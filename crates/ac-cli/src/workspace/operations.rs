@@ -443,6 +443,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("A non-task conversation has no task basis".into());
             }
             threads::route(db, thread, session.as_deref())?;
+            if resume_report.is_some() {
+                threads::initial_route(db, thread, session.as_deref())?;
+            }
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
     };

@@ -1,5 +1,5 @@
 use super::{
-    client, fresh, limit_recovery, lost_seat,
+    client, cron_recovery, fresh, limit_recovery, lost_seat,
     reclaim::{self, named},
     resume, sweep,
 };
@@ -7,7 +7,7 @@ use crate::workspace::store::{self, WorkerRows};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::Path,
     sync::{Arc, Mutex},
     time::Duration,
@@ -60,8 +60,7 @@ impl Fixture<'_> {
         std::fs::write(root.join("report-commit-fixture"), []).unwrap();
         let db = crate::storage::database(&root.join("journal.sqlite3")).unwrap();
         let f = Fixture { root, db };
-        let earlier = format!("{}3", resume::prefix(WAITING));
-        for id in ["main-a", "waiter", "reporter", "runner", "holder", &earlier] {
+        for id in ["main-a", "waiter", "reporter", "runner", "holder"] {
             f.apply(id, "commander", json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("p-{id}"),"label":id}));
         }
         for (key, worker) in [
@@ -196,45 +195,16 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
             let asked = tasks.iter().filter_map(|task| {
                 let all = crate::journal::prerequisites::decoded(&tasks);
                 let work = resume::asked(&f.db, task, &all, "main-a").unwrap()?;
-                let sessions = tempfile::tempdir().unwrap();
-                let name = resume::reserve(
-                    sessions.path(),
-                    task["id"].as_str()?,
-                    "r",
-                    "t",
-                    1,
-                    &view["sessions"],
-                );
                 let held = ["waiter", "reporter", "runner"]
                     .map(|who| resume::waiting_owner(&tasks, who, task["id"].as_str().unwrap()));
-                let away = super::resume_unreachable::old_owner(task).map(|old| {
-                    super::resume_unreachable::undeliverable(
-                        view,
-                        &old,
-                        Some(&json!({"delivery":[]})),
-                        None,
-                    )
-                });
-                Some(format!(
-                    "{} {work:?} {name:?} {held:?} {away:?}",
-                    task["id"]
-                ))
+                Some(format!("{} {work:?} {held:?}", task["id"]))
             });
             asked.collect()
         };
         let told = restarts(&whole);
         assert_eq!(told, restarts(&rows));
         assert_eq!(told.len(), 2, "{told:?}");
-        assert!(
-            told.iter()
-                .any(|one| one.contains(&format!("{}4", resume::prefix(WAITING)))),
-            "{told:?}"
-        );
-        assert!(
-            told.iter()
-                .all(|one| one.contains("true") && one.contains("Some(true)")),
-            "{told:?}"
-        );
+        assert!(told.iter().all(|one| one.contains("true")), "{told:?}");
 
         for swept in [&rows, &f.rows(&WorkerRows::Readings)] {
             part_of(&whole, swept);
@@ -364,7 +334,7 @@ fn an_answered_wait_starts_again_only_when_the_accepted_work_it_named_is_read() 
     });
 }
 
-fn serve(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
+fn serve(root: &Path, met: impl Fn(&str) + Send + 'static) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -372,10 +342,18 @@ fn serve(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
-            let first = lines.next().unwrap().unwrap();
-            while !lines.next().unwrap().unwrap().is_empty() {}
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut lines = reader.by_ref().lines().map(|line| line.unwrap());
+            let first = lines.next().unwrap();
+            let sent = lines.by_ref().take_while(|line| !line.is_empty());
+            let sent = sent.filter_map(|line| {
+                let line = line.to_ascii_lowercase();
+                line.strip_prefix("content-length: ")?.parse().ok()
+            });
+            let sent: Option<usize> = sent.last();
+            reader.read_exact(&mut vec![0; sent.unwrap_or(0)]).unwrap();
             let route = first.split(' ').nth(1).unwrap().to_owned();
+            met(&route);
             let rows = match route.ends_with("rows=resume") {
                 true => WorkerRows::Resume,
                 false => WorkerRows::Readings,
@@ -394,47 +372,21 @@ fn serve(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
 fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
     in_a_child(|root| {
         let f = Fixture::new(root);
-        let (endpoint, asked) = serve(root);
+        let (endpoint, asked) = serve(root, |_| ());
         let key = root.join("main.key");
         std::fs::write(&key, "main-a:secret").unwrap();
-        let tick = |loaded: bool| {
+        let tick = || {
             asked.lock().unwrap().clear();
-            let rest = resume::tick_under(root, &endpoint, &key, "%1", || loaded).unwrap();
+            let rest = resume::tick(root, &endpoint, &key).unwrap();
             (rest.unwrap(), asked.lock().unwrap().clone())
         };
-        let (rest, reads) = tick(false);
+        let (rest, reads) = tick();
         assert_eq!(rest, Duration::from_secs(60), "nothing is asked again");
         assert_eq!(reads.len(), 1, "{reads:?}");
         assert!(reads[0].ends_with(client::RESUME), "{reads:?}");
-        assert_eq!(
-            tick(true).0,
-            Duration::from_secs(2),
-            "load falls without a stored change"
-        );
-
-        f.answer();
-        let attempts = resume::attempts_db(root).unwrap();
-        let retry = |task: &str, report: &str, trigger: &str, seconds: i64| {
-            let sql = "INSERT INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'')";
-            attempts
-                .execute(sql, rusqlite::params![task, report, trigger, seconds])
-                .unwrap();
-        };
-        retry(WAITING, "ws-wait", "reply", 30);
-        retry(
-            REPORTED,
-            "ws-report",
-            &resume::repair_key(REPORTED, "ws-report"),
-            50,
-        );
-        let rest = tick(false).0.as_secs();
-        assert!(
-            (3..=30).contains(&rest),
-            "the nearest retry decides, {rest}"
-        );
 
         f.warn();
-        let (rest, reads) = tick(false);
+        let (rest, reads) = tick();
         assert_eq!(
             rest,
             Duration::from_secs(2),
@@ -446,3 +398,71 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         );
     });
 }
+
+fn repository(root: &Path) {
+    let user = ["-c", "user.name=T", "-c", "user.email=fixture"];
+    let commit = ["commit", "--quiet", "--allow-empty", "-m", "First"];
+    let commit = [&["-C", "repo"], &user[..], &commit].concat();
+    for args in [&["init", "--quiet", "repo"][..], &commit] {
+        let mut git = std::process::Command::new("git");
+        assert!(git.current_dir(root).args(args).status().unwrap().success());
+    }
+}
+
+#[test]
+fn a_turn_that_starts_while_an_answered_task_is_returned_keeps_the_next_one() {
+    in_a_child(|root| {
+        let f = Fixture::new(root);
+        f.answer();
+        repository(root);
+        let repo = root.join("repo");
+        let key = root.join("main.key");
+        std::fs::write(&key, "main-a:secret").unwrap();
+        let tasks = list(&f.rows(&WorkerRows::Resume)["journal"], "tasks");
+        let mut answered = tasks.iter().filter_map(|task| task["id"].as_str());
+        let last = answered
+            .rfind(|id| [WAITING, REPORTED].contains(id))
+            .unwrap()
+            .to_owned();
+        let returned = |arrives: bool| {
+            let (repo, last) = (repo.clone(), last.clone());
+            let (endpoint, asked) = serve(root, move |route| {
+                if arrives && route.ends_with("commands") {
+                    let owner = cron_recovery::owner("codex").unwrap();
+                    let claim = crate::slots::claim(&repo, &owner, "HEAD").unwrap();
+                    let (tree, token) = (claim["tree"].as_str(), claim["token"].as_str());
+                    let log = Path::new("/dev/null");
+                    cron_recovery::starting(
+                        Path::new(tree.unwrap()),
+                        token.unwrap(),
+                        &owner,
+                        Some(&last),
+                        &[],
+                        log,
+                    )
+                    .unwrap();
+                }
+            });
+            resume::tick(root, &endpoint, &key).unwrap();
+            let asked = asked.lock().unwrap();
+            asked
+                .iter()
+                .filter(|route| route.ends_with("commands"))
+                .count()
+        };
+        assert_eq!(
+            returned(false),
+            2,
+            "both are answered and nobody holds them"
+        );
+        assert_eq!(
+            returned(true),
+            1,
+            "the turn that began after the first keeps the second"
+        );
+    });
+}
+
+#[cfg(target_os = "linux")]
+#[path = "slot_reuse_tests.rs"]
+mod slot_reuse;

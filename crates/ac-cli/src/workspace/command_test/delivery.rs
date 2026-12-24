@@ -27,7 +27,6 @@ struct Stand {
     observations: usize,
     draft: String,
     screen: String,
-    quota_exhausted: bool,
     on_create: Option<Box<dyn FnOnce() + Send>>,
     quota: Option<Box<dyn Fn() -> Option<Value> + Send>>,
     extensions: Vec<Value>,
