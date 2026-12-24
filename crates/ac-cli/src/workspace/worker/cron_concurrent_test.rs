@@ -408,7 +408,9 @@ fn a_killed_wake_uses_up_its_offer() {
     for _ in 0..3 {
         assert!(!wake(dir.path(), port).wait().unwrap().success());
         let last = fs::read_to_string(&turn).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
         while last.split_whitespace().any(|p| Path::new(p).exists()) {
+            assert!(Instant::now() < until, "{last}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }
