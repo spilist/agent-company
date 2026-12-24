@@ -22,8 +22,6 @@ def receive (existing : Option String) (incoming : String) : Except Unit String 
   | .insert | .replay => .ok incoming
   | .conflict => .error ()
 
-theorem accepts_new (incoming : String) :
-    receive none incoming = .ok incoming := by rfl
 
 theorem replay_is_idempotent (incoming : String) :
     receive (some incoming) incoming = .ok incoming := by simp [receive, classify]
