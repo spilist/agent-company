@@ -110,16 +110,11 @@ fn answer(w: &Workspace, name: &str, request: Value) -> Value {
     success(host(w, name, &request).wait_with_output().unwrap())
 }
 
-fn refused(w: &Workspace, name: &str, request: Value) -> String {
-    let out = host(w, name, &request).wait_with_output().unwrap();
-    assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
-    String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
 #[path = "peer_keys.rs"]
 mod keys;
 #[path = "peer_offers.rs"]
 mod offers;
+use keys::refused;
 use offers::{discover, ledger, nominate, thread};
 
 #[test]

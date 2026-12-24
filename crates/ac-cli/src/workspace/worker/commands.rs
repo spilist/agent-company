@@ -60,7 +60,7 @@ pub fn run(args: &[String]) -> Result<()> {
             landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode, options)?
         }
         ["pull", store, endpoint, "--host", host]
-        | ["pull", store, endpoint, _unread_key, "--host", host] => {
+        | ["pull", store, endpoint, _, "--host", host] => {
             machines::host::serve(Path::new(store), endpoint, host)?
         }
         ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
