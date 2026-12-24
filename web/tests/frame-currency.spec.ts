@@ -68,7 +68,7 @@ test('the board and conversation follow the reported currency of an interpretati
   // With no goal open, the closed goal still waiting on its question reads as closed on Home.
   await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
   const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
-  await expect(goals.locator('.top .dim')).toHaveText('0 open, 1 closed with open questions');
+  await expect(goals.locator('.top .dim')).toHaveText('0 open, 1 closed');
   await expect(goals.locator('[data-goal="goal"] [data-outcome]')).toHaveText('Closed');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
@@ -229,7 +229,9 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     const claude = bar.locator('[data-agent=claude]');
     await expect(claude.getByRole('img', { name: '80% remaining' })).toBeVisible();
     await expect(claude.getByRole('img', { name: '64% remaining' })).toBeVisible();
-    await expect(bar.locator('.note', { hasText: 'banked' })).toHaveText(['0 banked', '2 banked']);
+    await expect(claude).toContainText('2 banked');
+    await expect(bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 2' }) }).locator('.note')).toHaveText('0 banked');
+    await expect(old).not.toContainText('banked');
     await expect(bar.locator('.reset')).toHaveText(['11h', '5d', '120m', '5d']);
     expect(await bar.evaluate(el => [el, ...el.querySelectorAll('.quota, .name, .reset, .note')]
       .filter(cell => cell.scrollWidth > cell.clientWidth).map(cell => cell.textContent))).toEqual([]);

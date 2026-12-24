@@ -122,9 +122,9 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     expect(await parts(of(second))).toEqual(['Second message', 'No answer yet · Reply due from main']);
     expect(await parts(said(also)), 'not the answer to the other message').toEqual(['First message', 'Also fix the other', 'No answer yet']);
     const ready = expect.stringMatching(/^● “First message”: Ready today\. (A line of the answer\. )+A?[a-z ]*…$/);
-    expect(await parts(said(first))).toEqual(['First message', ready, 'Answered']);
+    expect(await parts(said(first))).toEqual(['First message', ready]);
     await comment('fixture-codex', thread, 'The other is fixed too.');
-    await expect.poll(() => parts(said(also)), { timeout: 15000 }).toEqual(['First message', 'Also fix the other', '● The other is fixed too.', 'No task yet']);
+    await expect.poll(() => parts(said(also)), { timeout: 15000 }).toEqual(['First message', 'Also fix the other', '● The other is fixed too.']);
     await expect(of(original), 'an accepted row folds only after its answer was seen').toBeVisible();
     expect(boards).toEqual([]);
 
@@ -150,7 +150,7 @@ test('Recent gives each thing I said its own answer and what happens now, marks 
     await tab.tap();
     await expect(recent.getByRole('img', { name: 'New answer' })).toHaveCount(1);
     await comment('fixture-codex', thread, 'One more thing.', { in_reply_to: also });
-    await expect.poll(() => parts(said(also)), { timeout: 15000 }).toEqual(['First message', 'Also fix the other', '● One more thing.', 'No task yet']);
+    await expect.poll(() => parts(said(also)), { timeout: 15000 }).toEqual(['First message', 'Also fix the other', '● One more thing.']);
     expect((await parts(said(first)))[1]).toMatch(/^“First message”: Ready today\. A line/);
     await of(original).tap();
     await expect.poll(async () => (await f.said(original)).answer!.unseen).toBe(false);
@@ -244,10 +244,10 @@ test('Recent shows what I said to main in the terminal beside web posts, without
     await expect(page.getByText(/^Up to 50 of your newest messages are shown, and up to 50 relayed ones\. Search above for older ones\.\s+Terminal words shown up to Dec 8, .+, the newest 1\. Their answers are in the terminal\./)).toBeVisible();
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
     const later = (Date.now() - Date.UTC(2026, 11, 8)) / 1000;
-    writeFileSync(log, Array.from({ length: 30 }, (_, n) => row(`later-${n}`, later + n, `Terminal order ${n}`)).join('\n') + '\n');
+    writeFileSync(log, Array.from({ length: 60 }, (_, n) => row(`later-${n}`, later + n, `Terminal order ${n}`)).join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
     await expect(terminal.locator('summary')).toContainText('In the terminal, 20 messages', { timeout: 15000 });
-    await expect(terminal.locator('summary .said'), 'the fold names the newest words').toHaveText('Terminal order 29');
+    await expect(terminal.locator('summary .said'), 'the fold names the newest words').toHaveText('Terminal order 59');
     await expect(page.locator('[data-recent]'), 'a long run leaves the board message on the first screen').toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => scrollY)).toBe(0);
   } finally { await page.close(); await f.close(); }
@@ -384,7 +384,7 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     const relays = page.locator('[data-recent]').filter({ hasText: 'Not verified, relayed from' }), relay = (id: string) => page.locator(`[data-said="${id}"]`);
     await expect(relays).toHaveCount(3);
     const from = 'Not verified, relayed from ' + conversation;
-    await expect.poll(() => parts(relay(one.id))).toEqual([from, 'Correction. Keep both legends.', expect.stringMatching(/^(● )?Map checked$/), 'Answered']);
+    await expect.poll(() => parts(relay(one.id))).toEqual([from, 'Correction. Keep both legends.', expect.stringMatching(/^(● )?Map checked$/)]);
     expect(await parts(relay(two.id))).toEqual([from, 'Check the map. Keep the legend.', 'No answer yet · Reply due from main']);
     await expect(page.locator('[data-recent]').filter({ hasText: 'Map checked' })).toHaveCount(1);
     await expect(relays.filter({ hasText: 'Unrelated chatter' })).toHaveCount(0);

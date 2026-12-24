@@ -18,7 +18,7 @@ test.describe('decision replacement', () => {
       await expect(cards).toHaveCount(1);
       const href = await cards.locator('a.grounds').getAttribute('href');
       const next = await ask('Keep the daily schedule?');
-      await expect(cards).toContainText('replaces an earlier decision');
+      await expect(cards).toContainText('replaces an earlier one');
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath('replacement.png') });
       await cards.getByRole('link', { name: 'Open decision' }).click();
@@ -631,6 +631,7 @@ test.describe('words not confirmed as recorded', () => {
       await page.goto(`${f.origin}/agent-company/other`);
       await page.getByRole('button', { name: /Settings/ }).first().tap();
       const grants = page.locator('.company-settings');
+      await grants.getByText('People & responsibility', { exact: true }).tap();
       for (const id of ids) await expect(grants.locator('p', { hasText: 'direct grant' }).filter({ hasText: id })).toHaveText(`Codex worker · ${id} · direct grant`);
     } finally { await f.closeRouted(page); }
   });

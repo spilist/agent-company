@@ -392,6 +392,9 @@ pub(super) async fn snapshot(
     if selection.wake == Some(true) {
         return share::wake(app, actor, &headers).await;
     }
+    if headers.get("ac-view").is_some_and(|view| view == "stats") {
+        return Err((StatusCode::GONE, Json(json!({"error":"reload the page"}))));
+    }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (
         selection.task.is_some(),

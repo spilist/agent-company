@@ -52,7 +52,7 @@
 <div class="atlas-page" class:solo={!!only} class:capture>
   {#if !only}
     <header class="atlas-topbar">
-      <div class="atlas-title"><strong>Design atlas</strong><span>What each sign means, and every part of the board in its hardest states. Look here before and after changing a screen.</span></div>
+      <div class="atlas-title"><strong>Design atlas</strong><span>What each sign means, and the main parts of the board in their hardest states. Look here before and after changing a screen.</span></div>
       <nav class="atlas-nav" aria-label="Atlas areas">{#each AREAS as [id, label] (id)}<a href={withTheme(`?only=${id}`)} onclick={e => { e.preventDefault(); focusArea(id); }}>{label}</a>{/each}{#each ['system', 'light', 'dark'] as mode (mode)}<a href={mode === 'system' ? location.pathname : `?theme=${mode}`} aria-current={theme === mode ? 'true' : undefined}>{mode === 'system' ? 'Auto' : mode}</a>{/each}{#if overlord}<a href={`${overlord}/design${theme === 'system' ? '' : `?theme=${theme}`}`}>Overlord atlas</a>{/if}<a href={location.pathname + withTheme(only ? `?only=${only}` : '')} onclick={phone}>Phone width</a><a class="atlas-home" href={resolve('/')}>← Board</a></nav>
     </header>
   {:else if !capture}<div class="atlas-solo-bar"><button type="button" onclick={() => focusArea('')}>← All areas</button><span>{only}</span></div>{/if}

@@ -1,9 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
-import { workspaceAccessKey, type Machine, type Workspace } from '../src/workspace.ts';
+import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/workspace.ts';
 
 const shots = resolve('../target/web-test-results');
 
@@ -38,13 +40,15 @@ test('Links on a phone says whether the last install slowed the board and whethe
 		const index = page.getByRole('region', { name: 'Installs and schedules', exact: true });
 		await page.getByText('Installs and schedules', { exact: true }).click();
 		await expect(index).toBeVisible();
-		await expect(index).toContainText('Regression · building the board takes 2.07×');
-		await expect(index.locator('tbody code')).toHaveText(['89abcde', '0123456']);
-		await expect(index.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
-		await expect(index.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
-		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last 12-23 01:00 · next 12-23 04:00$/, /^broken\s*Premortem sample failed: no goals · last 12-23 01:00 · next 12-23 04:00$/, /^dangling\s*ok · started but never finished · last 12-23 01:00 · next 12-23 04:00$/]);
+		await expect(index).toContainText('Regression · building the board took 2.07× the time of the previous record');
+		await expect(index.getByRole('heading')).toHaveText(['Did the last install slow the board?', 'Did the periodic jobs run?']);
+		const table = index.getByRole('table', { name: 'Recent installs' });
+		await expect(table.locator('tbody code')).toHaveText(['89abcde', '0123456']);
+		await expect(table.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
+		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
+		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^broken\s*Premortem sample failed: no goals · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^dangling\s*ok · a run started and has not finished · last 12-23 01:00 · due 12-23 04:00 UTC$/]);
 		await page.getByText(/^Prompts/).click();
-		await expect(page.locator('details.group').getByText('member', { exact: true })).toBeVisible();
+		await expect(page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true })).toBeVisible();
 		const overflow = () => page.getByRole('region', { name: 'Links', exact: true }).evaluate(el => el.scrollWidth - el.clientWidth);
 		expect(await overflow()).toBeLessThanOrEqual(0);
 		await installs(3 * 86400);
@@ -58,43 +62,81 @@ test('Links on a phone says whether the last install slowed the board and whethe
 	} finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
 });
 
-test('Links names the worker and host of the current take across a handoff', async ({ page }) => {
+test('Links names who took the work, not who must answer or who is main now', async ({ page }) => {
 	test.setTimeout(60000);
 	const f = new Fixture();
 	await f.start();
 	try {
+		const { catalogue } = JSON.parse(execFileSync(resolve('../target/debug/ac'), ['company', 'describe', '--json', resolve('../docs/Company Vocabulary.yaml')], { encoding: 'utf8' })) as { catalogue: { concepts: Record<string, { kind: string; label: string }> } };
+		const roles = ['commander', 'main', 'member', 'task_force'].map(id => catalogue.concepts[id]!.label);
+		expect(Object.values(catalogue.concepts).filter(c => c.kind === 'role').map(c => c.label).sort()).toEqual([...roles].sort());
 		await f.connect(page);
 		await f.say(page);
 		await f.enroll();
-		const task = (await f.apply('fixture-codex', { operation: 'open', title: 'Map the first use', body: 'Start.', requirements: 'One map.', session: null, consumer: 'commander' })).result.object as string;
+		const thread = (await f.state()).comments[0].thread, basisOf = async (id: string) => (await f.thread(id)).basis;
+		const source = (await f.state()).comments[0].source, mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: await basisOf(thread), mission: null, mission_revision: null, title: 'First use works', intent: 'A map.', source, reason: 'Interpret the original request' })).result.object as string;
+		const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: await basisOf(thread), mission, mission_revision: 1, title: 'Map the first use', requirements: 'One map.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
 		const expected = async () => (await f.thread(task)).basis.task!.expected;
 		const take = async (actor: string) => f.apply(actor, { operation: 'take', task, expected: await expected() });
-		const reading = (host: string, name: string, fresh = true) => ({ host, fresh, local: false, checked_at: 1, agents: [], members: [{ slot: 1, agent: 'codex', name, task, sortie: null, class: 'running', kinds: [], advanced_at: 1, sampled_at: 1 }] }) as unknown as Machine;
+		const reading = (host: string, name: string | null, fresh = true, task_ = task, sortie: string | null = null) => ({ host, fresh, local: false, checked_at: 1, agents: [], members: [{ slot: 1, agent: 'codex', name, task: task_, sortie, class: 'running', kinds: [], advanced_at: 1, sampled_at: 1 }] }) as unknown as Machine;
 		await take('fixture-codex');
 		let machines = [reading('first-host', 'fixture-codex')];
-		await rewrite(page, data => { data.seat = { enabled: true, skip: [], version: 0, reason: null, machines }; });
+		let landing = '';
+		await rewrite(page, data => {
+			data.seat = { enabled: true, skip: [], version: 0, reason: null, machines };
+			for (const goal of data.goals) for (const { task, title } of goal.work) if (task === landing) data.home!.blocked.push({ mission: goal.mission, goal_title: goal.title, task, title, thread: task, state: 'queue_blocked', reason: 'Not in the landing queue', who: 'commander', main: false, former: false } as HomeBlock);
+		});
 		const role = (name: string) => page.getByRole('region', { name, exact: true }), member = role('Member'), holder = (name: string) => role(name).locator('.holder');
 		await page.goto(f.origin + '/agent-company/?links');
-		await expect(holder('Commander')).toHaveText('You nothing waits for you');
+		await expect(page.getByRole('region', { name: 'Organisation', exact: true }).getByRole('heading', { level: 3 })).toHaveText(roles);
+		await expect(holder('Task force')).toHaveText('None recorded the board keeps no record of one');
+		await expect(holder('Commander')).toHaveText('You no decision on Home and no report to judge');
 		await expect(holder('Member')).toHaveText('main on first-host');
+		await f.apply('fixture-codex', { operation: 'question', thread, basis: await basisOf(thread), body: 'Which map?', options: ['Short'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home');
+		await expect(holder('Member')).toHaveText('main on first-host');
+		await expect(member.getByRole('link', { name: 'Map the first use' })).toHaveAttribute('href', new RegExp('/' + task + '$'));
 		const main = (await f.state()).commissions[0];
 		await f.apply('fixture-claude', { operation: 'bind', commission: main.id, generation: main.generation, session: 'fixture-claude', reason: 'Take over.', evidence: [{ reference: 'fixture', observation: 'Registered identity.' }] });
+		await expect(holder('Member')).toHaveText('former main on first-host');
 		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
-		await expect(holder('Member')).toHaveText('main no current reading names the machine');
 		await f.apply('commander', { operation: 'revise', task, expected: await expected(), title: 'Map the first use', requirements: 'One map.', consumer: 'commander', reason: 'Hand it over.' });
-		await take('fixture-claude');
+		await f.apply('fixture-claude', { operation: 'assign', thread: task, generation: (await f.thread(task)).generation, expected: await expected(), session: 'fixture-claude', reason: 'Hand it over.' });
+		const turn = (await take('fixture-claude')).result.key as string;
 		machines = [reading('first-host', 'fixture-codex'), reading('old-host', 'fixture-claude', false), reading('second-host', 'fixture-claude')];
 		await expect(holder('Member')).toHaveText('main on second-host');
 		machines = machines.slice(0, 2);
 		await expect(holder('Member')).toHaveText('main no current reading names the machine');
+		machines = [reading('earlier-host', null, true, task, 'an-earlier-turn'), reading('cron-host', null, true, task, turn)];
+		await expect(holder('Member')).toHaveText('main on cron-host');
 		const judged = (await f.apply('fixture-claude', { operation: 'open', title: 'Judge the map', body: 'Start.', requirements: 'One map.', session: null, consumer: 'commander' })).result.object as string, basis = async () => (await f.thread(judged)).basis.task!.expected;
 		const sortie = (await f.apply('fixture-claude', { operation: 'take', task: judged, expected: await basis() })).result.key;
-		await f.apply('fixture-claude', { operation: 'report', task: judged, expected: await basis(), sortie, summary: 'Drawn.', evidence: [{ reference: 'fixture', observation: 'Read the map.' }], commit: null });
-		await expect(holder('Commander')).toHaveText('You 1 report to judge');
-		await expect(role('Commander').getByRole('link', { name: 'Judge the map' })).toBeVisible();
+		await expect(holder('Member').filter({ hasText: 'Unknown' })).toHaveText('Unknown no current reading names the worker');
+		machines = [reading('third-host', 'fixture-claude', true, judged, sortie)];
+		await expect(holder('Member').filter({ hasText: 'on third-host' })).toHaveText('main on third-host');
+		const standing = async () => (await f.state()).goals.flatMap(goal => goal.work).find(w => w.task === judged)!.standing;
+		const report = async (turn: string, status: string, commit: string | null) => (await f.apply('fixture-claude', { operation: 'report', task: judged, expected: await basis(), sortie: turn, summary: 'Drawn.', gate: { status, observation: 'Read the map.' }, evidence: [{ reference: 'fixture', observation: 'Read the map.' }], commit })).result.key;
+		const failed = await report(sortie, 'fail', null);
+		expect(await standing()).toContain('Gate failed');
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
+		await f.apply('commander', { operation: 'assess', task: judged, expected: await basis(), report: failed, verdict: 'reject', summary: 'Draw it again.', evidence: [{ reference: 'fixture', observation: 'The gate failed.' }] });
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home');
+		const again = (await f.apply('fixture-claude', { operation: 'take', task: judged, expected: await basis() })).result.key;
+		landing = judged;
+		await report(again, 'pass', 'a'.repeat(40));
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
+		const paused = (await f.apply('fixture-claude', { operation: 'open', title: 'Colour the map', body: 'Start.', requirements: 'One colour.', session: 'fixture-claude', consumer: 'commander' })).result.object as string, now = async () => (await f.thread(paused)).basis.task!.expected;
+		const begun = (await f.apply('fixture-claude', { operation: 'take', task: paused, expected: await now() })).result.key;
+		await f.apply('fixture-claude', { operation: 'wait', task: paused, expected: await now(), sortie: begun, reason: 'No paint.', resume_when: 'Paint arrives.', uncertain: false, commit: null });
+		expect((await f.state()).waiting).toContainEqual(expect.objectContaining({ task: paused, phase: 'waiting', session: 'fixture-claude' }));
+		await role('Commander').getByRole('link', { name: 'Judge the map' }).press('Enter');
+		await expect(page).toHaveURL(new RegExp('/' + judged + '$'));
+		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
+		await page.goto(f.origin + '/agent-company/?links');
+		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
 		await page.evaluate(([key, token]) => sessionStorage.setItem(key!, token!), [workspaceAccessKey, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim()]);
 		await page.reload();
-		await expect(holder('Commander')).toHaveText('Commander only the commander sees what waits for them');
+		await expect(holder('Commander')).toHaveText('Commander what waits for the commander is not counted here');
 		await member.getByRole('link', { name: 'Map the first use' }).press('Enter');
 		await expect(page).toHaveURL(new RegExp('/' + task + '$'));
 		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
@@ -515,4 +557,172 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
       if (said) { await expect(summary).toHaveText(new RegExp(`${said}$`)); await expect(summary).toBeVisible(); } else await expect(summary).toHaveCount(0);
     }
   } finally { await context.close(); await f.close(); }
+});
+
+test.describe('Browser timings', () => {
+	test.use({ locale: 'en-US', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	async function frames(page: Page) {
+		await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+	}
+
+	async function fold(page: Page) {
+		await page.getByText('Installs and schedules', { exact: true }).click();
+		await page.getByText('Display and typing time on this device', { exact: true }).click();
+		const panel = page.getByRole('region', { name: 'Browser timings' });
+		await expect(panel).toBeVisible();
+		return panel;
+	}
+
+	async function index(page: Page) {
+		const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+		if (await close.isVisible()) await close.click();
+		await page.getByRole('button', { name: 'Links', exact: true }).click();
+		return fold(page);
+	}
+
+	test('foreground board and edit estimates include delayed work and survive a visit', async ({ page }, info) => {
+		test.setTimeout(60000);
+		const f = await started(page);
+		try {
+			await expect(await index(page)).toContainText('First view · 0 samples · Not measured yet');
+			const reads: string[] = [];
+			let delay = 0;
+			await page.route('**/api/state', async route => {
+				const view = route.request().headers()['ac-view'];
+				reads.push(view);
+				if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
+				await route.continue();
+			});
+			const root = f.origin + '/agent-company/';
+			for (delay of [0, 800]) {
+				await page.goto(root);
+				await expect(page.locator('.first-read button')).toBeEnabled();
+				await frames(page);
+				expect([...new Set(reads)]).toEqual(['first']);
+			}
+			await f.whole(page);
+			await f.zoom(page);
+			await open(page, 'Alpha plan');
+			const field = message(page);
+			await field.press('a');
+			await frames(page);
+			await field.evaluate(el => el.addEventListener('input', () => requestAnimationFrame(() => {
+				const until = performance.now() + 300;
+				while (performance.now() < until) { /* Occupy the input task. */ }
+			}), { once: true }));
+			await field.press('b');
+			await frames(page);
+			await field.tap();
+			const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+			await field.evaluate(el => {
+				const editor = el as HTMLTextAreaElement;
+				const original = editor.setRangeText;
+				editor.setRangeText = new Proxy(original, { apply(target, receiver, args) {
+					const until = performance.now() + 200;
+					while (performance.now() < until) { /* Delay virtual preview. */ }
+					editor.setRangeText = original;
+					return Reflect.apply(target, receiver, args);
+				} });
+			});
+			await keyboard.getByRole('button', { name: 'h', exact: true }).tap();
+			await frames(page);
+			await keyboard.getByRole('button', { name: /^Shift ·/ }).tap();
+			await frames(page);
+			await expect(field).toHaveValue('abh');
+			await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+			const panel = await index(page);
+			await expect(panel).toContainText('First view · 2 samples');
+			await expect(panel).toContainText('Comment edit · 3 samples');
+			await panel.screenshot({ path: info.outputPath('timings.png') });
+			await page.goto(root + '?links');
+			await fold(page);
+			await expect(panel).toContainText('Comment edit · 3 samples');
+			const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			const { board, comment } = stored;
+			expect(board).toHaveLength(2);
+			expect(board[1][1]).toBeGreaterThanOrEqual(800);
+			expect(comment[1][1]).toBeGreaterThanOrEqual(300);
+			expect(comment[2][1]).toBeGreaterThanOrEqual(200);
+			expect(Object.keys(stored)).toEqual(['board', 'comment']);
+			for (const row of [...board, ...comment]) expect(row).toEqual([expect.any(Number), expect.any(Number)]);
+			await expect(panel).toContainText(board.map((row: number[]) => row[1]).join(' → ') + ' ms');
+			await expect(panel).toContainText(comment.map((row: number[]) => row[1]).join(' → ') + ' ms');
+
+			await page.getByRole('button', { name: 'Home', exact: true }).click();
+			await f.whole(page);
+			await f.zoom(page);
+			await open(page, 'Alpha plan');
+			await page.evaluate(() => {
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function(key, value) {
+					if (key.startsWith('ac.timings.')) throw new Error('Unavailable');
+					set.call(this, key, value);
+				};
+			});
+			for (const deferred of [true, false]) {
+				await field.evaluate((el, later) => {
+					const interrupt = () => {
+						Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+						document.dispatchEvent(new Event('visibilitychange'));
+						Reflect.deleteProperty(document, 'hidden');
+						document.dispatchEvent(new Event('visibilitychange'));
+					};
+					el.addEventListener('input', () => later ? requestAnimationFrame(interrupt) : interrupt(), { once: true });
+				}, deferred);
+				await field.press('a');
+				await frames(page);
+			}
+			await field.press('c');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			await index(page);
+			await expect(panel).toContainText('Storage unavailable');
+			await expect(panel).toContainText('Background interval excluded');
+			await expect(panel).toContainText('Comment edit · 4 samples');
+		} finally { await f.close(); }
+	});
+
+	test('only a bounded numerical batch survives disconnect and another account starts empty', async ({ page, context }) => {
+		const f = await started(page);
+		try {
+			await page.evaluate(() => {
+				const now = Date.now();
+				localStorage.setItem('ac.timings.commander', JSON.stringify({
+					board: [[now - 6 * 86400000, 777]], comment: Array.from({ length: 22 }, () => [now, 123]),
+				}));
+			});
+			await page.reload();
+			await open(page, 'Alpha plan');
+			await page.evaluate(() => {
+				const later = Date.now() + 2 * 86400000;
+				Date.now = () => later;
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function(key, value) {
+					if (key.startsWith('ac.timings.')) document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
+					set.call(this, key, value);
+				};
+			});
+			const field = message(page);
+			const peer = await context.newPage();
+			await peer.goto(f.origin + '/agent-company/_app/version.json');
+			await peer.evaluate(() => localStorage.setItem('ac.timings.commander', JSON.stringify({ board: [[Date.now() - 6 * 86400000, 777], [Date.now(), 778]], comment: Array.from({ length: 18 }, () => [Date.now(), 456]) })));
+			await field.press('a');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			for (const key of ['b', 'c']) { await field.press(key); await frames(page); }
+			await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+			await page.getByRole('button', { name: 'Settings', exact: true }).click();
+			await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+			await expect(page.locator('body')).toHaveAttribute('data-writes', '2');
+			const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			expect(saved.comment).toHaveLength(20);
+			expect(saved.comment.slice(0, 17).map((row: number[]) => row[1])).toEqual(Array(17).fill(456));
+			expect(saved.board.map((row: number[]) => row[1])).toEqual([778]);
+			await page.getByLabel('Access key', { exact: true }).fill(readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim());
+			await page.getByRole('button', { name: 'Connect', exact: true }).click();
+			const panel = await index(page);
+			await expect(panel).toContainText('Comment edit · 0 samples');
+		} finally { await f.close(); }
+	});
 });

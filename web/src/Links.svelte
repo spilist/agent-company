@@ -4,8 +4,11 @@
   import { addressOf, fileLink, type Schedule, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
+  import { browserTimings } from './browserTimings.svelte.ts';
   import Company from './Company.svelte';
+  import Notice from './Notice.svelte';
   import { openLists, reopen } from './release.svelte.ts';
+  const timings = browserTimings();
   const GITHUB = 'https://github.com/spilist/agent-company';
   let { data, root, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; zoom: (key: string) => void } = $props();
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
@@ -73,8 +76,8 @@
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
   function unfinished({ status, last_started_at: from, last_finished_at: to, last_result: result }: Schedule) {
     if (status !== 'uncertain') return '';
-    if (!to || (from && from > to)) return ' · started but never finished';
-    return /failed/i.test(result ?? '') ? '' : ' · an earlier run never finished';
+    if (!to || (from && from > to)) return ' · a run started and has not finished';
+    return /failed/i.test(result ?? '') ? '' : ' · an earlier run has not finished';
   }
   const vocabulary = $derived.by(() => { const link = (data.links ?? []).find(l => l.title === 'Company Vocabulary'); return link?.repository ? documentAddress(data, root, link.repository, documentPathOf(link) ?? '') : undefined; });
   const when = (at: string | null) => at ? at.slice(5, 16).replace('T', ' ') : 'no record';
@@ -132,7 +135,7 @@
     <h3>Did the last install slow the board?</h3>
     <p class="totals" class:regression={perf?.level === 'attention'}>
       {#if perf?.ratio != null && !perf.stale}
-        {{ attention: 'Regression', ok: 'No regression', unknown: 'Unconfirmed' }[perf.level]} · building the board takes {perf.ratio.toFixed(2)}× the previous install
+        {{ attention: 'Regression', ok: 'No regression', unknown: 'Unconfirmed' }[perf.level]} · building the board took {perf.ratio.toFixed(2)}× the time of the previous record
       {:else}
         {perf?.summary ?? 'State build unknown · no record'}
       {/if}
@@ -153,15 +156,34 @@
           {/each}
         </tbody>
       </table>
-      <p class="muted">Newest installs first, in UTC. State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms; the ratio above compares the recorded times. Open the CI run to find the change. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
+      <p class="muted">Newest records first, in UTC. State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms; the ratio above compares the recorded times. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
     {/if}
     </section>
     <h3>Did the periodic jobs run?</h3>
     {#each data.schedules ?? [] as entry (entry.device)}
-      <p class="item"><span>{entry.device}</span><span>{entry.last_result ?? 'no result'}{unfinished(entry)} · last {when(entry.last_finished_at)} · next {when(entry.next_due_at)}</span></p>
+      <p class="item"><span>{entry.device}</span><span>{entry.last_result ?? 'no result'}{unfinished(entry)} · last {when(entry.last_finished_at)} · due {when(entry.next_due_at)} UTC</span></p>
     {:else}
       <p class="muted">No periodic job is recorded yet.</p>
     {/each}
+    {#if timings}
+      <details ontoggle={e => { if (e.currentTarget.open) timings.flush(); }}>
+      <summary>Display and typing time on this device</summary>
+      <section aria-label="Browser timings">
+        {#each ['board', 'comment'] as metric}
+          {@const rows = metric === 'board' ? timings.samples.board : timings.samples.comment}
+          <p class="totals"><strong>{metric === 'board' ? 'First view' : 'Comment edit'}</strong> · {rows.length} {rows.length === 1 ? 'sample' : 'samples'}
+            {#if !rows.length} · Not measured yet{:else if rows.length < 5} · Small sample{/if}
+            {#if rows.length}<br />{rows.slice(-4).map(row => row[1]).join(' → ')} ms{/if}
+          </p>
+        {/each}
+        {#if timings.unsupported}<p>Frame timing unsupported</p>{/if}
+        {#if timings.skipped}<p>{timings.skipped}</p>{/if}
+        {#if timings.memoryOnly}<Notice id="links-storage-unavailable">Storage unavailable · this page only</Notice>{/if}
+        <p class="muted">Latest four, oldest first. Up to 20 per measure over 7 days, local to this account.</p>
+        <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
+      </section>
+      </details>
+    {/if}
     </section>
   </details>
 </section>

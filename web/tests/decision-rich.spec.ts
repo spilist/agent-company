@@ -281,8 +281,8 @@ test('a message keeps what a person typed and reads only clear marks', () => {
     expect(block.t === 'p' && block.c.filter(n => n.t === 'strong').length, text).toBeGreaterThan(0);
     expect(oneLine(text), text).toBe(text.replace(/\*\*|`/g, ''));
   }
-  for (const [text, ...marks] of [['- 250 tokens', '-'], ['- 100 USD (fee)', '-'], ['1000 USD\n- 100 USD\n= 900 USD', '-'], ['- $100', '-'], ['+ cargo build', '+'], ['* a\n  - b', '*'], ['01. 서울', '01.'], ['1) 첫째', '1)'], ['2026. 12. 24. 회의', '2026.'], ['- 1. 하나', '-'], ['3. 셋\n5. 다섯', '3.', '5.']]) {
-    expect(readMessage(text).flatMap(b => b.t === 'list' ? b.items.map(item => item.mark) : []), text).toEqual(marks);
+  for (const [text, ...marks] of [['- 250 tokens', '-'], ['- 100 USD (fee)', '-'], ['1000 USD\n- 100 USD\n= 900 USD', '-'], ['- $100', '-'], ['- 5°C', '-'], ['2026. 계획', '2026.'], ['$1000\n- $100\n= $900', '-'], ['+ cargo build', '+'], ['* a\n  - b', '*'], ['01. 서울', '01.'], ['1) 첫째', '1)'], ['2026. 12. 24. 회의', '2026.'], ['- 1. 하나', '-'], ['3. 셋\n5. 다섯', '3.', '5.']]) {
+    expect(readMessage(text).flatMap(b => b.t === 'list' ? [b.items.map(item => item.mark)] : []), text).toEqual([marks]);
     expect(oneLine(text), text).toBe(text.replace(/\s+/g, ' '));
   }
   expect(readMessage('표:\n| a | b |\n|---|---|\n| 1 | 2 | 3 |').map(b => b.t)).toEqual(['p', 'table']);
@@ -332,6 +332,8 @@ workspaceTest.describe('a question and its grounds', () => {
     expect(await shown.locator('.prose p').first().innerText()).toBe('Use Vec<T> here?\n<b>둘째</b> 줄');
     await expect(shown.locator('.prose strong').first()).toHaveText('서울');
     await expect(shown.locator('ol > li')).toHaveText(['1. ☐ 서울', '2. ☑ 부산']);
+    for (const [i, name] of ['Not done', 'Done'].entries()) await expect(shown.locator('ol > li').nth(i).getByRole('img', { name, exact: true })).toBeVisible();
+    await expect(shown.locator('ol > li').first()).toHaveCSS('list-style-type', 'none');
     await expect(shown.locator('.grounds-html')).toContainText('Vec<T> <i>raw</i>');
     await expect(shown.locator('.grounds-html i, .prose b')).toHaveCount(0);
   });

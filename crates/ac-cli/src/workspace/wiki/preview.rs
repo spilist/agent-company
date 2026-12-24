@@ -40,6 +40,8 @@ pub(in crate::workspace) fn preview(
         .prepare("SELECT proposal FROM workspace_publications")?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
+    let decisions = selected.map(|id| super::decisions_for(db, id));
+    let decisions = decisions.transpose()?.unwrap_or_default();
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
         db,
@@ -75,7 +77,7 @@ pub(in crate::workspace) fn preview(
             reviews_digest: String::new(),
             reviews: Vec::new(),
             decisions: match chosen {
-                true => super::decisions_for(db, &thread.id)?,
+                true => decisions.clone(),
                 false => Vec::new(),
             },
             proposal: Proposal {
@@ -240,12 +242,12 @@ pub(in crate::workspace) fn sent(
 pub(in crate::workspace) fn settle(
     db: &Connection,
     journal: &journal::Journal,
-    (threads, boards): (&[ThreadView], &Boards),
+    (visible, boards): (&[ThreadView], &Boards),
     screen: Screen<'_>,
     cards: &HashSet<&str>,
     wiki: &mut Wiki,
 ) -> Result<()> {
-    let threads: HashMap<_, _> = threads.iter().map(|t| (t.thread.id.as_str(), t)).collect();
+    let threads: HashMap<_, _> = visible.iter().map(|t| (t.thread.id.as_str(), t)).collect();
     let tasks: HashMap<_, _> = journal.tasks.iter().map(|t| (&t.id, t)).collect();
     let task_of = |thread: &str| task_id(&threads[thread].thread).map(|id| tasks[id]);
     let published = wiki.publications.iter().map(|p| &p.publication.proposal);
@@ -274,11 +276,12 @@ pub(in crate::workspace) fn settle(
             assess(db, view, task)?;
         }
     }
-    for task in journal
-        .tasks
-        .iter()
-        .filter(|task| cards.contains(task.id.as_str()))
-    {
+    let mut left = cards.clone();
+    for id in visible.iter().filter_map(|t| task_id(&t.thread)) {
+        if !left.remove(id.as_str()) {
+            continue;
+        }
+        let task = tasks[id];
         let of_task = |view: &&ProposalView| {
             task_id(&threads[view.proposal.thread.as_str()].thread) == Some(&task.id)
         };

@@ -201,22 +201,21 @@ impl Receipt {
     }
 }
 
-// Recreate the exact request from the decision, never parse a controller message.
-// A new discussion or a restored receipt after another decision has its own request.
-pub(in crate::workspace) fn answered(
-    text: &str,
-    task: &str,
-    report: &str,
-    since: Option<u64>,
-    body: &str,
-    original: bool,
-) -> bool {
+pub(in crate::workspace) fn subject(request: &str) -> Option<String> {
+    let (about, evidence) = request.split_once(". ")?;
+    let about = about.split(" after review record ").next()?;
+    let (_, reference) = evidence.split_once(r#""reference":""#)?;
+    Some(format!("{about} {}", reference.split(['#', '"']).next()?))
+}
+
+pub(in crate::workspace) fn answered(text: &str, report: &str, body: &str, original: bool) -> bool {
     let Ok(decision) = serde_json::from_str::<Decision>(body) else {
         return false;
     };
     let receipt = Receipt {
         evidence: json!(&decision.review),
     };
-    let same = text == receipt.request(task, report, since);
+    let same = subject(text).is_some_and(|s| s.contains(&format!(" report {report} ")))
+        && text.ends_with(&format!(" {}", receipt.evidence));
     generated::review_answered(&decision.choice(original, same, receipt.internal()))
 }

@@ -411,12 +411,37 @@ fn company_describe_reads_the_named_file_and_refuses_an_unknown_member() {
     let label = "<img src=x> & \"changed\"";
     let changed = source
         .replacen("label: Operations officer", &format!("label: '{label}'"), 1)
-        .replacen("label: sets intent for", "label: new relation", 1);
+        .replacen(
+            "\nviews:\n",
+            "\n- source: commander\n  target: main\n  label: new source relation\nviews:\n",
+            1,
+        );
     let (before, after) = (shown(&source), shown(&changed));
     assert_ne!(before["sha256"], after["sha256"]);
     assert_eq!(after["catalogue"]["concepts"]["main"]["label"], label);
-    let edges = after["views"][0]["edges"].as_array().unwrap();
-    assert!(edges.iter().any(|edge| edge["label"] == "new relation"));
-    let refused = describe(&source.replacen("- commander\n", "- unknown\n", 1));
+    let labels = |shown: &Value, part: &str| -> Vec<String> {
+        let rows = shown["views"][0][part].as_array().unwrap();
+        rows.iter()
+            .map(|row| row["label"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (mut nodes, mut edges) = (labels(&before, "nodes"), labels(&before, "edges"));
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|name| *name == "Operations officer")
+            .count(),
+        1
+    );
+    for name in nodes
+        .iter_mut()
+        .filter(|name| *name == "Operations officer")
+    {
+        *name = label.to_owned();
+    }
+    edges.push("new source relation".to_owned());
+    assert_eq!(labels(&after, "nodes"), nodes);
+    assert_eq!(labels(&after, "edges"), edges);
+    let refused = describe(&source.replacen("  - commander\n", "  - commander\n  - unknown\n", 1));
     assert!(!refused.status.success() && refused.stdout.is_empty());
 }

@@ -11,15 +11,14 @@
     const counts = STATES.map(([state, word]) => [states.filter(one => one[0] === state).length, word.toLowerCase()]);
     return counts.filter(([n]) => n).map(count => count.join(' ')).join(', ') || (work.length ? 'Accepted' : '');
   }
-  function now(row: Said, latest: boolean) {
+  function now(row: Said) {
     const promises = (data.home?.promises ?? []).filter(p => p.source === row.id).map(p => `Promised by ${clock(p.deadline)}${p.overdue ? ', late' : ''}`);
-    const facts = [!row.answer && 'No answer yet', row.owner && `Reply due from ${actorName(data, row.owner)}`, doing(row.work ?? []), ...promises].filter(Boolean).join(' · ');
-    return facts || (latest && data.home?.requests?.includes(row.thread) ? 'No task yet' : 'Answered');
+    return [!row.answer && 'No answer yet', row.owner && `Reply due from ${actorName(data, row.owner)}`, doing(row.work ?? []), ...promises].filter(Boolean).join(' · ');
   }
   const rows = $derived((data.recent?.said ?? []).map((row, at, all) => {
     const latest = !row.relayed && all.findIndex(one => !one.relayed && one.thread === row.thread) === at;
     const about = row.relayed ? `Not verified, relayed from ${row.relayed}` : row.about && line(row.about);
-    return { ...row, text: line(row.text), about, now: now(row, latest), asked: latest ? data.decisions?.find(d => d.thread === row.thread)?.question : undefined };
+    return { ...row, text: line(row.text), about, now: now(row), asked: latest ? data.decisions?.find(d => d.thread === row.thread)?.question : undefined };
   }));
   const done = $derived(rows.filter(row => row.now === 'Accepted' && row.answer && !row.answer.unseen && !row.asked));
   const terminal = $derived(data.recent?.terminal);
@@ -36,7 +35,7 @@
     {#if row.about}<span class="about">{row.about}</span>{/if}
     <span class="said">{row.text}</span><time datetime={row.at} title={clock(row.at)}>{stamp(row.at)}</time>
     {#if row.answer}<span class="answer">{#if row.answer.unseen}<i role="img" aria-label="New answer">{'● '}</i>{/if}{line(row.answer.text)}</span>{/if}
-    <span class="now" class:yours={row.asked}>{row.asked ? 'Waiting for you' : row.now}</span>
+    {#if row.asked || row.now}<span class="now" class:yours={row.asked}>{row.asked ? 'Waiting for you' : row.now}</span>{/if}
   </a>
 {/snippet}
 {#snippet spoken(word: NonNullable<typeof terminal>['words'][number])}

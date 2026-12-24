@@ -17,17 +17,34 @@ test('the colour mode follows the device until a person chooses one, and the cho
   const bright = await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(bright).not.toBe(dark);
   await lightPage.getByRole('button', { name: 'Settings' }).click();
-  await lightPage.getByRole('button', { name: /^Colour mode/ }).click();
+  await lightPage.getByLabel('Colour mode').selectOption('light');
   await expect(lightPage.locator('html')).toHaveAttribute('data-theme', 'light');
-  await lightPage.getByRole('button', { name: /^Colour mode/ }).click();
+  await lightPage.getByLabel('Colour mode').selectOption('dark');
   await expect(lightPage.locator('html')).toHaveAttribute('data-theme', 'dark');
   await lightPage.reload();
   await expect(lightPage.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(dark);
   await lightPage.getByRole('button', { name: 'Settings' }).click();
-  await lightPage.getByRole('button', { name: /^Colour mode/ }).click();
+  await lightPage.getByLabel('Colour mode').selectOption('system');
   await expect(lightPage.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   await light.close();
+});
+
+test('a colour mode the browser refuses to store stays chosen after Close and reopen, and says it is not kept', async ({ browser, workspace: f }) => {
+  const page = await browser.newPage({ colorScheme: 'light' });
+  await page.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'ac.theme') throw new Error('full'); set.call(this, key, value); }; });
+  await f.openAuthenticated(page);
+  const gear = page.getByRole('button', { name: 'Settings', exact: true }), mode = page.getByLabel('Colour mode'), said = page.getByText('Not kept: lasts until this page closes.');
+  await gear.click();
+  await expect(said).toHaveCount(0);
+  await mode.selectOption('dark');
+  await expect(said).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await gear.click();
+  await expect(mode).toHaveValue('dark');
+  await expect(said).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.close();
 });
 
 test('the specimen page shows either mode from its address and links to overlord when the board has seen it', async ({ browser, workspace: f }) => {

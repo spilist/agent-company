@@ -71,6 +71,10 @@ pub struct HomeBlock {
     #[serde(flatten)]
     pub holder: super::Holder,
     pub since: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dated_by: Option<generated::Since>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -122,6 +126,14 @@ pub struct Home {
 }
 
 impl Home {
+    pub(crate) fn checks(&mut self, read: Vec<HomeGoal>) {
+        for from in read {
+            if let Some(goal) = self.goals.iter_mut().find(|g| g.mission == from.mission) {
+                goal.check = from.check;
+            }
+        }
+    }
+
     pub(crate) fn company(
         &mut self,
         goals: &[Goal],
@@ -211,22 +223,29 @@ pub fn home(
                 .why
                 .as_deref()
                 .is_some_and(crate::workspace::worker::holdings::shared);
+            let unread = (work.phase == Phase::Ready || work.resumes_by == Some(By::Member))
+                && (work.start.as_ref().is_some_and(|s| s.kind == "unread")
+                    || work
+                        .why
+                        .as_deref()
+                        .is_some_and(|w| w.starts_with(super::stops::UNKNOWN)));
             if work.undecided {
                 undecided += 1;
-            } else if work.held || (work.phase == Phase::Ready && work.start.is_some()) {
+            } else if work.held || (work.phase == Phase::Ready && work.start.is_some() && !unread) {
                 held += 1;
             } else if work.queued {
                 queued += 1;
             } else {
                 match work.phase {
                     Phase::Waiting
-                        if work.resumes_by == Some(By::Member) && work.start.is_none() =>
+                        if work.resumes_by == Some(By::Member)
+                            && (work.start.is_none() || unread) =>
                     {
                         ready += 1
                     }
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
-                    Phase::Ready if work.why.is_none() || shared => ready += 1,
+                    Phase::Ready if work.why.is_none() || shared || unread => ready += 1,
                     Phase::Ready => {}
                     _ => working += 1,
                 }
@@ -239,12 +258,16 @@ pub fn home(
             let starts = |prefix: &str| reported && work.standing.starts_with(prefix);
             let mut reason = match (&work.start, &work.resumes_by) {
                 (Some(start), Some(By::Member)) => start.grounds.as_str(),
+                (Some(start), _) if unread => start.grounds.as_str(),
                 _ => work.why.as_deref().unwrap_or(&work.standing),
             };
             let state = if starts("Gate failed ·") || starts("Gate not run ·") {
                 "verify_failed"
             } else if starts("Queue blocked ·") || starts("Not in the landing queue ·") {
                 "queue_blocked"
+            } else if unread && !work.held {
+                reason = reason.strip_prefix(super::stops::UNKNOWN).unwrap_or(reason);
+                "unread"
             } else if work.held || work.start.is_some() {
                 "on_hold"
             } else if work.queued {
@@ -275,6 +298,8 @@ pub fn home(
                 reason: shortened(reason),
                 holder,
                 since: work.since.clone(),
+                dated_by: work.dated_by,
+                stopped: work.stopped.clone(),
             });
         }
         let last = goal

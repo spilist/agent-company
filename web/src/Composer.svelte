@@ -14,6 +14,11 @@
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string } = $props();
   let body = $state('');
+  import { browserTimings } from './browserTimings.svelte.ts';
+  const timings = browserTimings();
+  function edit(start?: number) {
+    if (thread) timings?.measure('comment', start, editor);
+  }
   const dock = keyboardDock();
   const keyboardOpen = $derived(dock.current?.flush === finishInput);
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -49,6 +54,7 @@
   // Only the pending range differs from the draft. A cancelled contact restores the selected text.
   function display(text: string) {
     if (inline === text || !editor) return;
+    if (text) edit();
     const end = inline ? cursorStart + inline.length : cursorEnd;
     editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
     inline = text;
@@ -73,6 +79,7 @@
     if (text.includes('\x1b') || !editor) return;
     text = limited(text);
     if (!text || text !== inline) {
+      if (text || inline || cursorStart !== cursorEnd) edit();
       editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
     }
     if (text) followEnd();
@@ -413,7 +420,7 @@
 {#snippet field()}
   {@render pendingImages()}
   <textarea class="text" aria-label={answering ? 'Your answer' : replying ? 'Your reply on the report' : label} aria-describedby={decision?.id ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
-    onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; body = e.currentTarget.value; rememberCursor(); }}
+    onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
       take(); finishInput();
       touch = e.pointerType === 'touch';
@@ -456,7 +463,7 @@
   .kept-list { display: grid; gap: var(--g2); }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
   .acts { display: flex; gap: var(--g2); }.acts button, :global(.undo) button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: var(--g1) 0; }:global(.undo) { padding: 0 var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
-  @media (max-width: 650px), (pointer: coarse) { .written :global(textarea) { font-size: var(--fs-input); } .acts button, :global(.undo) button { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
+  @media (max-width: 650px), (pointer: coarse) { .acts button, :global(.undo) button { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
   .target { display: flex; align-items: center; gap: var(--g3); min-width: 0; border-left: 3px solid var(--need); padding-left: var(--g3); font-size: var(--fs-ui); }
   .target p, :global(.offered) .aim span { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(.dismissible) button { min-height: var(--tap); min-width: var(--tap); }

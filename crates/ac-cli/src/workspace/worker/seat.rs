@@ -329,36 +329,29 @@ fn tick(
     }
     super::usage::periodic(store);
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
+    seat_idle::authenticate_main(store, &key, &main)?;
+    *checked = Some(seat_settings.version);
     // Even the most favorable board cannot start a worker without a slot.
     if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
-        seat_idle::authenticate_main(store, &key, &main)?;
-        *checked = Some(seat_settings.version);
         set_reason(store, "slots_full");
         return Ok(Some(Duration::from_secs(2)));
     }
     if let Some(stop) = &admission.stop {
-        seat_idle::authenticate_main(store, &key, &main)?;
-        *checked = Some(seat_settings.version);
         set_reason(store, stop.says());
         return Ok(Some(Duration::from_secs(2)));
     }
     // No task can be a candidate at this journal snapshot, so the state would start nothing.
     if let Some(idle) = seat_idle::idle(&db) {
-        seat_idle::authenticate_main(store, &key, &main)?;
-        *checked = Some(seat_settings.version);
         set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
     let ledger = resume::attempts_db(store)?;
     if let Some((_, reason)) = resume::waiting(&ledger, resume::EVERY_TASK)? {
-        seat_idle::authenticate_main(store, &key, &main)?;
-        *checked = Some(seat_settings.version);
         record(store, &reason, Some(Failing::Retry));
         return Ok(Some(Duration::from_secs(2)));
     }
     let view = client::json_call(endpoint, &key, STATE, None)
         .map_err(|error| fail(store, "read state", error))?;
-    *checked = Some(seat_settings.version);
     let (list, landing) = available(&view, &main, &db)?;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {

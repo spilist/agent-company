@@ -5,7 +5,8 @@ type Parts = (text: string) => { title: string; link?: Link }[];
 
 const documented = /^\?|\.(?:md|markdown|ya?ml)(?:[?#]|$)/i;
 const words = (nodes: Inline[]): string => nodes.map(n => n.t === 'file' && n.raw && !documented.test(n.target ?? n.path) ? n.raw : 'c' in n ? words(n.c) : 'v' in n ? n.v : '').join('');
-const markOf = ({ mark, checked }: Item) => mark + (checked === null ? ' ' : checked ? ' ☑ ' : ' ☐ ');
+const box = (checked: boolean) => checked ? '☑' : '☐';
+const markOf = ({ mark, checked }: Item) => checked === null ? `${mark} ` : `${mark} ${box(checked)} `;
 
 export const readMessage = (text: string) => parseMarkdown(text, true);
 
@@ -57,7 +58,7 @@ export function drawMessage(blocks: Block[], parts: Parts, resolve: (target: str
       case 'code': return [element('pre', [element('code', said(b.v, false))], { 'data-lang': b.lang })];
       case 'quote': return [element('blockquote', b.c.flatMap(block))];
       case 'hr': return [element('hr')];
-      case 'list': return [element(b.ordered ? 'ol' : 'ul', b.items.map(item => element('li', [element('span', [markOf(item)], { class: 'mark' }), ...item.c.flatMap(block)])), { role: 'list' })];
+      case 'list': return [element(b.ordered ? 'ol' : 'ul', b.items.map(item => element('li', [element('span', item.checked === null ? [markOf(item)] : [`${item.mark} `, element('span', [box(item.checked)], { role: 'img', 'aria-label': item.checked ? 'Done' : 'Not done' }), ' '], { class: 'mark' }), ...item.c.flatMap(block)])), { role: 'list' })];
       case 'table': {
         const row = (tag: string, cells: Inline[][]) => element('tr', cells.map((cell, i) => element(tag, inlines(cell), { class: b.align[i] || undefined })));
         return [element('div', [element('table', [element('thead', [row('th', b.head)]), element('tbody', b.rows.map(cells => row('td', cells)))])], { class: 'table' })];

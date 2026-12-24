@@ -54,6 +54,7 @@ fn a_scoped_board_read_carries_that_board_alone_under_its_own_tag() {
         threads(&on_goal, "threads")
     );
     assert!(!threads(&on_goal, "comments").contains(&other));
+    assert!(on_goal.get("stats").is_none());
     let (status, other_tag, _, on_other) = read("other", "none");
     assert_eq!(status, 200);
     assert_eq!(on_other["scope"], "other");
@@ -138,6 +139,8 @@ fn a_board_read_with_any_other_parameter_is_built_in_its_turn_like_the_plain_one
             assert_eq!(read(route, headers), plain, "{route}");
         }
     }
+    let retired = read_headers(&w, "commander", "state", &[("ac-view", "stats")]);
+    assert_eq!(retired.0, 410);
 }
 
 #[test]

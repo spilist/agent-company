@@ -1,38 +1,41 @@
 <script lang="ts">
-  import { rowsOf } from './goals.ts';
   import { actorName, addressOf, placeOf, type Workspace } from './workspace.ts';
   let { data, root, vocabulary }: { data: Workspace; root: string; vocabulary?: string } = $props();
   type Work = { task: string; title: string; thread: string | null };
   type Holder = { who: string; now: string; tasks?: Work[]; none?: boolean };
-  const works = $derived(data.goals.flatMap(goal => rowsOf(data, goal).map(row => ({ ...row, phase: goal.work.find(w => w.task === row.task)?.phase }))));
   const main = $derived(data.main_brief?.main_session ?? null);
   const mine = $derived(data.actor === 'commander');
   const reports = (count: number) => `${count} ${count === 1 ? 'report' : 'reports'} to judge`;
-  const judged = (by: string) => works.filter(w => w.phase === 'reported' && w.word === 'Waiting' && w.holder === by);
+  const judged = (by: string) => (data.waiting ?? []).flatMap(w => w.kind === 'work' && w.phase === 'reported' && w.session === by && !w.queued && !w.held ? [w] : []);
   function linked(id: string | null) {
     const thread = data.threads.find(t => t.id === id);
     return thread && addressOf(data, root, placeOf(data, thread), thread.id);
   }
   function commander(): Holder {
-    if (!mine) return { who: 'Commander', now: 'only the commander sees what waits for them' };
+    if (!mine) return { who: 'Commander', now: 'what waits for the commander is not counted here' };
     const decisions = data.decisions?.length ?? 0, tasks = judged('commander');
-    return { who: 'You', tasks, now: [decisions && `${decisions} ${decisions === 1 ? 'decision' : 'decisions'} on Home`, tasks.length && reports(tasks.length)].filter(Boolean).join(' · ') || 'nothing waits for you' };
+    return { who: 'You', tasks, now: [decisions && `${decisions} ${decisions === 1 ? 'decision' : 'decisions'} on Home`, tasks.length && reports(tasks.length)].filter(Boolean).join(' · ') || 'no decision on Home and no report to judge' };
   }
   function officer(): Holder {
     if (!main) return { who: 'Nobody', now: 'messages wait until a session takes this role', none: true };
     const tasks = judged(main);
     return { who: actorName(data, main), tasks, now: tasks.length ? reports(tasks.length) : 'no report waits for its judgement' };
   }
-  function member(work: Work & { who: string; holder: string | null }): Holder {
-    const machine = work.holder && data.seat?.machines?.find(m => m.fresh && m.members?.some(seen => seen.task === work.task && seen.name === work.holder && seen.class !== 'unknown'));
-    return { who: work.who || 'Unknown', now: machine ? `on ${machine.host}` : 'no current reading names the machine', tasks: [work] };
+  const takers = $derived(new Map(data.threads.flatMap(t => t.derived ?? []).flatMap(d => d.take?.current ? [[d.task, d.take.by] as const] : [])));
+  function member(work: Work): Holder {
+    const sortie = data.journal.tasks.find(t => t.id === work.task)?.current_sortie;
+    const seen = (data.seat?.machines ?? []).filter(m => m.fresh).flatMap(m => (m.members ?? []).filter(x => x.task === work.task && x.class !== 'unknown').map(x => ({ ...x, host: m.host })));
+    const took = takers.get(work.task), reading = seen.find(x => sortie && x.sortie === sortie) ?? seen.find(x => took && x.name === took);
+    const by = took ?? reading?.name, host = reading?.host;
+    return { who: by ? actorName(data, by) : 'Unknown', now: host ? `on ${host}` : `no current reading names the ${by ? 'machine' : 'worker'}`, tasks: [work] };
   }
   const roles = $derived.by(() => {
-    const running = works.filter(w => w.phase === 'running').map(member);
+    const running = data.goals.flatMap(goal => goal.work).filter(w => w.phase === 'running').map(w => member({ task: w.task, title: w.title, thread: w.task }));
     return [
       { label: 'Commander', duty: 'Sets intent and decides what is reserved to a person.', holders: [commander()] },
-      { label: 'Operations officer', duty: 'Coordinates the work and judges reports.', holders: [officer()] },
-      { label: 'Member', duty: 'Carries out one task.', holders: running.length ? running : [{ who: 'Nobody', now: 'no task is running' }] },
+      { label: 'Operations officer', duty: 'Coordinates the work and judges the reports made to it.', holders: [officer()] },
+      { label: 'Member', duty: 'Takes tasks and carries them out.', holders: running.length ? running : [{ who: 'Nobody', now: 'no task is taken' }] },
+      { label: 'Task force', duty: 'Joins members for one mission.', holders: [{ who: 'None recorded', now: 'the board keeps no record of one' }] },
     ] satisfies { label: string; duty: string; holders: Holder[] }[];
   });
 </script>

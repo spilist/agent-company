@@ -72,7 +72,6 @@
     .row :global(.action:enabled:hover .tip), .row :global(.action:focus-visible .tip) { display: block; }
     .composer:has(:global(textarea:focus)) :global(.action:hover .tip) { display: none; }
   }
-  @media (max-width: 650px), (pointer: coarse) { .composer .dock > :global(.text) { font-size: var(--fs-input); } }
   @media (max-width: 650px) { .composer .dock > :global(.text) { flex-basis: auto; } }
   @media (pointer: coarse) { .row > :global(.voice) { display: grid; } }
   .composer.compact > .dock { --strip: 45%; display: grid; grid-template: minmax(var(--tap), auto) / fit-content(var(--strip)) minmax(0, 1fr) auto; }
