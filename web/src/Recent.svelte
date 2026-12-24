@@ -157,6 +157,7 @@
 
 <style>
   .quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-ui); }
+  .recent-view > :global(.muted) { padding-inline: var(--g4); }
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }
   .recent { padding: var(--g2) var(--g4); border-bottom: 1px solid var(--line); display: grid; gap: var(--g1); min-width: 0; }
