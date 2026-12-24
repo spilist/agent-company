@@ -31,7 +31,7 @@ One [judgment](../../crates/ac-cli/src/workspace/worker/admission.rs), shared wi
 It reads the commander's start switch and skip list, which arrive with the wake read as `starts`, and this machine's load. Every wake judges once more after its slot is ready, right before it starts the CLI; a stop there frees the slot.
 With the switch off, with a load over the limit or with settings that cannot be read, a wake starts nothing, continues no stopped work and opens no goal condition.
 It still recovers finished slots and returns finished conversations, and its `act` is `off`, `skipped`, `overloaded` or `unreadable` with the `reason`. `skipped` means that Settings skips every worker CLI on this machine: a setting, not a fault, so the seat loop shows the same sentence and records no failed start.
-A skipped CLI is passed over in the rotation, and so is one that an existing `worker-agents.json` of this machine does not enable. When no other CLI is usable the act is `no_cli` and `skipped` names the skipped ones.
+A skipped CLI is passed over in the rotation, and so is one absent from an existing `worker-agents.json` of this machine (that file only names accounts; Settings holds the switch). When no other CLI is usable the act is `no_cli` and `skipped` names the skipped ones.
 A turn that is already running is left to finish, whatever the switch says.
 A skip entry that names a machine needs `AC_OVERLORD` in the wake's environment to learn this machine's own name. Without it the settings count as unread.
 A load that this host cannot report does not stop a start, as in the seat loop.

@@ -12,7 +12,7 @@ fn subprocess_helper() {
     let root = std::path::PathBuf::from(std::env::var_os("AC_CRON_TEST_ROOT").unwrap());
     if mode == "start" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
+        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
         starting(
@@ -55,7 +55,7 @@ fn subprocess_helper() {
                 &unobservable
             };
         let _guard = lock().unwrap();
-        let owner = owner_with(ac_agents::worker::TURNS[0].0, &Fixed).unwrap();
+        let owner = owner_with(ac_agents::worker::TURNS[0].name, &Fixed).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
@@ -146,7 +146,7 @@ fn subprocess_helper() {
     }
     if mode == "own-edit" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
+        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
@@ -183,7 +183,7 @@ fn subprocess_helper() {
     }
     if mode == "dirty" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
+        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
         starting(
@@ -207,7 +207,7 @@ fn subprocess_helper() {
     }
     if mode == "starting" || mode == "unmarked" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
+        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
         if mode == "starting" {

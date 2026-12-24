@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
-use crate::{conversation::Workspace, delivery::worker_helpers::age_take};
+use crate::{
+    conversation::Workspace,
+    delivery::{Overlord, worker_helpers::age_take},
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -34,6 +37,7 @@ impl Drop for Running {
 struct Machine {
     root: PathBuf,
     boot: String,
+    stand: Overlord,
 }
 
 impl Machine {
@@ -58,22 +62,28 @@ impl Machine {
         )
     }
 
-    fn wake_args(&self, w: &Workspace) -> Vec<String> {
-        let path = |name: &str| self.root.join(name).to_str().unwrap().to_owned();
-        vec![
-            "worker".into(),
-            "cron".into(),
-            path("state"),
-            w.endpoint.clone(),
-            w.credential("worker-a").to_str().unwrap().to_owned(),
-            path("project"),
-            "claude".into(),
-        ]
+    fn wake_command(&self, w: &Workspace) -> Command {
+        let mut command = w.wake_command(
+            &self.stand,
+            &w.endpoint,
+            &self.root.join("state"),
+            "worker-a",
+            &self.root.join("project"),
+            "claude",
+            &self.root.join("bin"),
+        );
+        command.env("AC_SLOT_COUNT", "3");
+        command
     }
 
     fn wake(&self, w: &Workspace) -> Value {
-        let args = self.wake_args(w);
-        self.ac(&args.iter().map(String::as_str).collect::<Vec<_>>())
+        let out = self.wake_command(w).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
     }
 
     fn command(&self, args: &[impl AsRef<std::ffi::OsStr>]) -> Command {
@@ -136,12 +146,14 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         );
     }
     let root = w.directory.path().to_path_buf();
+    let stand = Overlord::start(&w, vec![]);
     let machine = Machine {
         boot: fs::read_to_string("/proc/sys/kernel/random/boot_id")
             .unwrap()
             .trim()
             .to_owned(),
         root: root.clone(),
+        stand,
     };
     w.apply("third", "commander", json!({"operation":"open","title":"Ready task","body":"A member takes it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
     let repo = root.join("project");
@@ -206,7 +218,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     assert_eq!(early["act"], "covered", "{early}");
     age_take(&w, "ws-second-task");
     let turn = machine
-        .command(&machine.wake_args(&w))
+        .wake_command(&w)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -286,13 +298,21 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
 
     assert_eq!(machine.wake(&w)["act"], "off", "stopped work waits too");
     switch(&w, 2, true, &["claude@host-a"]);
-    let unreadable = machine.wake(&w);
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed = format!("http://{}", port.local_addr().unwrap());
+    drop(port);
+    let output = machine
+        .wake_command(&w)
+        .env("AC_OVERLORD", closed)
+        .output()
+        .unwrap();
+    let unreadable: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(unreadable["act"], "unreadable", "{unreadable}");
     assert!(unreadable["reason"].as_str().unwrap().contains("own name"));
     switch(&w, 3, true, &[]);
     let load = root.join("loadavg");
     fs::write(&load, "9999.00 9999.00 9999.00 1/1 1").unwrap();
-    let mut loaded = machine.command(&machine.wake_args(&w));
+    let mut loaded = machine.wake_command(&w);
     let loaded = loaded.env("AC_WORKER_LOADAVG_FILE", load).output().unwrap();
     let loaded: Value = serde_json::from_slice(&loaded.stdout).unwrap();
     assert_eq!(loaded["act"], "overloaded", "{loaded}");

@@ -203,3 +203,69 @@ fn pi_refuses_an_explicit_hidden_cursor_setting() {
     .unwrap();
     assert!(ensure_pi_hardware_cursor(root.path(), root.path()).is_err());
 }
+
+#[test]
+fn prepare_turn_wires_turn_env_and_keeps_pi_key_on_the_socket() {
+    use std::io::Read;
+    let dir = tempfile::tempdir().unwrap();
+    let binding = |agent: &str| {
+        serde_json::from_value::<ac_agents::account::Binding>(json!({
+            "agent": agent,
+            "account": "acct",
+            "home": dir.path(),
+            "config": dir.path(),
+        }))
+        .unwrap()
+    };
+    let agy = super::super::admission::admit(
+        "agy",
+        rotation_generated::Switch::On,
+        rotation_generated::Allowance::Left,
+    )
+    .unwrap();
+    let mut agy_argv = vec!["agy".into(), "-p".into(), "LINE".into()];
+    let mut agy_cmd = std::process::Command::new("/usr/bin/env");
+    assert!(
+        prepare_turn(&agy, &binding("agy"), None, &mut agy_argv, &mut agy_cmd)
+            .unwrap()
+            .is_none()
+    );
+    assert!(agy_cmd.get_envs().any(|(name, value)| {
+        name == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" && value == Some(std::ffi::OsStr::new("1"))
+    }));
+
+    let pi = super::super::admission::admit(
+        "pi",
+        rotation_generated::Switch::On,
+        rotation_generated::Allowance::Left,
+    )
+    .unwrap();
+    let mut pi_argv = vec!["pi".into(), "-p".into(), "LINE".into()];
+    let mut pi_cmd = std::process::Command::new("/usr/bin/env");
+    let credential = prepare_turn(
+        &pi,
+        &binding("pi"),
+        Some(("OPENGATEWAY_API_KEY".into(), "socket-secret".into())),
+        &mut pi_argv,
+        &mut pi_cmd,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(pi_argv.last().unwrap(), "LINE");
+    assert!(pi_argv.iter().any(|arg| arg == "--session-dir"));
+    assert!(pi_argv.iter().any(|arg| arg == "--extension"));
+    assert!(pi_argv.iter().all(|arg| arg != "socket-secret"));
+    assert!(
+        pi_cmd
+            .get_envs()
+            .all(|(name, value)| name != "OPENGATEWAY_API_KEY"
+                && value != Some(std::ffi::OsStr::new("socket-secret")))
+    );
+    assert!(pi_cmd.get_envs().any(|(name, value)| {
+        name == "AC_WORKER_PI" && value == Some(std::ffi::OsStr::new("1"))
+    }));
+    let mut stream = UnixStream::connect(&credential.path).unwrap();
+    let mut key = String::new();
+    stream.read_to_string(&mut key).unwrap();
+    assert_eq!(key, "socket-secret");
+}

@@ -108,6 +108,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     arrival::setup(&root, &repo);
+    let _ = arrival::overlord(&w);
     let git = |args: &[&str]| run(&repo, args);
     let mut reports = Vec::new();
     w.apply(

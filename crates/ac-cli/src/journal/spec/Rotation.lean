@@ -12,8 +12,6 @@ structure Candidate where
   available : Bool
   deriving Repr, DecidableEq
 
-def enabledForRotation (configured skipped : Bool) : Bool := configured && !skipped
-
 /-- A failed lookup belongs to the latest local collection, even when it
 retained older windows. Repeating a survey cannot renew that collection. -/
 def serviceMissing (surveyCurrent : Bool) (failureAt : Option Nat) (nowMs : Nat) : Bool :=
@@ -26,9 +24,6 @@ theorem service_missing_iff (survey nowMs : Nat) (failureAt : Option Nat) :
   cases failureAt <;> simp [serviceMissing, reading_fresh_iff, and_assoc]
 
 def refreshDue (elapsedSeconds : Nat) : Bool := 300 ≤ elapsedSeconds
-
-theorem skipped_never_enabled (configured : Bool) :
-    enabledForRotation configured true = false := by simp [enabledForRotation]
 
 theorem refresh_every_five_minutes :
     refreshDue 299 = false ∧ refreshDue 300 = true := by decide
@@ -82,14 +77,6 @@ theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable 
 theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
     refreshDue (observeAfter m) = true := by
   cases m <;> simp_all [observeAfter, refreshDue]
-
-/-- A candidate is eligible only if the operator enabled it, quota is known positive,
-and the observed login and launcher capability match. -/
-def eligible (enabled quota login : Bool) : Bool := enabled && quota && login
-
-theorem only_enabled_with_quota_and_matching_login_is_eligible (enabled quota login : Bool) :
-    eligible enabled quota login = true ↔ enabled = true ∧ quota = true ∧ login = true := by
-  cases enabled <;> cases quota <;> cases login <;> decide
 
 /-- The paid Go model of the pair opens as the free model's fallback only with a known
 positive Go balance; exhausted or unknown keeps the worker on the free model alone. -/
@@ -445,15 +432,14 @@ rust_module rules where
   emit_type Pickup "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn pickup
   emit_type Candidate
-  emit_fn enabledForRotation
   emit_fn skipCovers
   emit_fn readingFresh
   emit_fn serviceMissing
   emit_fn refreshDue
-  emit_fn eligible
-  emit_fn quotaAdmits
-  emit_fn usageAdmits
-  emit_fn namedAdmits
+  emit_type Switch "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type Allowance "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type CliVerdict "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn admitCli
   emit_fn goFallback
   emit_fn routeReady
   emit_fn freeLimitFallback

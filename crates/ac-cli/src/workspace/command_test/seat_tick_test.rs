@@ -161,12 +161,7 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     let root = w.directory.path().to_path_buf();
     let project = seat_loop::project(&root);
     let agents = root.join("agents.json");
-    std::fs::write(
-        &agents,
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":false}])
-            .to_string(),
-    )
-    .unwrap();
+    std::fs::write(&agents, "[]").unwrap();
     // A claim that skips an unpreparable slot 1 adds its note after the tick's own reason; the
     // outage's ticks fail before claiming, so the note stays until the reason is read.
     let first = root.join("slots/1");
@@ -242,77 +237,6 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     );
     let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
     assert!(!reason.contains("failed its last preparation"), "{reason}");
-    w.apply(
-        "seat-skip",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex","expected":1}),
-    );
-    let mirrored = until("skip mirror", || {
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&agents).ok()?).ok()?;
-        (value[0]["enabled"] == false).then_some(value)
-    });
-    assert_eq!(
-        mirrored[0]["enabled"], false,
-        "skip mirrored to enabled flag"
-    );
-    w.stop();
-}
-
-#[test]
-fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
-    let agents = root.join("agents.json");
-    std::fs::write(
-        &agents,
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let _stand = Overlord::start(&w, vec![]);
-    w.start();
-    seat_loop::ready_task(&w);
-    w.apply(
-        "seat-skip",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex","expected":0}),
-    );
-    until("skip mirror", || {
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&agents).ok()?).ok()?;
-        (value[0]["enabled"] == false).then_some(value)
-    });
-    std::fs::create_dir(root.join("agents.json.tmp")).unwrap();
-    w.apply(
-        "seat-unskip",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Unskip","expected":1}),
-    );
-    until("skip error recorded", || {
-        w.show()["seat"]["reason"]
-            .as_str()
-            .unwrap_or("")
-            .starts_with("skip_error")
-            .then_some(())
-    });
-    let skip: String = rusqlite::Connection::open(w.store.join("worker-resume.sqlite"))
-        .unwrap()
-        .query_row("SELECT value FROM seat_state WHERE key='skip'", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert!(skip.contains("codex"), "restore value kept: {skip}");
-    std::fs::remove_dir(root.join("agents.json.tmp")).unwrap();
-    until("restore mirror", || {
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&agents).ok()?).ok()?;
-        (value[0]["enabled"] == true).then_some(value)
-    });
     w.stop();
 }
 
@@ -487,5 +411,60 @@ fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
     db.execute(every, []).unwrap();
     own();
     assert!(!stand.requested_window(), "no window for blocked tasks");
+    w.stop();
+}
+
+#[test]
+fn a_skipped_cli_refuses_a_named_start_with_the_shared_reason() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    let project = seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    w.apply(
+        "skip-codex",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":["codex"],"reason":"Skip Codex","expected":0}),
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args([
+            "worker",
+            "start",
+            w.store.to_str().unwrap(),
+            &w.endpoint,
+            w.credential(STARTER).to_str().unwrap(),
+            "named-skip",
+            TASK,
+            "codex",
+            "%1",
+        ])
+        .env("HOME", &root)
+        .env("CODEX_HOME", root.join("codex-home"))
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_REPOSITORIES", root.join("worker-repositories.json"))
+        .env(
+            "AC_OVERLORD",
+            std::fs::read_to_string(root.join("overlord")).unwrap(),
+        )
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("codex is skipped on this machine in Settings"),
+        "{stderr}"
+    );
+    assert!(!stand.requested_window());
+    assert!(!root.join("slots/1").exists());
     w.stop();
 }

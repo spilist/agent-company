@@ -5,24 +5,22 @@ use serde_json::{Value, json};
 use sha2::Digest;
 use std::process::Command;
 
-fn wake(w: &Workspace, root: &std::path::Path, actor: &str) -> Value {
-    let path = format!(
-        "{}:{}",
-        root.join("bin").display(),
-        std::env::var("PATH").unwrap()
-    );
-    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["worker", "cron"])
-        .arg(root.join("state"))
-        .arg(&w.endpoint)
-        .arg(w.credential(actor))
-        .arg(root.join("repo"))
-        .arg("codex")
-        .env("PATH", path)
-        .env("AC_SLOTS", root.join("slots"))
-        .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
-        .env("HOME", "/nonexistent")
-        .env("AC_SLOT_COUNT", "2")
+fn wake(
+    w: &Workspace,
+    stand: &crate::delivery::Overlord,
+    root: &std::path::Path,
+    actor: &str,
+) -> Value {
+    let out = w
+        .wake_command(
+            stand,
+            &w.endpoint,
+            &root.join("state"),
+            actor,
+            &root.join("repo"),
+            "codex",
+            &root.join("bin"),
+        )
         .output()
         .unwrap();
     assert!(
@@ -92,6 +90,7 @@ fn select(w: &Workspace, actor: &str) -> Value {
 #[test]
 fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_takes_it() {
     let w = Workspace::new();
+    let stand = crate::delivery::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let wakes = tempfile::tempdir().unwrap();
     wake_fixture(wakes.path());
@@ -216,7 +215,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         "work",
     );
     assert!(w.show_as("cron-host")["uncovered"].is_null());
-    let idle = wake(&w, wakes.path(), "cron-host");
+    let idle = wake(&w, &stand, wakes.path(), "cron-host");
     assert_eq!(idle["act"], "idle", "{idle}");
     assert!(idle["opened"].is_null(), "{idle}");
     assert!(tasks_of(&w).is_empty());
@@ -229,7 +228,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         json!({"kind":"company"}),
         "create",
     );
-    let ran = wake(&w, wakes.path(), "cron-host");
+    let ran = wake(&w, &stand, wakes.path(), "cron-host");
     assert_eq!(ran["act"], "ran", "{ran}");
     assert_eq!(ran["released"], true, "{ran}");
     let created = tasks_of(&w);
@@ -245,7 +244,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert!(prompts.contains(&task), "{prompts}");
     assert!(w.show()["uncovered"].is_null(), "{}", w.show()["uncovered"]);
 
-    let again = wake(&w, wakes.path(), "cron-host");
+    let again = wake(&w, &stand, wakes.path(), "cron-host");
     assert!(again["opened"].is_null(), "{again}");
     let basis = w.show()["threads"]
         .as_array()

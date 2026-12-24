@@ -11,7 +11,7 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
             let due = last.as_ref().is_none_or(|(_, at): &(Local, Instant)| {
                 rules::refresh_due(at.elapsed().as_secs())
             });
-            let fresh = due.then(|| survey_credits(&base).ok()).flatten();
+            let fresh = due.then(|| survey_with(&base).ok()).flatten();
             let mut after = 300;
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
                 after = next;

@@ -36,7 +36,7 @@ pub fn arrival(args: &[&str]) {
     let [prompt, head, provider] = args else {
         panic!()
     };
-    assert!(matches!(*provider, "claude" | "pi"));
+    assert!(matches!(*provider, "claude" | "opencode"));
     let text = fs::read_to_string(prompt).unwrap();
     assert!(text.contains("Land the change") && text.contains("diff --git"));
     if Path::new("defer-arrival").exists() {

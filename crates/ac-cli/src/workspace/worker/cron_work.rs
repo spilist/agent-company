@@ -5,6 +5,65 @@ use std::path::Path;
 
 pub(super) const BEFORE_CLAIM: usize = 5;
 
+const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so take one ready task listed below (or continue one that stopped), reading it with `ac workspace task` and never the whole workspace with `show`, carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
+
+pub(super) struct Turn<'a> {
+    pub ac: &'a Path,
+    pub endpoint: &'a str,
+    pub key: &'a Path,
+    pub scratch: &'a str,
+    pub stopped: Option<&'a Stopped>,
+    pub tasks: &'a [String],
+    pub not_now: &'a [String],
+}
+
+pub(super) fn prompt(turn: &Turn) -> String {
+    let Turn {
+        ac,
+        endpoint,
+        key,
+        scratch,
+        stopped,
+        tasks,
+        not_now,
+    } = turn;
+    let (opening, resume) = match stopped {
+        Some(Stopped {
+            task,
+            sortie,
+            handoff: branch,
+            continues,
+            ..
+        }) => (
+            LINE.to_owned(),
+            format!(
+                "First continue the stopped task {task} with its existing sortie {sortie} {}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again.",
+                continues.as_ref().map_or_else(
+                    || format!("from the saved commits of its handoff branch {branch}"),
+                    |saved| format!(
+                        "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}; if origin lacks it, wait and say so"
+                    )
+                )
+            ),
+        ),
+        None => (
+            LINE.replace(" (or continue one that stopped)", ""),
+            "Take only a ready task. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting.".to_owned(),
+        ),
+    };
+    format!(
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Takeable now, best first by the shared selection (first {} of {}): {}. A listed released wait is ready too. Take a task with `ac workspace apply` from this checkout. When its receipt has `continues`, do what that says first. Not takeable now, so do not take: {}. If a take is refused, read `{} workspace select {endpoint} {}` again and take its first candidate.",
+        ac.display(),
+        key.display(),
+        tasks.len().min(8),
+        tasks.len(),
+        listed(tasks),
+        listed(not_now),
+        ac.display(),
+        key.display(),
+    )
+}
+
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();

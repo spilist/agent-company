@@ -1,9 +1,7 @@
 use super::{
     Failing, Result,
     admission::{self, Stop},
-    client, generated, resume, seat_idle, seat_settings,
-    seat_skip::apply_skip,
-    start,
+    client, generated, resume, seat_idle, seat_settings, start,
 };
 use crate::{slots, storage, workspace::lifecycle};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -318,15 +316,6 @@ fn tick(
         record(store, &why, Some(Failing::Retry));
         return Ok(Some(Duration::from_secs(2)));
     }
-    if let Err(error) = apply_skip(store, &admission.skipped) {
-        set_failure(
-            store,
-            &format!(
-                "skip_error: {error}; check the worker-agents.json file and restart the service"
-            ),
-        );
-        return Ok(Some(Duration::from_secs(2)));
-    }
     super::usage::periodic(store);
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     seat_idle::authenticate_main(store, &key, &main)?;
@@ -337,7 +326,7 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     if let Some(stop) = &admission.stop {
-        set_reason(store, stop.says());
+        set_reason(store, &stop.says());
         return Ok(Some(Duration::from_secs(2)));
     }
     // No task can be a candidate at this journal snapshot, so the state would start nothing.

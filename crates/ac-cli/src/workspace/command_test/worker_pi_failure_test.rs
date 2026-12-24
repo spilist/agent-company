@@ -89,6 +89,19 @@ fn a_refused_pi_entry_records_status_and_releases_its_window_and_slot() {
         br#"{"showHardwareCursor":false}"#,
     )
     .unwrap();
+    until("local survey", || {
+        w.store.join("worker-local.json").exists().then_some(())
+    });
+    let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let survey = json!({"host":"host-a","checked_at":at,"agents":{"pi":{
+        "profile":"recognized","observer":true,"configured":true,"quota":null,
+        "credits":{"observed_at":at,"error":null,"snapshot":{
+            "currency":"USD","balance_micros":1000000,"credit_limit_micros":0,
+            "available_balance_micros":1000000,"model_credits":[],
+            "key_status":"active","suspension_reason":null,"spending_limit":null
+        }}
+    }}});
+    std::fs::write(w.store.join("worker-local.json"), json!([survey, []]).to_string()).unwrap();
     let started = begin(&w, "w5", "pi", "%1").output().unwrap();
     assert!(
         started.status.success(),

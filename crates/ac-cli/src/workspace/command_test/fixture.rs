@@ -1,9 +1,13 @@
 #[path = "../../testing/executable.rs"]
 pub mod executable;
 
-use super::{Workspace, success};
+use super::{Workspace, delivery::Overlord, success};
 use serde_json::{Value, json};
-use std::{path::PathBuf, process::Command, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 use ureq::http::{Response, StatusCode};
 
 impl Workspace {
@@ -64,6 +68,51 @@ impl Workspace {
         } else {
             self.store.join("credentials").join(format!("{actor}.key"))
         }
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn wake_command(
+        &self,
+        stand: &Overlord,
+        endpoint: &str,
+        state: &Path,
+        credential: &str,
+        repository: &Path,
+        cli: &str,
+        bin: &Path,
+    ) -> Command {
+        let home = self.directory.path().join("wake-home");
+        for (name, body) in [
+            (
+                ".codex/auth.json",
+                r#"{"tokens":{"account_id":"account-private"}}"#,
+            ),
+            (
+                ".claude.json",
+                r#"{"oauthAccount":{"accountUuid":"account-private"}}"#,
+            ),
+        ] {
+            let path = home.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command
+            .args(["worker", "cron"])
+            .arg(state)
+            .arg(endpoint)
+            .arg(self.credential(credential))
+            .arg(repository)
+            .arg(cli)
+            .env("AC_OVERLORD", stand.base())
+            .env("AC_SLOTS", state.parent().unwrap().join("slots"))
+            .env("AC_SLOT_COUNT", "2")
+            .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+            .env("HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env_remove("CODEX_HOME")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("AC_WORKER_AGENTS");
+        command
     }
     pub(super) fn command(&self, key: &str, actor: &str, command: Value) -> Command {
         let path = self.directory.path().join(format!("{key}.json"));
