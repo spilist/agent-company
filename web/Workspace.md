@@ -481,8 +481,10 @@ Starting each host with its own missing file creates different tokens and client
 ## Recovery
 
 A disconnected page shows its last observed state.
-A short disconnection keeps a quiet stale time and retries.
-Only persistent failure (three failed observations after the single Safari miss, nine seconds), uncertain saved input or a login need shows the alert notice.
+Failed reads retry in silence until nine visible seconds pass without a usable answer; then one notice offers Reconnect and the next answer clears it.
+Background time does not count, and waking starts afresh.
+A refused key or uncertain saved input shows at once.
+A Send that cannot reach the workspace returns its text to the input with the reason, or stays saved with Retry when only its receipt is missing.
 Opening the page refreshes on reconnect or return from suspension.
 
 Every board read asks for narrow screen data and merges changed rows.
