@@ -188,7 +188,6 @@
           </div>
         </details>
       {:else}<p>No CLI observations yet. Check the connection to Overlord.</p>{/each}
-      {#each data.home?.machines?.slice(machines.length) ?? [] as said (said)}<p class="warn">{said}</p>{/each}
     </section>
   {/if}
   {#if accounts.length || credits.length}

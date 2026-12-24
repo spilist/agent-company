@@ -270,7 +270,12 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .nest("/agent-company/api", api)
         .route(
             "/agent-company/design",
-            get(|| async { axum::response::Redirect::temporary("/agent-company/design/") }),
+            get(|axum::extract::RawQuery(query)| async move {
+                axum::response::Redirect::temporary(&format!(
+                    "/agent-company/design/?{}",
+                    query.unwrap_or_default()
+                ))
+            }),
         )
         .nest_service("/agent-company", Compression::new(files))
         .layer(middleware::from_fn_with_state(policy, headers::apply));

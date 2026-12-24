@@ -125,26 +125,10 @@ impl Home {
 
     pub(crate) fn company(
         &mut self,
-        goals: &[Goal],
         machines: &[crate::workspace::worker::machines::Machine],
         mut requests: Vec<String>,
     ) {
-        let unplaced = goals
-            .iter()
-            .flat_map(|g| &g.work)
-            .filter(|w| w.phase == Phase::Running)
-            .filter(|w| !machines.iter().any(|m| m.names(&w.task)))
-            .count();
         self.machines = machines.iter().map(|m| m.activity()).collect();
-        if unplaced > 0 {
-            let tasks = if unplaced == 1 {
-                "task has"
-            } else {
-                "tasks have"
-            };
-            self.machines
-                .push(format!("{unplaced} running {tasks} no recorded machine"));
-        }
         self.requests_more = requests.len().saturating_sub(12);
         requests.truncate(12);
         self.requests = requests;

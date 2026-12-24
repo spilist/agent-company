@@ -130,7 +130,6 @@ Only agents that are all idle read **Idle**; **running** means Overlord sees the
 A CLI that cannot start shows [one reason](src/readiness.ts); one that is not installed appears only when you open the machine.
 CPU load is the one-minute load average divided by the CPU count, so it can exceed a full bar; it turns red when the server calls the machine overloaded and holds automatic starts.
 macOS hosts do not report it, so they show no bar.
-A running task whose machine is missing or not recorded is a warning below the machines.
 When every CLI on every checked machine is skipped, one line above the machines says so instead of each row.
 Memory, disk and GPU are not shown, because the workspace does not receive them.
 A machine without a current check shows no CLI states, only when it was last checked, and still shows its sessions while Overlord can read them.

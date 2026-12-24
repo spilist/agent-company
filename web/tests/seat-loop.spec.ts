@@ -4,8 +4,6 @@ import { join } from 'node:path';
 import { shot } from './comment-fixture.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Fixture, nextPoll, pauseClock } from './workspace-fixture.ts';
-import { lastChecked } from '../src/goals.ts';
-import { clock } from '../src/workspace.ts';
 
 const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Settings', exact: true });

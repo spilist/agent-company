@@ -602,7 +602,7 @@ test('running work, load and unreachable machines are told apart', async ({ page
   const facts = (load_per_mille: number) => ({ observed_at: at, fresh: true, mobility: 'fixed', power: null, charging: null, intent: 'absent', server: null, load_per_mille }) as const;
   const agents = [{ name: 'codex', label: 'Codex', profile: 'recognized', availability: 'Fit', pickup: 'off', last: null, test: null }] satisfies NonNullable<NonNullable<Workspace['seat']>['machines']>[number]['agents'];
   const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: at, accounts: [] } }), true, data => {
-    data.home = { promises: [], goals: [], blocked: [], stalled: { main_missing: false, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, machines: ['machine · Codex idle · available', 'hot · overloaded · Codex idle · available', 'gone', '1 running task has no recorded machine'] };
+    data.home = { promises: [], goals: [], blocked: [], stalled: { main_missing: false, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, machines: ['machine · Codex idle · available', 'hot · overloaded · Codex idle · available'] };
     data.seat!.machines = [
       { host: 'machine', local: true, fresh: true, checked_at: at, facts: facts(430), agents: structuredClone(agents) },
       { host: 'hot', local: false, fresh: true, checked_at: at, facts: facts(3200), agents: structuredClone(agents) },
@@ -625,8 +625,6 @@ test('running work, load and unreachable machines are told apart', async ({ page
   await expect(row('hot')).toContainText('Overloaded, so nothing starts by itself');
   await expect(row('gone')).toHaveText(/gone\s*Unavailable · last checked 4d ago/);
   await expect(row('gone').getByRole('img')).toHaveCount(0);
-  await expect(page.locator('.inventory > .warn')).toHaveText(['1 running task has no recorded machine']);
-  await expect(page.locator('.inventory > .warn')).toBeVisible();
 
   data.seat!.enabled = true;
   data.seat!.reason = 'overloaded (at 2026-12-24 00:00:00 UTC)';
