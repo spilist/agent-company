@@ -116,10 +116,7 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         .find(|turn| turn["task"] == free)
         .unwrap();
     assert_eq!(turn["next"], "hold");
-    assert_eq!(
-        turn["step"],
-        "On hold until its recorded wait ends"
-    );
+    assert_eq!(turn["step"], "On hold until its recorded wait ends");
     let held_phase = w.show()["journal"]["tasks"]
         .as_array()
         .unwrap()
