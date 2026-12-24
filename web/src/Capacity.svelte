@@ -22,7 +22,13 @@
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const ago = (at: number) => resetIn((2 * now - at) / 1000, now) + ' ago';
   const old = (at: number) => resetIn((2 * now - at) / 1000, now) + ' old';
-  const note = (a: Account) => [a.banked ? a.banked + ' banked' : '', !live(a).length ? 'no reading' : condition(a, now, failed) ? old(a.updatedAt) : ''].filter(Boolean).join(' · ');
+  function trust(a: Account): string {
+    const windows = live(a);
+    if (!windows.length) return 'no reading';
+    if (condition({ ...a, windows }, now, false) === 'Unverified') return a.error ? 'last reading failed' : 'unverified';
+    return condition(a, now, failed) ? old(a.updatedAt) : '';
+  }
+  const note = (a: Account) => [a.banked ? a.banked + ' banked' : '', trust(a)].filter(Boolean).join(' · ');
   const icon = (cli: string) => cli === 'opencode' ? 'go' : cli;
 
   const credits = $derived(machines.flatMap(m => {

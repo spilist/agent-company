@@ -118,7 +118,7 @@ It opens above the frame on Home, Recent, Boards, the file reader and conversati
 A pie and a rounded percentage show what is left of the 5-hour, 7-day and monthly windows, and the time beside them says when that window resets.
 A 5-hour, 7-day or monthly pie is red when the share left is under 80% of the share of the window's time still ahead, so at this pace it runs out before it resets; an empty pie is always red, with a red **0%**.
 A column appears only when an account has that window, and a window an account does not have stays blank.
-A quiet note after the row holds what is not a window: banked resets, and, when the reading is not current, its age or **no reading**; **Exact values** gives the reason.
+A quiet note after the row holds what is not a window: banked resets, and, when the reading is not current, its age, **last reading failed**, **unverified** or **no reading**; **Exact values** gives the reason.
 Pi shows the available OpenGateway credit of the newest current reading from a machine whose Pi is **Fit**, names that machine when there are several and counts the others **to check**.
 When no machine is eligible it says **No eligible reading**; machine balances are never added together.
 **Exact values** opens the unrounded percentages, reset times, banked resets, source and measurement time of every account, and each machine's credit, key state, spend and spending limits.

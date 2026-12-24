@@ -561,6 +561,40 @@ test('an account keeps its passed reset apart from a fresh reading after the pag
   await expect(rows.last()).toContainText('51%');
 });
 
+test('a recent reading that failed or is unverified says so until it recovers', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let now = Date.now();
+  await page.clock.install({ time: now });
+  const forward = (ms: number) => { now += ms; return page.clock.fastForward(ms); };
+  let current = false, error: string | null = 'Local collection failed', down = false;
+  await connectOverlord(page, route => {
+    if (down) return route.fulfill({ status: 503 });
+    const at = (seconds: number) => Math.floor(now / 1000) + seconds;
+    return route.fulfill({ json: { updated_at: now, accounts: [{ id: 'one', provider: 'codex', number: 1, current, error, updated_at: now,
+      windows: [{ label: '5h', remaining: 12, resets_at: at(-60) }, { label: '7d', remaining: 86, resets_at: at(360_000) }] },
+    { id: 'two', provider: 'claude', current, error, updated_at: now, windows: [{ label: '7d', remaining: 42, resets_at: at(360_000) }] }] } });
+  }, true);
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+  const codex = page.locator('.quota[data-agent=codex]'), claude = page.locator('.quota[data-agent=claude]');
+  await expect(claude.getByRole('img', { name: '42% remaining' })).toBeVisible();
+  for (const row of [codex, claude]) await expect(row.locator('.note')).toHaveText('last reading failed');
+  expect(await page.locator('.capacity').evaluate(el => [el, ...el.querySelectorAll('.quota, .note')].filter(cell => cell.scrollWidth > cell.clientWidth).length)).toBe(0);
+
+  down = true;
+  await forward(601_000);
+  await expect(page.locator('#RailPanel')).toContainText('Could not refresh the accounts');
+  await expect(claude.locator('.note')).toHaveText('last reading failed');
+
+  down = false; error = null;
+  await forward(16_000);
+  for (const row of [codex, claude]) await expect(row.locator('.note')).toHaveText('unverified');
+
+  current = true; error = 'Shared collection failed';
+  await forward(601_000);
+  await expect(claude.locator('.note')).toHaveText('');
+  await expect(codex.locator('.note')).not.toContainText(/failed|unverified/);
+});
+
 test('running work, load and unreachable machines are told apart', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const at = Date.now();
