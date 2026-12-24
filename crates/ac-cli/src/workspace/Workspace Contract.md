@@ -350,7 +350,7 @@ A `comment` or `discuss` posted under a draft's id sends it: the posted command 
 Keeping a draft also refuses an id over 96 bytes and an unknown image; no test holds those two refusals, and the send checks both again.
 A draft kept or removed changes the page answers of its author only; open pages of other identities get `304`.
 One identity keeps at most 200 drafts, each within a message's size; [Compose.lean](<../journal/spec/Compose.lean>) holds who keeps, changes, removes and sends a draft and when an amendment is refused.
-Images are authenticated, content-addressed stored bytes linked to the preserved message.
+Images are authenticated, content-addressed stored bytes linked to the preserved message and can be downloaded through `workspace image` for agent inspection.
 On `comment`, `discuss` and `answer`, optional `image_releases` has one full Git revision or null for each image in order.
 A supplied revision is stored as `client_release` on that image in the message source, visible in `show` under `comments[].images[]`.
 It is client-reported [attachment context](../../../../web/Workspace.md#page-updates), independent of server installation and the digest of the stored bytes.

@@ -127,6 +127,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace select ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace upload-image ENDPOINT CREDENTIAL_FILE FILE
+       ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
        ac workspace init --help
        ac workspace upgrade --help
@@ -252,6 +253,10 @@ pub fn run(args: &[String]) -> Result<()> {
             print(&serde_json::json!({"id": id}))?;
         }
         #[cfg(unix)]
+        ["image", endpoint, credential, id, output] => {
+            client::image(endpoint, Path::new(credential), id, Path::new(output))?;
+            println!("Saved verified image to {output}");
+        }
         ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?

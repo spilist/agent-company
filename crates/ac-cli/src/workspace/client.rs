@@ -367,6 +367,37 @@ pub(super) fn upload_image(endpoint: &str, credential: &Path, path: &str) -> Res
     Ok(id)
 }
 
+pub fn image(endpoint: &str, credential: &Path, id: &str, output: &Path) -> Result<()> {
+    use std::io::Write;
+    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Image identity must be its SHA-256 digest".into());
+    }
+    let (agent, url, authorization) =
+        connection(endpoint, credential, &format!("images/{id}"), 30)?;
+    let mut response = agent
+        .get(&url)
+        .header("authorization", &authorization)
+        .call()?;
+    if !response.status().is_success() {
+        return Err("The authenticated image could not be read".into());
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(super::images::LIMIT as u64)
+        .read_to_vec()?;
+    if crate::storage::digest(&bytes) != id {
+        return Err("Image content does not match its identity".into());
+    }
+    let mut file = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(output)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
 pub(super) const TIMED_OUT: &str = "Controller timed out after 2 seconds.";
 
 // The hook may display this error in a terminal. Keep paths, headers and bodies private.

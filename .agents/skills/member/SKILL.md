@@ -14,7 +14,7 @@ AC workspace task ENDPOINT KEY TASK > .worker/task.json
 AC workspace task-sources ENDPOINT KEY TASK | jq .origin
 ```
 
-1. Read the task, its whole conversation and the images. The numbered requirements are what the consumer will judge. After a rejection, its summary says what is still missing.
+1. Read the task, its whole conversation and the images (`AC workspace image ENDPOINT KEY DIGEST NEW_FILE` saves one to look at). The numbered requirements are what the consumer will judge. After a rejection, its summary says what is still missing.
 2. Read the commander's own words in `origin`. When it cannot verify them, say in your plan which source you used instead.
 3. `take` the task. When the receipt has `continues`, start from that commit.
 
@@ -45,8 +45,9 @@ Size, time and a slow check are no reason to wait.
 
 ## Finish
 
-1. Commit to the branch that your take receipt names, and push only that branch. [Landing](../../../docs/Landing.md) says where work for other destinations goes.
+1. Commit to the branch that your take receipt names.
 2. Read your own diff with the [landing review lens](<../../../crates/ac-cli/src/workspace/landing/Landing Review Lens.md>). Then let two fresh read-only reviewers judge the result against the commander's words, and record their verdicts as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>). Repair what blocks, have the repair read once more, and list the rest in the report.
-3. `report` the commit, what you observed for each requirement, the gate as it really ended, and anything unmet.
+3. Publish and deliver by the route that [Landing](../../../docs/Landing.md) gives for this task. Push only where that route says so, and only that branch.
+4. `report` the commit, what you observed for each requirement, the gate as it really ended, and anything unmet.
 
 When you produced nothing, do not report. Say in a `wait`, or in a `comment` if you never took the task, what you tried and why it failed.
