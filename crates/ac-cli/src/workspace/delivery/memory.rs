@@ -125,3 +125,21 @@ pub(crate) fn reminder_acknowledged(old: &str, identity: &str, since: u64) -> St
         old.to_owned()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fault_line_keeps_its_fields_through_the_file_text() {
+        let line = Line {
+            channel: "tool".to_owned(),
+            kind: "input".to_owned(),
+            seen: 7,
+            succeeded: true,
+            pending: Some(3),
+            detail: "a b".to_owned(),
+        };
+        assert_eq!(lines(&text(&[line.clone()])), [line]);
+    }
+}
