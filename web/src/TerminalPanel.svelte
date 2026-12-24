@@ -1,30 +1,33 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { embedAddress, frameSignal, overlordAddress, type TerminalTarget } from './terminal.svelte.ts';
+  import { embedAddress, frameSignal, overlordAddress, terminals, type TerminalTarget } from './terminal.svelte.ts';
   import Notice from './Notice.svelte';
   // Overlord's own terminal screen in a frame of its own origin: it takes the keys, and this page only sees which pane it shows.
   let { page, target, here, onclose }: { page: string; target: TerminalTarget; here: string; onclose: () => void } = $props();
   let frame: HTMLIFrameElement | undefined = $state();
   let attempt = $state(0);
   let phase = $state<'waiting' | 'booted' | 'ready' | 'missing' | 'unreachable' | 'silent'>('waiting');
-  let label = $state(''), reason = $state('');
+  let reason = $state('');
+  const at = $derived(terminals.shown ?? target);
   const address = $derived(embedAddress(page, target));
   // A new pane or a retry builds a new frame: setting `src` on the old one would add a step to the browser's back history.
-  const identity = $derived(`${target.host}\n${target.pane}\n${attempt}`);
+  const identity = $derived({ target, attempt });
   $effect(() => {
     void identity;
-    phase = 'waiting'; label = ''; reason = '';
+    phase = 'waiting'; reason = '';
     const timer = setTimeout(() => { if (phase === 'waiting') phase = 'silent'; }, 8000);
     return () => clearTimeout(timer);
   });
   onMount(() => {
     const listen = (event: MessageEvent) => {
-      const signal = frameSignal(event, page, frame?.contentWindow, target);
+      const signal = frameSignal(event, page, frame?.contentWindow);
       if (!signal) return;
       if (signal.state === 'back') { onclose(); return; }
       if (signal.state === 'booted') { if (phase === 'waiting' || phase === 'silent') phase = 'booted'; return; }
+      const { host, pane } = signal.target, moved = !!host && (host !== at.host || pane !== at.pane);
+      if (moved || (host && signal.state === 'ready')) terminals.shown = signal.target;
+      if (signal.state === 'opening') { if (moved || phase === 'silent') phase = 'booted'; return; }
       phase = signal.state;
-      if (signal.state === 'ready') label = signal.label;
       if (signal.state === 'unreachable') reason = signal.reason;
     };
     window.addEventListener('message', listen);
@@ -33,13 +36,13 @@
 </script>
 <section class="terminal-panel" aria-label="Terminal">
   <header>
-    <h2 title={`${target.host} ${target.pane}`}><b>{target.host}</b> <span>{label || target.label || target.pane}</span>{#if label || target.label}<small>{target.pane}</small>{/if}</h2>
+    <h2 title={`${at.host} ${at.pane}`}><b>{at.host}</b> <span>{at.label || at.pane}</span>{#if at.label}<small>{at.pane}</small>{/if}</h2>
     <button type="button" onclick={onclose}>Close</button>
   </header>
-  {#if phase === 'waiting' || phase === 'booted'}<Notice id="terminal-opening" class="terminal-panel-line terminal-status">Opening {target.host} {target.pane}…</Notice>
-  {:else if phase === 'missing'}<Notice id="terminal-missing" class="terminal-panel-line">This window is not open on {target.host} now. Choose it again from Terminals.</Notice>
-  {:else if phase === 'unreachable'}<Notice id="terminal-unreachable" class="terminal-panel-line">{target.host} is not answering{reason ? `: ${reason}` : ''}.</Notice>
-  {:else if phase === 'silent'}<Notice id="terminal-silent" class="terminal-panel-line">The terminal did not open here. Overlord on this machine is not answering, is older than AC, or is not configured with this board's address. <button type="button" onclick={() => attempt++}>Retry</button> <a href={overlordAddress(page, target, here)}>Open in Overlord</a></Notice>{/if}
+  {#if phase === 'waiting' || phase === 'booted'}<Notice id="terminal-opening" class="terminal-panel-line terminal-status">Opening {at.host} {at.pane}…</Notice>
+  {:else if phase === 'missing'}<Notice id="terminal-missing" class="terminal-panel-line">This window is not open on {at.host} now. Choose it again from Terminals.</Notice>
+  {:else if phase === 'unreachable'}<Notice id="terminal-unreachable" class="terminal-panel-line">{at.host} is not answering{reason ? `: ${reason}` : ''}.</Notice>
+  {:else if phase === 'silent'}<Notice id="terminal-silent" class="terminal-panel-line">The terminal did not open here. Overlord on this machine is not answering, is older than AC, or is not configured with this board's address. <button type="button" onclick={() => attempt++}>Retry</button> <a href={overlordAddress(page, at, here)}>Open in Overlord</a></Notice>{/if}
   {#key identity}<iframe bind:this={frame} title={`Terminal ${target.host} ${target.pane}`} src={address} inert={phase === 'missing'} allow="clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>{/key}
 </section>
 <style>
