@@ -1,6 +1,7 @@
 use super::Goal;
 use crate::journal::{Journal, generated::Phase};
 use crate::workspace::types::{Target, Thread};
+use crate::workspace::worker::outcome::Episode;
 
 pub(super) const NO_REVIEWER: &str =
     "Waiting for a designated reviewer with current assessment authority";
@@ -17,6 +18,11 @@ pub fn stops<'a, C>(
 ) -> super::Result<()> {
     for work in works {
         if work.undecided {
+            if super::resumer::deciding(&work.task, asked, threads)
+                .is_some_and(|q| q.state == super::generated::Asking::Stale)
+            {
+                work.why = Some("The question no longer fits and must be asked again".into());
+            }
             continue;
         }
         if work.held {
@@ -26,13 +32,23 @@ pub fn stops<'a, C>(
             if let Some(thread) = paused {
                 work.why = crate::workspace::threads::hold_detail(db, &thread.id)?
                     .map(|(reason, by)| format!("{reason} · {by}"));
+                work.stopped = db.query_row(
+                    "SELECT json_extract(document,'$.recorded_at') FROM workspace_holds WHERE thread=?1",
+                    [&thread.id],
+                    |r| r.get(0),
+                )?;
             } else if work.phase == Phase::Reported {
-                work.why = held_report(db, asked, journal, &work.task)?;
+                (work.why, work.stopped) = held_report(db, asked, journal, &work.task)?.unzip();
             }
-        } else if work.phase == Phase::Ready && work.start.is_none() {
+        } else if let Some(start) = &work.start {
+            work.stopped = start.since.clone();
+        } else if work.phase == Phase::Ready {
             work.why = delays.remove(&work.task);
         } else if work.phase == Phase::Running {
-            work.why = running_stop(db, work, journal, delivery)?;
+            (work.why, work.stopped) = match running_stop(db, work, journal, delivery)? {
+                Some((why, at)) => (Some(why), at),
+                None => (None, None),
+            };
         }
     }
     Ok(())
@@ -57,7 +73,7 @@ fn running_stop(
     work: &super::GoalWork,
     journal: &Journal,
     delivery: &crate::workspace::delivery::Projection,
-) -> super::Result<Option<String>> {
+) -> super::Result<Option<(String, Option<String>)>> {
     use rusqlite::OptionalExtension;
     let task = journal.tasks.iter().find(|t| t.id == work.task);
     let Some(sortie) = task.and_then(|t| {
@@ -80,11 +96,10 @@ fn running_stop(
         .iter()
         .find(|r| observed_now && &r.session == owner && r.observed_at.as_str() >= started);
     let stop = receiver.and_then(told);
-    if stop.is_some() {
-        return Ok(stop);
+    if let Some(stop) = stop {
+        return Ok(Some((stop, None)));
     }
-    let Some(key) = crate::workspace::worker::outcome::Episode::notice(db, &work.task, &sortie.id)?
-    else {
+    let Some((key, finished)) = Episode::notice(db, &work.task, &sortie.id)? else {
         return Ok(None);
     };
     let notice: Option<(String, String)> = db
@@ -99,7 +114,9 @@ fn running_stop(
         let ago = crate::workspace::board_time::waited(&at.into(), &now);
         let prefix = format!("Task {} worker ", work.task);
         let event = body.strip_prefix(&prefix).unwrap_or(&body);
-        format!("last notice {ago} ago · {event}")
+        let stopped = i64::try_from(finished / 1000).ok();
+        let stopped = stopped.and_then(crate::workspace::task_time::stamp);
+        (format!("last notice {ago} ago · {event}"), stopped)
     }))
 }
 
@@ -108,7 +125,7 @@ fn held_report(
     asked: &[super::QuestionView],
     journal: &Journal,
     task: &str,
-) -> super::Result<Option<String>> {
+) -> super::Result<Option<(String, String)>> {
     use rusqlite::OptionalExtension;
     let record = journal.tasks.iter().find(|t| t.id == task);
     let Some(report) = record.and_then(|t| t.latest_report.as_deref()) else {
@@ -122,16 +139,19 @@ fn held_report(
         let question = asked
             .iter()
             .find(|q| wait["question"] == q.question.id.as_str());
-        return Ok(question.map(|q| format!("{who} has not answered: {}", q.question.body)));
+        return Ok(question.map(|q| {
+            let asked = format!("{who} has not answered: {}", q.question.body);
+            (asked, q.question.recorded_at.clone())
+        }));
     };
-    let body: Option<String> = db
+    Ok(db
         .query_row(
-            "SELECT body FROM workspace_comments WHERE id=?1",
+            "SELECT body,recorded_at FROM workspace_comments WHERE id=?1",
             [answer],
-            |r| r.get(0),
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?)),
         )
-        .optional()?;
-    Ok(body.map(|body| format!("{who} answered: {body}")))
+        .optional()?
+        .map(|(body, at)| (format!("{who} answered: {body}"), at)))
 }
 
 pub fn requests(

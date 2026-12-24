@@ -18,7 +18,7 @@ test.describe('decision replacement', () => {
       await expect(cards).toHaveCount(1);
       const href = await cards.locator('a.grounds').getAttribute('href');
       const next = await ask('Keep the daily schedule?');
-      await expect(cards).toContainText('replaces an earlier decision');
+      await expect(cards).toContainText('replaces an earlier one');
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath('replacement.png') });
       await cards.getByRole('link', { name: 'Open decision' }).click();

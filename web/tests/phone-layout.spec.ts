@@ -4,7 +4,36 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, kept, shot, longBoard, readingPosition, afterLayout } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
-/** iOS Safari zooms into any focused field under 16px, does not zoom back and offsets every later tap. */
+/** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
+test('every writing field is at least 16px on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+  const page = await context.newPage();
+  await pauseClock(page);
+  const f = await started(page);
+  try {
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const searchFs = await page.getByRole('textbox', { name: 'Find a conversation' }).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(Number.parseFloat(searchFs), 'Find a conversation must not zoom on focus').toBeGreaterThanOrEqual(16);
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await open(page, 'Alpha plan');
+    await message(page).tap();
+    const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(Number.parseFloat(msgFs), 'Message must not zoom on focus').toBeGreaterThanOrEqual(16);
+  } finally { await context.close(); await f.close(); }
+});
+
+/** A coarse-pointer device wider than the phone breakpoint (tablet, small touch window) must also stay at 16px. */
+test('composer stays at least 16px on a coarse pointer wider than 650px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 700, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
+    expect(Number.parseFloat(msgFs), 'Message on a coarse pointer must not zoom on focus').toBeGreaterThanOrEqual(16);
+  } finally { await context.close(); await f.close(); }
+});
+
 for (const [width, isMobile] of [[390, true], [700, false]] as const) test(`no field makes a touch screen of ${width}px zoom`, async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile }), page = await context.newPage();
   const f = await started(page);
@@ -94,7 +123,7 @@ test('installed PWA lets the board scroll and keeps its place on focus', async (
     const y = () => stage.evaluate(el => Math.round(el.scrollTop));
     try {
       // The conversations outside every product start folded; open them as a reader would.
-      await page.locator('details.fold summary').tap();
+      await page.locator('[data-kind="other"] summary > span').tap();
       const room = await stage.evaluate(el => el.scrollHeight - el.clientHeight);
       expect(room, 'level 0 has scroll room on a phone').toBeGreaterThan(400);
       await stage.evaluate(el => el.scrollTo(0, 400));

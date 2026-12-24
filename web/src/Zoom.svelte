@@ -74,7 +74,7 @@
   .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
   .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; gap: var(--g2); align-items: baseline; }
-  .conds li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conds li > span:nth-child(2) { overflow-wrap: anywhere; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

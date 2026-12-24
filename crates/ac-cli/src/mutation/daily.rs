@@ -49,6 +49,21 @@ pub(super) fn level(head: Option<&str>, reviewed: &str, local: usize) -> &'stati
     }
 }
 
+pub(super) fn said(head: Option<&str>, reviewed: &str, base: &str, local: usize) -> String {
+    let short = super::review::short;
+    let upstream = match head {
+        None => "Could not read overlord main",
+        Some(h) if h != reviewed => "New overlord commits to review",
+        _ => "No new overlord commit",
+    };
+    let now = head.map_or(String::new(), |h| format!(", now {}", short(h)));
+    format!(
+        "{upstream}; we changed {local} of its files since the last review. Reviewed {}{now}; our changes since {}.",
+        short(reviewed),
+        short(base)
+    )
+}
+
 fn exchange(tree: &Path) -> Option<(&'static str, String)> {
     let (reviewed, base, local) = local(tree)?;
     let remote = output(
@@ -74,10 +89,7 @@ fn exchange(tree: &Path) -> Option<(&'static str, String)> {
         .filter(|s| valid(s));
     Some((
         level(head, &reviewed, local),
-        format!(
-            "corca-ai/overlord {reviewed} → {} · AC {base} 이후 변경 파일 {local}개",
-            head.unwrap_or("조회 실패")
-        ),
+        said(head, &reviewed, &base, local),
     ))
 }
 

@@ -97,7 +97,7 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
     let all = board_lines(&view, "E", "K").join("\n");
     assert!(all.contains("promises open 2 overdue 1"));
     assert!(all.contains("promise p1 thread t1 due 2026-12-01T00:00:00Z overdue true"));
-    assert!(all.contains("goal m1 Open goal met 2 of 3 accepted working 1 ready 1 reported 1 waiting 1 held 0 queued 0 open 4 last Latest accepted change"));
+    assert!(all.contains("goal m1 Open goal met 2 of 3 accepted working 1 ready 1 reported 1 waiting 1 held 0 queued 0 undecided 0 open 4 last Latest accepted change"));
     assert!(all.contains("blocked 1"));
     assert!(all.contains(
         "blocked on_hold task9 Blocked task thread t1 since 2026-12-11T00:00:00Z who judge-a main false former false reason Gate failed · not queued · verify again · fail"

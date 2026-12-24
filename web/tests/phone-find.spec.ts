@@ -254,6 +254,20 @@ test('a failed version check retries, and an open Settings screen waits for the 
   } finally { await f.close(); }
 });
 
+test('text written in Settings is whole after Close and reopen, also when the browser cannot store it', async ({ page }) => {
+  await page.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'overlord:settings') throw new Error('full'); set.call(this, key, value); }; });
+  const f = await started(page);
+  try {
+    const gear = page.getByRole('button', { name: 'Settings', exact: true }), words = page.getByPlaceholder('overlord, agy, codex, tmux...'), text = `${'k'.repeat(2048)}z`;
+    await gear.click();
+    await words.fill(text);
+    await words.blur();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await gear.click();
+    await expect(words).toHaveValue(text);
+  } finally { await f.close(); }
+});
+
 test('an open written edit defers reload and a conversation has no manual Done control', async ({ page }) => {
   const f = await started(page);
   try {

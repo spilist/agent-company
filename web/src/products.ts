@@ -1,12 +1,11 @@
-import { acceptedRanks, additionalWait, placeIn, productLine, settled, tallyOf, type Place } from './board.generated.ts';
+import { acceptedRanks, additionalWait, placeIn, settled, tallyOf, type Place } from './board.generated.ts';
 import { actorName, placeOf, repositoryOf, type Goal, type Listing, type Workspace } from './workspace.ts';
 
 type Work = Goal['work'][number];
 /** One task of a goal as a product of the company board lists it (Lean `placeIn`): under the product it runs in. */
 export interface Placed { goal: Goal; work: Work; place: Exclude<Place, 'none'>; accepted: { at: string; by: string } | null }
-/** A product as the company board draws it: whole while something is open there, otherwise one line. */
 export interface Product {
-  slug: string; line: boolean; open: Goal[]; closing: Goal[]; running: Placed[]; accepted: Placed[];
+  slug: string; open: Goal[]; closing: Goal[]; running: Placed[]; accepted: Placed[];
   held: number; queued: number; owners: { who: string; count: number }[]; conversations: number;
 }
 
@@ -74,7 +73,7 @@ export function products(data: Workspace): Product[] {
     }
     const owners = Array.from(counts, ([session, count]) => ({ who: productActor(data, session), count }));
     return {
-      slug, held, queued, line: productLine(own.length > 0, running.length > 0, owners.length + held + queued > 0),
+      slug, held, queued,
       open: own.filter(g => !g.closed), closing: own.filter(g => g.closed), running, accepted, owners,
       conversations: [...homes.values()].filter(home => home === slug).length,
     };

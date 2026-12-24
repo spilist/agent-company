@@ -216,7 +216,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
                 })
                 .unwrap_or_default();
             format!(
-                "goal {} {} met {} of {} accepted working {} ready {} reported {} waiting {} held {} queued {} open {}{}",
+                "goal {} {} met {} of {} accepted working {} ready {} reported {} waiting {} held {} queued {} undecided {} open {}{}",
                 text(&goal["mission"]),
                 text(&goal["title"]),
                 goal["met"].as_u64().unwrap_or(0),
@@ -227,6 +227,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
                 goal["waiting"].as_u64().unwrap_or(0),
                 goal["held"].as_u64().unwrap_or(0),
                 goal["queued"].as_u64().unwrap_or(0),
+                goal["undecided"].as_u64().unwrap_or(0),
                 goal["open"].as_u64().unwrap_or(0),
                 last
             )

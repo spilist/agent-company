@@ -144,7 +144,7 @@ pub(super) fn pending(store: &Path) -> Option<Condition> {
         reported: Level::Attention,
         stale: false,
         summary: format!(
-            "Installation incomplete for {revision}. Check ./install.sh before continuing."
+            "Installation incomplete. Check ./install.sh before continuing. Revision {revision:.12}."
         ),
         since: since.into(),
         observed_at: since.into(),

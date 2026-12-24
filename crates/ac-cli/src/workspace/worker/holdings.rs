@@ -147,6 +147,10 @@ pub(crate) fn blockers(
         .collect()
 }
 
+pub(crate) fn shared(reason: &str) -> bool {
+    reason.contains(&format!(" · {} after: ", resume::EVERY_TASK[0]))
+}
+
 fn blocker(
     db: &rusqlite::Connection,
     task: &crate::journal::types::Task,
@@ -159,7 +163,7 @@ fn blocker(
     {
         return Ok(Some(format!("restart limit reached · {}", task.id)));
     }
-    for start in [resume::EVERY_TASK, [&task.id, basis, trigger]] {
+    for start in [[&task.id, basis, trigger], resume::EVERY_TASK] {
         if let Some((_, reason)) = resume::waiting(db, start)? {
             return Ok(Some(reason));
         }
@@ -243,9 +247,10 @@ impl Holdings {
                 format!(" since {} UTC", resume::until_text(at))
             })
         };
-        let (kind, who, next) = match self.peers.iter().find(|row| row.name == owner) {
+        let (kind, at, who, next) = match self.peers.iter().find(|row| row.name == owner) {
             Some(peer) => (
                 "peer",
+                Some(peer.reserved_at),
                 format!("{owner} on {}{}", peer.host, since(Some(peer.reserved_at))),
                 format!(
                     "{owner} on {} takes it, or its reservation finishes",
@@ -255,17 +260,17 @@ impl Holdings {
             None => {
                 let slot = self.slots.iter().find(|slot| slot.owner == owner);
                 let number = slot.map_or(0, |slot| slot.slot);
+                let at = slot.and_then(|slot| slot.started);
                 (
                     "slot",
-                    format!(
-                        "{owner} in slot {number}{}",
-                        since(slot.and_then(|slot| slot.started))
-                    ),
+                    at,
+                    format!("{owner} in slot {number}{}", since(at)),
                     format!("{owner} takes it, or main releases slot {number}"),
                 )
             }
         };
         Some(StartHold {
+            since: at.and_then(crate::workspace::task_time::stamp),
             kind,
             by: owner.to_owned(),
             grounds: format!("{kind}_held {task}: {who}"),

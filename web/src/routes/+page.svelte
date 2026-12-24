@@ -4,13 +4,12 @@
   import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
   import { setContext, onMount, tick, untrack } from 'svelte';
-  import CompanySettings from '../CompanySettings.svelte';
+  import CompanySettings from '../CompanySettings.svelte'; import { SettingEdits } from '../settingEdits.svelte.ts'; import { loadLocalSettings, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { snapshot } from '$app/navigation';
   import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte'; import Products from '../Products.svelte';
-  import Promises from '../Promises.svelte';
-  import Retro from '../Retro.svelte';
+  import Records from '../Records.svelte';
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
   import Notice from '../Notice.svelte';
@@ -20,7 +19,7 @@
   import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../drafts.svelte.ts';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
-  import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
+  import Goals from '../Goals.svelte';
   import Waiting from '../Waiting.svelte';
   import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
@@ -275,13 +274,12 @@
     finally { busy = false; activeSubmission = ''; if (!sending) release.settled(submission.committed); }
   }
   async function saveSetting(command: Record<string, unknown>) {
-    let text = 'Not saved: the board is not connected or is still sending.';
-    if (!sending && !blocked) {
-      if (await answerHere(command)) return '';
-      text = unconfirmed() ? 'No answer came, so this may not be saved. Retry above.' : `Not saved: ${error.includes('changed since') ? 'it was changed somewhere else first. This is the value now.' : error}`;
-    }
-    error = showCompany ? '' : text; return text;
+    if (sending || blocked) return 'The board is not connected or is still sending.';
+    if (await answerHere(command)) return '';
+    const text = error; error = ''; return text || 'The board gave no reason.';
   }
+  const unsettled = $derived(!!pending && !pending.committed && !busy), editsBy = new Map<string, SettingEdits>(), editsOf = (actor: string) => editsBy.get(actor) ?? editsBy.set(actor, new SettingEdits(actor, () => shown, () => unsettled, saveSetting, text => { if (!showCompany) error = text; })).get(actor)!;
+  const edits = $derived(shown && editsOf(shown.actor)); $effect(() => edits?.seen()); let appSettings = $state<AppSettings>(loadLocalSettings()); const openSettings = () => { drop(); dismissPanel(); showCompany = true; };
   async function download(id: string, title: string) {
     try { await downloadWiki(endpoint, token, id, title); }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
@@ -459,11 +457,11 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={keying || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={wholeNow} recentRows={early} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={() => { drop(); dismissPanel(); showCompany = true; }} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; showRecent = v === 'recent' ? go : undefined; if (v === 'boards') go(); else if (v === 'recent' && early) { drop(); go(); wholeNow(); } else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar whole={wholeNow} recentRows={early} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} companyInfo={openSettings} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; showRecent = v === 'recent' ? go : undefined; if (v === 'boards') go(); else if (v === 'recent' && early) { drop(); go(); wholeNow(); } else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} mode={sideMode} setMode={m => { if (m === 'terminals') drop(); dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <div class="board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}><main class="workspace stage">
       {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => { lost = false; if (scope) company(); }}>Go to the boards</button></Notice>{/if}
       {#if !data || !home}{#if first}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span class="receipt"><span>{receipt.said}</span> <button type="button" onclick={() => openThere(receipt!.thread)}>Open it ↗</button></span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button>{#if unsure && clockNow - unsure >= 1000 && !asked}<span class="updating" aria-live="off">Updating…</span>{/if}</Notice>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={first} {root} open={openThere} zoom={zoomThere} />{/if}
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><WorkSummary data={first} {root} open={openThere} zoom={zoomThere} settings={openSettings} /><Goals data={first} {root} open={openThere} zoom={zoomThere} enter={gate(enter)} /><Records data={first} {root} open={openThere} />{/if}
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else if scope && zoomed !== scope}<h1>{zoomedBoard?.title}</h1><p class="muted">Loading this board…</p>{:else}
@@ -471,14 +469,11 @@
         {#if !zoomedBoard}
           {#if repo}<div class="repo-heading"><a href={root} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); company(); }}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
           <Decisions bind:this={fullDecisions} fresh={wholeNow} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
-          {#if !repo}<WorkSummary {data} {root} {open} zoom={zoomTo} />{/if}<Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+          <WorkSummary {data} {root} {open} zoom={zoomTo} {repo} settings={openSettings} /><Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {repo} />
           {#if !repo || repository}<Products {repo} {data} {root} {open} zoom={zoomTo} {enter} />{/if}
-          <Retro {data} {open} />
-          {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}          {#if data.home?.stalled.main_receiver}<Notice id="workspace-main-receiver" tag="p" class="main-receiver" data-stall="main-receiver">Main cannot receive messages: {data.home.stalled.main_receiver.label}{#if data.home.stalled.main_receiver.detail}{` · ${data.home.stalled.main_receiver.detail}`}{/if}. {data.home.stalled.main_receiver.pending} {data.home.stalled.main_receiver.pending === 1 ? 'message waits' : 'messages wait'}. {data.home.stalled.main_receiver.action}.</Notice>{/if}
-          {#if data.wip.full}<Notice id="workspace-wip-limit" tag="p" class="main-wait">WIP limit reached · Close a goal or raise the limit in settings.</Notice>{/if}
           {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
-          <Promises {data} {open} />
+          <Records {data} {root} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {repo} />
         {:else if !covered || drawn === zoomed}
           <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {connected} {pending} {busy} />
@@ -490,7 +485,7 @@
       {/if}</div>
     {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles read={readerNav.open} {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
     {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={(speculative) => { refreshAfterCommit = true; return refresh(speculative ? 'speculative' : 'confirm'); }} {data} available={conversationAvailable} observedSpeculatively={observedSpeculatively} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} /></div>{/key}{/if}
-    {#if showCompany}<CompanySettings data={shown} {root} {endpoint} {token} {wide} online={connected} unsure={!!pending && !pending.committed && !busy} version={release.version} save={saveSetting} whole={wholeNow} {disconnect} onclose={() => showCompany = false}>{#snippet notice()}{#if showNotice}{@render statusNotice()}{:else if !connected}<Notice id="workspace-stale" tag="p" class="stale-bar">Reconnecting… nothing can be saved yet.</Notice>{/if}{/snippet}</CompanySettings>{/if}
+    {#if showCompany}<CompanySettings bind:settings={appSettings} edits={editsOf(shown.actor)} data={shown} {root} {endpoint} {token} {wide} online={connected && !unsettled} version={release.version} whole={wholeNow} {disconnect} onclose={() => showCompany = false}>{#snippet notice()}{#if showNotice}{@render statusNotice()}{:else if !connected}<Notice id="workspace-stale" tag="p" class="stale-bar">Reconnecting… nothing can be saved yet.</Notice>{/if}{/snippet}</CompanySettings>{/if}
     </div>
     {/key}
   {/if}

@@ -254,3 +254,52 @@ fn probe(case: &str) {
         );
     }
 }
+
+#[test]
+fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
+    let (mut w, _) = review_wait::setup_with(&["first"], true, "none");
+    let repo = w.directory.path().join("builtin-checkout");
+    let task_of = |view: &Value, id: &str| -> Value {
+        let mut tasks = view["journal"]["tasks"].as_array().unwrap().iter();
+        tasks.find(|t| t["id"] == id).unwrap().clone()
+    };
+    let mission = task_of(&w.show(), "ws-first-task")["mission"].clone();
+    let mut last = String::new();
+    for n in 2..=5 {
+        let view = w.show();
+        let mut threads = view["threads"].as_array().unwrap().iter();
+        let basis = threads.find(|t| t["id"] == "ws-first-task").unwrap()["basis"].clone();
+        let made = w.apply(&format!("make-{n}"), "commander", json!({"operation":"work","thread":"ws-first-task","basis":basis,"mission":mission,"mission_revision":1,"title":format!("Queued {n}"),"requirements":"Land the change","consumer":"commander","session":"worker-a"}));
+        last = made["result"]["object"].as_str().unwrap().to_owned();
+        w.apply(
+            &format!("take-{n}"),
+            "worker-a",
+            json!({"operation":"take","task":last,"expected":w.basis_for(&last)}),
+        );
+        let commit = run(
+            &repo,
+            &["commit-tree", "main^{tree}", "-p", "main", "-m", &last],
+        );
+        w.apply(&format!("report-{n}"), "worker-a", json!({"operation":"report","task":last,"expected":w.basis_for(&last),"sortie":format!("ws-take-{n}"),"summary":"Done","commit":commit,"gate":{"status":"pass","observation":"Verified locally"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+    }
+    let of = |rows: &Value| {
+        let mut rows = rows.as_array().unwrap().iter();
+        rows.find(|r| r["task"] == last)
+            .cloned()
+            .unwrap_or_default()
+    };
+    wait(w.directory.path(), "the fifth report in the queue", || {
+        of(&w.show()["home"]["blocked"])["state"] == "queued"
+    });
+    let view = w.show();
+    let reports = task_of(&view, &last)["reports"].clone();
+    assert_eq!(reports[0]["actor"], "worker-a");
+    let mut goals = view["goals"].as_array().unwrap().iter();
+    let goal = goals.find(|g| g["mission"] == mission).unwrap();
+    assert_eq!(goal["pulse"]["turns"].as_array().unwrap().len(), 4);
+    assert!(of(&goal["pulse"]["turns"]).is_null(), "{goal}");
+    assert_eq!(of(&goal["work"])["queued"], true);
+    assert_eq!(of(&goal["work"])["holder"]["who"], "commander");
+    assert_eq!(of(&view["home"]["blocked"])["who"], "commander");
+    w.stop();
+}
