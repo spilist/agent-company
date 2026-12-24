@@ -145,7 +145,7 @@
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; const later = (wait: number) => { heard(); clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; const later = (wait: number) => { quiet = 0; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); };
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); let active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };

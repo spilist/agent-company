@@ -6,7 +6,6 @@ export interface TerminalTarget { host: string; pane: string; label: string }
  */
 class Terminals {
   current = $state<TerminalTarget | null>(null);
-  /** The pane the frame says it shows, after a swipe inside it. */
   shown = $state<TerminalTarget | null>(null);
   #opened = '';
   prepare = () => {};
@@ -22,7 +21,7 @@ class Terminals {
   leave() { this.current = null; }
   /** Whether the top history entry belongs to a pane that was left, so the page's next address replaces it instead of stacking a step that shows nothing. */
   left() { return !this.current && !!this.#opened && history.state?.terminal === this.#opened; }
-  /** After a step in history: whether it was the terminal's, closing it onto the list when its entry was left, so the page keeps its place. */
+  /** After a step in history: whether it was the terminal's, closing it when its entry was left, so the page keeps its place. */
   popped() { if (!this.current) return false; if (history.state?.terminal !== this.#opened) { this.current = null; this.list(); } return true; }
 }
 export const terminals = new Terminals();
@@ -33,7 +32,6 @@ export const embedAddress = (page: string, t: TerminalTarget) => `${page}/embed/
 /** Overlord's own page for the pane, in the same tab, with the way back: the fallback when the frame cannot open. */
 export const overlordAddress = (page: string, t: { host: string; pane: string }, from: string) => `${page}/t/${encodeURIComponent(t.host)}/${paneNumber(t.pane)}?from=${encodeURIComponent(from)}`;
 
-/** What the framed Overlord said. */
 export type FrameSignal =
   | { state: 'booted' }
   | { state: 'ready'; target: TerminalTarget }

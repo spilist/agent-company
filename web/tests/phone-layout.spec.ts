@@ -837,6 +837,10 @@ test.describe('phone notice lifetimes', () => {
       await expect(banner).toContainText('Disconnected · showing last observation.');
       await expect(banner.getByRole('button', { name: 'Reconnect', exact: true })).toBeInViewport();
       await shot(page, info, 'reconnect-banner-shown-390');
+      await page.route('**/api/**', route => route.fulfill({ status: 503, json: { building: true } }));
+      await poll();
+      await poll();
+      await expect(banner).toBeVisible();
       await page.unroute('**/api/**');
       await banner.getByRole('button', { name: 'Reconnect', exact: true }).tap();
       await expect(banner).toHaveCount(0);
