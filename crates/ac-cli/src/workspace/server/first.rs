@@ -310,6 +310,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
             row
         })
         .collect();
+    sessions.extend(ids(&view["recent"]["said"], "owner").filter_map(text));
     let sessions = kept(&view["sessions"], "id", &sessions);
 
     let mut first = json!({
@@ -323,6 +324,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "boards": view["boards"],
         "repositories": view["repositories"],
         "home": view["home"],
+        "recent": view["recent"],
         "sessions": sessions,
         "frames": frames,
         "comments": comments,

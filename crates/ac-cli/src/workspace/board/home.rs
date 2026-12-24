@@ -15,6 +15,7 @@ use serde::Serialize;
 pub struct HomePromise {
     pub id: String,
     pub thread: String,
+    pub source: String,
     pub actor: String,
     pub body: String,
     pub deadline: String,
@@ -310,6 +311,7 @@ pub fn home(
         .map(|p| HomePromise {
             id: p.id.clone(),
             thread: p.thread.clone(),
+            source: p.source.clone(),
             actor: p.actor.clone(),
             body: p.body.clone(),
             deadline: p.deadline.clone(),

@@ -13,7 +13,7 @@ pub struct Promise {
     pub(crate) thread: String,
     pub(crate) actor: String,
     pub(crate) body: String,
-    source: String,
+    pub(crate) source: String,
     source_digest: String,
     pub(crate) deadline: String,
     recorded_at: String,

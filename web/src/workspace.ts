@@ -66,10 +66,9 @@ export interface Repository { slug: string; remote: string | null; actor: string
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
-export interface TerminalOutcome { kind: 'work' | 'commissioned' | 'authority' | 'mission_citation' | 'request_reference' | 'prior_reference'; reference: string; revision: number | null; title: string | null; snapshot: string; verified: boolean | null }
-export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; outcomes: TerminalOutcome[] }
-export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
-export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
+export interface Answered { id: string; version: number; text: string; unseen: boolean }
+export interface Said { id: string; thread: string; at: string; text: string; about?: string; relayed?: string; answer?: Answered; owner?: string; work?: { task: string; phase: string; undecided: boolean }[] }
+export interface Recent { said: Said[]; terminal?: { complete: boolean; words: { id: string; at: string; text: string }[] } }
 export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
 export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }
@@ -91,7 +90,7 @@ interface InstallSample {
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
 }
 
-export interface HomePromise { id: string; thread: string; actor: string; body: string; deadline: string; overdue: boolean }
+export interface HomePromise { id: string; thread: string; source: string; actor: string; body: string; deadline: string; overdue: boolean }
 export interface HomeResult { mission: string; task: string; title: string; thread: string | null; at: string | null; by: string | null }
 export interface CheckHold { reason?: string; by?: string; question?: string; respondent?: string; answer?: string; state?: string; thread?: string }
 export interface CheckMove { id: string; thread: string; by: string; at: string }
@@ -123,7 +122,7 @@ export interface Workspace {
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
-  terminal?: TerminalSpeech;
+  recent?: Recent;
   drafts?: Draft[];
   delivery: { prior_main?: Record<string, { session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[]; due_at?: string }[] };
   conditions?: Condition[];
@@ -143,6 +142,7 @@ export interface Listing {
   owed_replies?: OwedReply[];
   actor: string; overlord?: string | null;
   home?: Home;
+  recent?: Recent;
   sessions: Pick<Session, 'id' | 'label' | 'name'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */

@@ -133,6 +133,7 @@ test('landing review records fold apart from replies and say nothing in previews
     data.comments.push(said(6 + i * 2, 'reviewer', 'Review only', { thread, landing_review: true }));
     if (title) data.comments.push(said(7 + i * 2, 'reviewer', title, { thread }));
   }
+  data.recent = { said: [{ id: 'comment-3', thread: 'work', at: data.comments[2]!.recorded_at, about: 'Work', text: data.comments[2]!.body, work: [] }] };
   const record = data.comments[4]!;
   const original = record.body;
   const corrected = 'Corrected evidence — no Independent review for this head';
@@ -245,7 +246,6 @@ test('landing review records fold apart from replies and say nothing in previews
   await expect(conversation.locator('article.message')).toHaveCount(1);
   await shot(page, info, `p390-landing-corrected`);
   const conversationUrl = page.url();
-  // Recent conversations show the last ordinary message, not the record written after it.
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
   await page.getByRole('button', { name: 'Recent', exact: true }).click();
   await expect(page.locator('[data-recent="work"]')).toContainText('Work');

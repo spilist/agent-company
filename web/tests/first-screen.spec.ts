@@ -1232,12 +1232,12 @@ test('Boards tapped after Links, Recent or Settings is the tap that counts', asy
       const read = await hold(page, headers => headers['ac-view'] === 'board');
       const tab = (label: string) => views(page).getByRole('button', { name: label, exact: true });
       await tab(name).tap();
-      await expect.poll(read.asked).toBeGreaterThan(0);
+      if (name === 'Recent') await expect(page.getByRole('region', { name: 'Recent conversations' })).toBeVisible(); else await expect.poll(read.asked).toBeGreaterThan(0);
       const boards = page.getByRole('button', { name: 'Boards and decisions', exact: true });
       await boards.tap();
       if (await boards.getAttribute('aria-pressed') !== 'true') await boards.tap();
       read.release();
-      await expect(page.locator('[data-notice="workspace-first-read"]')).toHaveCount(0);
+      if (name !== 'Recent') await expect(page.locator('[data-notice="workspace-first-read"]')).toHaveCount(0);
       await page.waitForTimeout(300);
       await expect(boards, name).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('section.links')).toHaveCount(0);
@@ -1565,7 +1565,7 @@ test('a newer tap wins over Recent or Links still loading inside a goal', async 
       const whole = await hold(page, headers => headers['ac-view'] === 'board' && !headers['ac-scope']);
       const tab = (label: string) => page.getByRole('button', { name: label, exact: true });
       await tab(name).tap();
-      await expect.poll(whole.asked).toBeGreaterThan(0);
+      if (name === 'Links') await expect.poll(whole.asked).toBeGreaterThan(0);
       await tab(next).tap();
       whole.release();
       await expect(loading(page)).toHaveCount(0);

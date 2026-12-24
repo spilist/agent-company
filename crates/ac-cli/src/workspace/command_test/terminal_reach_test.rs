@@ -179,6 +179,19 @@ fn at(second: u8) -> i64 {
     1796688000 + i64::from(second)
 }
 
+fn recent(w: &Workspace) -> Value {
+    recent_of(w)["terminal"].take()
+}
+
+fn recent_of(w: &Workspace) -> Value {
+    let mut response = ureq::get(format!("{}/api/state", w.endpoint))
+        .header("AC-View", "first")
+        .header("Authorization", w.authorization("commander"))
+        .call()
+        .unwrap();
+    response.body_mut().read_json::<Value>().unwrap()["recent"].take()
+}
+
 #[test]
 fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boundary() {
     let mut w = Workspace::new();
@@ -241,8 +254,10 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
     assert_eq!(reach("fixture-worker-b")["captured_later"], 0);
     assert_eq!(shown["captured_later"], 0);
 
+    assert_eq!(recent(&w)["complete"], true);
     std::fs::remove_file(&a).unwrap();
     hook(&state, &[("fixture-worker-a", &a, at(40))]);
+    assert_eq!(recent(&w)["complete"], false);
     let shown = w.show()["terminal"].clone();
     assert_eq!(
         reach_of(&shown, "fixture-worker-a")["captured_later"],
@@ -269,6 +284,89 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
         1,
         "{shown}"
     );
+}
+
+#[test]
+fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_archive_empty() {
+    let mut w = Workspace::new();
+    start(&w);
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.apply("back-to-a", "worker-a", binding(2, "worker-a"));
+    let unread = json!({"complete":false,"words":[]});
+    assert_eq!(recent(&w), unread);
+    let (a, b) = (
+        w.directory.path().join("a.jsonl"),
+        w.directory.path().join("b.jsonl"),
+    );
+    let said = |n: u8| typed("fixture-worker-a", &format!("a-{n}"), n, "Long ago.");
+    log(&a, &(1..=25).map(said).collect::<Vec<_>>());
+    log(&b, &[typed("fixture-worker-b", "b-1", 30, "Yesterday.")]);
+    import(&w, &a);
+    assert_eq!(recent(&w)["complete"], false);
+    import(&w, &b);
+    let shown = recent(&w);
+    let words = shown["words"].as_array().unwrap();
+    let ids: Vec<_> = words[..3]
+        .iter()
+        .map(|w| w["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["worker-b:b-1", "worker-a:a-25", "worker-a:a-24"]);
+    assert_eq!(words.len(), 20);
+
+    let mut rows: Vec<_> = (0..4000)
+        .map(|n| {
+            typed(
+                "fixture-worker-a",
+                &format!("many-{n}"),
+                40,
+                &"Many words. ".repeat(50),
+            )
+        })
+        .collect();
+    log(&a, &rows);
+    import(&w, &a);
+    let home = w.directory.path().join("state");
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        home.to_str().unwrap(),
+    )
+    .unwrap();
+    hook(&home, &[("fixture-worker-a", &a, at(40))]);
+    w.stop();
+    w.start();
+    for scope in ["", "other"] {
+        let mut quickest = |actor: &str| {
+            let read = |n: usize| {
+                rows.push(typed(
+                    "fixture-worker-a",
+                    &format!("{actor}{scope}{n}"),
+                    41,
+                    "One more.",
+                ));
+                log(&a, &rows);
+                let view = if scope.is_empty() { "first" } else { "board" };
+                let start = Instant::now();
+                let mut response = ureq::get(format!("{}/api/state", w.endpoint))
+                    .header("AC-View", view)
+                    .header("AC-Refresh", "1")
+                    .header("AC-Scope", scope)
+                    .header("AC-Base", "older")
+                    .header("If-None-Match", "\"older\"")
+                    .header("Authorization", w.authorization(actor))
+                    .call()
+                    .unwrap();
+                response.body_mut().read_to_vec().unwrap();
+                start.elapsed()
+            };
+            (0..5).map(read).min().unwrap()
+        };
+        let (without, with) = (quickest("worker-b"), quickest("commander"));
+        eprintln!("{scope} without the archive {without:?}, with it {with:?}");
+        assert!(
+            with < without + Duration::from_millis(500),
+            "{scope}: {without:?} {with:?}"
+        );
+    }
 }
 
 #[test]
