@@ -4,8 +4,8 @@ Thanks for your interest in contributing to Overlord!
 
 ## Prerequisites
 
-- **Rust** (stable toolchain) + `cargo-deny` (optional locally, enforced in CI) + `tokei` and `jq` (for file-size checks)
-- **Node.js 22+** and `npm`
+- **Rust** (stable toolchain) + `cargo-deny` (optional) + `tokei` and `jq` (for file-size checks)
+- **Node.js 22+** and [`pnpm`](https://pnpm.io/installation)
 - **tmux 3.2+** (for running the daemon against live sessions)
 - **shellcheck** (for `scripts/*.sh` and `.githooks/*`)
 
@@ -13,10 +13,10 @@ Thanks for your interest in contributing to Overlord!
 
 ```bash
 # Install frontend dependencies
-npm ci
+(cd ../.. && cargo xtask overlord-web)
 
 # Start the Vite dev server (proxies API requests to 127.0.0.1:7378)
-npm run dev
+pnpm run dev
 
 # In another terminal, run the Rust daemon
 cargo run
@@ -24,7 +24,7 @@ cargo run
 
 ### Design Atlas (Component Gallery)
 
-Open **`/design`** on any running Overlord daemon — or **`http://127.0.0.1:5173/design.html`** while `npm run dev` is running — to inspect Overlord's production Svelte components rendered with inert, privacy-safe fixtures (Dashboard, Quota Bar, Spacebar Arc Menu, Markdown Preview, CodeMirror Editor, Settings Modal, Icons & Primitives).
+Open **`/design`** on any running Overlord daemon — or **`http://127.0.0.1:5173/design.html`** while `pnpm run dev` is running — to inspect Overlord's production Svelte components rendered with inert, privacy-safe fixtures (Dashboard, Quota Bar, Spacebar Arc Menu, Markdown Preview, CodeMirror Editor, Settings Modal, Icons & Primitives).
 
 - Filter to a single panel with `?only=<id>` (e.g. `?only=dashboard`, `?only=keyboard-arc`, `?only=markdown-preview`, `?only=settings`).
 - Add `&capture=1` for clean screenshot framing.
@@ -37,27 +37,27 @@ Enable the bundled pre-commit hook once per clone:
 git config core.hooksPath .githooks
 ```
 
-CI and the pre-commit hook enforce the following limits:
+The pre-commit hook enforces the following limits:
 
 | Area | Check | Limit |
 | :--- | :--- | :--- |
 | TypeScript | `oxlint --type-aware --deny-warnings`, `tsrs --noEmit` | `<= 30` lines/fn, `<= 4` params, `<= 3` depth, complexity `<= 12`, `<= 500` lines/file |
 | Svelte | `svelte-check --fail-on-warnings` | `<= 600` lines/file |
 | CSS | `scripts/check-oklch.sh` | OKLCH colors only (no hex/`rgb`/`hsl`) |
-| Dead code | `npm run deadcode` (`knip`) | 0 unused files/exports |
-| Bundle size | `npm run build` | Main JS bundle `<= 100 KB` gzipped |
+| Dead code | `pnpm run deadcode` (`knip`) | 0 unused files/exports |
+| Bundle size | `pnpm run build` | Main JS bundle `<= 100 KB` gzipped |
 | Rust | `cargo clippy --all-targets -- -D warnings`, `cargo deny` | `<= 30` lines/fn, `<= 5` args, `<= 500` code lines/file (`tokei`), 0 `unwrap`/`expect`/`panic` |
 | Shell | `shellcheck scripts/*.sh .githooks/*` | 0 warnings |
 
 ## Verification Before Opening a PR
 
 ```bash
-npm run fmt:check
-npm run check
-npm run lint
-npm run deadcode
-npm test
-npm run build
+pnpm run fmt:check
+pnpm run check
+pnpm run lint
+pnpm run deadcode
+pnpm test
+pnpm run build
 ./scripts/check-oklch.sh
 
 cargo fmt --check

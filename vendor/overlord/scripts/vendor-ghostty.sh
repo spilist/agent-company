@@ -1,6 +1,6 @@
 #!/bin/sh
-# Reproduce the pinned, unmodified upstream bundle. npm is needed only for this
-# maintenance task, never to build or run overlord. Update the routes/imports
+# Reproduce the pinned, unmodified upstream bundle. This is a
+# maintenance task: building or running overlord never needs it. Update the routes/imports
 # and integrity together when deliberately upgrading ghostty-web.
 set -eu
 cd "$(dirname "$0")/.."
@@ -9,7 +9,7 @@ EXPECTED='sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9
 DEST=web/vendor/ghostty-web-$V
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-(cd "$TMP" && npm pack --ignore-scripts --json "ghostty-web@$V" > pack.json)
+curl -fsSL -o "$TMP/ghostty-web-$V.tgz" "https://registry.npmjs.org/ghostty-web/-/ghostty-web-$V.tgz"
 node -e 'const fs=require("fs"),crypto=require("crypto"); const sum="sha512-"+crypto.createHash("sha512").update(fs.readFileSync(process.argv[1])).digest("base64"); if(sum!==process.argv[2]) throw Error("tarball integrity mismatch");' "$TMP/ghostty-web-$V.tgz" "$EXPECTED"
 (cd "$TMP" && tar xzf "ghostty-web-$V.tgz")
 mkdir -p "$DEST"

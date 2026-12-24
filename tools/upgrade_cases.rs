@@ -10,7 +10,7 @@ pub(super) fn build(program: &str, args: &[&str]) {
             if step == "release" {
                 eprintln!("error: No such file or directory (os error 2) at /srv/SYNTHETIC/x");
             } else {
-                eprintln!("npm ERR! token=SYNTHETIC");
+                eprintln!("ERR_PNPM token=SYNTHETIC");
             }
             exit(1);
         }
@@ -76,65 +76,44 @@ pub(super) fn build(program: &str, args: &[&str]) {
         ("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]) => {
             println!("{}", store.parent().unwrap().join("primary/.git").display())
         }
-        ("npm", ["--version"]) => {
-            let pinned = env::args_os().next().is_some_and(|program| {
-                Path::new(&program)
-                    .parent()
-                    .and_then(Path::file_name)
-                    .is_some_and(|name| name == "pinned")
-            });
-            println!(
-                "{}",
-                if pinned && outcome != "npm-version" {
-                    "12.2.3"
-                } else {
-                    "0.0.0"
-                }
-            );
-        }
-        (
-            "npm",
-            [
-                "exec",
-                "--yes",
-                "--package=npm@12.2.3",
-                "--",
-                "printenv",
-                "PATH",
-            ],
-        ) => {
-            writeln!(append(&store.join("npm-resolutions")), "npm").unwrap();
-            println!(
-                "{}",
-                env::current_dir().unwrap().join("bin/pinned").display()
-            );
-        }
-        ("npm", ["--prefix", prefix, action @ ..]) => {
-            if *prefix == "web" {
-                assert_eq!(action, ["ci", "--ignore-scripts"]);
-                writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
+        ("pnpm", ["fetch"]) => fail_after_output("fetch"),
+        ("pnpm", ["install", "--frozen-lockfile", filters @ ..]) => {
+            let settings = fs::read_to_string("pnpm-workspace.yaml").unwrap();
+            assert!(settings.lines().any(|line| line == "ignoreScripts: true"));
+            for project in [
+                "package.json",
+                "web/package.json",
+                "vendor/overlord/package.json",
+            ] {
+                assert!(Path::new(project).is_file(), "{project}");
+            }
+            if filters.is_empty() {
+                let stage = env::current_dir().unwrap();
+                assert!(stage.ends_with(".tools/upgrade-stage"), "{stage:?}");
+                fs::create_dir("node_modules").unwrap();
+            }
+            fs::create_dir_all("node_modules/.pnpm").unwrap();
+            fs::copy("pnpm-lock.yaml", "node_modules/.pnpm/lock.yaml").unwrap();
+            for filter in filters {
+                let project = Path::new(filter.strip_prefix("--filter=").unwrap());
+                let bin = project.join("node_modules/.bin");
+                fs::create_dir_all(&bin).unwrap();
+                fs::copy("pnpm-lock.yaml", bin.join("lock")).unwrap();
+            }
+            if !filters.is_empty() {
+                writeln!(append(&store.join("calls")), "{}", filters.join(" ")).unwrap();
                 return;
             }
-            assert_eq!(*prefix, ".tools/upgrade-stage/web");
-            assert!(Path::new(".tools/ready").is_file());
-            let web = Path::new(prefix);
-            let lock = fs::read(web.join("package-lock.json")).unwrap();
+            assert!(Path::new("../ready").is_file());
+            fail_after_output("dependency");
+        }
+        ("pnpm", ["run", "workspace"]) => {
+            let lock = fs::read("../pnpm-lock.yaml").unwrap();
             assert_eq!(lock, b"new");
-            let installed = web.join("node_modules/installed");
-            match action {
-                ["ci", "--ignore-scripts"] => {
-                    fs::create_dir(web.join("node_modules")).unwrap();
-                    fs::write(installed, lock).unwrap();
-                    fail_after_output("dependency");
-                }
-                ["run", "workspace"] => {
-                    assert_eq!(lock, fs::read(installed).unwrap());
-                    assert!(web.join("../vendor/overlord/web/data").is_file());
-                    fs::create_dir_all(web.join("dist/workspace")).unwrap();
-                    fail_after_output("assets");
-                }
-                _ => panic!("unexpected npm action {args:?}"),
-            }
+            assert_eq!(lock, fs::read("../node_modules/.pnpm/lock.yaml").unwrap());
+            assert!(Path::new("../vendor/overlord/web/data").is_file());
+            fs::create_dir_all("dist/workspace").unwrap();
+            fail_after_output("assets");
         }
         ("ac", ["workspace", "upgrade", target, _, assets, rev]) => {
             assert_eq!(store, Path::new(target));

@@ -106,6 +106,7 @@ The final `verify` job accepts a skipped suite only where the plan excluded it.
 - Drafts skip the suites; marking a pull request ready starts them.
 - Rust runs in [three parts](rust_parts.rs#cases), each taking every third test of each binary. A failed part does not stop the others.
 - Only a successful run on main writes the shared tool and download caches, and a miss still runs every check.
+- Hosted runners have no pnpm, so `cargo xtask ci-packages` downloads the version in `package.json` against the SHA-256 in [the tool pins](pins.rs). Change both together.
 - Nose is unavailable there, so the local gate covers it.
 - `cargo xtask non-linux-build` compiles the runner for macOS.
 - A run or job list longer than one page, a missing or repeated ID, or a marker that is not unique, completed and successful also selects the full checks. A newer run is passed over only when GitHub names another pull request for it.
@@ -114,6 +115,15 @@ The final `verify` job accepts a skipped suite only where the plan excluded it.
 - Should a pull request review job with a repository secret be added, it never runs pull request code, merges or approves. Before any checkout it checks that the pull request is open, not a draft, from this repository and opened by its owner; `pull_request_target` alone does not ensure this. Its secret stays in an environment limited to this repository, and its token has the least permission it needs.
 
 The run summary shows each phase's time; overlapping rows must not be added together.
+
+## Web packages
+
+`prepare::packages` installs the named projects of the pnpm workspace; an Overlord build names only its own.
+
+- It runs pnpm inside the target folder, because Corepack reads the pinned version from the working directory and ignores `--dir`.
+- It refuses to start when the root `node_modules` or a project folder is reached through a link, because it would write to or delete from another checkout. The web builds, lint and check refuse a linked `web/node_modules` for the same reason.
+- It replaces a tree that npm left, which pnpm would keep, and one with absolute links, which an older slot made to the main checkout and pnpm would write through. It fetches every package first, so a missing pnpm or registry removes nothing. Delete that step once no checkout switches to a revision that used npm.
+- Before installing, it makes the root `node_modules` ignore itself. Revisions before pnpm do not ignore that folder, and installing one of them needs a clean checkout.
 
 ## Isolation
 

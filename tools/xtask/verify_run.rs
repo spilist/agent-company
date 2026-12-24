@@ -157,7 +157,7 @@ pub(super) fn verify_local() -> Result {
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     if slot {
-        phase("Web dependencies", prepare::share)?;
+        phase("Web dependencies", prepare::web)?;
     }
     let binary = phase("ac binary", ac)?;
     let documents = || {

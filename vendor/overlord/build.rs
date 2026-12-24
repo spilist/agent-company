@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = Path::new("web/dist");
     println!("cargo:rerun-if-changed=web/dist");
     if !root.join("index.html").exists() {
-        return Err("Build the UI first: npm ci && npm run build".into());
+        return Err("Build the UI first: cargo xtask overlord-web at the repository root".into());
     }
     let mut code = String::from("const WEB_ASSETS: &[(&str, &[u8], &str)] = &[\n");
     for path in collect_assets(root)? {

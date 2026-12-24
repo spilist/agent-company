@@ -14,6 +14,8 @@ The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac d
 The input-box refusal reason in `src/daemon/input/refusal.rs` is shared with the ac delivery controller, which names that cause from it.
 Overlord alone decides whether input is clear.
 This repository carries the deployed `install-vkb` changes through `93c6f7664e7409620413755fdba4f762fbb90362`, native Muse and OpenCode observers, Muse quota collection and separate Go accounts.
+This tree uses pnpm here, as part of the workspace at the repository root: upstream's `package-lock.json`, npm commands and GitHub workflows are left out.
+When an upstream update changes `package-lock.json`, copy its `package.json` change, run `pnpm install --lockfile-only` at the root and compare the versions it resolves with upstream's lock.
 From the repository root, `cargo xtask install-overlord "$PWD/target/staged"` builds and installs the daemon without fetching another repository or changing the user service.
 See the [deployment and qualification record](<../../docs/design/reviews/Native Worker Observations.md>).
 The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes the runtime dependency.

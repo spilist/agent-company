@@ -206,16 +206,13 @@ fn summary(line: &str) -> Option<String> {
     let (step, rest) = line.split_once('\t')?;
     let (code, kind) = rest.split_once('\t').unwrap_or((rest, ""));
     match step {
-        "resolve npm"
-        | "git archive"
+        "git archive"
         | "tar -xf"
         | "cargo xtask bootstrap-tools"
         | "cargo xtask context-hook-build"
-        | "npm ci --ignore-scripts"
+        | "pnpm install --frozen-lockfile"
         | "formal verification"
         | "cargo build"
-        | "npm run workspace"
-        | "pnpm install --frozen-lockfile"
         | "pnpm run workspace"
         | "workspace upgrade"
         | "upgrade checks"

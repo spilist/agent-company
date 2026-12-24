@@ -1,5 +1,5 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, generated::dashboard_fits, run, web::npm};
+use super::{Result, command, generated::dashboard_fits, prepare, run};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -24,10 +24,7 @@ fn install(release: &Path, prefix: &Path) -> io::Result<()> {
 }
 
 pub fn dashboard() -> Result {
-    npm(
-        SOURCE,
-        &["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-    )?;
+    prepare::packages(&[SOURCE])?;
     let dir = env::current_dir()?.join(SOURCE);
     for (tool, args) in [
         (

@@ -11,7 +11,7 @@ inputs:
     required: false
     default: 'false'
   node:
-    description: Set up the Node version in .node-version with the npm cache.
+    description: Set up the Node version in .node-version.
     required: false
     default: 'false'
   lean:
@@ -56,5 +56,3 @@ runs:
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         node-version-file: .node-version
-        cache: npm
-        cache-dependency-path: web/package-lock.json

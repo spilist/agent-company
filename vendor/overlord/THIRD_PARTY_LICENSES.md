@@ -15,4 +15,4 @@ Overlord vendors the following third-party assets under `web/vendor/`:
   - License: `web/vendor/lobe-icons-5034719d/LICENSE`
   - Upstream notes: `web/vendor/lobe-icons-5034719d/UPSTREAM.md`
 
-Runtime Rust and build-time Node.js dependencies are listed in `Cargo.toml` / `Cargo.lock` and `package.json` / `package-lock.json`.
+Runtime Rust and build-time Node.js dependencies are listed in `Cargo.toml` / `Cargo.lock` and `package.json` / `../../pnpm-lock.yaml`.
