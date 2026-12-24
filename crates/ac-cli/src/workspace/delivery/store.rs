@@ -102,7 +102,11 @@ pub fn project(
 fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
     let mut receivers: Vec<Observation> = journal::store::query(
         db,
-        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
+        "SELECT r.document FROM workspace_receivers r \
+         LEFT JOIN workspace_sessions s ON s.id=r.session \
+         WHERE (?1 IS NULL OR r.session=?1) \
+           AND json_extract(s.document,'$.provider_session') IS NOT r.session \
+         ORDER BY r.session",
         [session],
     )?;
     for seen in &mut receivers {
@@ -328,6 +332,13 @@ pub fn tick(
         (waiting, marked) = (selected.waiting, selected.marked);
         nudging = primary && selected.nudging;
         waiting.retain(|id, _| belongs(id));
+        for id in waiting.keys().cloned().collect::<Vec<_>>() {
+            if let Ok(session) = store::load_session(&db, &id)
+                && session.provider_session == session.id
+            {
+                waiting.remove(&id);
+            }
+        }
         if waiting.is_empty() && open.is_empty() && !nudging {
             return Ok(Some(selected.recheck));
         }

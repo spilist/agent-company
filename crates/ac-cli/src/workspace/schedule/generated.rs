@@ -42,13 +42,13 @@ pub fn risk(age: u64, paused: bool, told: bool, routed: bool) -> String {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn follow_up(paused: bool, ready: bool, running: bool, step: &str) -> String {
     if paused {
-        "Respect the recorded wait and check its release".to_owned()
+        "On hold until its recorded wait ends".to_owned()
     } else if ready && (*step == *(&"".to_owned())) {
-        "Main to check pickup eligibility, available machines and slot holds before intervening".to_owned()
+        "Main checks why nobody has picked it up".to_owned()
     } else if running {
-        "Main to check progress with the owner against the original and verify consumer effect. This does not establish a stall".to_owned()
+        "Main checks progress with its owner".to_owned()
     } else if *step == *(&"".to_owned()) {
-        "Main to verify scope, installation and judge handoff".to_owned()
+        "Main checks the installed result and judges it".to_owned()
     } else {
         step.to_owned()
     }

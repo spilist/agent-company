@@ -231,3 +231,118 @@ fn a_held_report_shows_the_answer_that_holds_it() {
     assert_eq!(held["stopped"], answer["recorded_at"]);
     assert_ne!(held["stopped"], held["since"]);
 }
+
+#[test]
+fn a_scheduled_member_with_unread_messages_is_never_marked_stopped() {
+    let (w, _stand) = on_overlord(vec![]);
+    taken(&w);
+    let source = w.show()["comments"][0]["source"].clone();
+    let add_cron = |name: &str, title: &str| {
+        w.apply(
+            &format!("register-{name}"),
+            "commander",
+            json!({"operation":"register","session":name,"engine":"claude","provider_session":name,"label":name}),
+        );
+        w.apply(
+            &format!("grant-{name}"),
+            "commander",
+            json!({"operation":"grant","session":name,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture"}),
+        );
+        let task = w.apply(
+            &format!("open-{name}"),
+            "commander",
+            json!({"operation":"open","title":title,"body":"Run it","requirements":"Done","consumer":"commander","session":name}),
+        )["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let view = w.show();
+        let expected = view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == task)
+            .unwrap()["basis"]["task"]["expected"]
+            .clone();
+        w.apply(
+            &format!("pick-{name}"),
+            name,
+            json!({"operation":"take","task":task,"expected":expected}),
+        );
+        task
+    };
+    let cron = add_cron("cron-worker", "Scheduled work");
+    let cron_fresh = add_cron("cron-fresh", "Fresh scheduled work");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let now: String = db
+        .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let stale = json!({
+        "session":"cron-worker",
+        "receiver":"unmatched",
+        "label":"",
+        "detail":"",
+        "action":"",
+        "blocked":true,
+        "refused":[],
+        "refusal":null,
+        "observed_at":now
+    });
+    db.execute(
+        "INSERT INTO workspace_receivers(session,document) VALUES ('cron-worker',?1)",
+        [stale.to_string()],
+    )
+    .unwrap();
+    w.apply(
+        "ask-cron",
+        "commander",
+        json!({"operation":"comment","thread":cron,"body":"How far is it?"}),
+    );
+    w.apply(
+        "ask-cron-fresh",
+        "commander",
+        json!({"operation":"comment","thread":cron_fresh,"body":"How far is it?"}),
+    );
+    message(&w);
+    until("the pane session marked closed", || {
+        row(&w)["reason"]
+            .as_str()?
+            .contains("pane closed")
+            .then_some(())
+    });
+    let view = w.show();
+    let blocked = view["home"]["blocked"].as_array().unwrap();
+    for task in [&cron, &cron_fresh] {
+        assert!(
+            !blocked.iter().any(|row| row["task"] == task.as_str()),
+            "scheduled task must not be shown stopped: {blocked:?}"
+        );
+    }
+    let receivers = view["delivery"]["receivers"].as_array().unwrap();
+    assert!(
+        receivers
+            .iter()
+            .any(|r| r["session"] == "worker-a" && r["receiver"] == "unmatched"),
+        "pane session should still be marked unmatched: {receivers:?}"
+    );
+    for session in ["cron-worker", "cron-fresh"] {
+        assert!(
+            !receivers.iter().any(|r| r["session"] == session),
+            "scheduled session must have no receiver entry: {receivers:?}"
+        );
+    }
+    let fresh_rows: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM workspace_receivers WHERE session='cron-fresh'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        fresh_rows, 0,
+        "tick() must not probe or record a scheduled session"
+    );
+}
