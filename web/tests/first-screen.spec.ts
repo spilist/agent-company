@@ -107,7 +107,9 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     const commission = (await f.state()).commissions.find(c => c.role === 'main' && !c.revoked_at)!;
     await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(turn(waiting)).toContainText(/main\d+m$/);
+    await goals.locator('button.counts').first().click();
+    // The judge of the reported task is the new main, and a former main would read "former main".
+    for (const task of [reported, waiting]) await expect(turn(task).locator('.why + span')).toHaveText('main');
     expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
     await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
     await expect(page.locator('main [data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('former main → main');

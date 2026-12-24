@@ -546,13 +546,13 @@ test('the company shows each product with its decisions, owners, linked work and
       await fold.locator('summary span').click();
       for (let i = 1; i <= 6; i++) await expect(fold.getByRole('link', { name: new RegExp(`^Retro ${i}\\b`) })).toBeVisible();
       const visit = async (slug: string) => { await page.goto(`${f.origin}/agent-company/`); await f.whole(page); await region(page, `${slug} repository`).getByRole('link', { name: slug, exact: true }).click(); await expect(page).toHaveURL(`${f.origin}/agent-company/${slug}`); };
-      let listed = 0;
+      const listed: string[] = [], list = async (product: typeof ac) => { listed.push(...await product.locator('[data-accepted] [data-task]').evaluateAll(rows => rows.map(row => row.getAttribute('data-task')!))); };
       await visit('overlord');
       await expect(overlord).toContainText('0 open goals · 5 conversations');
       await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3 · Claude worker 1');
       await expect(overlord.locator('[data-linked] li')).toHaveCount(linked.length);
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
-      listed += 2;
+      await list(overlord);
       await expect(overlord.locator(`[data-accepted] [data-task="${t.contrast}"]`)).toContainText(/accepted .* by You · for Find my turn on the phone in ac/);
       await visit('ac');
       await expect(ac).toContainText('1 open goal · 1 closed with open questions');
@@ -565,9 +565,13 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(ac.locator(`[data-task="${t.contrast}"]`)).toHaveCount(0);
       await ac.getByRole('button', { name: 'Show 1 more', exact: true }).click();
       await expect(ac.locator('[data-accepted] li')).toHaveCount(4);
+      await list(ac);
       await visit('terminal-kit');
       await expect(kit.locator('[data-accepted] li')).toHaveCount(2);
-      expect(listed + 2 + 4).toBe(view.goals.reduce((n, g) => n + g.met, 0));
+      await list(kit);
+      // Every accepted task is listed once across the products.
+      expect(listed.toSorted()).toEqual(view.goals.flatMap(g => g.work).filter(w => w.phase === 'accepted').map(w => w.task).toSorted());
+      expect(listed).toHaveLength(view.goals.reduce((n, g) => n + g.met, 0));
       await visit('overlord');
       // A linked row opens the original conversation of its work, with the report and its acceptance.
       await overlord.locator(`[data-accepted] [data-task="${t.contrast}"] a`).click();
