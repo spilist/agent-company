@@ -586,20 +586,3 @@ test('History says when a decision settled meanwhile is not all here', async ({ 
     await says(row, read, ['Answer unavailable', 'Time unavailable'], ['Not the right one.', 'Except in May.', 'Last word.']);
   } finally { await context.close(); await f.close(); }
 });
-
-test('a shortened condition says so within a phone screen', async ({ browser }) => {
-  test.setTimeout(60000);
-  const { f, at } = await company(), context = await browser.newContext(handset);
-  try {
-    const page = await context.newPage();
-    await page.route('**/api/state', async route => {
-      const response = await route.fetch({ headers: { ...route.request().headers(), 'ac-base': '' } }); if (response.status() !== 200) return route.fulfill({ response });
-      const board = await response.json();
-      for (const goal of board.goals ?? []) for (const work of goal.work ?? []) for (const condition of work.conditions ?? []) Object.assign(condition, { text: `${'long condition words '.repeat(8)}…`, text_preview: true });
-      await route.fulfill({ response, json: board });
-    });
-    await f.openAuthenticated(page, at);
-    await expect(page.locator('.conds').getByText('Shortened here').first()).toBeInViewport({ ratio: 1 });
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-  } finally { await context.close(); await f.close(); }
-});

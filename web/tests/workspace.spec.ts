@@ -354,7 +354,7 @@ test('finished tasks retain their result when their conversation has no assigned
     }
     await f.zoom(page, cases[0].phase);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
-    await page.getByRole('button', { name: '✓ Done · accepted', exact: true }).click(); await page.getByText(/^Work · /).click();
+    await page.getByRole('button', { name: '✓ Done · accepted', exact: true }).click(); await page.getByText(/^Evidence · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.closeRouted(page); }
 });

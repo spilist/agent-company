@@ -58,13 +58,18 @@ def replacement (explicit matchesLast sameContent : Bool) (state : Asking) : Rep
   if explicit then
     if matchesLast && (unsettled state || state == .answered) then .replace else .refuse
   else if !unsettled state then .fresh
-  else if sameContent && (state == .waiting || state == .yours) then .reuse
+  else if state == .waiting || state == .yours then if sameContent then .reuse else .refuse
   else .replace
 
 /-- Reusing a live question is distinct from replaying a stored request key. -/
 theorem reuse_exactly_when_still_asked (explicit matchesLast same : Bool) (s : Asking) :
     replacement explicit matchesLast same s = .reuse ↔
       explicit = false ∧ same = true ∧ (s = .waiting ∨ s = .yours) := by grind [AcBoard.replacement, AcBoard.unsettled]
+
+theorem an_open_question_is_replaced_only_by_name (explicit matchesLast same : Bool) (s : Asking)
+    (asked : s = .waiting ∨ s = .yours) :
+    replacement explicit matchesLast same s = .replace ↔ explicit = true ∧ matchesLast = true := by
+  rcases asked with rfl | rfl <;> cases explicit <;> cases matchesLast <;> cases same <;> decide
 
 theorem settled_opens_fresh (matchesLast same : Bool) (s : Asking) :
     replacement false matchesLast same s = .fresh ↔

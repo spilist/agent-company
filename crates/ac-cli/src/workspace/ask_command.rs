@@ -36,6 +36,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut grounds_file: Option<String> = None;
     let mut evidence_file: Option<String> = None;
     let mut respondent = "commander".to_string();
+    let mut supersedes = None;
     let mut i = 0;
     while i < tail.len() {
         if tail[i] != "--option"
@@ -46,6 +47,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
             && tail[i] != "--image"
             && tail[i] != "--image-file"
             && tail[i] != "--respondent"
+            && tail[i] != "--supersedes"
         {
             return Err(format!("Unknown ask argument: {}", tail[i]).into());
         }
@@ -74,6 +76,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
             "--image" => images.push(tail[i + 1].to_string()),
             "--image-file" => image_files.push(tail[i + 1].to_string()),
             "--respondent" => respondent = tail[i + 1].to_string(),
+            "--supersedes" => supersedes = Some(tail[i + 1].to_string()),
             _ => unreachable!(),
         }
         i += 2;
@@ -108,7 +111,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
     }
     send(
-        (thread, &respondent),
+        (thread, &respondent, supersedes),
         body,
         &options,
         about,
@@ -119,7 +122,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
 }
 
 fn send(
-    (thread, respondent): (&str, &str),
+    (thread, respondent, named): (&str, &str, Option<String>),
     body: &str,
     options: &[String],
     about: Option<types::QuestionSubject>,
@@ -156,7 +159,8 @@ fn send(
         Err(error) => return Err(error.into()),
     };
     crate::journal::store::validate_key(&key)?;
-    let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let (sent_basis, stale) = ask_view(&endpoint, Path::new(&credential), thread)?;
+    let sent_supersede = named.clone().or(stale);
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
         if let Some(subject) = &about {
@@ -203,8 +207,8 @@ fn send(
                 .to_string()
                 .contains("The authenticated actor lacks authority") =>
         {
-            let (current_basis, current_supersede) =
-                ask_view(&endpoint, Path::new(&credential), thread)?;
+            let (current_basis, stale) = ask_view(&endpoint, Path::new(&credential), thread)?;
+            let current_supersede = named.or(stale);
             if sent_basis == current_basis && sent_supersede == current_supersede {
                 return Err(hint(error));
             }

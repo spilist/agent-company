@@ -1,7 +1,7 @@
 <script lang="ts">
   import { wikiAddress } from './wikiLinks.ts';
   import { firstLine } from './messageText.ts';
-  import Squares from './Squares.svelte';
+  import ConditionList from './ConditionList.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
   import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, inside, type Draft, type Goal, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
@@ -25,12 +25,15 @@
   <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={above ? repositoryAddress(root, above) : root} onclick={e => inside(e, up)}>{above || 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1>{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{:else if goal?.awaiting_outcome} <span class="outcome" data-awaiting-outcome>Awaiting goal outcome</span>{/if}</div>
   {#snippet details()}
   {#if goal}
-    {#each goal.work as work, index (work.task)}
+    {@const done = goal.work.filter(w => w.phase === 'accepted' || w.phase === 'cancelled')}
+    {#snippet works(list: Goal['work'])}{#each list as work (work.task)}
       <div class="work" data-phase={work.phase}>
-        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><span>{work.standing}{#if work.repository !== goal.repository}{` · in\u00a0${work.repository}`}{/if} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
-        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span>{#if condition.text_preview}<small class="muted">Shortened here</small>{/if}</li>{/each}</ol>
+        <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{work.title}</b></button><span>{work.standing}{#if work.repository !== goal.repository}{` · in\u00a0${work.repository}`}{/if} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
+        <ConditionList conditions={work.conditions} />
       </div>
-    {/each}
+    {/each}{/snippet}
+    {@render works(goal.work.filter(w => !done.includes(w)))}
+    {#if done.length}<details><summary>{done.length} finished or cancelled</summary>{@render works(done)}</details>{/if}
     {#if products.length}
       <h2 class="secondary">Recent</h2>
       <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.kind === 'Wiki'}<a data-sveltekit-reload data-reader href={wikiAddress(root, product.id)}>{product.title}</a>{:else if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span title={product.text}>{firstLine(product.text)}</span></li>{/each}</ul>
@@ -68,13 +71,10 @@
   h2 { margin: var(--g8) 0 var(--g2); font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: var(--g0); }
   h2.secondary { margin-top: var(--g5); font-size: var(--fs-ui); color: var(--dim); border-bottom: none; padding-bottom: 0; }
   h2.conversations-heading { font-size: var(--fs-read); font-weight: 600; border-bottom: none; padding-bottom: 0; }
-  .work { margin: var(--g5) 0 var(--g9); }
+  .work { margin: var(--g5) 0; }
   .doing { display: flex; flex-wrap: wrap; gap: 0 var(--g4); align-items: baseline; margin: 0 0 var(--g0); }
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
-  .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
-  .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
-  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; gap: var(--g2); align-items: baseline; }
-  .conds li > span:nth-child(2) { overflow-wrap: anywhere; }
+  .doing-open { flex: 1 1 0; min-width: 0; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

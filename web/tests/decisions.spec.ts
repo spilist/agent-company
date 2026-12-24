@@ -369,13 +369,15 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(page).toHaveURL(root + '?wiki=' + latest);
     await expect(page.locator('.publication')).toContainText('A later answer.');
     await expect(page.locator('.publication')).not.toContainText('no longer matches');
-    ask(other, '--about', 'wiki:' + id);
+    const openOther = (await f.state()).questions.findLast(q => q.thread === other)!.id;
+    ask(other, '--about', 'wiki:' + id, '--supersedes', openOther);
     await page.goto(root);
     await link.click();
     await expect(page.locator('.publication')).toContainText('Reviewed instructions.');
     await expect(page.locator('.publication')).not.toContainText('A later answer.');
     await page.evaluate(id => localStorage.setItem('ac.thread.mode.' + id, 'knowledge'), thread);
-    ask(other, '--about', 'thread:' + thread);
+    const secondOther = (await f.state()).questions.findLast(q => q.thread === other)!.id;
+    ask(other, '--about', 'thread:' + thread, '--supersedes', secondOther);
     await page.goto(root);
     await card.getByRole('link', { name: /Conversation ·/ }).click();
     await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible();

@@ -77,6 +77,22 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
     remember();
   }
 
+  function holdOpened(event: Event) {
+    const summary = (event.target as Element).closest('summary');
+    if (!summary) return;
+    live = false;
+    remember();
+    anchor = summary;
+    top = summary.getBoundingClientRect().top;
+    message = summary.closest('article');
+    messageTop = message?.getBoundingClientRect().top ?? 0;
+  }
+  function toggled() {
+    live = !decision && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    follow(live);
+    remember();
+  }
+
   follow(live);
   layout();
   layouts.set(box, layout);
@@ -84,6 +100,8 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   sizes.observe(content);
   sizes.observe(box);
   box.addEventListener('scroll', scrolled);
+  content.addEventListener('click', holdOpened);
+  content.addEventListener('toggle', toggled, true);
   return {
     readDecision() {
       decision = true;
@@ -98,7 +116,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
       follow(true);
       remember();
     },
-    destroy() { layouts.delete(box); sizes.disconnect(); box.removeEventListener('scroll', scrolled); },
+    destroy() { layouts.delete(box); sizes.disconnect(); box.removeEventListener('scroll', scrolled); content.removeEventListener('click', holdOpened); content.removeEventListener('toggle', toggled, true); },
   };
 }
 

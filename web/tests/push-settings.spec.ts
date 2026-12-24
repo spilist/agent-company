@@ -595,7 +595,7 @@ test.describe('push notification open', () => {
       const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Prepared target', session: 'fixture-codex' })).result.thread as string;
       const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Other target', session: 'fixture-codex' })).result.thread as string;
       await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Old decision', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
+      const oldDecision = (await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Old decision', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null })).key as string;
       const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
       await f.openAuthenticated(page, pathA, { 'overlord:vkb:lang': 'ko' });
       await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Old decision');
@@ -630,7 +630,7 @@ test.describe('push notification open', () => {
       const held = Promise.withResolvers<void>();
       let prepareReads = 0;
       await page.route('**/api/state', async route => { prepareReads++; await held.promise; await route.continue(); });
-      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Prepared decision marker', options: ['Now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Prepared decision marker', options: ['Now', 'Later'], respondent: 'commander', affects: [], supersedes: oldDecision });
       await worker.evaluate(async ({ url, body }) => {
         await new Promise<void>(resolve => {
           const event = new Event('push');
