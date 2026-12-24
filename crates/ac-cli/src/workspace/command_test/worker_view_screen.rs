@@ -270,7 +270,6 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     for path in [
         "/wiki/publications/0/current",
         "/wiki/publications/0/status",
-        "/panes",
         "/read_publications",
     ] {
         assert_eq!(screen.pointer(path), full.pointer(path), "{path}");

@@ -82,7 +82,7 @@ function rows(mission: string, count: number): HomeBlock[] {
   return Array.from({ length: count }, (_, n) => ({
     mission, task: `ws-row-${n}-task`, title: `Task ${n} with a title that is too long for one line on a phone`, thread: null,
     state: n >= 4 && n < 8 ? 'stopped' : n === 2 ? 'unknown' : 'waiting',
-    reason: n >= 4 && n < 8 ? `restart limit reached · ws-row-${n}-task` : n === 2 ? 'Overlord did not answer' : n === 24 ? `24 ${LONG} ${UNBROKEN}` : `${n} ${LONG}`,
+    reason: n >= 4 && n < 8 ? `Gate failed · not queued · verify again · ws-row-${n}-task` : n === 2 ? 'Overlord did not answer' : n === 24 ? `24 ${LONG} ${UNBROKEN}` : `${n} ${LONG}`,
     who: n === 24 ? NAME : null, main: false, former: false, since: '2026-12-20T00:00:00Z',
   }));
 }
@@ -130,7 +130,7 @@ test('stopped work comes first, with its reason whole after one tap', async ({ b
       const { page, close } = await patched(browser, f, viewport, state => { stop(state, rows(mission, 25)); });
       const card = page.locator(`main [data-goal="${mission}"]`), lines = card.locator('[data-turn]');
       await expect(lines).toHaveCount(viewport === PHONE ? 1 : 2);
-      await expect(lines.first()).toContainText(/^Stopped.*restart limit reached/);
+      await expect(lines.first()).toContainText(/^Stopped.*Gate failed/);
       await expect(lines.first()).toBeVisible();
       await expect(card.locator('[data-unknown]')).toHaveText('1 task in an unknown state');
       await expect(card.locator('[data-unknown]')).toBeVisible();

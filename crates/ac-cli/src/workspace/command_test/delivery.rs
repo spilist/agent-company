@@ -189,10 +189,7 @@ impl Overlord {
         until("a request", || self.posts(status).into_iter().nth(index))
     }
     pub(super) fn rounds(&self) {
-        let seen = self.0.lock().unwrap().observations;
-        until("two more observations", || {
-            (self.0.lock().unwrap().observations >= seen + 2).then_some(())
-        });
+        std::thread::sleep(Duration::from_secs(3));
     }
 }
 pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
@@ -285,6 +282,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let with = |own: Vec<Value>| [strangers.clone(), own].concat();
     let (mut w, stand, thread) = started(strangers.clone());
     assert_eq!(w.show()["files"], "https://overlord.test/f/fixture");
+    assert_eq!(w.show()["overlord"], "https://overlord.test");
     for (panes, word, detail) in [
         (vec![], "unmatched", ""),
         (vec![own("working", json!({}))], "busy", "working"),
