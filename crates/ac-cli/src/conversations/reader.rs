@@ -1,5 +1,5 @@
 use super::{Conversation, Entry, Event, Result, Source};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::path::Path;
 
 pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
@@ -11,9 +11,9 @@ pub fn history(root: &Path, session: &str, around: Option<&str>) -> Result<Conve
 }
 
 fn open(root: &Path) -> Result<Connection> {
-    let path = root.join("conversations.sqlite3");
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
-    Ok(Connection::open_with_flags(path, flags)?)
+    Ok(crate::storage::read_database(
+        &root.join("conversations.sqlite3"),
+    )?)
 }
 
 fn supported(db: &Connection) -> Result<()> {

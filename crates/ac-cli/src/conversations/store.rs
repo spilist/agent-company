@@ -124,7 +124,16 @@ fn prepare(db: &Connection) -> Result<()> {
                  WHERE true
                  ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since;"
             ))?;
-            let same = "SELECT (SELECT count(*) FROM occurrences) = (SELECT count(*) FROM listed_occurrences)";
+            let same = "SELECT NOT EXISTS (
+                SELECT 1 FROM snapshots s
+                LEFT JOIN stored_snapshots l ON l.digest = s.digest
+                WHERE l.digest IS NULL
+            ) AND NOT EXISTS (
+                SELECT 1 FROM listed_occurrences o
+                LEFT JOIN snapshots s ON s.digest = o.snapshot
+                LEFT JOIN stored_snapshots l ON l.digest = o.snapshot
+                WHERE s.digest IS NULL OR l.digest IS NULL
+            ) AND (SELECT count(*) FROM occurrences) = (SELECT count(*) FROM listed_occurrences)";
             if !db.query_row(same, [], |row| row.get(0))? {
                 return Err("The recorded snapshots do not follow from their containers; the conversation store is unchanged".into());
             }
