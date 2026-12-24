@@ -41,6 +41,7 @@ The switch is off until the commander turns it on, and a controller that sends n
 
 A process that was running before the slot's owner started is not the turn's and does not hold the slot.
 A process whose working directory cannot be read may be working in the slot, so it holds it as `unknown`, unless its `NoNewPrivs` is 0.
+The wake asks this of `/proc/PID/status` and keeps the slot held when the line is missing or cannot be read.
 Every turn starts with that bit set and no descendant can clear it, so a login's `gpg-agent` is none of the turn's, while a sandboxed child still holds the slot.
 Two cases stay weak: a non-dumpable process that an already running daemon (systemd, tmux) started for a turn is not seen, and one with the bit set that is unrelated to any turn, or a turn's own `gpg-agent` until the unit ends, holds the slot.
 A turn that an earlier build launched by hand has no bit, so its detached non-dumpable child is not seen either.
@@ -61,7 +62,7 @@ Delete `cron-limit-CLI` in STATE to try it sooner.
 
 Remaining limits: one wake hands over one stopped task, so several orphans take several wakes, and a turn that writes to the workspace without `ac workspace apply` after its first recorded write is not seen.
 A turn that never recorded its take and is on no handoff branch 20 minutes later, because it works without one or on a detached `HEAD` outside a rebase, can be overtaken.
-A slot whose processes cannot be read stays `unknown` and covers everything, even when its turn's group is already gone.
+A slot with a process that cannot be read and may be a turn's stays `unknown` and covers everything, even when its turn's group is already gone.
 
 ## Smaller alternative
 

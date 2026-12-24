@@ -6,7 +6,6 @@ After=agent-company-workspace.service
 Type=oneshot
 WorkingDirectory=%h/codes/agent-company
 Environment=AC_SLOT_COUNT=16
-# The wake asks its own Overlord for this machine's name, which a CLI@HOST skip entry needs.
 Environment=AC_OVERLORD=http://127.0.0.1:7378
 EnvironmentFile=-%h/.config/agent-company/member.env
 Environment=PATH=%h/.local/bin:%h/.n/bin:%h/.cargo/bin:%h/.elan/bin:/usr/local/bin:/usr/bin:/bin

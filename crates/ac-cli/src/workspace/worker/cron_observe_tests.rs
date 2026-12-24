@@ -5,8 +5,6 @@ use std::process::{Child, Command, Stdio};
 
 const ROLE: &str = "AC_TEST_UNREADABLE";
 
-/// The child of the test below: this test binary made unreadable to `/proc` readers, as
-/// `gpg-agent` is.
 #[test]
 fn unreadable_process_fixture() {
     if std::env::var_os(ROLE).is_none() {
@@ -33,7 +31,6 @@ impl Unreadable {
         Self(child)
     }
 
-    /// Looks at this child alone, so other processes of the machine decide nothing.
     fn busy(&self) -> Result<bool> {
         let process = PathBuf::from(format!("/proc/{}", self.0.id()));
         assert!(fs::read_link(process.join("cwd")).is_err());
@@ -50,7 +47,6 @@ impl Drop for Unreadable {
 
 #[test]
 fn only_a_process_that_may_descend_from_a_turn_is_unknown_when_unreadable() {
-    // The bit belongs to a thread and passes to what that thread starts, as in `cron-supervise`.
     let descendant = std::thread::spawn(|| {
         rustix::thread::set_no_new_privs(true).unwrap();
         Unreadable::spawn()

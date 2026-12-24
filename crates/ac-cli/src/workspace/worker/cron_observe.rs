@@ -101,14 +101,11 @@ impl Observe for Host {
     }
 }
 
-/// Every turn runs with `no_new_privs`, which its descendants inherit and cannot clear, so a
-/// process without it is none of theirs. Anything else, a missing line included, may be.
 #[cfg(target_os = "linux")]
 fn outside_every_turn(status: &str) -> bool {
     status.lines().any(|line| line == "NoNewPrivs:\t0")
 }
 
-/// Whether one of these `/proc` entries, started at SINCE or later, works in TREE.
 #[cfg(target_os = "linux")]
 fn busy_among(
     processes: impl Iterator<Item = std::io::Result<PathBuf>>,
