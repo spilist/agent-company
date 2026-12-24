@@ -154,13 +154,9 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o644)).unwrap();
         let failed = wake().env("AC_SLOT_COUNT", "2").output().unwrap();
         let failed: Value = serde_json::from_slice(&failed.stdout).unwrap();
-        assert_eq!(failed["ended"]["exit"], 127, "{failed}");
-        assert_eq!(failed["released"], true, "{failed}");
+        assert_eq!(failed["act"], "no_cli", "{failed}");
         assert_eq!(failed["held"][0]["token"], "1.1", "{failed}");
-        let reason = failed["held"][0]["reason"].as_str().unwrap();
-        assert!(reason.contains("seen") && tree.join("seen").exists());
-        let log = fs::read_to_string(failed["log"].as_str().unwrap()).unwrap();
-        assert!(log.contains("Permission denied"), "{log}");
+        assert!(tree.join("seen").exists());
     }
 }
 

@@ -103,12 +103,7 @@ pub(super) fn decide(
         .then(|| rotation::discovered_binding(cli).ok())
         .flatten();
     let binding = binding.or(found.as_ref());
-    let account = binding.map(|b| b.account().to_owned()).or_else(|| {
-        binding
-            .is_none()
-            .then(|| ac_agents::account::profile_account(cli, rotation::PROVIDER_KEYS).ok())
-            .flatten()
-    });
+    let account = binding.map(|b| b.account());
     let unreadable = cli != "pi" && binding.is_some_and(rotation::usage_unreadable);
     let entries = match path.map(rotation::configured).transpose() {
         Err(error) if unreadable => {
@@ -120,9 +115,7 @@ pub(super) fn decide(
         entries => entries.ok().flatten().flatten(),
     };
     let listed = entries.as_ref().is_some_and(|entries| {
-        account
-            .as_deref()
-            .is_some_and(|account| rotation::names_account(entries, cli, account))
+        account.is_some_and(|account| rotation::names_account(entries, cli, account))
     });
     if !listed && (entries.is_some() || unreadable) {
         let reason = if unreadable {
@@ -136,7 +129,7 @@ pub(super) fn decide(
             reason,
         });
     }
-    let reading = read_allowance(cli, account.as_deref(), accounts, credits, now_ms);
+    let reading = read_allowance(cli, account, accounts, credits, now_ms);
     let free = cli == "opencode"
         && (binding.is_none()
             || opencode_pair
