@@ -85,6 +85,28 @@ fn a_cli_that_this_machine_does_not_enable_starts_no_turn() {
 }
 
 #[test]
+fn a_switch_turned_off_while_the_slot_is_prepared_starts_no_process_and_frees_the_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    member(root, "exit 0\n");
+    let prepared = root.join("slots/1/tree");
+    let port = serve_with(move |_| {
+        let view = serde_json::from_slice(&board(1)).unwrap();
+        starts_as(view, !prepared.exists(), &[])
+    });
+    let result = answer(wake(root, port));
+    assert_eq!(result["act"], "off", "{result}");
+    assert!(root.join("slots/1/tree").exists(), "{result}");
+    assert_eq!(turns(root), 0);
+    let mut slots = Command::new(env!("CARGO_BIN_EXE_ac"));
+    let slots = slots
+        .args(["slot", "list"])
+        .env("AC_SLOTS", root.join("slots"));
+    let slots: Value = serde_json::from_slice(&slots.output().unwrap().stdout).unwrap();
+    assert_eq!(slots["slots"][0]["owner"], Value::Null, "{slots}");
+}
+
+#[test]
 fn withheld_ready_work_opens_no_new_goal_work() {
     let mut view: Value = serde_json::from_slice(&board(0)).unwrap();
     view["selection"] = json!([{"task":"held","phase":"ready","candidate":false,

@@ -9,6 +9,15 @@ pub(super) enum Stop {
 }
 
 impl Stop {
+    pub(super) fn act(&self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Skipped => "skipped",
+            Self::Overloaded => "overloaded",
+            Self::Unreadable(_) => "unreadable",
+        }
+    }
+
     pub(super) fn says(&self) -> &str {
         match self {
             Self::Off => "The start switch is off in Settings",

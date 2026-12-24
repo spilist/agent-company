@@ -21,7 +21,7 @@ workspace/landing/handoff.rs	git:195cf106	git stdout is only compared or tested 
 workspace/landing/installer.rs	job:fbeceedd launch_reviewed:e49e4d50 status:8d8ad4d3 supervise:dba52ee4	install unit output stays in its journal; status parsed to a fixed value; retry start checks only success
 workspace/landing/screens/capture.rs	command:e17aff73	build output is discarded and git ids compared; a failure is a HostFailure, checked by the queue screen tests
 workspace/landing/serial.rs	fetch_ref:1cf64ce0 integrate:efb37097	stdout becomes 40-hex tree and head ids; errors are runner errors
-workspace/landing/share.rs	fetch_worker_refs:de5a3147	fetch result is a runner error only
+workspace/landing/share.rs	fetch:24db76a9	fetch result is a runner error only
 workspace/look.rs	serve_and_capture_evidence:210fa668	browser output is kept through HostFailure; server stderr enters only capture errors, which landing keeps through HostFailure and ac look prints in its terminal
 workspace/look/server.rs	wait_listening:fdc2beae	disposable server stdout is matched for the readiness line into a bool
 workspace/perf.rs	timings:f7f9a02e	tree and parent ids compared; result is numbers

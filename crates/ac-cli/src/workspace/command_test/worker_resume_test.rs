@@ -103,7 +103,7 @@ fn saved_draft(root: &Path, merged: bool) -> String {
         git(&project, &["merge", "--quiet", "--ff-only", &saved]);
     }
     git(&project, &["commit", "--quiet", "--allow-empty", "-m", "Newer main"]);
-    git(&project, &["push", "--quiet", "origin", "HEAD"]);
+    git(&project, &["push", "--quiet", &format!("file://{}/origin.git", root.display()), "HEAD"]);
     saved
 }
 
@@ -351,7 +351,8 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     let project = project(&root, "Reported work");
     let picked = prepare(&w, &root, &project, "Repair");
     let commit = saved_draft(&root, true);
-    git(&project, &["push", "--quiet", "origin", "worker/old-worker@ws-request-task"]);
+    let known = Command::new("git").arg("-C").arg(&project).args(["branch", "-r"]).output();
+    assert!(known.unwrap().stdout.is_empty(), "the controller has not fetched main");
     w.apply("old-report", "old-worker", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}));
     let claim = slot(&root, &["claim", project.to_str().unwrap(), "old-worker"]);
     let cwd = root.join("slots/1");
@@ -412,7 +413,19 @@ fn a_worker_that_arrives_while_the_saved_commit_is_fetched_keeps_the_task() {
     std::fs::write(&go, "").unwrap();
     settle();
     assert_eq!(phase(&w), "waiting", "the late worker holds the task");
+    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    let retry = || ledger.execute("UPDATE start_waits SET deadline=0", []).unwrap();
+    std::fs::remove_file(&asked).unwrap();
+    std::fs::remove_file(&go).unwrap();
     slot(&root, &["release", claim["token"].as_str().unwrap()]);
+    retry();
+    until("the second fetch to start", || asked.exists().then_some(()));
+    w.apply("late-grant", "commander", json!({"operation":"grant","session":"old-worker","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member"}));
+    std::fs::write(&go, "").unwrap();
+    settle();
+    assert_eq!(phase(&w), "waiting", "a session that wakes by itself keeps the task");
+    w.apply("late-end", "commander", json!({"operation":"revoke","grant":"late-grant","reason":"The session ended"}));
+    retry();
     until("the task to become ready", || (phase(&w) == "ready").then_some(()));
 }
 

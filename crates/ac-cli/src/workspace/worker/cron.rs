@@ -212,13 +212,13 @@ pub(super) fn tick(
         }
     };
     let current = reread.as_ref().unwrap_or(&board);
-    let judged = |board: &Value| {
-        super::admission::wake(
+    let judged = |board: Result<&Value>| {
+        super::admission::wake(board.and_then(|board| {
             serde_json::from_value(board["starts"].clone())
-                .map_err(|error| format!("start settings: {error}; update the server").into()),
-        )
+                .map_err(|error| format!("start settings: {error}; update the server").into())
+        }))
     };
-    let mut admission = judged(current);
+    let mut admission = judged(Ok(current));
     let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
     let (stopped, spent) = super::cron_work::unoffered(state, continuable(&recovery, &board));
@@ -234,7 +234,7 @@ pub(super) fn tick(
         if let Some(after) = after {
             (tasks, not_now) = super::cron_work::ready(&recovery.free(&after));
             rest = after["rest"].clone();
-            admission = judged(&after);
+            admission = judged(Ok(&after));
         }
     }
     if admission.stop.is_some() || !admit(&tasks) {
@@ -242,10 +242,7 @@ pub(super) fn tick(
         guard.take();
         return Ok(json!({
             "act": match &admission.stop {
-                Some(Stop::Off) => "off",
-                Some(Stop::Skipped) => "skipped",
-                Some(Stop::Overloaded) => "overloaded",
-                Some(Stop::Unreadable(_)) => "unreadable",
+                Some(stop) => stop.act(),
                 None if tasks.is_empty() => "idle",
                 None => "covered",
             },
@@ -298,6 +295,17 @@ pub(super) fn tick(
         .as_str()
         .ok_or("claim has no token")?
         .to_owned();
+    let now = crate::workspace::next_work::cron_call(endpoint, &key);
+    let admission = judged(now.as_ref().map_err(|error| error.to_string().into()));
+    if !admission.admits(cli) {
+        slots::release(&token, false)?;
+        return Ok(json!({
+            "act": admission.stop.as_ref().map_or("no_cli", Stop::act),
+            "reason": admission.stop.as_ref().map(Stop::says), "skipped": admission.skipped,
+            "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
+            "route_return": early, "opened": opened,
+        }));
+    }
     let tree = claim["tree"]
         .as_str()
         .ok_or("claim has no tree")?

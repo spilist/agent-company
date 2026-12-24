@@ -12,27 +12,24 @@ pub(super) fn clean(repo: &Path) -> Result<()> {
 }
 
 pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
+    fetch(repo, "worker/", duration)
+}
+
+fn fetch(repo: &Path, under: &str, duration: Duration) -> Result<()> {
+    let refs = format!("+refs/heads/{under}*:refs/remotes/origin/{under}*");
     let mut command = Command::new("git");
     command
         .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args([
-            "fetch",
-            "--no-tags",
-            "--prune",
-            "origin",
-            "+refs/heads/worker/*:refs/remotes/origin/worker/*",
-        ]);
+        .args(["fetch", "--no-tags", "--prune", "origin", &refs]);
     bounded_for(command, &[], duration)?;
     Ok(())
 }
 
 pub(crate) fn on_origin(repo: &Path, commit: &str) -> Result<bool> {
-    fetch_worker_refs(repo, Duration::from_secs(60))?;
-    let kept = ["worker", "main", "HEAD"].map(|name| format!("refs/remotes/origin/{name}"));
-    let mut refs = vec!["for-each-ref", "--count=1", "--contains", commit];
-    refs.extend(kept.iter().map(String::as_str));
-    Ok(line(repo, &refs).is_ok_and(|held| !held.is_empty()))
+    fetch(repo, "", Duration::from_secs(60))?;
+    let refs = ["--count=1", "--contains", commit, "refs/remotes/origin"];
+    Ok(line(repo, &[&["for-each-ref"], &refs[..]].concat()).is_ok_and(|held| !held.is_empty()))
 }
 
 fn present(repo: &Path, commit: &str) -> bool {
