@@ -41,8 +41,6 @@ pub struct Count {
     pub open: u64,
     pub outages: u64,
     pub outages_told: u64,
-    pub kept_days: u64,
-    pub kept_rows: u64,
 }
 
 pub(super) const TOLD: &str = "FROM workspace_occurrences o LEFT JOIN workspace_comments c ON c.id=o.key AND c.actor=CASE o.kind WHEN 'outage' THEN 'controller' ELSE o.source END LEFT JOIN workspace_threads t ON t.id=c.thread";
@@ -399,8 +397,6 @@ pub fn attach(db: &Connection, conditions: &mut [Condition]) -> Result<()> {
 pub fn count(db: &Connection) -> Result<Count> {
     let mut count = Count {
         days: generated::count_days(),
-        kept_days: generated::kept_days(),
-        kept_rows: generated::kept_rows(),
         ..Count::default()
     };
     let mut stmt = db.prepare(&format!("SELECT o.kind='outage',c.id IS NOT NULL,COALESCE(t.target_key='main',0),o.ended_at IS NULL {TOLD} WHERE julianday('now')-julianday(o.began_at)<=?1"))?;
