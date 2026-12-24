@@ -172,7 +172,7 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
         assert_eq!(page.statuses(), [304, 304, 304], "round {round}");
         let again = from(tag, base);
         assert_eq!(again.status().as_u16(), 304);
-        assert_ne!(again.headers()["ac-base"], base);
+        assert_eq!(again.headers()["ac-base"], base);
     }
     for round in 0..9 {
         report(&format!("other-{round}"), &format!("Broken at {round}"));

@@ -53,12 +53,22 @@ fn board(threads: usize, history: usize, elsewhere: usize) -> Value {
         "goals": [{"mission": "m", "work": work}, {"mission": "n", "work": [{"task": "o0", "phase": "accepted", "conditions": []}]}],
         "sessions": [{"id": "worker", "label": "W"}, {"id": "retired", "label": "R"}],
         "drafts": [{"id": "draft-1", "body": "kept"}],
-        "stats": {"tasks": []}, "terminal": {"statements": []}, "grants": [{"session": "worker"}],
+        "terminal": {"statements": []}, "grants": [{"session": "worker"}],
     })
 }
 
 fn scoped(mut value: Value, selected: Option<&str>) -> Value {
     narrow_to_open_work(&mut value, selected, true);
+    let board: Vec<String> =
+        serde_json::from_value(value["boards"]["list"][0]["threads"].clone()).unwrap();
+    let threads = value["threads"].as_array().unwrap().clone();
+    let proposals = value["wiki"]["proposals"].as_array_mut().unwrap();
+    proposals.retain(|row| {
+        let thread = threads.iter().find(|thread| thread["id"] == row["thread"]);
+        let done = thread.unwrap()["done"] == true;
+        let id = row["thread"].as_str().unwrap();
+        crate::workspace::wiki::sent(id, done, false, selected, Some(&board))
+    });
     let labels = super::oracle::labels(&value);
     scope_value(&mut value, "mission:m", selected, labels);
     value
@@ -99,6 +109,8 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
     assert!(shown.contains(&"o0-c0005".to_owned()));
     assert!(ids(&value, "/threads").contains(&"o2".to_owned()));
     assert_eq!(ids(&value, "/owed_replies"), ["own", "goal"]);
+    let proposals: Vec<_> = (0..6).map(|n| format!("t0-p{n:04}")).collect();
+    assert_eq!(ids(&value, "/wiki/proposals"), proposals);
     assert_eq!(value["owed_replies_elsewhere"], 1);
     for key in ["basis", "rule_changes", "rule_changes_html"] {
         assert!(value["questions"][3].get(key).is_none(), "{key}");
@@ -114,7 +126,7 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
     assert!(value["journal"]["tasks"][1].get("assessments").is_some());
     assert!(value["journal"]["tasks"][0].get("assessments").is_some());
     assert_eq!(ids(&value, "/drafts"), ["draft-1"]);
-    assert!(value.get("stats").is_none() && value.get("terminal").is_none());
+    assert!(value.get("terminal").is_none());
     assert_eq!(value["grants"], json!([]));
     assert_eq!(ids(&value, "/sessions"), ["worker"]);
 }

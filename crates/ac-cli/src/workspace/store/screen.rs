@@ -222,55 +222,37 @@ pub(super) fn trim(
             }
         }
     }
-    if let Some(wiki) = value["wiki"].as_object_mut() {
-        let cap = |decision: &mut Value| {
-            let Some(row) = decision.as_object_mut() else {
-                return;
-            };
+    let wiki = &mut value["wiki"];
+    wiki.as_object_mut()
+        .map(|wiki| wiki.remove("decisions_made"));
+    for proposal in wiki["proposals"].as_array_mut().into_iter().flatten() {
+        let Some(row) = proposal.as_object_mut() else {
+            continue;
+        };
+        for decision in row
+            .get_mut("decisions")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
             for key in ["question_body", "answer_body"] {
-                if let Some(text) = row.get(key).and_then(Value::as_str)
+                if let Some(text) = decision[key].as_str()
                     && text.chars().count() > 512
                 {
-                    let mut short: String = text.chars().take(512).collect();
-                    short.push('…');
-                    row.insert(key.into(), Value::String(short));
-                    row.insert(format!("{key}_preview"), Value::Bool(true));
+                    let short: String = text.chars().take(512).collect();
+                    decision[key] = Value::String(short + "…");
+                    decision[format!("{key}_preview")] = Value::Bool(true);
                 }
-            }
-        };
-        if let Some(rows) = wiki.get_mut("decisions_made").and_then(Value::as_array_mut) {
-            for decision in rows {
-                cap(decision);
             }
         }
-        for section in ["proposals", "publications"] {
-            if let Some(rows) = wiki.get_mut(section).and_then(Value::as_array_mut) {
-                for row in rows {
-                    let open = section == "publications" && row["thread"].as_str() == selected;
-                    if !open
-                        && let Some(decision_rows) =
-                            row.get_mut("decisions").and_then(Value::as_array_mut)
-                    {
-                        for decision in decision_rows {
-                            cap(decision);
-                        }
-                    }
-                    if section == "proposals" {
-                        for (field, marker) in
-                            [("content", "content_omitted"), ("html", "html_omitted")]
-                        {
-                            if row
-                                .get(field)
-                                .and_then(Value::as_str)
-                                .is_some_and(|text| text.len() > 64 * 1024)
-                                && let Some(proposal) = row.as_object_mut()
-                            {
-                                proposal.remove(field);
-                                proposal.insert(marker.into(), Value::Bool(true));
-                            }
-                        }
-                    }
-                }
+        for (field, marker) in [("content", "content_omitted"), ("html", "html_omitted")] {
+            if row
+                .get(field)
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.len() > 64 * 1024)
+            {
+                row.remove(field);
+                row.insert(marker.into(), Value::Bool(true));
             }
         }
     }
@@ -331,18 +313,6 @@ pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>, sco
             kept.contains(&(index - 1))
         });
     }
-    let published: std::collections::BTreeSet<String> = value["wiki"]["publications"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row["proposal"].as_str().map(str::to_owned))
-        .collect();
-    if let Some(proposals) = value["wiki"]["proposals"].as_array_mut() {
-        proposals.retain(|row| {
-            !finished.contains(row["thread"].as_str().unwrap_or_default())
-                || row["id"].as_str().is_some_and(|id| published.contains(id))
-        });
-    }
 }
 
 #[cfg(test)]
@@ -365,10 +335,6 @@ mod tests {
                 message("d3", "done", "w"), relay("r3"), message("d4", "done", "w"), message("d5", "done", "commander"), landing("l5"),
                 message("p1", "picked", "w"), message("p2", "picked", "w"),
             ],
-            "wiki": {
-                "publications": [{"proposal": "kept"}],
-                "proposals": [{"id": "a", "thread": "open"}, {"id": "b", "thread": "done"}, {"id": "kept", "thread": "done"}],
-            },
             "delivery": {"attempts": [{"thread": "open"}, {"thread": "done"}, {"thread": "picked"}]},
             "stats": {"tasks": []},
         });
@@ -390,7 +356,6 @@ mod tests {
             ids(&board["comments"], "id"),
             ["o1", "o2", "d0", "d5", "p1", "p2"]
         );
-        assert_eq!(ids(&value["wiki"]["proposals"], "id"), ["a", "kept"]);
         assert_eq!(
             ids(&value["delivery"]["attempts"], "thread"),
             ["open", "done", "picked"]

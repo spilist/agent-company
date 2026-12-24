@@ -19,7 +19,9 @@ use crate::{
 };
 pub use generated::RULES;
 use generated::Standing;
-pub(in crate::workspace) use preview::preview;
+#[cfg(test)]
+pub(in crate::workspace) use preview::sent;
+pub(in crate::workspace) use preview::{preview, settle};
 pub use publication::{finish, reconcile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -31,11 +33,8 @@ pub(in crate::workspace) use view::{read, read_proposal};
 
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db
-        .query_row(
-            "SELECT publication FROM workspace_wiki_heads WHERE thread=?1",
-            [thread],
-            |row| row.get(0),
-        )
+        .prepare_cached("SELECT publication FROM workspace_wiki_heads WHERE thread=?1")?
+        .query_row([thread], |row| row.get(0))
         .optional()?)
 }
 
@@ -48,7 +47,7 @@ fn decisions_before(
     thread: &str,
     proposal: Option<&str>,
 ) -> Result<Vec<types::DecisionMade>> {
-    let mut stmt = db.prepare(
+    let mut stmt = db.prepare_cached(
         "WITH cutoff AS (SELECT sequence FROM workspace_requests WHERE key=?2)
          SELECT q.id, a.id, COALESCE((
              SELECT m.body FROM workspace_amendments m JOIN workspace_requests r ON r.key=m.id
@@ -142,12 +141,11 @@ pub fn decisions_complete(content: &str, decisions: &[types::DecisionMade]) -> b
 }
 
 pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
-    Ok(db.query_row(
+    Ok(db.prepare_cached(
         "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
          WHERE o.thread=?1 AND o.kind='resolved' AND c.actor='commander')",
-        [thread],
-        |row| row.get::<_, bool>(0),
-    )?)
+    )?
+    .query_row([thread], |row| row.get::<_, bool>(0))?)
 }
 
 fn task(db: &Connection, id: &str) -> Result<Task> {

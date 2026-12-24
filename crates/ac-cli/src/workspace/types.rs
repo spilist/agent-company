@@ -162,7 +162,7 @@ pub enum QuestionSubject {
     Issue(String),
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<QuestionSubject>,
@@ -195,7 +195,7 @@ pub struct Question {
     pub tailscale_approval_digest: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Recognition {
     pub key: String,
     pub actor: String,
@@ -210,14 +210,14 @@ pub struct Recognition {
     pub recorded_at: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Withdrawal {
     pub actor: String,
     pub reason: String,
     pub recorded_at: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct QuestionView {
     #[serde(flatten)]
     pub question: Question,

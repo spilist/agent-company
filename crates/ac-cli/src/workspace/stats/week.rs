@@ -232,16 +232,16 @@ fn attribute(lo: i64, hi: i64, start: i64, asked: &[Open], ready: &[i64]) -> Hel
     held
 }
 
-pub(crate) struct Event {
-    pub(crate) sequence: i64,
-    pub(crate) key: String,
-    pub(crate) object: String,
-    pub(crate) actor: String,
-    pub(crate) recorded_at: String,
-    pub(crate) phase: Option<Phase>,
+struct Event {
+    sequence: i64,
+    key: String,
+    object: String,
+    actor: String,
+    recorded_at: String,
+    phase: Option<Phase>,
 }
 
-pub(super) fn events(journal: &Journal) -> Vec<Event> {
+fn events(journal: &Journal) -> Vec<Event> {
     journal
         .entries
         .iter()
@@ -256,12 +256,8 @@ pub(super) fn events(journal: &Journal) -> Vec<Event> {
         .collect()
 }
 
-#[cfg(test)]
 pub(super) fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
-    project_events(journal, asked, &events(journal))
-}
-
-pub(crate) fn project_events(journal: &Journal, asked: &[Asked], events: &[Event]) -> Option<Week> {
+    let events = events(journal);
     let to = seconds(&journal.observed_at)?;
     let from = to - WEEK;
     let mut week = Week {

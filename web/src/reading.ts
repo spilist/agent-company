@@ -16,6 +16,8 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   let live = !decision;
   let anchor: Element | undefined;
   let top = 0;
+  let message: Element | null | undefined;
+  let messageTop = 0;
   let readerTop = 0;
   let lastScroll = box.scrollTop;
   let height = box.clientHeight;
@@ -38,6 +40,8 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
       return top < rect.bottom && bottom > rect.top;
     }) ?? anchor;
     top = anchor?.getBoundingClientRect().top ?? 0;
+    message = anchor?.closest('article');
+    messageTop = message?.getBoundingClientRect().top ?? 0;
   }
 
   function scrolled() {
@@ -55,6 +59,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function layout() {
     // The browser can move the scroll position before delivering the scroll event.
     if (box.scrollTop !== lastScroll) scrolled();
+    if (message && !content.contains(anchor!)) { anchor = message; top = messageTop; }
     // Opening a dock reveals the new field. The old reading anchor must not undo that scroll.
     const focused = content.querySelector('textarea:focus');
     if (focused && focused !== anchor) return remember();
