@@ -85,7 +85,7 @@ pub(crate) fn repair_key(task: &str, report: &str) -> String {
 pub(super) fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT; DROP TABLE IF EXISTS retry_after;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; DROP TABLE IF EXISTS retry_after;")?;
     Ok(db)
 }
 
@@ -115,29 +115,6 @@ pub(super) fn next_attempt(
         .transpose()?
         .unwrap_or(0);
     Ok(Some((last, if same { count + 1 } else { 1 })))
-}
-
-pub(super) const EVERY_TASK: [&str; 3] = ["every task", "", "machine"];
-pub(super) fn waiting(
-    db: &rusqlite::Connection,
-    start: [&str; 3],
-) -> Result<Option<(i64, String)>> {
-    if !db.table_exists(None, "start_waits")? {
-        return Ok(None);
-    }
-    let row: Option<(i64, i64, String)> = db.query_row("SELECT deadline,unixepoch('now'),cause FROM start_waits WHERE task=?1 AND report=?2 AND trigger=?3", start, |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
-    match row {
-        Some((deadline, now, cause))
-            if !generated::retry_due(now.try_into()?, deadline.try_into()?) =>
-        {
-            let until = until_text(deadline);
-            Ok(Some((
-                deadline,
-                format!("backoff until {until} UTC · {} after: {cause}", start[0]),
-            )))
-        }
-        _ => Ok(None),
-    }
 }
 
 pub(crate) fn until_text(deadline: i64) -> String {

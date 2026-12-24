@@ -3,7 +3,7 @@ pub(super) mod generated;
 mod stops;
 mod waiting;
 pub(in crate::workspace) use stops::told;
-pub use stops::{UNKNOWN, requests, stops};
+pub use stops::{requests, stops};
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
 mod fold;

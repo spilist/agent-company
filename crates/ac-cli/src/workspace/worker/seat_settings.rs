@@ -132,7 +132,7 @@ fn agents_readable() -> super::Result<()> {
     super::rotation::configured(&path).map(|_| ())
 }
 
-const SEAT_KEYS: [&str; 3] = ["AC_SEAT_KEY", "AC_SEAT_TARGET", "AC_WORKER_RESUME_KEY"];
+const SEAT_KEYS: [&str; 1] = ["AC_WORKER_RESUME_KEY"];
 
 pub(crate) fn init_problems(file: &std::collections::BTreeMap<String, String>) -> Vec<String> {
     init_problems_with(file, agents_readable)
@@ -149,7 +149,7 @@ pub(super) fn init_problems_with(
     for key in SEAT_KEYS {
         if file.get(key).is_none_or(|value| value.is_empty()) {
             problems.push(format!(
-                "MISSING {key} for the seat loop in the settings file. Fix: write {key} to the settings file (seat and resume keys must name the current main) and restart the service."
+                "MISSING {key} for the resume tick in the settings file. Fix: write {key} to the settings file (it must name the current main) and restart the service."
             ));
         }
     }
@@ -160,10 +160,10 @@ pub(super) fn init_problems_with(
         .map(String::as_str);
     if store_for_main.is_none() {
         problems.push(
-            "MISSING STORE for the seat loop in the settings file. Fix: run `ac workspace init` so STORE points at this machine's store, then restart the service.".to_owned(),
+            "MISSING STORE for the resume tick in the settings file. Fix: run `ac workspace init` so STORE points at this machine's store, then restart the service.".to_owned(),
         );
     }
-    if let (Some(key), Some(store)) = (file.get("AC_SEAT_KEY"), store_for_main) {
+    if let Some(store) = store_for_main {
         let store = std::path::Path::new(store);
         let main: Option<String> = rusqlite::Connection::open_with_flags(
             store.join("journal.sqlite3"),
@@ -184,45 +184,35 @@ pub(super) fn init_problems_with(
         match &main {
             None if !store.join("journal.sqlite3").exists() => {
                 problems.push(format!(
-                    "UNVERIFIED AC_SEAT_KEY against the current main in {}: the server has not started yet, so there is no bound main. Fix: start the server once, then run `ac workspace init --check` again.",
+                    "UNVERIFIED AC_WORKER_RESUME_KEY against the current main in {}: the server has not started yet, so there is no bound main. Fix: start the server once, then run `ac workspace init --check` again.",
                     store.join("journal.sqlite3").display()
                 ));
             }
             None => {
                 problems.push(format!(
-                    "UNVERIFIED AC_SEAT_KEY against the current main in {}: the store could not be read. Fix: make {} readable or start the server once, then run `ac workspace init --check` again.",
+                    "UNVERIFIED AC_WORKER_RESUME_KEY against the current main in {}: the store could not be read. Fix: make {} readable or start the server once, then run `ac workspace init --check` again.",
                     store.join("journal.sqlite3").display(),
                     store.join("journal.sqlite3").display()
                 ));
             }
             Some(main) => {
-                let credential = std::fs::read_to_string(key).unwrap_or_default();
-                if credential.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
+                if let Some(resume_key_path) = file.get("AC_WORKER_RESUME_KEY") {
+                    let resume = std::fs::read_to_string(resume_key_path).unwrap_or_default();
+                    if resume.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
+                        problems.push(format!(
+                            "MISMATCH AC_WORKER_RESUME_KEY in the settings file: it names {:?}, but the current main is {:?}. Fix: run `ac workspace key` for {main:?} and point the key at it, then restart the service.",
+                            resume.split_once(':').map(|(name, _)| name).unwrap_or("unreadable"),
+                            main
+                        ));
+                    }
+                }
+                let fallback = store.join("credentials").join(format!("{main}.key"));
+                if !fallback.exists() {
                     problems.push(format!(
-                        "MISMATCH AC_SEAT_KEY in the settings file: it names {:?}, but the current main is {:?}. Fix: run `ac workspace key` for {main:?} and point the key at it, then restart the service.",
-                        credential.split_once(':').map(|(name, _)| name).unwrap_or("unreadable"),
-                        main
+                        "MISSING store credential for rotation in {}: it does not exist. Fix: run `ac workspace key` for {main:?} and restart the service.",
+                        fallback.display()
                     ));
                 }
-            }
-        }
-        if let (Some(main), Some(resume_key_path)) = (&main, file.get("AC_WORKER_RESUME_KEY")) {
-            let resume = std::fs::read_to_string(resume_key_path).unwrap_or_default();
-            if resume.split_once(':').map(|(name, _)| name) != Some(main.as_str()) {
-                problems.push(format!(
-                    "MISMATCH AC_WORKER_RESUME_KEY in the settings file: it names {:?}, but the current main is {:?}. Fix: run `ac workspace key` for {main:?} and point the key at it, then restart the service.",
-                    resume.split_once(':').map(|(name, _)| name).unwrap_or("unreadable"),
-                    main
-                ));
-            }
-        }
-        if let Some(main) = &main {
-            let fallback = store.join("credentials").join(format!("{main}.key"));
-            if !fallback.exists() {
-                problems.push(format!(
-                    "MISSING store credential for rotation in {}: it does not exist. Fix: run `ac workspace key` for {main:?} and restart the service.",
-                    fallback.display()
-                ));
             }
         }
     }
