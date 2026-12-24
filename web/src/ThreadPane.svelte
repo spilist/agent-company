@@ -16,6 +16,7 @@
   import Notice from './Notice.svelte';
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
+  import type { Report, Task } from './journal.ts';
   import Message from './Message.svelte';
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
@@ -88,6 +89,9 @@
   const current = $derived(thread.interpretation?.current);
   const links = $derived(data.interpretations.filter(i => i.thread === thread.id || i.object === (thread.target.kind === 'main' || thread.target.kind === 'document' ? '' : thread.target.id)));
   const tasks = $derived(data.journal.tasks.filter(t => (thread.target.kind === 'task' && thread.target.id === t.id) || (thread.target.kind === 'mission' && thread.target.id === t.mission) || links.some(i => i.object === t.id)));
+  // The notice of a report carries the report's own id: the conversation draws the card there, and only older reports without a notice stand above it.
+  const told = $derived(new Set(data.comments.filter(c => c.thread === thread.id).map(c => `ws-${c.id}`)));
+  const cards = $derived(new Map(tasks.flatMap(one => one.reports.map(card => [card.id, { one, card }] as const))));
   // A report's preview follows from that report alone: no commit means no preview, a commit
   // that cannot be reached through the file screen fails visibly, and a reachable commit
   // opens its own preview. It never borrows another commit's preview.
@@ -103,6 +107,36 @@
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
 </script>
 
+{#snippet report(message: Comment)}{@const { one, card } = cards.get(`ws-${message.id}`)!}{@render reportCard(one, card)}{/snippet}
+{#snippet reportCard(one: Task, card: Report)}
+  {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
+  {@const state = preview(card.commit)}
+  {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
+  <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
+    <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
+    <div class="prose"><Message text={card.summary} links={references} {data} {root} repo={taskRepo} /></div>
+    {#if card.cut}{@render wholeTask(one.id, 'report')}{/if}
+    {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
+    {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
+    {#if card.evidence?.length}<details class="grounds"><summary>Evidence · {card.evidence.length}</summary>{#each card.evidence as evidence}{#if evidence.reference.startsWith('ac:rule-changes:')}<details class="evidence"><summary>Rule table · shown on the install decision</summary>{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</details>{:else}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/if}{/each}</details>{/if}
+    {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
+    <p class="review-status">{reviewLine(data, card)}</p>
+    {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
+    {:else if state.kind === 'failed'}<Notice id="thread-preview-failed" class="thread-preview-failed">Preview failed</Notice>
+    {:else}<p class="preview">No preview</p>{/if}
+    {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
+      {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
+      <div class="reply" data-entry={`message:${reply.id}`} data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<div {@attach unseen(reply)}><Message text={reply.body} links={references} {data} {root} repo={taskRepo} /></div>{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
+      {@render receipt(reply)}{/if}
+    {/each}
+    <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>
+  </article>
+  {#each one.assessments.filter(a => a.report === card.id) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{#if assessment.cut}{@render wholeTask(one.id, 'assessment')}{/if}
+  {#each assessment.evidence ?? [] as record}
+    {#if record.reference.startsWith('ac:product:')}<p class="evidence">{record.observation}<br /><code>{record.reference}</code></p>{/if}
+  {/each}
+  {/each}
+{/snippet}
 {#snippet wholeTask(id: string, what: string)}{@const whole = conversation(data, root, id)}{#if whole && id !== thread.id}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(id); }}>Read the whole {what} ↗</a></p>{/if}{/snippet}{#snippet referenceLink(text: string, repository: string | null | undefined)}
   {#if !text.startsWith('/') && references.prose(text, repository).some(part => part.link)}
     <code>{#each references.prose(text, repository) as part}{#if part.link}<a data-sveltekit-reload data-reader href={part.link.href} title={part.link.title}>{part.title}</a>{:else}{part.title}{/if}{/each}</code>
@@ -127,42 +161,14 @@
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}
-        {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
           {#if !one.reports.length}<p class="muted" class:unsaid={filling}>No report yet.</p>{/if}
-          {#each [...one.reports].reverse() as card (card.id)}
-            {@const state = preview(card.commit)}
-            {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
-            <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
-              <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
-              <div class="prose"><Message text={card.summary} links={references} {data} {root} repo={taskRepo} /></div>
-              {#if card.cut}{@render wholeTask(one.id, 'report')}{/if}
-              {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
-              {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
-              {#each card.evidence as evidence}{#if evidence.reference.startsWith('ac:rule-changes:')}<details class="evidence"><summary>Rule table · shown on the install decision</summary>{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</details>{:else}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/if}{/each}
-              {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
-              <p class="review-status">{reviewLine(data, card)}</p>
-              {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
-              {:else if state.kind === 'failed'}<Notice id="thread-preview-failed" class="thread-preview-failed">Preview failed</Notice>
-              {:else}<p class="preview">No preview</p>{/if}
-              {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
-                {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
-                <div class="reply" data-entry={`message:${reply.id}`} data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<div {@attach unseen(reply)}><Message text={reply.body} links={references} {data} {root} repo={taskRepo} /></div>{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
-                {@render receipt(reply)}{/if}
-              {/each}
-              <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>
-            </article>
-          {/each}
-          {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{#if assessment.cut}{@render wholeTask(one.id, 'assessment')}{/if}
-            {#each assessment.evidence ?? [] as record}
-              {#if record.reference.startsWith('ac:product:')}<p class="evidence">{record.observation}<br /><code>{record.reference}</code></p>{/if}
-            {/each}
-          {/each}</section>
+          {#each filling ? [] : one.reports.filter(r => !told.has(r.id)).reverse() as card (card.id)}{@render reportCard(one, card)}{/each}</section>
       {/each}
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {@render referenceLink(thread.target.reference, repo)} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:earlier={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
-      <Conversation {root} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {unseen} {send} {disabled} {loadImage} {loadEvidence} {visit} />
+      <Conversation {root} {report} reports={cards} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {unseen} {send} {disabled} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
     {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} />
@@ -193,7 +199,7 @@
   .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; min-width: 0; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
   .parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.head-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: var(--g0); }.close { background: none; font-size: var(--fs-title); padding: 0 var(--g2); }
-  h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
+  h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }h2:focus { outline: none; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .reader { position: relative; flex: 1; min-height: 30px; }
   .unsaid { visibility: hidden; }

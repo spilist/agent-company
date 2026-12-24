@@ -60,8 +60,7 @@ test.describe(name, () => {
     await reply.fill('Looks right at this commit.');
     await pane(page).getByRole('button', { name: 'Send reply', exact: true }).click();
     await expect(ready.getByText('Looks right at this commit.')).toBeVisible();
-    await expect(pane(page).locator('.report-card').getByText('Looks right at this commit.')).toHaveCount(1);
-    await expect(pane(page).locator('section[aria-label="Conversation"]').getByText('Looks right at this commit.')).toHaveCount(0);
+    await expect(pane(page).getByText('Looks right at this commit.')).toHaveCount(1);
     await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Looks right at this commit.'), { timeout: 30000 }).not.toBeUndefined();
     const comment = (await f.state()).comments.find(c => c.body === 'Looks right at this commit.')!;
     expect(comment.report).toBe(reportA);

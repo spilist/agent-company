@@ -24,7 +24,6 @@ export function outcomeSummary(data: Pick<Workspace, 'message_outcomes'>, id: st
 export function outcomeText(data: Workspace, kind: string, reference: string) {
   return kind === 'work' ? parentTitle(data, { kind: 'task', id: reference }) : kind === 'resolved' ? actorName(data, reference) : oneLine(data.comments.find(c => c.id === reference)?.body ?? reference);
 }
-export const isControllerNotice = (comment: Pick<Comment, 'actor' | 'id'>) => comment.actor === 'controller' && (comment.id.startsWith('premortem-') || comment.id.startsWith('duty-occurrence-'));
 export const attachments = (images: ImageRef[]) => images.length ? {
   images: images.map(i => i.id),
   image_releases: images.map(i => i.client_release ?? null),
@@ -34,7 +33,7 @@ export interface Comment { relay?: { conversation: string; event: string; revisi
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
-export interface Thread { derived?: { task: string; take: { by: string; current: boolean } | null }[]; done?: boolean; opened_by_commander?: boolean; latest_sequence?: number; id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
+export interface Thread { derived?: { task: string; take: { by: string; current: boolean } | null }[]; done?: boolean; latest_sequence?: number; id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
 export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish' | 'stand_in';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
@@ -388,9 +387,11 @@ export interface Publication { id: string; thread: string; proposal: string; bas
 
 /** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */
 export const isLandingRecord = (comment: Pick<Comment, 'landing_review'>) => comment.landing_review != null;
+/** Written by the controller or for the landing check: instructions between machines, not words of the conversation. */
+export const isSystemNote = (comment: Pick<Comment, 'landing_review' | 'actor'>) => comment.actor === 'controller' || isLandingRecord(comment);
 /** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
 export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {
-  const last = data.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).at(-1);
+  const last = data.comments.filter(c => c.thread === thread.id && !isSystemNote(c)).at(-1);
   const closed = last && data.questions.find(q => q.id === last.id)?.withdrawal;
   if (closed) return { who: actorName(data, closed.actor), at: closed.recorded_at, line: `Withdrawn · ${closed.reason.trim().split('\n')[0]}` };
   return last && { who: actorName(data, last.actor), at: last.recorded_at, line: firstLine(last.body) };
