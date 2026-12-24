@@ -133,7 +133,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     request("B", json!([]));
     request("A", unknown.clone());
     request("A", unknown);
-    assert_eq!(counts(), (before.0 + 2, before.1));
+    assert_eq!(counts(), (before.0 + 1, before.1));
     // A busy main can decide from the board before its next typed delivery.
     // Keep the other discussion and the conversation history, even across a new poll.
     db.execute_batch("SAVEPOINT decision").unwrap();
@@ -154,28 +154,45 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         format!("review-needed-{}", storage::digest(text.as_bytes()))
     };
     let initial = selected();
-    let [b, a] = initial.as_slice() else {
+    let [a] = initial.as_slice() else {
         panic!("{initial:?}")
     };
-    decision("other-report", "pass", "unrelated", true, "B");
-    decision("worker-pass", "pass", &other.report, false, "B");
+    decision("other-report", "pass", "unrelated", true, "A");
+    decision("worker-pass", "pass", &other.report, false, "A");
+    decision("replaced-pass", "pass", &other.report, true, "B");
     assert_eq!(selected(), initial);
-    decision("main-pass", "pass", &other.report, true, "B");
-    assert_eq!(selected().as_slice(), std::slice::from_ref(a));
-    db.execute_batch("INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest)
-        SELECT 'edit-pass',id,body,recorded_at,source,digest FROM workspace_comments WHERE id='main-pass'").unwrap();
+    decision("main-pass", "pass", &other.report, true, "A");
+    assert!(selected().is_empty());
+    let edit = |comment: &str| {
+        db.execute("INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest)
+            SELECT 'edit-'||id,id,body,recorded_at,source,digest FROM workspace_comments WHERE id=?1", [comment]).unwrap()
+    };
+    edit("main-pass");
     assert_eq!(selected(), initial);
-    decision("uncertain", "unknown", &other.report, true, "B");
+    decision("uncertain", "unknown", &other.report, true, "A");
     assert_eq!(selected(), initial);
-    decision("blocked", "blocker", &other.report, true, "B");
-    let c = fresh("C", db.last_insert_rowid());
-    assert_eq!(selected(), [a.clone(), c]);
-    decision("new-pass", "pass", &other.report, true, "C");
+    decision("blocked", "blocker", &other.report, true, "A");
+    assert!(selected().is_empty());
     let at = db.last_insert_rowid();
-    assert_eq!(selected().as_slice(), std::slice::from_ref(a));
-    let restored = fresh("B", at);
-    assert_ne!(&restored, b);
-    assert_eq!(selected(), [a.clone(), restored]);
+    let requests = ["C", "D", "E"].map(|discussion| fresh(discussion, at));
+    assert_eq!(selected(), requests[2..]);
+    decision("new-pass", "pass", &other.report, true, "E");
+    let at = db.last_insert_rowid();
+    assert!(selected().is_empty());
+    edit(&requests[0]);
+    assert_eq!(selected(), requests[..1]);
+    let restored = fresh("A", at);
+    assert_ne!(&restored, a);
+    assert_eq!(selected(), [requests[0].clone(), restored]);
+    for (from, to) in [
+        (r#":"review""#, r#":"another""#),
+        (&other.report, "another"),
+    ] {
+        assert_ne!(
+            external::subject(&text),
+            external::subject(&text.replace(from, to))
+        );
+    }
     db.execute_batch("ROLLBACK TO decision; RELEASE decision")
         .unwrap();
     post("former", "main text", "pass").unwrap();
