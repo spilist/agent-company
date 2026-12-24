@@ -140,6 +140,6 @@ mod tests {
             pending: Some(3),
             detail: "a b".to_owned(),
         };
-        assert_eq!(lines(&text(&[line.clone()])), [line]);
+        assert_eq!(lines(&text(std::slice::from_ref(&line))), [line]);
     }
 }

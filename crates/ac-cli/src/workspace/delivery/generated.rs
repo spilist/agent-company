@@ -12,7 +12,7 @@ pub enum PushOutcome {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn push_status(direct: bool, family: u64, status: u64) -> PushOutcome {
     if family == 2 {
         PushOutcome::Delivered
@@ -28,7 +28,7 @@ pub fn push_status(direct: bool, family: u64, status: u64) -> PushOutcome {
 /// One endpoint. Legacy adapters may report only sent. Compare each count directly
 /// so no machine-width sum can turn malformed evidence into permission to resend.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn push_receipt(sent: Option<u64>, rejected: Option<u64>, unknown: Option<u64>, skipped: Option<u64>) -> PushOutcome {
     if sent.is_some_and(|x_6| (x_6 == 1)) {
         PushOutcome::Delivered
@@ -48,7 +48,7 @@ pub fn push_receipt(sent: Option<u64>, rejected: Option<u64>, unknown: Option<u6
 /// Of the selected task messages, OpenCode must read all. Other workers must
 /// read main and commander texts posted or corrected during this sortie.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn needs_read_receipt(engine: &str, actor: &str, main: bool, taken: u64, written: u64) -> bool {
     (*engine == *(&"opencode".to_owned())) || ((main || (*actor == *(&"commander".to_owned()))) && (taken < written))
 }
@@ -56,7 +56,7 @@ pub fn needs_read_receipt(engine: &str, actor: &str, main: bool, taken: u64, wri
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
 /// oldest unread input has waited at least the conversation's hold.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn due(hold: u64, age: u64, direct: bool) -> bool {
     direct || (hold <= age)
 }
@@ -64,7 +64,7 @@ pub fn due(hold: u64, age: u64, direct: bool) -> bool {
 /// An author is automated when its session's engine is one of ac's own reporter kinds; every
 /// other engine is an agent, so a new agent needs no change here.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn automated(engine: &str) -> bool {
     (*engine == *(&"watch".to_owned())) || (*engine == *(&"systemd".to_owned()))
 }
@@ -72,7 +72,7 @@ pub fn automated(engine: &str) -> bool {
 /// A receiver gets its assigned conversation, and main also gets answers to questions it asked
 /// in any conversation. Acknowledgements still belong to the receiver.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn recipient_eligible(assigned: bool, main_answer: bool, returned_unread: bool) -> bool {
     (assigned || main_answer) || returned_unread
 }
@@ -81,7 +81,7 @@ pub fn recipient_eligible(assigned: bool, main_answer: bool, returned_unread: bo
 /// absolute milliseconds since the first attempt, never a new request budget.
 /// The main session's hook passes fresh at Stop or when its error marker is empty.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn hook_retry(route: &str, fresh: bool, elapsed: u64) -> Option<u64> {
     if (*route == *(&"hook-replies".to_owned())) && fresh {
         if elapsed < 650 {
@@ -99,14 +99,14 @@ pub fn hook_retry(route: &str, fresh: bool, elapsed: u64) -> Option<u64> {
 /// The one rule by which a hook forgets a told fault, whatever its kind:
 /// it was seen to succeed and was last seen ten minutes or more ago.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fault_forgotten(succeeded: bool, age: u64) -> bool {
     succeeded && (600 <= age)
 }
 
 /// A receiver never receives its own message, even when a return would otherwise redeliver it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn not_own(actor: &str, recipient: &str) -> bool {
     !(*actor == *recipient)
 }
@@ -114,7 +114,7 @@ pub fn not_own(actor: &str, recipient: &str) -> bool {
 /// Binds and revocations advance a main route by one generation per move.
 /// An assignment followed by return starts a new route at the next generation.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn same_route(attempt: u64, current: u64, moves: u64, through_generation: u64) -> bool {
     (attempt == current.saturating_sub(moves)) && (through_generation < attempt)
 }
@@ -123,7 +123,7 @@ pub fn same_route(attempt: u64, current: u64, moves: u64, through_generation: u6
 /// A retained claim suppresses automatic retry even when its outcome is unknown.
 /// Observation changes the label only. Undo removes the attempt and restores the old text.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn prior_evidence(held: bool, hand: bool, retained: bool, identity: bool, continuous: bool, observed: bool, hook: bool) -> String {
     if !held {
         "".to_owned()
@@ -145,7 +145,7 @@ pub fn prior_evidence(held: bool, hand: bool, retained: bool, identity: bool, co
 /// assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
 /// elsewhere at the attempt's generation, which only main's routes select for another session.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn as_main(logged: bool, in_tenure: bool, follows_main: bool, unbroken: bool, elsewhere: bool) -> bool {
     if logged {
         in_tenure
@@ -160,7 +160,7 @@ pub fn as_main(logged: bool, in_tenure: bool, follows_main: bool, unbroken: bool
 /// following main, and an answer to main on a conversation assigned elsewhere. A session's own
 /// assigned conversation keeps its per-session reading.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn main_route(follows_main: bool, assigned: bool, main_answer: bool) -> bool {
     follows_main || (!assigned && main_answer)
 }
@@ -168,14 +168,14 @@ pub fn main_route(follows_main: bool, assigned: bool, main_answer: bool) -> bool
 /// An unobserved send is a receipt only on a conversation following main, where the page
 /// shows it beside the text; elsewhere the next main is still sent the text.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn received(follows_main: bool, evidence: &str) -> bool {
     !(*evidence == *(&"".to_owned())) && (follows_main || !(*evidence == *(&"sent".to_owned())))
 }
 
 /// Main's own posts and exact receipts stay in history across relief, on each main route.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn incoming(duty: bool, own_post: bool, receipt: bool) -> bool {
     !(duty && (own_post || receipt))
 }
@@ -185,7 +185,7 @@ pub fn incoming(duty: bool, own_post: bool, receipt: bool) -> bool {
 /// this one. `dropped`: an edit of the goal's intent reopened the task, so nobody decided on it.
 /// `reviewed`: main recorded a review of it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn awaited(current: bool, dropped: bool, reviewed: bool) -> bool {
     (current || dropped) && !reviewed
 }
@@ -193,14 +193,14 @@ pub fn awaited(current: bool, dropped: bool, reviewed: bool) -> bool {
 /// Retirement affects automatic delivery alone. Corrections and requests still need attention.
 /// `moot`: the report or wait itself no longer needs main.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool, moot: bool) -> bool {
     (!amended && !requested) && ((ended_duty || (verdict && finished)) || moot)
 }
 
 /// Replies and resolutions belong to the holder at the time of the response.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn responder(follows_main: bool, bound: bool, assigned: bool) -> bool {
     if follows_main {
         bound
@@ -211,20 +211,20 @@ pub fn responder(follows_main: bool, bound: bool, assigned: bool) -> bool {
 
 /// Worker is a registered non-main non-automated comment; main is write-time.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn worker_authored(session: bool, main: bool, engine: &str) -> bool {
     (session && !main) && !automated(engine)
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn notice_kind(kind: &str) -> bool {
     (*kind == *(&"report_notice".to_owned())) || (*kind == *(&"wait_notice".to_owned()))
 }
 
 /// Notices have only the main route. Landing records stay in the workspace.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn selected_for(assigned: bool, main_answer: bool, returned_unread: bool, worker: bool, is_main: bool, any_ack: bool, kind: &str) -> bool {
     if notice_kind(kind) {
         is_main && !any_ack
@@ -236,14 +236,14 @@ pub fn selected_for(assigned: bool, main_answer: bool, returned_unread: bool, wo
 /// Whether a pane overlord lists runs a registered session: its session is the registered
 /// provider session.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn runs(provider: &str, session: &str) -> bool {
     *session == *provider
 }
 
 /// Whether overlord's word for a pane's state says its agent waits for a new message.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn is_idle(state: &str) -> bool {
     *state == *(&"idle".to_owned())
 }
@@ -272,7 +272,7 @@ pub enum Receiver {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) -> Receiver {
     if !configured {
         Receiver::Unconfigured
@@ -302,7 +302,7 @@ pub fn receiver(configured: bool, answered: bool, flying: bool, panes: &[Pane]) 
 
 /// Whether some host did not answer, from the answered flags of every host read.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn down(answered: &[bool]) -> bool {
     answered.iter().any(|&a| !a)
 }
@@ -314,7 +314,7 @@ pub fn down(answered: &[bool]) -> bool {
 /// holder it reads uncertain while some host is down and unmatched once every host answered
 /// without the session, and more than one holder reads ambiguous and nothing is sent.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn addressed(configured: bool, downed: bool, more_than_one: bool, panes: &[Pane], flying: bool) -> Receiver {
     if !configured {
         Receiver::Unconfigured
@@ -341,7 +341,7 @@ pub fn addressed(configured: bool, downed: bool, more_than_one: bool, panes: &[P
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_label(x: Receiver) -> String {
     match x {
         Receiver::Unconfigured => "Not delivered: AC_OVERLORD is not set".to_owned(),
@@ -359,7 +359,7 @@ pub fn receiver_label(x: Receiver) -> String {
 /// What a person must do now for a receiver that cannot take input. A busy or occupied
 /// receiver waits; a question is answered by the person holding it, so it asks for action.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_action(x: Receiver) -> String {
     match x {
         Receiver::Unconfigured => "Set AC_OVERLORD for the controller service and restart it".to_owned(),
@@ -376,7 +376,7 @@ pub fn receiver_action(x: Receiver) -> String {
 
 /// Whether the receiver state needs a person to act rather than ordinary waiting.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_needs_action(x: Receiver) -> bool {
     match x {
         Receiver::Unconfigured => true,
@@ -411,7 +411,7 @@ pub enum Refusal {
 /// How the controller classifies a send that overlord refused: an unreachable overlord is known
 /// by the failed connection itself, and the input box only by overlord's own input-box reason.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn refusal_of(unreachable: bool, input_not_clear: bool) -> Refusal {
     if unreachable {
         Refusal::Unreachable
@@ -423,7 +423,7 @@ pub fn refusal_of(unreachable: bool, input_not_clear: bool) -> Refusal {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn refusal_action(x: Refusal) -> String {
     match x {
         Refusal::Absent => receiver_action(Receiver::Ready),
@@ -437,13 +437,13 @@ pub fn refusal_action(x: Refusal) -> String {
 /// person acts on the refusal's own cause. A refusal of a message that is no longer pending, or that
 /// was delivered since, is history (`absent`) and asks for nothing.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_blocked(r: Receiver, refusal: Refusal) -> bool {
     receiver_needs_action(r) || ((r == Receiver::Ready) && !(refusal == Refusal::Absent))
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_action_for(r: Receiver, refusal: Refusal) -> String {
     if r == Receiver::Ready {
         refusal_action(refusal)
@@ -455,7 +455,7 @@ pub fn receiver_action_for(r: Receiver, refusal: Refusal) -> String {
 /// Whether overlord certainly names the one pane that runs the session; a conversation links to
 /// its receiver's pane only then.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn receiver_certain(known: Receiver) -> bool {
     (((known == Receiver::Busy) || (known == Receiver::Question)) || (known == Receiver::Occupied)) || (known == Receiver::Ready)
 }
@@ -463,41 +463,41 @@ pub fn receiver_certain(known: Receiver) -> bool {
 /// Panes are observed for a page while its last request is this many seconds old; after that the
 /// last observation is forgotten.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn watched(age: u64) -> bool {
     age < 10
 }
 
 /// An unseen attempt of this age in seconds still keeps its session to itself.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn in_flight(age: u64) -> bool {
     age < 30
 }
 
 /// Whether a session has an attempt in flight, from the ages of its unseen attempts.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn occupied(unseen: &[u64]) -> bool {
     !unseen.iter().all(|&age| !in_flight(age))
 }
 
 /// The seconds overlord has to answer a request to type.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn answer_limit() -> u64 {
     10
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sendable(known: Receiver, owed: bool) -> bool {
     (known == Receiver::Ready) && owed
 }
 
 /// Unread commander input takes precedence over a reminder sharing its delivery fence.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn nudge_due(owed: bool, unread: bool, changed: bool, age: u64) -> bool {
     (owed && !unread) && (changed || (180 <= age))
 }
@@ -505,7 +505,7 @@ pub fn nudge_due(owed: bool, unread: bool, changed: bool, age: u64) -> bool {
 /// An attempt counts as seen when a pane that certainly runs its session shows a request naming
 /// it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seen(matched: bool, approximate: bool, named: bool) -> bool {
     (matched && !approximate) && named
 }
@@ -514,7 +514,7 @@ pub fn seen(matched: bool, approximate: bool, named: bool) -> bool {
 /// zero for the original text, or nothing. It is owed the message while it holds nothing, and owed a
 /// correction while it holds a text older than the latest.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outstanding(held: Option<u64>, latest: u64) -> bool {
     !held.is_some_and(|x| (latest <= x))
 }
@@ -522,7 +522,7 @@ pub fn outstanding(held: Option<u64>, latest: u64) -> bool {
 /// An outstanding text is a correction when the receiver already holds an earlier text of the message;
 /// a message amended before it was received leaves once, with its latest text.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn correction(held: Option<u64>, latest: u64) -> bool {
     held.is_some_and(|x| (x < latest))
 }
@@ -531,7 +531,7 @@ pub fn correction(held: Option<u64>, latest: u64) -> bool {
 /// that text, unless it already holds a later one. An acknowledgement names the text that was read,
 /// so a receiver that read only an earlier text is still owed the correction.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn acknowledged(held: Option<u64>, read: u64) -> u64 {
     match held {
         Some(had) => {
@@ -550,7 +550,7 @@ pub fn acknowledged(held: Option<u64>, read: u64) -> u64 {
 /// the refused text, and never less than the highest text it acknowledged by hand (`read`). A text it
 /// was given or acknowledged since, including the refused text itself, stays held.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn restored(held: Option<u64>, gave: u64, read: Option<u64>, corrects: Option<u64>) -> Option<u64> {
     match held {
         Some(had) => {
@@ -569,35 +569,35 @@ pub fn restored(held: Option<u64>, gave: u64, read: Option<u64>, corrects: Optio
 
 /// The bytes of one typed text.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn limit() -> u64 {
     12288
 }
 
 /// The most messages one typed text holds.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn most() -> u64 {
     50
 }
 
 /// The bytes left for messages under a heading of that size.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn budget(heading: u64) -> u64 {
     limit().saturating_sub(heading)
 }
 
 /// A message this large cannot be typed even alone and is replaced by a line naming it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn oversize(heading: u64, size: u64) -> bool {
     budget(heading) < size
 }
 
 /// How many of the oldest unread messages leave together, from their sizes as typed.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
     match &x[..] {
         [] => 0,
@@ -612,7 +612,7 @@ pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn selected(heading: u64, sizes: &[u64]) -> u64 {
     batch(budget(heading), most(), sizes)
 }
@@ -620,42 +620,42 @@ pub fn selected(heading: u64, sizes: &[u64]) -> u64 {
 /// Input enters a running turn through its receiver's hook only when the commander wrote it and
 /// the session's adapter reports a character limit; all other input is typed to a ready receiver.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn hooked(commander: bool, limited: bool) -> bool {
     commander && limited
 }
 
 /// Collect commander input across the pending threads of one session.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn pending_commander(held: bool, next_row: bool) -> bool {
     held || next_row
 }
 
 /// A hook moment carries input only when no subagent raised it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn momentary(subagent: bool) -> bool {
     !subagent
 }
 
 /// A debt gate may block only while the advertised escape command is available.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn debt_gate(owed: bool, escape: bool) -> bool {
     owed && escape
 }
 
 /// Only a main whose adapter supports tool context tracks the last observed list.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn track_replies(main: bool, supported: bool) -> bool {
     main && supported
 }
 
 /// Remind once per changed, nonempty list without claiming input.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reply_hint(owed: bool, changed: bool) -> bool {
     owed && changed
 }
@@ -663,14 +663,14 @@ pub fn reply_hint(owed: bool, changed: bool) -> bool {
 /// A claim, typed or by hook, is granted to the registered session with unread input and no
 /// attempt in flight.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn granted(provider: &str, session: &str, unread: bool, flying: bool) -> bool {
     (runs(provider, session) && unread) && !flying
 }
 
 /// The bytes withheld from a text for a hook, whose adapter counts characters.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reserve(characters: u64) -> u64 {
     limit().saturating_sub(characters)
 }
@@ -678,7 +678,7 @@ pub fn reserve(characters: u64) -> u64 {
 /// What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
 /// without a marker, and unproven until the session's hook has claimed once.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn channel_note(owed: bool, marked: bool, proven: bool) -> String {
     if !owed || (marked && proven) {
         "".to_owned()
@@ -704,7 +704,7 @@ pub enum Standing {
 
 /// Only an explicit decline recorded against the current text invalidates it.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn invalidates(kind: &str, current: bool) -> bool {
     (*kind == *(&"declined".to_owned())) && current
 }
@@ -714,7 +714,7 @@ pub fn invalidates(kind: &str, current: bool) -> bool {
 /// earlier instruction is uncertain, not valid. An answered outcome responds without
 /// invalidating.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn standing(ordered: bool, covered: bool, superseded: bool, later: bool) -> Standing {
     if !ordered || !covered {
         Standing::Uncertain
@@ -729,7 +729,7 @@ pub fn standing(ordered: bool, covered: bool, superseded: bool, later: bool) -> 
 
 /// Only a valid instruction is delivered as current.
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn delivered(s: Standing) -> bool {
     s == Standing::Valid
 }
@@ -757,7 +757,7 @@ pub struct Reminder {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fault_line_seen(was: u64, now: u64) -> u64 {
     if was < now {
         was
@@ -767,7 +767,7 @@ pub fn fault_line_seen(was: u64, now: u64) -> u64 {
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fault_lines_after(known: &[Line], kind: &str, current: &[String], absent_succeeded: bool, now: u64) -> Vec<Line> {
     known.iter().flat_map(|line| (if !(*(&line.kind) == *kind) {
         vec![line.to_owned()]
@@ -781,7 +781,7 @@ pub fn fault_lines_after(known: &[Line], kind: &str, current: &[String], absent_
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fault_observed(known: &[Line], channel: &str, kind: &str, details: &[String], tell: bool, now: u64) -> (Vec<Line>, Vec<Due>) {
     match &details[..] {
         [] => (known.to_owned(), vec![]),
@@ -812,7 +812,7 @@ pub fn fault_observed(known: &[Line], channel: &str, kind: &str, details: &[Stri
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fault_acknowledged(known: &[Line], channel: &str, kind: &str, detail: &str, since: u64) -> Vec<Line> {
     known.iter().map(|line| (if ((*(&line.channel) == *channel) && (*(&line.kind) == *kind)) && (*(&line.detail) == *detail) {
         match line.pending {
@@ -831,7 +831,7 @@ pub fn fault_acknowledged(known: &[Line], channel: &str, kind: &str, detail: &st
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reminder_observed(held: &Reminder, identity: &str, owed: bool, fresh: u64) -> Reminder {
     if !owed {
         Reminder { identity: identity.to_owned(), since: None }
@@ -843,7 +843,7 @@ pub fn reminder_observed(held: &Reminder, identity: &str, owed: bool, fresh: u64
 }
 
 #[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::match_single_binding, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reminder_acknowledged(held: &Reminder, identity: &str, since: u64) -> Reminder {
     match held.since {
         Some(since_1) => {
