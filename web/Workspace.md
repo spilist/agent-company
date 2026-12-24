@@ -355,7 +355,7 @@ Install the template as a user service, reload systemd and enable `agent-company
 
 The store is the company's one for every repository.
 A repository is a record registered by commander or main with `repository`.
-After registering one, main reviews its checks with [`sync-quality`](../.agents/skills/sync-quality/SKILL.md).
+After registering one, main reviews its checks with the `sync-quality` skill.
 Its slug uses lowercase letters, digits and single hyphens beginning with a letter (not `other`, `design` or `api`), and it has an optional Git `remote`.
 `ac` exists from the start as home repository, where old records belong without rewriting.
 `open`, `interpret` and `work` accept optional registered `repository`.

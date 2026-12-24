@@ -425,7 +425,7 @@
 {#snippet keyOffer()}{#if unanswered >= (keyRefused ? 1 : 5) && !token && !keying}<button type="button" onclick={() => entering = true}>Enter an access key</button>{/if}{/snippet}
 {#snippet targetSkeleton()}
   <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
-      <span class="target-skeleton-label">{unanswered || connectionError ? 'Connecting to the workspace… retrying.' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>{@render keyOffer()}
+      <span class="target-skeleton-label">{unanswered || connectionError ? 'Connecting to the workspace…' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>{@render keyOffer()}
       <span class="sk-line sk-title" aria-hidden="true"></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>

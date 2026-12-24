@@ -824,7 +824,7 @@ test.describe('phone notice lifetimes', () => {
       await page.route('**/api/state', route => route.abort('failed'));
       await poll();
       await hide(true);
-      await page.clock.fastForward(60_000);
+      await page.clock.runFor(60_000);
       await hide(false);
       await poll();
       await page.unroute('**/api/state');

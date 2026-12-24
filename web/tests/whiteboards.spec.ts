@@ -256,7 +256,7 @@ test.describe('access key form', () => {
     return asked;
   }
 
-  const connecting = (page: Page) => page.getByText(/Connecting to the workspace… retrying/);
+  const connecting = (page: Page) => page.getByText(/Connecting to the workspace…/);
   const board = (page: Page) => page.getByRole('textbox', { name: 'New request', exact: true });
   const key = (page: Page) => page.getByLabel('Access key', { exact: true });
 
