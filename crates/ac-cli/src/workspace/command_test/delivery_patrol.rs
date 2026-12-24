@@ -54,8 +54,11 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
     stand.set(own("idle", id));
     let fifth = typed(&stand, 4, "input waiting across a restart", || w.start());
     read(&w, &stand, 4, "idle", &fifth);
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 5, "each text is typed once");
+    let sixth = typed(&stand, 5, "one more message", || {
+        say(&w, "commander", &thread, "sixth");
+    });
+    let text = sixth["text"].as_str().unwrap();
+    assert!(text.contains("> sixth") && !text.contains("> fifth"), "{text}");
 }
 
 #[test]

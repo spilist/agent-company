@@ -189,7 +189,10 @@ impl Overlord {
         until("a request", || self.posts(status).into_iter().nth(index))
     }
     pub(super) fn rounds(&self) {
-        std::thread::sleep(Duration::from_secs(3));
+        let seen = self.0.lock().unwrap().observations;
+        until("two more observations", || {
+            (self.0.lock().unwrap().observations >= seen + 2).then_some(())
+        });
     }
 }
 pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
