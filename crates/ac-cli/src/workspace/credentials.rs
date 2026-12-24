@@ -112,23 +112,24 @@ pub fn main_key(root: &Path) -> Result<Option<(String, PathBuf)>> {
         return Ok(None);
     };
     let path = path(root, Some(&session))?;
+    let create = format!("ac workspace key {} {session}", root.display());
     let value = match fs::read_to_string(&path) {
         Ok(value) => value,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(format!(
-                "The current main's credential {} does not exist; run `ac workspace key {} {}`",
-                path.display(),
-                root.display(),
-                session
+                "The current main's credential {} does not exist; run `{create}`",
+                path.display()
             )
             .into());
         }
         Err(error) => return Err(error.into()),
     };
-    if value.split_once(':').map(|(name, _)| name) != Some(session.as_str()) {
+    // `ac workspace key` keeps an existing file, so a bad one is moved aside first.
+    let secret = value.strip_prefix(&format!("{session}:"));
+    if !secret.is_some_and(valid) {
         return Err(format!(
-            "The current main's credential {} names another session than {session}",
-            path.display()
+            "The current main's credential {path} is not {session}'s key; move it aside, then run `{create}`",
+            path = path.display()
         )
         .into());
     }
