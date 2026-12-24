@@ -25,13 +25,11 @@ Each pending scan and claim includes it only while the report is current and ins
 Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
 It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
 Reopening the task restores ordinary selection. Missing evidence, amendments and requests for replies keep ordinary selection too.
-It skips a worker's report notice when the consumer held main duty at the instant of assessing that exact report.
-The notice and assessment IDs locate their requests on the same task.
-The assessment request sequence must fall inside the consumer's recorded main tenure.
-A handoff or reopening preserves that judgment. Missing proof, a judgment during a vacancy or a different report keeps the notice eligible.
-An ordinary worker wait also leaves automatic delivery while the task is accepted if main later accepted its latest report.
-The original wait must explicitly rule out uncertainty and name either no commit or the accepted commit.
-A worker limit, amendment or request for a reply stays eligible. Reopening restores the wait.
+A message that is itself a report or wait is typed only while its task still waits for main on it. That means the task is reported or waiting, its latest report is this one and main has not reviewed it.
+Once anyone revises, accepts, rejects, cancels or resumes the task, or a newer report or wait replaces this one, the message is moot, whoever did it and in whichever tenure. This also covers automatic steps: a landing repair that reopens the task or restarts its worker, and a take after the prerequisites are accepted.
+An edit of the goal's intent reopens every task under it, so a report can lose its place without anyone deciding on it. That report is still typed until the task moves again.
+A reviewed report still waits for its assessment, where its stated limits are read. A review the controller records in main's name names no report, so it retires nothing, and neither do main's other comments.
+Every other notice only refers to a report. Its work can remain after the report is reviewed, so it keeps its own condition below or in its owner.
 None of these exclusions records a read or changes what a worker must acknowledge before reporting.
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.

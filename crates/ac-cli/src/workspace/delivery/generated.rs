@@ -180,19 +180,22 @@ pub fn incoming(duty: bool, own_post: bool, receipt: bool) -> bool {
     !(duty && (own_post || receipt))
 }
 
-/// An ordinary wait predating main's judgment on the current report.
+/// Whether a message that is itself a task's report or wait still needs main. Every other notice
+/// only refers to a report and keeps its own condition. `current`: the task is reported or waiting on
+/// this one. `dropped`: an edit of the goal's intent reopened the task, so nobody decided on it.
+/// `reviewed`: main recorded a review of it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn settled_wait(certain: bool, compatible: bool, accepted: bool, main_accepted: bool) -> bool {
-    ((certain && compatible) && accepted) && main_accepted
+pub fn awaited(current: bool, dropped: bool, reviewed: bool) -> bool {
+    (current || dropped) && !reviewed
 }
 
 /// Retirement affects automatic delivery alone. Corrections and requests still need attention.
-/// `settledNotice`: main judged this report or settled the wait through a later acceptance.
+/// `moot`: the report or wait itself no longer needs main.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool, settled_notice: bool) -> bool {
-    (!amended && !requested) && ((ended_duty || (verdict && finished)) || settled_notice)
+pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool, moot: bool) -> bool {
+    (!amended && !requested) && ((ended_duty || (verdict && finished)) || moot)
 }
 
 /// Replies and resolutions belong to the holder at the time of the response.
@@ -858,7 +861,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "main_route" => main_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "received" => received(Case::read(&args[0]), &<String>::read(&args[1])).show(),
         "incoming" => incoming(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "settled_wait" => settled_wait(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "awaited" => awaited(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "responder" => responder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "worker_authored" => worker_authored(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
