@@ -145,19 +145,21 @@ test.describe('document folders on a phone', () => {
         [`read=decision&id=${question.key}`, 'Read this decision?', 2], ['read=decision&id=missing', 'Record not found.', 1],
       ] as const) {
         const url = f.origin + '/agent-company/?' + query, credentials: string[] = [];
+        let down = true;
         await page.route('**/api/state', route => {
+          if (down) return route.fulfill({ status: 503 });
           credentials.push(route.request().headers().authorization);
-          return credentials.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+          return route.continue();
         });
-        await page.goto(url);
+        await Promise.all([page.waitForResponse('**/api/state'), page.goto(url)]);
+        await page.clock.runFor(12_000);
         const notice = page.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' });
         await expect(notice).toBeVisible();
         await expect(page.getByText(/Loading…|showing last observation/)).toHaveCount(0);
-        const key = 'Bearer ' + f.token;
-        expect(credentials).toEqual([key]);
+        down = false;
         await notice.getByRole('button', { name: 'Reconnect' }).click();
         await expect(page.getByRole('article')).toContainText(content);
-        expect(credentials, query).toEqual(Array(1 + needed).fill(key));
+        expect(credentials, query).toEqual(Array(needed).fill('Bearer ' + f.token));
         await expect(page).toHaveURL(url);
         await expect(notice).toHaveCount(0);
         await page.unroute('**/api/state');

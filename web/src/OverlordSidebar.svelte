@@ -60,7 +60,7 @@
 </script>
 <section aria-label="Overlord terminals">
   {#if error && !hosts.length}<Notice id="overlord-sessions-error">{error}</Notice>{/if}
-  {#if peers.length}<PaneTree {rows} {peers} knownHosts={known} onlineHosts={online} now={Date.now()} selected={terminals.current ? terminals.current.host + terminals.current.pane : ''} busy={false} readonly={true} onopen={open} onmove={async () => false} oncreate={() => {}}>
+  {#if peers.length}<PaneTree {rows} {peers} knownHosts={known} onlineHosts={online} now={Date.now()} selected={terminals.current && terminals.shown ? terminals.shown.host + terminals.shown.pane : ''} busy={false} readonly={true} onopen={open} onmove={async () => false} oncreate={() => {}}>
     {#snippet machineStats(peer: Peer)}{@const label = status(peer.name)}{#if label}<span class="summary" title={label}>{label}</span>{/if}{/snippet}
   </PaneTree>{/if}
 </section>
