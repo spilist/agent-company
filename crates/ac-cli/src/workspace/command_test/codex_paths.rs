@@ -14,7 +14,7 @@ case "$(cat)" in
   *'"op":"discover"'*)
     printf '%s' '{"act":"offers","offers":[{"task":"ws-request-task","repository":"ac"}],"held":[]}' ;;
   *)
-    printf '%s' '{"act":"reserved","name":"peer-worker","task":"ws-request-task","repository":"ac","skip":[],"models":{},"tail":""}' ;;
+    printf '%s' '{"act":"reserved","name":"peer-worker","task":"ws-request-task","repository":"ac","skip":[],"models":{"codex":["gpt-6.1-terra"]},"tail":""}' ;;
 esac
 "#;
 
