@@ -236,7 +236,7 @@ fn deliver_receipt(receipt: &impl Serialize) -> Result<()> {
     {
         if !import["apart_from"].is_null() {
             eprintln!(
-                "Snapshot {} does not continue container {} of its source; it was stored whole as container {}.",
+                "Snapshot {} was stored apart from container {} of its source, whole as container {}.",
                 import["snapshot"], import["apart_from"], import["container"]
             );
         }

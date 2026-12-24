@@ -182,7 +182,7 @@ fn restored_database_never_replaces_or_overwrites_what_a_newer_one_recorded() {
         &[("a-1", "one"), ("a-9", "not what the newer one holds")],
     );
     let apart = archive.import("a.jsonl", &rewritten);
-    assert!(String::from_utf8_lossy(&apart.stderr).contains("does not continue container 1"));
+    assert!(String::from_utf8_lossy(&apart.stderr).contains("stored apart from container 1"));
     let apart = done(apart);
     assert_eq!(
         (apart[0]["stored"].clone(), apart[0]["apart_from"].clone()),

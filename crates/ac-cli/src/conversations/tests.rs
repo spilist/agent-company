@@ -469,6 +469,12 @@ fn an_earlier_store_is_shrunk_with_the_same_answers_or_refused_unchanged() {
         .query_row("SELECT count(*) FROM event_lines", [], |row| row.get(0))
         .unwrap();
     assert_eq!(stored_lines, 3);
+    let listed = view();
+    let forget = "DELETE FROM event_lines WHERE line = (SELECT max(line) FROM event_lines)";
+    assert_eq!(db.execute(forget, []).unwrap(), 1);
+    assert_ne!(view(), listed);
+    assert_eq!(archive.import().stored, "known");
+    assert_eq!(view(), listed);
     for version in [1, 9] {
         db.execute_batch(&format!("PRAGMA user_version = {version}"))
             .unwrap();

@@ -66,7 +66,7 @@ On Linux a stored file is opened nonblocking and special files are rejected; on 
 The container tables keep one row per event and container line, with the smallest record count of a snapshot that listed it.
 A snapshot lists the lines of its container whose count it reaches, so the `occurrences` view derives every snapshot's exact lines and another import of a grown log adds rows only for its new events.
 A snapshot joins the container of its source only if the view then lists exactly the lines its import selected and no recorded snapshot lists a line more or less, whatever adapter or adapter version read them; otherwise it is [stored apart](store.rs#listings_hold).
-Importing recorded bytes again changes no listing, so an event that only the repeated import selects has no source until the log grows.
+Importing recorded bytes again adds lines only under the adapter recorded on that snapshot and only if no other snapshot then lists one more; otherwise an event that only the repeated import selects has no source until the log grows.
 The first import into a schema version 2 store [converts](store.rs#prepare) it in that import's transaction, refuses it unchanged unless every snapshot is in a container and the view gives as many rows as were stored, and returns the freed space after the commit; a failed return is repeated by the next import.
 Version 2 stores that already carry the `agent` column stay readable until then, and every other version is refused, so an older build refuses a converted store and a rollback needs the backup taken before the install.
 A failed transaction may leave bytes past a container's recorded length, but cannot publish a partial receipt or advance source coverage.

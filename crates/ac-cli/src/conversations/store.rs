@@ -75,7 +75,9 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
             params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
         )?;
-        if placement.action != generated::StoreAction::Known {
+        if placement.action != generated::StoreAction::Known
+            || adds_only_here(&transaction, placement.container, snapshot, &lines)?
+        {
             for (sequence, line) in &lines {
                 transaction.execute(
                     "INSERT INTO event_lines (event_sequence, container, line, since) VALUES (?1, ?2, ?3, ?4)
@@ -175,7 +177,7 @@ fn place(
             |row| row.get(0),
         )
         .optional()?
-        .map(|id| Result::Ok((id, listings_hold(db, id, i64::try_from(snapshot.records)?, lines)?)))
+        .map(|id| Result::Ok((id, listings_hold(db, id, snapshot, lines)?)))
         .transpose()?;
     sources::store(
         db,
@@ -190,24 +192,60 @@ fn place(
 fn listings_hold(
     db: &Connection,
     container: i64,
-    records: i64,
+    snapshot: &Snapshot,
     lines: &[(i64, i64)],
 ) -> Result<bool> {
-    let next: Option<i64> = db.query_row(
-        "SELECT min(s.records) FROM stored_snapshots l JOIN snapshots s ON s.digest = l.digest
-         WHERE l.container = ?1 AND s.records >= ?2",
-        [container, records],
+    let records = i64::try_from(snapshot.records)?;
+    let mut listed = listed_since(db, container)?;
+    let next = next_records(db, container, &snapshot.digest, records)?;
+    let others_keep = lines.iter().all(|line| {
+        let since = listed.remove(line);
+        next.is_none_or(|next| since.is_some_and(|since| since <= next))
+    });
+    Ok(others_keep && listed.values().all(|since| *since > records))
+}
+
+fn adds_only_here(
+    db: &Connection,
+    container: i64,
+    snapshot: &Snapshot,
+    lines: &[(i64, i64)],
+) -> Result<bool> {
+    let same_adapter: bool = db.query_row(
+        "SELECT agent = ?2 FROM snapshots WHERE digest = ?1",
+        params![snapshot.digest, snapshot.agent],
         |row| row.get(0),
     )?;
-    let mut listed = db
+    let records = i64::try_from(snapshot.records)?;
+    let Some(next) = next_records(db, container, &snapshot.digest, records)? else {
+        return Ok(same_adapter);
+    };
+    let listed = listed_since(db, container)?;
+    Ok(same_adapter
+        && lines
+            .iter()
+            .all(|line| listed.get(line).is_some_and(|since| *since <= next)))
+}
+
+fn next_records(
+    db: &Connection,
+    container: i64,
+    digest: &str,
+    records: i64,
+) -> Result<Option<i64>> {
+    Ok(db.query_row(
+        "SELECT min(s.records) FROM stored_snapshots l JOIN snapshots s ON s.digest = l.digest
+         WHERE l.container = ?1 AND s.records >= ?2 AND s.digest <> ?3",
+        params![container, records, digest],
+        |row| row.get(0),
+    )?)
+}
+
+fn listed_since(db: &Connection, container: i64) -> Result<HashMap<(i64, i64), i64>> {
+    Ok(db
         .prepare("SELECT event_sequence, line, since FROM event_lines WHERE container = ?1")?
         .query_map([container], |row| {
             Ok(((row.get(0)?, row.get(1)?), row.get(2)?))
         })?
-        .collect::<rusqlite::Result<HashMap<(i64, i64), i64>>>()?;
-    let earlier_keep = lines.iter().all(|line| {
-        let since = listed.remove(line);
-        next.is_none_or(|next| since.is_some_and(|since| since <= next))
-    });
-    Ok(earlier_keep && listed.values().all(|since| *since > records))
+        .collect::<rusqlite::Result<_>>()?)
 }
