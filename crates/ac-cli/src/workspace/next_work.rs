@@ -27,6 +27,7 @@ pub(in crate::workspace) fn cron_call(endpoint: &str, credential: &Path) -> Resu
         "actor": view["actor"].take(),
         "uncovered": view["uncovered"].take(),
         "rest": view["rest"].take(),
+        "starts": view["starts"].take(),
         "selection": view["selection"].take(),
         "journal": {"tasks": own["tasks"].take()},
         "threads": own["threads"].take(),

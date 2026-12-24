@@ -119,11 +119,6 @@ pub(super) fn resume_preflight(store: &Path, main: &str) -> Option<String> {
     let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(std::path::PathBuf::from) else {
         return Some("resume_missing: set AC_WORKER_RESUME_KEY to the current main key and restart the service".to_owned());
     };
-    let target_missing = std::env::var("AC_WORKER_RESUME_TARGET").is_err()
-        || std::env::var("AC_WORKER_RESUME_TARGET").is_ok_and(|v| v.is_empty());
-    if target_missing {
-        return Some("resume_target_missing: set AC_WORKER_RESUME_TARGET to a shell pane and restart the service".to_owned());
-    }
     if super::seat::seat_credential(store, &key, main).is_none() {
         return Some(format!(
             "resume_key_mismatch: mint with ac workspace key STORE {main} and restart the service"

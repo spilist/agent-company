@@ -38,12 +38,6 @@ enum Repair {
     Unreferenced,
 }
 
-fn out(root: &Path, args: &[&str]) -> String {
-    let output = Command::new("git").arg("-C").arg(root).args(args).output().unwrap();
-    assert!(output.status.success());
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
 fn rejected_repair(case: Repair) {
     use crate::delegation::administration::administer;
     use std::fs;
@@ -53,11 +47,11 @@ fn rejected_repair(case: Repair) {
         // A reported commit that no branch contains.
         git(&project, &["checkout", "--quiet", "--detach"]);
         git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Loose"]);
-        let loose = out(&project, &["rev-parse", "HEAD"]);
+        let loose = head(&project);
         git(&project, &["checkout", "--quiet", "-"]);
         loose
     } else {
-        out(&project, &["rev-parse", "HEAD"])
+        head(&project)
     };
     git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Newer main"]);
     let picked = prepare(&w, &root, &project, "Repair");
@@ -65,8 +59,6 @@ fn rejected_repair(case: Repair) {
     // The reporting worker ended and its pass returned the conversation to main.
     w.apply("back", STARTER, json!({"operation":"return_thread","thread":TASK,"generation":w.show()["threads"][0]["generation"],"session":"old-worker"}));
     request_repair(&w);
-    w.stop();
-    fs::write(root.join("resume-enabled"), "").unwrap();
     let mut slots = root.join("slots");
     if matches!(case, Repair::Cancelled) {
         let real = root.join("real-slots");
@@ -87,18 +79,12 @@ fn rejected_repair(case: Repair) {
         json!({"session_id":null,"pid":77,"started":5,"cwd":cwd}),
     );
     stand.set(vec![shell.clone()]);
-    w.start();
+    let trigger = w.show()["comments"].as_array().unwrap().iter().find_map(|c| c["id"].as_str().filter(|id| id.starts_with("repair-"))).unwrap().to_owned();
+    let name = opened_restart(&w, &root, &trigger, "ws-old-report", &commit);
     let (_, record) = super::super::super::worker_helpers::worker_record(&stand, TASK);
-    let trigger = record["resume_trigger"].as_str().unwrap().to_owned();
-    assert_eq!(record["resume_report"], "ws-old-report");
-    let entry = super::super::super::worker_helpers::worker_entry(&stand);
-    let name = entry["text"].as_str().unwrap().split_whitespace().last().unwrap().to_owned();
     let name = name.as_str();
-    w.stop();
-    fs::remove_file(root.join("resume-enabled")).unwrap();
-    w.start();
     let tree = cwd.join("tree");
-    assert_eq!(out(&tree, &["rev-parse", "HEAD"]), commit);
+    assert_eq!(head(&tree), commit);
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
     // Replay a Claude registration from its native working directory. Codex starts one level up.
     let (engine, cwd) = if matches!(case, Repair::Accepted) {

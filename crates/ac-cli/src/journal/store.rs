@@ -447,8 +447,11 @@ pub(crate) fn current_in(
 pub(crate) fn current_with(
     db: &Connection,
     root: &Path,
-    (tasks, missions, outcomes): (Vec<Task>, Vec<Mission>, Vec<MissionOutcome>),
+    (mut tasks, missions, outcomes): (Vec<Task>, Vec<Mission>, Vec<MissionOutcome>),
 ) -> Result<Journal> {
+    for task in &mut tasks {
+        task.continues = task.saved_commit().map(str::to_owned);
+    }
     let observed_at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
         row.get(0)
     })?;

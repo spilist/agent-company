@@ -43,7 +43,7 @@ fn launch(
     let record = match window(
         [&name, &task, endpoint, target],
         base,
-        (&checkout, "HEAD"),
+        &checkout,
         &key,
         &tail,
         record,
@@ -417,8 +417,8 @@ fn start(
         let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
         let mut reason = rules::PeerPick::Unmapped;
         let choice = offers.iter().find(|row| {
-            let available =
-                crate::workspace::worker::seat_policy::peer_repository_ready(row, &mapped);
+            let path = row["repository"].as_str().and_then(|slug| mapped.get(slug));
+            let available = path.is_some_and(|path| path.is_dir());
             let held = row["task"]
                 .as_str()
                 .is_none_or(|id| resume::already_held(&local, id, true));

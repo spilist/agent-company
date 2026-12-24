@@ -203,11 +203,7 @@ fn init_check_ignores_a_machine_without_the_seat_loop() {
     std::fs::write(&file, format!("{written}AC_SEAT_KEY=/tmp/nomodifier\n")).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(!ok, "partial seat values fail: {stdout}");
-    for key in [
-        "AC_SEAT_TARGET",
-        "AC_WORKER_RESUME_KEY",
-        "AC_WORKER_RESUME_TARGET",
-    ] {
+    for key in ["AC_SEAT_TARGET", "AC_WORKER_RESUME_KEY"] {
         assert!(stdout.contains(key), "check names {key}: {stdout}");
     }
 }

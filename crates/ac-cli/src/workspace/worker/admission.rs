@@ -1,0 +1,91 @@
+use super::{Result, rotation, seat_settings::Settings};
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Stop {
+    Off,
+    Unreadable(String),
+    Skipped,
+    Overloaded,
+}
+
+impl Stop {
+    pub(super) fn act(&self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Skipped => "skipped",
+            Self::Overloaded => "overloaded",
+            Self::Unreadable(_) => "unreadable",
+        }
+    }
+
+    pub(super) fn says(&self) -> &str {
+        match self {
+            Self::Off => "The start switch is off in Settings",
+            Self::Unreadable(error) => error,
+            Self::Skipped => "Every worker CLI is skipped on this machine in Settings",
+            Self::Overloaded => "overloaded",
+        }
+    }
+}
+
+pub(super) struct Admission {
+    pub(super) skipped: Vec<String>,
+    pub(super) stop: Option<Stop>,
+    local: Option<Vec<rotation::Entry>>,
+}
+
+impl Admission {
+    pub(super) fn admits(&self, cli: &str) -> bool {
+        let local = self.local.as_ref();
+        self.stop.is_none()
+            && !self.skipped.iter().any(|name| name == cli)
+            && local.is_none_or(|entries| rotation::enabled_here(entries, cli))
+    }
+}
+
+pub(super) fn here(settings: Result<Settings>) -> Admission {
+    let host = || super::seat_settings::here(&super::base()?);
+    let overloaded = super::machines::overloaded_now();
+    let skipped = settings.and_then(|settings| {
+        let skipped = settings.enabled.then(|| settings.skipped_here(host));
+        skipped.transpose()
+    });
+    let (skipped, stop) = match skipped {
+        Err(error) => (Vec::new(), Some(Stop::Unreadable(error.to_string()))),
+        Ok(None) => (Vec::new(), Some(Stop::Off)),
+        Ok(Some(skipped)) => {
+            let mut every = ac_agents::worker::WORKERS.iter();
+            let none = every.all(|cli| skipped.iter().any(|s| s == cli.name));
+            let stop = none.then_some(Stop::Skipped);
+            (skipped, stop.or(overloaded.then_some(Stop::Overloaded)))
+        }
+    };
+    Admission {
+        skipped,
+        stop,
+        local: None,
+    }
+}
+
+pub(super) fn wake(settings: Result<Settings>) -> Admission {
+    let mut admission = here(settings);
+    if admission.stop.is_none() {
+        match super::seat::agents_path().and_then(|path| rotation::configured(&path)) {
+            Ok(local) => admission.local = local,
+            Err(error) => admission.stop = Some(Stop::Unreadable(error.to_string())),
+        }
+    }
+    admission
+}
+
+pub(super) fn selection(settings: Result<Settings>, automatic: bool) -> Result<Vec<String>> {
+    let admission = here(settings.map(|mut settings| {
+        settings.enabled |= !automatic;
+        settings
+    }));
+    match admission.stop {
+        Some(Stop::Overloaded) if !automatic => Ok(admission.skipped),
+        Some(stop) => Err(stop.says().into()),
+        None => Ok(admission.skipped),
+    }
+}

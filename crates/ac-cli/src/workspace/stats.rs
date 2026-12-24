@@ -267,6 +267,7 @@ mod tests {
             latest_report: None,
             reference: None,
             repository: None,
+            continues: None,
             revisions: vec![TaskRevision {
                 revision: 1,
                 mission_revision: 1,
