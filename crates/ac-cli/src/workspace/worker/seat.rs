@@ -1,10 +1,6 @@
-use super::{
-    Failing, Result,
-    admission::{self, Stop},
-    client, generated, resume, seat_idle, seat_settings, start,
-};
-use crate::{slots, storage, workspace::lifecycle};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use super::{Failing, Result, generated, seat_settings};
+use crate::slots;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
     fs,
@@ -95,35 +91,6 @@ pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {
         .flatten()
 }
 
-fn set_reason(store: &Path, reason: &str) {
-    record(store, reason, None);
-}
-
-pub(super) fn set_failure(store: &Path, reason: &str) {
-    record(store, reason, Some(Failing::Act));
-}
-
-fn record(store: &Path, reason: &str, failing: Option<Failing>) {
-    let _ = (|| -> Result<()> {
-        let mut db = reserved_db(store)?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [reason])?;
-        tx.execute("INSERT INTO seat_state(key,value) VALUES('reason_at',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
-        tx.execute("INSERT INTO seat_state(key,value) VALUES('failing',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [serde_json::to_string(&failing)?])?;
-        tx.commit()?;
-        Ok(())
-    })();
-}
-
-pub(super) fn fail(
-    store: &Path,
-    what: &str,
-    error: impl std::fmt::Display,
-) -> Box<dyn std::error::Error> {
-    record(store, &format!("{what}: {error}"), Some(Failing::Retry));
-    format!("Seat loop cannot {what}: {error}").into()
-}
-
 pub(crate) struct Status {
     pub enabled: bool,
     pub seat: seat_settings::Settings,
@@ -148,22 +115,14 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     } else {
         recorded().filter(|_| seat.enabled)
     };
-    // The latest claim's preparation failures, from the record as last saved.
     let list = slots::peek().unwrap_or_default();
     let failed = list["slots"].as_array().into_iter().flatten();
     let notes = failed.filter(|slot| slot["prepare_failed"] == true);
     let notes = notes.map(|slot| format!("Slot {} failed its last preparation", slot["slot"]));
     let reason = current.or(stored).into_iter().chain(notes);
     let reason = reason.reduce(|a, b| format!("{a}. {b}"));
-    Status {
-        enabled: seat.enabled,
-        version: seat.version,
-        seat,
-        reason,
-        failing,
-    }
+    Status { enabled: seat.enabled, version: seat.version, seat, reason, failing }
 }
-/// `seat_idle` skips the board when this would select nothing; a new source of work here belongs there too.
 pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
     let threads = view["threads"].as_array();
@@ -254,197 +213,8 @@ pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<Pa
     names_main(&fallback).then_some(fallback)
 }
 
-// Only this serving process can attest to a recent authenticated tick.
-type Check = (PathBuf, u64, std::time::Instant);
-static CHECK: std::sync::Mutex<Option<Check>> = std::sync::Mutex::new(None);
-
-pub(super) fn checked_version(store: &Path) -> Option<u64> {
-    let check = CHECK.lock().ok()?;
-    let (root, version, at) = check.as_ref()?;
-    (root == store && super::rotation_generated::controller_recent(at.elapsed().as_secs()))
-        .then_some(*version)
-}
-
 pub(super) fn free_slots() -> Result<usize> {
     slots::availability().map(|(free, _)| free)
-}
-
-fn tick(
-    store: &Path,
-    endpoint: &str,
-    key: &Path,
-    target: &str,
-    checked: &mut Option<u64>,
-) -> Result<Option<Duration>> {
-    let db = storage::read_database(&store.join("journal.sqlite3"))
-        .map_err(|error| fail(store, "read the journal", error))?;
-    let seat_settings =
-        seat_settings::settings(&db).map_err(|error| fail(store, "read its switch", error))?;
-    let admission = admission::here(Ok(seat_settings.clone()));
-    if admission.stop == Some(Stop::Off) {
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    let lock = fs::File::create(store.join("worker-seat.lock"))?;
-    if lock.try_lock().is_err() {
-        set_reason(store, "tick_busy");
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    let Some(main) = lifecycle::main_session(&db)? else {
-        set_failure(store, "no_main");
-        return Ok(Some(Duration::from_secs(2)));
-    };
-    let key = match seat_credential(store, key, &main) {
-        Some(key) => key,
-        None => {
-            set_failure(
-                store,
-                &format!(
-                    "key_mismatch: mint with ac workspace key STORE {main} and restart the service"
-                ),
-            );
-            return Ok(Some(Duration::from_secs(2)));
-        }
-    };
-    if let Some(reason) = seat_idle::resume_preflight(store, &main) {
-        set_failure(store, &reason);
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    // A skip that names a machine needs this machine's own name; an unread name stops the tick
-    // here, before the configuration is mirrored or a CLI is chosen.
-    if let Some(Stop::Unreadable(error)) = &admission.stop {
-        let why = format!("skip_host: {error}");
-        record(store, &why, Some(Failing::Retry));
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    super::usage::periodic(store);
-    let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
-    seat_idle::authenticate_main(store, &key, &main)?;
-    *checked = Some(seat_settings.version);
-    // Even the most favorable board cannot start a worker without a slot.
-    if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
-        set_reason(store, "slots_full");
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    if let Some(stop) = &admission.stop {
-        set_reason(store, &stop.says());
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    // No task can be a candidate at this journal snapshot, so the state would start nothing.
-    if let Some(idle) = seat_idle::idle(&db) {
-        set_reason(store, &idle.reason());
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    let ledger = resume::attempts_db(store)?;
-    if let Some((_, reason)) = resume::waiting(&ledger, resume::EVERY_TASK)? {
-        record(store, &reason, Some(Failing::Retry));
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    let view = client::json_call(endpoint, &key, STATE, None)
-        .map_err(|error| fail(store, "read state", error))?;
-    let (list, landing) = available(&view, &main, &db)?;
-    let act = generated::seat_act(true, landing, free, !list.is_empty());
-    if act != generated::SeatAct::Start {
-        let why = seat_idle::board_reason(&view, landing);
-        set_reason(store, &why);
-        return Ok(Some(Duration::from_secs(2)));
-    }
-    let holdings =
-        super::holdings::locked(store).map_err(|error| fail(store, "read held slots", error))?;
-    let mut problems = Vec::new();
-    let mut reasons = Vec::new();
-    let mut failing = Failing::Task;
-    let mut waits = false;
-    for task_id in &list {
-        if let Some(hold) = holdings.of(task_id) {
-            reasons.push(hold.grounds);
-            continue;
-        }
-        let task = view["journal"]["tasks"]
-            .as_array()
-            .and_then(|a| a.iter().find(|t| t["id"] == *task_id));
-        let Some(task) = task else { continue };
-        let generation = task["state"]["generation"].as_u64().unwrap_or(1);
-        let basis = super::seat_policy::attempt_basis(task).to_owned();
-        let wait = resume::waiting(&ledger, [task_id, &basis, TRIGGER])
-            .map_err(|error| fail(store, "check backoff", error))?;
-        if let Some((_, reason)) = wait {
-            reasons.push(reason);
-            waits = true;
-            continue;
-        }
-        let reserved = match resume::reserve(
-            store,
-            task_id,
-            &basis,
-            TRIGGER,
-            generation,
-            &view["sessions"],
-        ) {
-            Ok(name) => name,
-            Err(error) => return Err(fail(store, "reserve a name", error)),
-        };
-        let Some(name) = reserved else {
-            reasons.push(format!("restart limit reached · {task_id}"));
-            continue;
-        };
-        match start(
-            store,
-            endpoint,
-            [
-                key.to_str().ok_or("Invalid credential path")?,
-                &name,
-                task_id,
-                "",
-                target,
-            ],
-            true,
-        ) {
-            Ok(_) => {
-                set_reason(store, &format!("starting {task_id}"));
-                return Ok(Some(Duration::from_secs(2)));
-            }
-            Err(error) => {
-                if resume::held()?.iter().all(|(owner, _)| owner != &name) {
-                    resume::failed_before_window(store, [task_id, &basis, TRIGGER], &name, &error)?;
-                }
-                problems.push(format!("{task_id}: {error}"));
-                if error.every_task {
-                    failing = Failing::Retry;
-                    break;
-                }
-            }
-        }
-    }
-    if !problems.is_empty() {
-        let problems = problems.join("; ");
-        record(store, &format!("start_failed: {problems}"), Some(failing));
-        return Err(format!("Seat loop needs attention: {problems}").into());
-    }
-    if reasons.is_empty() {
-        set_reason(store, "already_held");
-    } else {
-        record(store, &reasons.join("; "), waits.then_some(failing));
-    }
-    Ok(Some(Duration::from_secs(2)))
-}
-
-pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
-    let Some(key) = std::env::var_os("AC_SEAT_KEY").map(PathBuf::from) else {
-        return Ok(Some(Duration::MAX));
-    };
-    let target =
-        std::env::var("AC_SEAT_TARGET").map_err(|_| "Set AC_SEAT_TARGET to an overlord pane")?;
-    if target.is_empty() {
-        return Err("AC_SEAT_TARGET cannot be empty".into());
-    }
-    let mut checked = None;
-    let result = tick(store, endpoint, &key, &target, &mut checked);
-    if let Ok(mut check) = CHECK.lock() {
-        *check = checked
-            .filter(|_| result.is_ok())
-            .map(|v| (store.to_owned(), v, std::time::Instant::now()));
-    }
-    result
 }
 
 #[cfg(test)]

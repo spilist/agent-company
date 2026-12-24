@@ -211,13 +211,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::tailscale::tick,
     );
     clock::landing(&state);
-    every(
-        "seat",
-        2,
-        state.clone(),
-        "start workers for fresh work",
-        move |store| super::worker::seat::configured(store, &local),
-    );
     let (kept, opened) = (state.clone(), state.clone());
     let api = Router::new()
         .merge(response_perf::routes(&state))

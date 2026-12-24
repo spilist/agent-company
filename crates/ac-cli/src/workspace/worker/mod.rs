@@ -49,8 +49,6 @@ pub(super) mod resume;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
-mod seat_backoff;
-mod seat_idle;
 pub(crate) mod seat_policy;
 pub(in crate::workspace) mod seat_settings;
 pub(crate) mod selection;

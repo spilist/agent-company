@@ -318,7 +318,6 @@ pub(crate) fn tag(root: &Path) -> String {
             local,
             remote,
             validity,
-            seat::checked_version(root),
             history::inputs(root),
             // A board names start holds and the seat's reason; every claim and release
             // changes the slot record, and a start writes its worker record.
@@ -341,7 +340,7 @@ pub(crate) fn project(
     let here = local
         .as_ref()
         .map_or("This machine".into(), |s| s.host.clone());
-    let ready = seat::checked_version(root) == Some(status.version);
+    let ready = false;
     let history = history::collect(root, journal, sessions, &here, &remote);
     let time = now();
     std::iter::once((here, local))

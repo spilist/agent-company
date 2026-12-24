@@ -1,29 +1,8 @@
-//! The enabled seat timer keeps Overlord's demand-gated collector awake even without work.
-use super::{overlord, rotation_generated::refresh_due};
-use std::{sync::Mutex, time::Instant};
-
-pub(super) fn periodic(store: &Path) {
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    let Ok(mut last) = LAST.try_lock() else {
-        return;
-    };
-    if last.is_some_and(|at| !refresh_due(at.elapsed().as_secs())) {
-        return;
-    }
-    *last = Some(Instant::now());
-    let Ok(base) = super::reclaim::base() else {
-        return;
-    };
-    if let Ok(snapshot) = overlord::quotas(&base) {
-        let _ = sample(store, &snapshot, machines::now());
-    }
-}
-
-use super::{Result, machines, rotation, rotation_generated as rules};
+use super::{overlord, Result, machines, rotation, rotation_generated as rules};
 use crate::storage;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{path::Path, sync::Mutex};
 
 mod logs;
 mod outcomes;
@@ -72,6 +51,7 @@ CREATE TABLE IF NOT EXISTS events(
     Ok(db)
 }
 
+#[cfg(test)]
 fn sample(root: &Path, snapshot: &Value, now: u64) -> Result<()> {
     let mut db = database(root)?;
     db.busy_timeout(std::time::Duration::ZERO)?;

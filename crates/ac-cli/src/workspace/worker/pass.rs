@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 use super::generated::{Act, Facts};
-use super::lost_seat::{lost_to_other, route_left};
+use super::lost_seat::route_left;
 use super::reclaim::{base, conversation, held, named, source};
 
 /// The refusal of an agent whose composer overlord cannot read, such as OpenCode.
@@ -252,35 +252,6 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         let _ =
             super::reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree, &token);
     }
-    // A seat start that lost the race to a session already working the task, before any
-    // registration or grant, holds nothing: close its pane so the standing flow releases the slot.
-    let seat_state = if act == Act::Register {
-        super::seat_backoff::started_by_seat(
-            store,
-            name,
-            task_id.as_str().ok_or("Missing worker task")?,
-        )?
-    } else {
-        None
-    };
-    if act == Act::Register
-        && !facts.registered
-        && !facts.taken
-        && !facts.assigned
-        && !dirty
-        && seat_state.as_deref() == Some("confirmed")
-        && lost_to_other(&view, task_id, name)
-    {
-        // Decide again on fresh state: one that registered, took or changed hands in between stays.
-        let now = client::json_call(endpoint, starter, &mine, None)?;
-        if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
-            window::write(&token, files.join("exit"), "")?;
-            act = Act::Close;
-            says = format!(
-                "Closing: session started for {task_id} lost the task to a session already working it; nothing was registered"
-            );
-        }
-    }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
         (Act::Register, _, Some(session)) => {
@@ -300,9 +271,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 let legacy_restart = record.get("seat_start").is_none()
                     && record["resume_report"].is_string()
                     && record["resume_trigger"].is_string();
-                if seat_state.is_some()
-                    || (record["seat_start"].as_bool() != Some(false) && !legacy_restart)
-                {
+                if record["seat_start"].as_bool() != Some(false) && !legacy_restart {
                     assign["seat_ready"] = json!(true);
                 }
                 send(starter, "assign", None, assign)?;

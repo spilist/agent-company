@@ -84,27 +84,6 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
 }
 
 #[test]
-fn reason_shows_its_time_and_a_missing_key_beats_a_stale_reason() {
-    let store = tempfile::tempdir().unwrap();
-    set_reason(store.path(), "no_work");
-    let db = rusqlite::Connection::open_in_memory().unwrap();
-    db.execute(
-        "CREATE TABLE workspace_settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
-        [],
-    )
-    .unwrap();
-    let shown = status(store.path(), &db);
-    assert!(shown.reason.as_deref().unwrap().starts_with("no_work (at "));
-    db.execute(
-        "INSERT INTO workspace_settings(key,value) VALUES('seat_loop_enabled',1)",
-        [],
-    )
-    .unwrap();
-    let shown = status(store.path(), &db);
-    assert_eq!(shown.reason.as_deref(), Some("needs AC_SEAT_KEY"));
-}
-
-#[test]
 fn an_ac_store_only_file_does_not_name_a_missing_store() {
     let root = tempfile::tempdir().unwrap();
     let key = root.path().join("absent.key").display().to_string();
