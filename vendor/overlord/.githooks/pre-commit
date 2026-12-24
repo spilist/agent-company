@@ -23,7 +23,7 @@ need_rs=0
 need_sh=0
 for f in $staged; do
   case "$f" in
-    *.ts|*.svelte|tsconfig.json|package.json|package-lock.json|.oxlintrc.json|.oxfmtrc.json)
+    *.ts|*.svelte|tsconfig.json|package.json|pnpm-lock.yaml|.oxlintrc.json|.oxfmtrc.json)
       need_ts=1
       ;;
   esac
@@ -47,7 +47,7 @@ done
 if [ "$need_ts" = 1 ]; then
   for bin in svelte-check tsrs oxlint oxfmt tsx knip; do
     if [ ! -x "./node_modules/.bin/$bin" ]; then
-      echo "pre-commit: ./node_modules/.bin/$bin missing; run 'npm ci' first" >&2
+      echo "pre-commit: ./node_modules/.bin/$bin missing; run 'cargo xtask overlord-web' at the repository root first" >&2
       exit 1
     fi
   done

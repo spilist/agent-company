@@ -30,7 +30,7 @@ impl Capture {
         }
         let lower = text.to_ascii_lowercase();
         if self.selected.is_empty()
-            && ["error", "err!", "failed", "fatal", "enoent"]
+            && ["error", "err_pnpm", "failed", "fatal", "enoent"]
                 .iter()
                 .any(|word| lower.contains(word))
         {
@@ -98,13 +98,13 @@ pub(crate) const DRAIN: Duration = Duration::from_secs(2);
 pub(crate) fn cases() {
     use std::io::{self, Cursor};
     let stderr = format!(
-        "{}npm ERR! network ECONNRESET\n",
+        "{}ERR_PNPM_META_FETCH_FAIL\nCheck the registry.\n",
         "warning-warning-warning\n".repeat(100)
     );
     let stdout = "ok1\nok2\nok3\nok4\n";
     let read = |text: String| {
         Collector::start(Cursor::new(text), io::sink()).finish_by(Instant::now() + DRAIN)
     };
-    assert_eq!(read(stderr), ("npm ERR! network ECONNRESET".into(), true));
+    assert_eq!(read(stderr), ("ERR_PNPM_META_FETCH_FAIL".into(), true));
     assert!(!read(stdout.into()).1);
 }

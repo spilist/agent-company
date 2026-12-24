@@ -125,12 +125,11 @@ fi
 
 if [ "${OVERLORD_SKIP_BUILD:-}" != 1 ]; then
   command -v tmux >/dev/null 2>&1 || [ -x /opt/homebrew/bin/tmux ] || [ -x /usr/local/bin/tmux ] || { echo "tmux not found (install it with your package manager, e.g.: brew install tmux)" >&2; exit 1; }
-  command -v npm >/dev/null 2>&1 || { echo "npm not found (install Node.js, e.g.: brew install node)" >&2; exit 1; }
+  command -v node >/dev/null 2>&1 || { echo "node not found (e.g.: brew install node)" >&2; exit 1; }
   command -v cargo >/dev/null 2>&1 || { echo "cargo not found (install Rust via https://rustup.rs)" >&2; exit 1; }
   # UI: Svelte + strict TypeScript, bundled by Vite and embedded into the binary.
   # Node is a build-time dependency only; hosts receiving a copied binary need none.
-  npm ci --ignore-scripts --no-audit --no-fund
-  npm run build
+  (cd ../.. && cargo xtask overlord-web)
   cargo build --release
 fi
 NO_STATUSLINE=0

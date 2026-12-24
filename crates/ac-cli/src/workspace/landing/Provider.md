@@ -66,7 +66,7 @@ First establish these conditions:
 
 - One trusted local checkout is shared with workers, and there is one writer to main.
 - Manual landings are finished, and existing holds, reservations and old provider attempts are resolved.
-- The service can run Git, authenticated gh, Cargo, Node, npm and the user service manager with its configured PATH.
+- The service can run Git, authenticated gh, Cargo, Node, pnpm and the user service manager with its configured PATH.
 - Only trusted changes will be queued, since the service builds both revisions locally for web comparisons.
 - The [browser dependencies](../../../../../docs/Development.md#looking-at-the-installed-build) are in the primary checkout, or `AC_LOOK_WEB_DIR` in the service environment names a trusted driver directory.
 - The repository's external reviewer covers ready PRs from `ac-report-*` branches.

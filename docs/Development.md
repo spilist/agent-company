@@ -18,6 +18,7 @@ You need:
 
 - rustup.
 - Install the Node version in `.node-version` with a version manager; an isolated invocation such as `n exec auto cargo xtask verify` can use it without changing another project's runtime.
+- [pnpm](https://pnpm.io/installation), found on the same `PATH` as Node. `package.json` pins its version, which pnpm or Corepack fetches by itself.
 - tar, gzip and Java 11 or newer.
 - On Linux, `flock`.
 - Linux verification needs `/usr/bin/bwrap` and the pinned strace that `cargo xtask archives` builds into `.tools/bin` with a C compiler, make and xz, with permission to create unprivileged user and network namespaces and trace child processes.
@@ -51,8 +52,8 @@ cargo xtask web-browser
 cargo xtask context-hook-build
 ```
 
-A [work slot](#disk) needs no bootstrap: `cargo xtask verify` links tools and packages from the primary checkout.
-To run any other check first in a new slot, run `cargo xtask tools-share`, and also `cargo xtask web-share` before `web-lint`, `web-checks`, `web-verify` or `suites`.
+A [work slot](#disk) needs no bootstrap: `cargo xtask verify` links tools from the primary checkout and installs packages from the shared pnpm store.
+To run any other check first in a new slot, run `cargo xtask tools-share`, and also `cargo xtask web-bootstrap` before `web-lint`, `web-checks`, `web-verify` or `suites`.
 
 ### Overlord
 
@@ -88,7 +89,7 @@ After a repair, run the affected checks again.
 - `verify` returns at once when the same clean tree already passed in the same checkout and environment. `AC_VERIFY_NO_REUSE=1` forces every check.
 - On Linux, full runs of one account take turns on CPU lanes. A run without a free lane waits and says so.
 - On macOS, `verify` leaves the isolation proof to Linux CI. Put the scope line it prints in the gate observation.
-- Use `cargo xtask` for tests. Raw `cargo test`, `npm test` and arbitrary worker commands bypass the runner and its isolation.
+- Use `cargo xtask` for tests. Raw `cargo test`, `pnpm test` and arbitrary worker commands bypass the runner and its isolation.
 
 The [verification contract](<../tools/xtask/Verification Contract.md>) owns what each run may skip, reuse or share, and how CI divides the work.
 
@@ -147,7 +148,7 @@ For a trial of the built CLI, run `cargo build --locked --bin ac && cargo xtask 
 Run `cargo xtask webkit-phone` to check the phone pages in WebKit.
 This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
 
-It needs Node.js, npm, rustup and the Xcode command line tools, and runs outside the test launcher.
+It needs Node.js, pnpm, rustup and the Xcode command line tools, and runs outside the test launcher.
 Screenshots go to `target/web-test-results`.
 Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
 Named inspection captures are off by default in hosted CI; images used by assertions or attached to an explicit result are still captured.
@@ -239,13 +240,14 @@ When you add something that writes repeatedly, such as a log, backup or cache, a
 - Anyone may release a stopped holder's clean slot, but a clean tree also looks like work waiting for review. Confirm with the holder or its delegator first.
 - To measure or test against real data, run `ac workspace copy STORE -- COMMAND`. It gives the command a private copy without keys and removes it afterwards. Never copy a store by hand.
 - Put other temporary files in the slot's `scratch` folder or under one `mktemp -d` folder, and purge the latter before reporting.
-- Never link `.tools` or `web/node_modules` whole from another checkout: each holds files that checkout writes. `cargo xtask tools-share` and `cargo xtask web-share` link the safe parts.
+- Never link `.tools` whole from another checkout: it holds files that checkout writes. `cargo xtask tools-share` links the safe parts.
+- Never link `node_modules` from another checkout, and never edit a file inside a package: pnpm hard-links package files, so an edit reaches every checkout.
 - Keep evidence bytes in the workspace store's `evidence` folder, never under `docs`.
 
-In a slot, `cargo xtask web-share` links packages from the main checkout when its installed manifest and lockfile both match the slot.
-When that evidence is missing or stale, the slot installs its own dependencies.
-Run `cargo xtask web-bootstrap` once in the primary checkout if its earlier install recorded only the lockfile.
-Avoid `bootstrap` and `web-bootstrap` in the primary checkout while workers link to it, because both replace its packages.
+`web` and `vendor/overlord` are one pnpm workspace with one lock file, `pnpm-lock.yaml`.
+`cargo xtask web-bootstrap` installs both, takes under a second once the store holds the packages, and replaces a tree that npm or an older slot left. An Overlord build installs only its own packages.
+A slot still on a revision that used npm may link to the primary checkout's packages, so do not run `bootstrap` or `web-bootstrap` there until those slots have moved on.
+Run `pnpm store prune` to drop package versions that no checkout uses.
 
 ## Structural review
 

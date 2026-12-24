@@ -34,7 +34,7 @@ BIN_SRC="target/release/overlord"
 LABEL=${OVERLORD_LABEL:-dev.overlord.daemon}
 
 if [ "${OVERLORD_SKIP_BUILD:-}" != 1 ]; then
-  npm run build
+  pnpm run build
   cargo build --release
 fi
 

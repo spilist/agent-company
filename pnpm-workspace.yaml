@@ -1,0 +1,4 @@
+packages:
+  - web
+  - vendor/overlord
+ignoreScripts: true

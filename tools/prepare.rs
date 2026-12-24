@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use crate::{Result, git, together, web::npm};
+use crate::{Result, git, together, web::pnpm};
 use std::io::Write;
 #[path = "diagnostic.rs"]
 mod diagnostic;
@@ -21,7 +21,12 @@ fn run(program: &str, args: &[&str]) -> Result {
 fn closed_failure_kind(detail: &str) -> &'static str {
     let text = detail.to_ascii_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
-    if has(&["no such file or directory", "os error 2)", "enoent"]) {
+    if has(&[
+        "no such file or directory",
+        "os error 2)",
+        "enoent",
+        "not on path",
+    ]) {
         "missing"
     } else if has(&["permission denied", "os error 13)", "eacces"]) {
         "denied"
@@ -30,6 +35,7 @@ fn closed_failure_kind(detail: &str) -> &'static str {
     } else if has(&["cannot allocate memory", "out of memory", "os error 12)"]) {
         "memory"
     } else if has(&[
+        "fetch_fail",
         "econnreset",
         "etimedout",
         "enotfound",
@@ -115,15 +121,12 @@ fn install_run(store: &Path, step: &str, program: &str, args: &[&str]) -> Result
     diagnosed(crate::command(program).args(args), step, store)
 }
 
-fn install_npm(store: &Path, args: &[&str]) -> Result {
-    let npm = crate::web::pinned_npm().inspect_err(|error| {
-        diagnostic(store, "resolve npm", None, &error.to_string());
+fn install_pnpm(store: &Path, dir: &str, args: &[&str]) -> Result {
+    let step = format!("pnpm {}", args.join(" "));
+    let mut cmd = pnpm(dir, args).inspect_err(|error| {
+        diagnostic(store, &step, None, &error.to_string());
     })?;
-    diagnosed(
-        crate::command(npm).args(["--prefix", WEB]).args(args),
-        &format!("npm {}", args.join(" ")),
-        store,
-    )
+    diagnosed(&mut cmd, &step, store)
 }
 
 pub fn own_tools() -> Result {
@@ -168,28 +171,61 @@ pub fn tools_share() -> Result {
     Ok(())
 }
 
-const WEB_INPUTS: [(&str, &str); 2] = [
-    ("package-lock.json", ".ac-lock"),
-    ("package.json", ".ac-manifest"),
-];
+const INSTALL: [&str; 2] = ["install", "--frozen-lockfile"];
 
-fn web_inputs() -> io::Result<Vec<(&'static str, Vec<u8>)>> {
-    WEB_INPUTS
-        .into_iter()
-        .map(|(input, receipt)| Ok((receipt, fs::read(Path::new("web").join(input))?)))
-        .collect()
+pub fn own(paths: &[&str]) -> Result {
+    let root = env::current_dir()?.canonicalize()?;
+    for path in paths.iter().map(Path::new) {
+        let linked = match path.canonicalize() {
+            Ok(real) => real != root.join(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => path.is_symlink(),
+            Err(e) => return Err(e.into()),
+        };
+        if linked {
+            return Err(format!(
+                "{} is reached through a link. Replace the link with this checkout's own directory.",
+                path.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn foreign(modules: &Path) -> bool {
+    modules.is_symlink()
+        || modules.join(".package-lock.json").exists()
+        || fs::read_dir(modules).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| fs::read_link(entry.path()).is_ok_and(|target| target.is_absolute()))
+        })
+}
+
+pub fn packages(projects: &[&str]) -> Result {
+    own(&["node_modules", "node_modules/.pnpm"])?;
+    own(projects)?;
+    fs::create_dir_all("node_modules")?;
+    fs::write("node_modules/.gitignore", "*\n")?;
+    let foreign: Vec<_> = projects
+        .iter()
+        .map(|project| Path::new(project).join("node_modules"))
+        .filter(|dir| foreign(dir))
+        .collect();
+    if !foreign.is_empty() {
+        crate::run(&mut pnpm(".", &["fetch"])?)?;
+    }
+    for dir in foreign {
+        fs::remove_dir_all(dir)?;
+    }
+    let filters = projects
+        .iter()
+        .map(|project| format!("--filter=./{project}"));
+    crate::run(pnpm(".", &INSTALL)?.args(filters))
 }
 
 pub fn web() -> Result {
-    let inputs = web_inputs()?;
-    npm("web", &["ci", "--ignore-scripts"])?;
-    if web_inputs()? != inputs {
-        return Err("Web package inputs changed during installation; rerun web-bootstrap".into());
-    }
-    for (receipt, bytes) in inputs {
-        fs::write(Path::new("web/node_modules").join(receipt), bytes)?;
-    }
-    Ok(())
+    packages(&["web", "vendor/overlord"])
 }
 
 fn primary() -> Result<PathBuf> {
@@ -201,49 +237,6 @@ fn primary() -> Result<PathBuf> {
     .parent()
     .ok_or("Missing Git directory")?
     .to_owned())
-}
-
-pub fn share() -> Result {
-    if Path::new("web").is_symlink() {
-        return Err("Use this checkout’s own web directory.".into());
-    }
-    let primary = primary()?.join("web");
-    if primary.canonicalize()? == Path::new("web").canonicalize()? {
-        return Err("This is the main checkout. Run cargo xtask web-bootstrap.".into());
-    }
-    let local = Path::new("web/node_modules");
-    if local.is_symlink() {
-        fs::remove_file(local)?;
-    }
-    let installed = primary.join("node_modules");
-    let inputs = web_inputs()?;
-    let matches = |dir: &Path| {
-        inputs.iter().all(|(receipt, expected)| {
-            fs::read(dir.join(receipt)).is_ok_and(|bytes| bytes == *expected)
-        })
-    };
-    let bin = local.join(".bin");
-    if bin.is_dir() && !bin.is_symlink() {
-        return if matches(local) { Ok(()) } else { web() };
-    }
-    if !installed.join(".bin").is_dir() || !matches(&installed) {
-        return web();
-    }
-    fs::create_dir_all(local)?;
-    for entry in fs::read_dir(installed)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let text = name.to_string_lossy();
-        if (text.starts_with('.') && text != ".bin") || matches!(&*text, "$app" | "node_modules") {
-            continue;
-        }
-        let link = local.join(name);
-        if link.is_symlink() {
-            fs::remove_file(&link)?;
-        }
-        symlink(entry.path(), link)?;
-    }
-    Ok(())
 }
 
 fn clean(revision: &str) -> Result {
@@ -265,7 +258,11 @@ fn install(store: &Path, revision: &str) -> Result {
             "archive",
             "--output=.tools/upgrade-stage/source.tar",
             revision,
+            "package.json",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
             "web",
+            "vendor/overlord/package.json",
             "vendor/overlord/web",
         ],
     )?;
@@ -282,7 +279,7 @@ fn install(store: &Path, revision: &str) -> Result {
         &["xtask", "bootstrap-tools"],
     )?;
     together(
-        || install_npm(store, &["ci", "--ignore-scripts"]),
+        || install_pnpm(store, STAGE, &INSTALL),
         || {
             diagnosed(
                 crate::command("cargo").args(["xtask", "formal"]),
@@ -305,7 +302,7 @@ fn install(store: &Path, revision: &str) -> Result {
                 store,
             )
         },
-        || install_npm(store, &["run", "workspace"]),
+        || install_pnpm(store, WEB, &["run", "workspace"]),
     )?;
     clean(revision)?;
     let settings = location("AC_SETTINGS", ".config/agent-company/workspace.env")?;

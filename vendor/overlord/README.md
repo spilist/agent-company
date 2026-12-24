@@ -16,14 +16,14 @@ Requires **macOS** or **Linux**, **tmux 3.2+**, and **Tailscale** (`tailscale se
 
 ```sh
 # Install LaunchAgent (macOS) or systemd user unit (Linux) + Tailscale HTTPS
-git clone https://github.com/corca-ai/overlord.git && cd overlord
+git clone https://github.com/spilist/agent-company.git && cd agent-company/vendor/overlord
 scripts/install.sh
 ```
 
 For local-only preview without installing a user service:
 
 ```sh
-npm ci --ignore-scripts && npm run build && cargo run --release -- daemon --listen 127.0.0.1:7378
+(cd ../.. && cargo xtask overlord-web) && cargo run --release -- daemon --listen 127.0.0.1:7378
 ```
 
 ## Documentation
@@ -32,7 +32,7 @@ npm ci --ignore-scripts && npm run build && cargo run --release -- daemon --list
 - [docs/Architecture.md](docs/Architecture.md) — System architecture, module map, and design decisions.
 - [docs/Extension architecture.md](<docs/Extension architecture.md>) — Core/extension boundary, runtime extension protocol, and starter examples.
 - [docs/Coding standard.md](<docs/Coding standard.md>) — Language rules, OKLCH-only CSS, and quality-gate limits.
-- [docs/Testing.md](docs/Testing.md) — Rust/frontend test suites, Design Atlas (`/design`), and pre-commit/CI gates.
+- [docs/Testing.md](docs/Testing.md) — Rust/frontend test suites, Design Atlas (`/design`), and pre-commit gates.
 - [SECURITY.md](SECURITY.md) — Threat model, loopback/origin guards, and vulnerability reporting.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup and pull request checklist.
 - [LICENSE](LICENSE) — MIT License.
