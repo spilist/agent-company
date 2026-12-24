@@ -148,7 +148,10 @@ fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
     }
     let receivers = w.show()["delivery"]["receivers"].to_string();
     assert!(receivers.contains("unmatched"), "{receivers}");
-    assert!(row(&w).is_null(), "a missing pane does not say the work stopped");
+    assert!(
+        row(&w).is_null(),
+        "a missing pane does not say the work stopped"
+    );
 }
 
 #[test]
