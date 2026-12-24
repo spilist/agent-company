@@ -79,7 +79,7 @@ Use the company settings **Automatic starts** switch to turn automatic starts on
 The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md#folder-trust).
 Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling automatic starts.
-Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), its `delivery` path (`true`, `false` or null when the daemon does not report one; OpenCode is true only when its automatic database login uses the standalone prompt channel), and any automatic model override or error.
+Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), and its `delivery` path (`true`, `false` or null when the daemon does not report one; OpenCode is true only when its automatic database login uses the standalone prompt channel).
 A recognized row also prints `account`, the ID an allowlist entry on this host names, and `route` when a [CLI profile](#cli-profile) is set.
 Automatic rotation prefers CLIs whose concrete automatic binding and advertised `delivery` capability can receive messages when such a candidate is actually eligible, and falls back to the remaining candidates when none is; a named or selected start whose delivery is false (including an OpenCode start mode that will not be standalone) prints that fact before claiming its slot (visible on stderr), while explicit named starts remain allowed.
 The command reads no quota, claims no slot and leaves the cursor untouched.
@@ -93,7 +93,8 @@ Machine readiness and a peer reservation [read the same allowance](admission.rs)
 Immediately before spawning, the pane entry judges the switch and the allowance again and stops if they no longer allow the recorded model; a peer keeps the switch and list of its reservation.
 The arrival review and scheduled turns take the model from the same admission.
 For `agy`, a model whose name holds `gemini` spends the Gemini Models allowance and every other model the Claude and GPT one; Neon and Carbon are refused.
-Until Overlord reports the Claude and GPT windows, those models follow the Gemini reading.
+Until Overlord reports the Claude and GPT windows, those models follow the Gemini reading; if Overlord reports non-empty expired or unreadable Claude and GPT windows, those models read unreadable instead of falling back.
+A peer reads live Pi credits during survey, keeps them for its launch selection and reads them again at entry.
 A CLI without a list uses its own default and gets no `--model` argument, except Pi, whose list cannot be empty, and automatic OpenCode, which needs its [model pair](#automatic-opencode-model-pair).
 Availability of a specific model within a subscription remains the CLI's decision.
 

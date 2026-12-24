@@ -129,6 +129,15 @@ pub(super) fn local_credits(root: &Path, agent: &str) -> Option<credit::Reading>
     local?.agents.get(agent)?.credits.clone()
 }
 
+pub(super) fn live_credits(binding: &ac_agents::account::Binding) -> credit::Reading {
+    let key = binding
+        .verified_provider_key(rotation::PROVIDER_KEYS)
+        .ok()
+        .flatten()
+        .map(|(_, value)| value);
+    credit::collect(key.as_deref())
+}
+
 pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
@@ -176,15 +185,10 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
-        let credits = (spec.name == "pi" && profile == Profile::Recognized).then(|| {
-            let key = binding
-                .as_ref()
-                .ok()
-                .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
-                .flatten()
-                .map(|(_, value)| value);
-            credit::collect(key.as_deref())
-        });
+        let credits = (spec.name == "pi" && profile == Profile::Recognized)
+            .then(|| binding.as_ref().ok())
+            .flatten()
+            .map(live_credits);
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {

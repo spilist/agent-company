@@ -19,7 +19,12 @@ pub(in crate::workspace) use facts::serve_facts;
 use key::{keep, key_path};
 use transport::ask;
 
-fn launch(store: &Path, [endpoint, target, base]: [&str; 3], reply: &Value) -> Result<Value> {
+fn launch(
+    store: &Path,
+    [endpoint, target, base]: [&str; 3],
+    reply: &Value,
+    survey: Option<&super::Survey>,
+) -> Result<Value> {
     let text = |field: &str| reply[field].as_str().unwrap_or_default().to_owned();
     let (name, task, slug, tail) = (text("name"), text("task"), text("repository"), text("tail"));
     crate::journal::store::validate_key(&name)?;
@@ -27,7 +32,12 @@ fn launch(store: &Path, [endpoint, target, base]: [&str; 3], reply: &Value) -> R
         .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
     let skip: Vec<String> = serde_json::from_value(reply["skip"].clone())?;
     let models = serde_json::from_value(reply["models"].clone())?;
-    let selected = rotation::select_with(store, base, &models, &|| Ok(skip.clone()))?;
+    let credits = |agent: &str| {
+        survey
+            .and_then(|s| s.agents.get(agent))
+            .and_then(|r| r.credits.clone())
+    };
+    let selected = rotation::select_with(store, base, &models, &|| Ok(skip.clone()), &credits)?;
     let mut record = json!({"task":task,"agent":selected.agent,"peer":true,"peer_store":store});
     record["account_binding"] = serde_json::to_value(&selected.binding)?;
     selected.record(&mut record);
@@ -303,7 +313,8 @@ fn start(
         return Ok(hold);
     }
     let (survey, _) = super::survey_with(base)?;
-    let request = json!({"op":"discover","survey":survey,"free_slots":free});
+    let surveyed = Some(&survey);
+    let request = json!({"op":"discover","survey":&survey,"free_slots":free});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {
         let local = resume::held()?;
@@ -371,7 +382,7 @@ fn start(
     if let Some(hold) = network::hold(store) {
         return Ok(hold);
     }
-    match launch(store, [endpoint, target, base], &reply) {
+    match launch(store, [endpoint, target, base], &reply, surveyed) {
         Ok(answer) => Ok(answer),
         Err(error) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window

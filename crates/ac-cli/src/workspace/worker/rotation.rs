@@ -133,9 +133,14 @@ pub(super) struct Selected {
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let models = seat_settings::settings(&db)?.models;
-    select_with(store, base, &models, &|| {
-        super::admission::selection(seat_settings::settings(&db))
-    })
+    let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
+    select_with(
+        store,
+        base,
+        &models,
+        &|| super::admission::selection(seat_settings::settings(&db)),
+        &credits,
+    )
 }
 
 /// Selects with the skip list the caller reads: the local switch, or the controller's for a peer.
@@ -144,6 +149,7 @@ pub(super) fn select_with(
     base: &str,
     models: &BTreeMap<String, Vec<String>>,
     skips: &dyn Fn() -> Result<Vec<String>>,
+    credits: &dyn Fn(&str) -> Option<super::machines::credit::Reading>,
 ) -> Result<Selected> {
     let path = seat::agents_path()?;
     let skip = skips()?;
@@ -222,7 +228,6 @@ pub(super) fn select_with(
                 |agent: &str| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings);
             let account = |agent: &str| bindings.get(agent).map(|(b, _)| b.account().to_string());
             let binding = |agent: &str| bindings.get(agent).map(|(b, _)| b);
-            let credits = |agent: &str| super::admission::read_credits(Some(store), agent);
             choose_with(
                 store,
                 &path,
@@ -233,7 +238,7 @@ pub(super) fn select_with(
                     binding: &binding,
                     free_blocked: &blocked,
                     account: &account,
-                    credits: &credits,
+                    credits,
                     models,
                 },
             )

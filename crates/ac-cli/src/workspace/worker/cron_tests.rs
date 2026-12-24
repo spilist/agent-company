@@ -349,3 +349,60 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn agy_cron_limit_pauses_only_the_refused_allowance_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("turn.log");
+    let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
+    fs::write(&log, format!("{refused}\n")).unwrap();
+    let until =
+        super::super::cron_limit::record(dir.path(), "agy", Some("claude-sonnet-5-5-high"), &log)
+            .unwrap();
+    let now = until - 1;
+    assert!(super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("claude-opus-5-5-high"),
+        now
+    ));
+    assert!(!super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("gemini-helium-high"),
+        now
+    ));
+    assert!(!super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("claude-sonnet-5-5-high"),
+        until
+    ));
+    let claude =
+        super::super::cron_limit::record(dir.path(), "claude", Some("sonnet"), &log).unwrap();
+    assert!(super::super::cron_limit::limited(
+        dir.path(),
+        "claude",
+        Some("opus"),
+        claude - 1
+    ));
+    let paused =
+        |model: Option<&str>| super::super::cron_limit::limited(dir.path(), "agy", model, now);
+    let mut allowances = vec![
+        super::rotation_generated::Allowance::Left,
+        super::rotation_generated::Allowance::Left,
+    ];
+    let models = vec![
+        "claude-sonnet-5-5-high".to_owned(),
+        "gemini-helium-high".to_owned(),
+    ];
+    super::super::admission::apply_pauses(&models, &mut allowances, paused);
+    let admitted = super::super::admission::admit(
+        "agy",
+        super::rotation_generated::Switch::On,
+        &models,
+        &allowances,
+    )
+    .unwrap();
+    assert_eq!(admitted.model(), Some("gemini-helium-high"));
+}

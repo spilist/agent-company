@@ -68,6 +68,15 @@ impl Facts<'_> {
         cli: &str,
         binding: Option<&ac_agents::account::Binding>,
     ) -> std::result::Result<Admitted, CliRefusal> {
+        self.admit_unpaused(cli, binding, |_| false)
+    }
+
+    pub(in crate::workspace) fn admit_unpaused(
+        &self,
+        cli: &str,
+        binding: Option<&ac_agents::account::Binding>,
+        paused: impl Fn(Option<&str>) -> bool,
+    ) -> std::result::Result<Admitted, CliRefusal> {
         let (state, skip, switch_err) = switch_state(self.settings, self.automatic, self.base);
         let switch = if state == Switch::On && skip.iter().any(|name| name == cli) {
             Switch::Skipped
@@ -75,7 +84,7 @@ impl Facts<'_> {
             state
         };
         let models = self.settings.map_or(&[][..], |s| s.models_for(cli));
-        let (allowances, _) = decide(
+        let (mut allowances, _) = decide(
             cli,
             binding,
             super::seat::agents_path().ok().as_deref(),
@@ -84,7 +93,24 @@ impl Facts<'_> {
             now_ms(),
             models,
         )?;
+        apply_pauses(models, &mut allowances, paused);
         admit(cli, switch, models, &allowances).map_err(|r| r.with_detail(switch_err))
+    }
+}
+
+pub(super) fn apply_pauses(
+    models: &[String],
+    allowances: &mut [Allowance],
+    paused: impl Fn(Option<&str>) -> bool,
+) {
+    if allowances.len() == models.len() {
+        for (model, allowance) in models.iter().zip(allowances) {
+            if paused(Some(model)) {
+                *allowance = Allowance::Exhausted;
+            }
+        }
+    } else if paused(models.first().map(String::as_str)) {
+        allowances.fill(Allowance::Exhausted);
     }
 }
 
@@ -218,6 +244,10 @@ pub(in crate::workspace) fn uses_credits(cli: &str) -> bool {
     ac_agents::worker::turn(cli).is_some_and(|spec| spec.credits)
 }
 
+pub(super) fn is_gemini(model: Option<&str>) -> bool {
+    model.is_none_or(|m| m.to_ascii_lowercase().contains("gemini"))
+}
+
 pub(super) struct Evidence<'a> {
     pub uncounted: bool,
     pub quota: Option<&'a rotation::Quota>,
@@ -241,7 +271,7 @@ impl Evidence<'_> {
         let positive = if uses_credits(cli) {
             self.credits.and_then(|c| c.has_balance(model, now_ms))
         } else {
-            let gemini = model.is_none_or(|m| m.to_ascii_lowercase().contains("gemini"));
+            let gemini = is_gemini(model);
             self.other
                 .filter(|_| !gemini)
                 .or(self.quota)

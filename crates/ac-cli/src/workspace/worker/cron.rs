@@ -212,8 +212,8 @@ pub(super) fn tick(
         ac_agents::worker::worker(cli).ok_or("unsupported CLI")?;
         let account = super::rotation::discovered_binding(cli)?;
         let secret = account.verified_provider_key(super::rotation::PROVIDER_KEYS)?;
-        let credits = super::admission::uses_credits(cli)
-            .then(|| super::machines::credit::collect(secret.as_ref().map(|(_, v)| v.as_str())));
+        let credits =
+            super::admission::uses_credits(cli).then(|| super::machines::live_credits(&account));
         let facts = super::admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
             base: base_url.as_deref(),
@@ -221,7 +221,8 @@ pub(super) fn tick(
             credits: credits.as_ref(),
             automatic: true,
         };
-        let admitted = facts.admit(cli, Some(&account))?;
+        let paused = |model: Option<&str>| super::cron_limit::limited(state, cli, model, now);
+        let admitted = facts.admit_unpaused(cli, Some(&account), paused)?;
         Ok((admitted, account, secret))
     };
     let gate_reasons = std::cell::RefCell::new(Vec::<String>::new());
@@ -233,7 +234,7 @@ pub(super) fn tick(
                 false
             }
         };
-        allowed && on_path(cli) && !super::cron_limit::limited(state, cli, now)
+        allowed && on_path(cli)
     };
     let refused = |admission: &super::admission::Admission,
                    none: &'static str,
@@ -392,7 +393,7 @@ pub(super) fn tick(
     guard.take();
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,
-        _ => super::cron_limit::record(state, cli, &log),
+        _ => super::cron_limit::record(state, cli, admitted.model(), &log),
     };
     let guard = super::cron_recovery::lock();
     let disposition = match &guard {

@@ -367,7 +367,11 @@ fn enter(name: &str) -> Result<()> {
     } else {
         Value::Null
     };
-    let credits = admission::read_credits(store_path, agent_name);
+    let credits = if is_peer && admission::uses_credits(agent_name) {
+        binding.as_ref().map(machines::live_credits)
+    } else {
+        admission::read_credits(store_path, agent_name)
+    };
     let admitted = if is_peer {
         let path = seat::agents_path().ok();
         let models: Vec<_> = record["model"]
