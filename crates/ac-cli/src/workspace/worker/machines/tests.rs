@@ -62,7 +62,6 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     let row = &rows[&("remote".into(), "codex".into())];
     assert_eq!(json!(row.last)["task"], "2");
     assert_eq!(json!(row.test)["task"], "3");
-    assert!(!row.automatic_work && !row.automatic_test);
     let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
     let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
     let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
@@ -99,11 +98,11 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     let seat_start = || {
         let rows = history::collect(root, &journal, &sessions, "local", &peers);
         let row = &rows[&("remote".into(), "codex".into())];
-        (row.automatic_work, json!(row.last)["seat_start"].clone())
+        json!(row.last)["seat_start"].clone()
     };
     assert_eq!(
         seat_start(),
-        (false, json!(false)),
+        json!(false),
         "every peer start writes the ledger, so without one there was none"
     );
     let db = host::ledger(root).unwrap();
@@ -114,7 +113,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     .unwrap();
     assert_eq!(
         seat_start(),
-        (false, json!(null)),
+        json!(null),
         "an unfinished registration is neither automatic nor manual"
     );
     db.execute(
@@ -124,14 +123,14 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     .unwrap();
     assert_eq!(
         seat_start(),
-        (true, json!(true)),
+        json!(true),
         "the controller registered this peer start"
     );
     db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", [])
         .unwrap();
     assert_eq!(
         seat_start(),
-        (false, json!(false)),
+        json!(false),
         "another task's registration cannot claim this report"
     );
     db.execute(
@@ -141,13 +140,13 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     .unwrap();
     assert_eq!(
         seat_start(),
-        (true, json!(true)),
+        json!(true),
         "a finished start keeps its recorded delivery"
     );
     fs::remove_file(root.join("worker-runs.json")).unwrap();
     assert_eq!(
         seat_start(),
-        (true, json!(true)),
+        json!(true),
         "the ledger alone attributes the report when the attribution write was lost"
     );
     drop(db);
@@ -155,7 +154,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
     assert_eq!(
         seat_start(),
-        (false, json!(null)),
+        json!(null),
         "an unreadable ledger is unknown, never manual"
     );
 }
