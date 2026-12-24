@@ -138,6 +138,71 @@ pub fn budget_step(level: u64, valid: bool, over: bool, under: bool, warning: bo
     }
 }
 
+/// How long a reading stays recent enough to confirm a healthy budget.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn stale_seconds() -> u64 {
+    172800
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn healthy_age(age: Option<u64>) -> bool {
+    match age {
+        None => false,
+        Some(n) => n <= stale_seconds(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PerfLevel {
+    Unknown,
+    Ok,
+    Warning,
+    Attention,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn perf_level_stored(x: PerfLevel) -> String {
+    match x {
+        PerfLevel::Unknown => "unknown".to_owned(),
+        PerfLevel::Ok => "ok".to_owned(),
+        PerfLevel::Warning => "warning".to_owned(),
+        PerfLevel::Attention => "attention".to_owned(),
+    }
+}
+
+/// Both measurements must confirm health, and any warning or breach takes precedence.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn aggregate_level(latency: u64, size: u64, latency_fresh: bool, size_fresh: bool) -> PerfLevel {
+    if (latency == 3) || (size == 3) {
+        PerfLevel::Attention
+    } else if (latency == 2) || (size == 2) {
+        PerfLevel::Warning
+    } else if (((latency == 1) && (size == 1)) && latency_fresh) && size_fresh {
+        PerfLevel::Ok
+    } else {
+        PerfLevel::Unknown
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn stale_age(age: Option<u64>) -> bool {
+    match age {
+        None => false,
+        Some(n) => stale_seconds() < n,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn stale(first: Option<u64>, compressed: Option<u64>) -> bool {
+    stale_age(first) || stale_age(compressed)
+}
+
 /// How long a condition may stay unknown before that is an occurrence, when its reporter states
 /// no time of its own.
 #[rustfmt::skip]
@@ -380,6 +445,28 @@ pub fn label(is_outage: bool, x: Placement) -> String {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PerfLevel {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unknown" => Self::Unknown,
+            "Ok" => Self::Ok,
+            "Warning" => Self::Warning,
+            "Attention" => Self::Attention,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Ok => serde_json::json!(["Ok"]),
+            Self::Warning => serde_json::json!(["Warning"]),
+            Self::Attention => serde_json::json!(["Attention"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Seen {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -488,6 +575,12 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "sample_limit" => sample_limit().show(),
         "sample_start" => sample_start(Case::read(&args[0])).show(),
         "budget_step" => budget_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "stale_seconds" => stale_seconds().show(),
+        "healthy_age" => healthy_age(Case::read(&args[0])).show(),
+        "perf_level_stored" => perf_level_stored(Case::read(&args[0])).show(),
+        "aggregate_level" => aggregate_level(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "stale_age" => stale_age(Case::read(&args[0])).show(),
+        "stale" => stale(Case::read(&args[0]), Case::read(&args[1])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),

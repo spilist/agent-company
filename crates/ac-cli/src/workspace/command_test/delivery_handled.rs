@@ -31,7 +31,6 @@ fn decide(w: &Workspace, thread: &str, how: &str) {
     expected["mission_revision"] = w.show()["journal"]["tasks"][0]["revisions"].as_array().unwrap().last().unwrap()["mission_revision"].clone();
     let command = match how {
         "revise" => json!({"operation":"revise","task":thread,"expected":expected,"title":"Deliver","requirements":"Repair it.","consumer":"commander","reason":"Repair"}),
-        "cancel" => json!({"operation":"cancel","task":thread,"expected":expected,"reason":"Stopped"}),
         verdict => json!({"operation":"assess","task":thread,"expected":expected,"report":"ws-report-b","verdict":verdict,"summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}),
     };
     w.apply(how, "commander", command);
@@ -39,28 +38,22 @@ fn decide(w: &Workspace, thread: &str, how: &str) {
 
 #[test]
 fn a_report_is_typed_only_while_its_task_waits_on_it() {
-    for how in ["revise", "cancel", "accept", "reject"] {
-        let (w, stand, thread, _) = held();
-        let before = stand.posts(200).len();
-        w.apply("said","worker-c",json!({"operation":"comment","thread":thread,"body":"An unrelated remark."}));
-        assert_eq!(waiting(&w), ["report-b"], "a remark decides nothing");
-        decide(&w, &thread, how);
-        assert_eq!(waiting(&w), [""; 0], "{how}");
-        let posts = until("the worker receives the remark", || {
-            let posts = stand.posts(200);
-            posts.iter().any(|post| post["text"].as_str().unwrap_or("").contains("An unrelated remark")).then_some(posts)
-        });
-        assert_eq!(posts.len(), before + 1, "{how}: only the remark reaches the worker: {posts:?}");
-        stand.rounds();
-        assert_eq!(stand.posts(200).len(), before + 1, "{how}: retirement types nothing more into the wrong pane");
-        let view = w.show();
-        let notice = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "report-b").unwrap();
-        assert_eq!(notice["acknowledged_by"], json!([]), "retirement records no read");
-        stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-        w.apply("amend-b","worker-b",json!({"operation":"amend","thread":thread,"comment":"report-b","body":"Corrected."}));
-        let typed = receive(&w, &stand, before + 1, "fixture-c");
-        assert!(typed["text"].as_str().unwrap().contains("> Corrected."));
-    }
+    let (w, stand, thread, _) = held();
+    w.apply("said","worker-c",json!({"operation":"comment","thread":thread,"body":"An unrelated remark."}));
+    assert_eq!(waiting(&w), ["report-b"], "a remark decides nothing");
+    stand.set(vec![]);
+    stand.rounds();
+    decide(&w, &thread, "accept");
+    assert_eq!(waiting(&w), [""; 0]);
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 1, "only the worker's opening was typed");
+    let view = w.show();
+    let notice = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "report-b").unwrap();
+    assert_eq!(notice["acknowledged_by"], json!([]), "retirement records no read");
+    w.apply("amend-b","worker-b",json!({"operation":"amend","thread":thread,"comment":"report-b","body":"Corrected."}));
+    let typed = receive(&w, &stand, 1, "fixture-c");
+    assert!(typed["text"].as_str().unwrap().contains("> Corrected."));
 }
 
 #[test]

@@ -398,11 +398,19 @@ fn waiting(unread: &Value, released: bool) -> Vec<u8> {
 #[test]
 fn a_killed_wake_uses_up_its_offer() {
     let dir = tempfile::tempdir().unwrap();
-    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID\n";
-    member(dir.path(), dying);
+    let turn = dir.path().join("turn");
+    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID";
+    member(
+        dir.path(),
+        &format!("echo /proc/$$ /proc/$PPID > {}\n{dying}\n", turn.display()),
+    );
     let port = serve_with(|_| waiting(&json!(["m1"]), false));
     for _ in 0..3 {
         assert!(!wake(dir.path(), port).wait().unwrap().success());
+        let last = fs::read_to_string(&turn).unwrap();
+        while last.split_whitespace().any(|p| Path::new(p).exists()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
     let result = answer(wake(dir.path(), port));
     assert_eq!(result["offers_spent"], json!(["w: m1"]), "{result}");

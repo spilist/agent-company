@@ -104,14 +104,9 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 
 impl Worker {
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
-        if self.name == "pi" {
-            return true;
-        }
         self.name != "opencode"
-            || match database_login {
-                Some(database) => database,
-                None => model.is_none(),
-            }
+            || database_login == Some(true)
+            || (database_login.is_none() && model.is_none())
     }
 
     pub fn start(

@@ -115,10 +115,14 @@ def emitCase (type : Name) : CommandElabM String := do
     let shown := (vars fields.length).map fun var => s!"Translate.Sample.json {var}"
     let shown := if struct then shown else s!"Lean.Json.str {quote (variant ctor)}" :: shown
     s!"| _root_.{ctor} {" ".intercalate (vars fields.length)} => Lean.Json.arr #[{", ".intercalate shown}]")
-  let command := s!"instance : Translate.Sample _root_.{type} where\n  values {if ctors.all (·.2.isEmpty) then "_" else "pool"} := List.flatten <$> List.mapM id [{values}]\n  json {json}"
-  match Parser.runParserCategory (← getEnv) `command command with
-  | .ok parsed => elabCommand parsed
-  | .error message => throwError "Translate: {message} in {command}"
+  let hasSample ← liftTermElabM do
+    let classType := mkApp (mkConst ``Translate.Sample) (mkConst type)
+    return (← synthInstance? classType).isSome
+  unless hasSample do
+    let command := s!"instance : Translate.Sample _root_.{type} where\n  values {if ctors.all (·.2.isEmpty) then "_" else "pool"} := List.flatten <$> List.mapM id [{values}]\n  json {json}"
+    match Parser.runParserCategory (← getEnv) `command command with
+    | .ok parsed => elabCommand parsed
+    | .error message => throwError "Translate: {message} in {command}"
   let env ← getEnv
   let fieldNames := if struct then (getStructureFields env type).toList.map fun field => snake field.getString! else []
   let (read, shown) := if struct then

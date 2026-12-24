@@ -26,28 +26,26 @@ fn lost_receipt_after_commit_is_reported_and_retry_recovers_without_duplicate() 
         "{\"type\":\"response_item\",\"ordinal\":1,\"timestamp\":\"2026-12-05T00:00:00Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"id\":\"request\",\"content\":[{\"type\":\"input_text\",\"text\":\"Preserve before acknowledging.\"}]}}\n"
     );
     fs::write(&log, data).unwrap();
-    for (operation, expected) in [("import", None), ("select", Some("none"))] {
-        let command = || {
-            let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-            command.args(["conversations", operation, "codex"]);
-            command.arg(&store).args(expected).arg(&log);
-            command
-        };
-        let (reader, writer) = UnixStream::pair().unwrap();
-        drop(reader);
-        let result = command()
-            .stdout(Stdio::from(OwnedFd::from(writer)))
-            .output()
-            .unwrap();
-        assert_eq!(result.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&result.stderr).contains("import committed"));
-        let retry = command().output().unwrap();
-        assert!(retry.status.success());
-        let output: Value = serde_json::from_slice(&retry.stdout).unwrap();
-        let receipts = output.get("imports").unwrap_or(&output);
-        assert_eq!(receipts[0]["inserted"], 0);
-        assert_eq!(receipts[0]["replayed"], 1);
-    }
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command.args(["conversations", "import", "codex"]);
+        command.arg(&store).arg(&log);
+        command
+    };
+    let (reader, writer) = UnixStream::pair().unwrap();
+    drop(reader);
+    let result = command()
+        .stdout(Stdio::from(OwnedFd::from(writer)))
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("import committed"));
+    let retry = command().output().unwrap();
+    assert!(retry.status.success());
+    let output: Value = serde_json::from_slice(&retry.stdout).unwrap();
+    let receipts = output.get("imports").unwrap_or(&output);
+    assert_eq!(receipts[0]["inserted"], 0);
+    assert_eq!(receipts[0]["replayed"], 1);
 }
 
 fn rows_digest(store: &Path) -> String {
@@ -77,29 +75,6 @@ fn archive(
     assert!(imported.status.success());
     assert_eq!(rows_digest(&root.join("store")), digest);
     ac
-}
-
-#[test]
-fn imported_conversation_is_available_through_cli_context_and_markdown_views() {
-    let directory = tempfile::tempdir().unwrap();
-    let records = [
-        json!({"type": "session_meta", "payload": {"id": "cli-session"}}),
-        json!({"type": "response_item", "timestamp": "2026-12-05T00:00:00.000Z", "payload": {
-            "type": "message", "role": "user", "id": "original-request", "content": [{"type": "input_text", "text": "Keep this exact request."}]
-        }}),
-    ];
-    let digest = "fb9165b621be073aec1df1d1487d7c2c8a88c4c180e4a8b8703fea1c1db720bd";
-    let ac = archive(directory.path(), "codex", &records, digest);
-    let viewed = ac(&["show", "cli-session", "original-request"]);
-    assert!(viewed.status.success());
-    let conversation: Value = serde_json::from_slice(&viewed.stdout).unwrap();
-    let event = &conversation["entries"][0]["event"];
-    assert_eq!(event["content"][0]["text"], "Keep this exact request.");
-    assert_eq!(event["origin"], "unknown");
-    let rendered = String::from_utf8(ac(&["export", "cli-session"]).stdout).unwrap();
-    assert!(rendered.contains("Keep this exact request."));
-    assert!(ac(&["export", "cli-session"]).status.success());
-    assert_eq!(ac(&["show", "absent-session"]).status.code(), Some(2));
 }
 
 #[test]
@@ -155,14 +130,12 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
         String::from_utf8(unverified.stdout).unwrap(),
         "## 2026-12-08T00:00:01.000Z typed\n\n```text\nTyped\nexactly.\n```\n\n## 2026-12-08T00:00:03.000Z queued\n\n```text\nSent meanwhile.\n```\n\n"
     );
-    for action in ["show", "history"] {
-        let all = ac(&[action, "statement-session"]);
-        assert!(all.status.success());
-        let all: Value = serde_json::from_slice(&all.stdout).unwrap();
-        let entries = all["entries"].as_array().unwrap().iter();
-        let ids: Vec<_> = entries.map(|entry| &entry["event"]["id"]).collect();
-        assert_eq!(ids, ["typed", "reply", "queued", "delivery"]);
-    }
+    let all = ac(&["history", "statement-session"]);
+    assert!(all.status.success());
+    let all: Value = serde_json::from_slice(&all.stdout).unwrap();
+    let entries = all["entries"].as_array().unwrap().iter();
+    let ids: Vec<_> = entries.map(|entry| &entry["event"]["id"]).collect();
+    assert_eq!(ids, ["typed", "reply", "queued", "delivery"]);
     let db = rusqlite::Connection::open(directory.path().join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE workspace_deliveries (id TEXT PRIMARY KEY, document TEXT NOT NULL); INSERT INTO workspace_deliveries VALUES ('delivery-1', '{\"provider_session\":\"statement-session\"}');").unwrap();
     let delivery = json!([{"time": "2026-12-08T00:00:05.000Z", "event": "delivery", "text": sent}]);

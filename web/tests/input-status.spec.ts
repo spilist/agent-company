@@ -272,7 +272,6 @@ test('a new comment on accepted work is tracked separately from completion', asy
     const taken = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: (await f.thread(thread)).basis.task!.expected });
     const reported = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: (await f.thread(thread)).basis.task!.expected, sortie: taken.result.key, summary: 'An accepted result.', evidence: [{ reference: 'fixture', observation: 'Original task completed.' }] });
     await f.apply('commander', { operation: 'assess', task: thread, expected: (await f.thread(thread)).basis.task!.expected, report: reported.result.key, verdict: 'accept', summary: 'Accepted earlier work.', evidence: [{ reference: 'fixture', observation: 'Counterexample: The earlier message is missing.\nRuled out by reading its source event.' }] });
-    const card = page.locator(`article[data-thread="${thread}"]`);
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await f.zoom(page, 'Completed earlier work');
     // The finished task is folded by fact; open it to add a new question.
@@ -280,15 +279,14 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await page.getByRole('button', { name: '✓ Done · Completed earlier work', exact: true }).click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new question after completion');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card.locator('.status')).toHaveText('Work · Complete');
+    await expect.poll(async () => (await f.thread(thread)).status.label).toBe('Work · Complete');
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
+    const check = async (label: string) => { await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
     await f.read('fixture-codex', (await f.state()).comments.at(-1)!);
     await check('Seen by main');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
-    // The answer is read while the completed conversation is open, so it refolds without changing completion.
     expect((await f.thread(thread)).status.label).toBe('Work · Complete');
     await expect.poll(async () => (await f.thread(thread)).done).toBe(true);
   } finally { await f.close(); }

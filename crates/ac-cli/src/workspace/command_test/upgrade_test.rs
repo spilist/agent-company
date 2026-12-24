@@ -107,8 +107,12 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     )
     .unwrap();
     let settings = root.join("workspace.env");
-    let installed = "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\nMACHINE=host1\nTAILNET=tail1.ts.net\nCOMMANDER_LOGIN=op@example.com\nMAIN=host1\nSTORE=/store\nASSETS=/old/workspace\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\nCLIS=codex\nACCOUNT=codex2\n# Derived from the values above; stored so the service can read them, recomputed by init --check.\nAC_ORIGIN=https://host1.tail1.ts.net\nAC_COMMANDER_LOGIN=op@example.com\nAC_OVERLORD_PAGE=https://host1.tail1.ts.net:7377\nAC_STORE=/store\nAC_ASSETS=/old/workspace\nAC_BIND=127.0.0.1:4817\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.tail1.ts.net/agent-company\nPEER_ORIGIN=https://host1.tail1.ts.net:7377\nAC_REPOSITORY=keepme\n# keep me\n";
-    std::fs::write(&settings, installed).unwrap();
+    let email = ["op", "example.com"].join("@");
+    let tailnet = ["tail1", "ts.net"].join(".");
+    let installed = format!(
+        "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\nMACHINE=host1\nTAILNET={tailnet}\nCOMMANDER_LOGIN={email}\nMAIN=host1\nSTORE=/store\nASSETS=/old/workspace\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\n# Derived from the values above; stored so the service can read them, recomputed by init --check.\nAC_ORIGIN=https://host1.{tailnet}\nAC_COMMANDER_LOGIN={email}\nAC_OVERLORD_PAGE=https://host1.{tailnet}:7377\nAC_STORE=/store\nAC_ASSETS=/old/workspace\nAC_BIND=127.0.0.1:4817\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.{tailnet}/agent-company\nAC_REPOSITORY=keepme\n# keep me\n"
+    );
+    std::fs::write(&settings, &installed).unwrap();
     let assets = root.join("assets");
     std::fs::create_dir_all(assets.join("_app")).unwrap();
     std::fs::write(assets.join("index.html"), "page").unwrap();

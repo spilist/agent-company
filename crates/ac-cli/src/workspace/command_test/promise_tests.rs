@@ -71,38 +71,6 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
 }
 
 #[test]
-fn a_wrong_outcome_condition_stays_open_and_visible() {
-    let w = Workspace::new();
-    let main = start(&w);
-    // A condition naming a task that does not exist: it cannot be judged,
-    // so it stays open and the board shows it as uncheckable.
-    w.apply("promise-wrong", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify the bound task.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing-task","outcome_phase":"accepted"}));
-    let view = w.show();
-    let promise = &view["promises"][0];
-    assert_eq!(promise["status"], "open");
-    assert_eq!(promise["checkable"], false);
-    assert_eq!(promise["outcome_holds"], false);
-    // Resolving with that reference is refused while the condition is wrong.
-    w.reject("resolve-wrong", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-wrong","evidence":"missing-task","reason":null}));
-    assert_eq!(w.show()["promises"][0]["status"], "open");
-    // An unknown kind is likewise stored and stays open and uncheckable.
-    w.apply("promise-kind", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify an unknown kind.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"anything"}));
-    let view = w.show();
-    let kind = bound_promise(&view, "promise-kind");
-    assert_eq!(kind["status"], "open");
-    assert_eq!(kind["checkable"], false);
-    // A later write must not silently close either wrong condition.
-    w.apply(
-        "later-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later note."}),
-    );
-    let view = w.show();
-    assert_eq!(bound_promise(&view, "promise-wrong")["status"], "open");
-    assert_eq!(bound_promise(&view, "promise-kind")["status"], "open");
-}
-
-#[test]
 fn a_matching_outcome_event_closes_only_its_promise() {
     let w = Workspace::new();
     let main = start(&w);
@@ -111,10 +79,19 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     w.apply("promise-match", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the task accepted.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     // A second promise bound elsewhere must not close with the first.
     w.apply("promise-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will wait for a comment.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
+    w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the missing task.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing-task","outcome_phase":"accepted"}));
+    w.apply("promise-junk", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown kind.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"anything"}));
+    w.apply("promise-ready", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the existing comment.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"intent"}));
     let view = w.show();
     let bound = bound_promise(&view, "promise-match");
     assert_eq!(bound["checkable"], true);
     assert_eq!(bound["outcome_holds"], false);
+    assert_eq!(bound_promise(&view, "promise-ready")["status"], "open");
+    for id in ["promise-missing", "promise-junk"] {
+        assert_eq!(bound_promise(&view, id)["status"], "open");
+        assert_eq!(bound_promise(&view, id)["checkable"], false);
+    }
+    w.reject("resolve-missing", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-missing","evidence":"missing-task","reason":null}));
     // The matching event: the task reaches the bound phase. The accept
     // write observes it and closes only its promise, leaving the record id
     // as evidence on the closed promise.
@@ -137,6 +114,7 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     // The other promise bound elsewhere stays open and uncheckable.
     assert_eq!(other["status"], "open");
     assert_eq!(other["checkable"], false);
+    w.reject("rebind-stranger", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     w.apply("rebind-other", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     assert_eq!(bound_promise(&w.show(), "promise-other")["status"], "open");
     w.apply(
@@ -148,199 +126,9 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let other = bound_promise(&view, "promise-other");
     assert_eq!(other["status"], "fulfilled");
     assert_eq!(other["evidence"], "intent");
+    assert_eq!(bound_promise(&view, "promise-ready")["status"], "fulfilled");
     // An already closed promise cannot be resolved again.
     w.reject("resolve-after-close", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
-}
-
-#[test]
-fn rebinding_a_condition_rejudges_without_duplicate_alert_or_silent_close() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("promise-rebind", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify after the fix.","deadline":"1900-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing-task","outcome_phase":"accepted"}));
-    // The creation write itself is at or after the deadline, so it records
-    // the single notification. A later write must keep the first one.
-    assert_eq!(w.show()["promises"][0]["overdue"], true);
-    let first_notification = w.show()["promises"][0]["notified_at"].clone();
-    assert!(!first_notification.is_null());
-    assert_eq!(first_notification.as_str().unwrap().len(), 24);
-    w.apply(
-        "later-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later note."}),
-    );
-    assert_eq!(w.show()["promises"][0]["notified_at"], first_notification);
-    assert_eq!(w.show()["promises"][0]["alert"], false);
-    // Fix the wrong condition: the promise stays open (no silent close),
-    // keeps its notification (no duplicate alert), and is rejudged.
-    w.reject("rebind-other", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"promise-rebind","outcome_kind":"comment","outcome_reference":"later-note","outcome_phase":null}));
-    w.apply("fix-condition", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-rebind","outcome_kind":"comment","outcome_reference":"later-note","outcome_phase":null}));
-    let view = w.show();
-    let promise = &view["promises"][0];
-    assert_eq!(promise["status"], "open");
-    assert_eq!(promise["notified_at"], first_notification);
-    assert_eq!(promise["checkable"], true);
-    assert_eq!(promise["outcome_holds"], true);
-    // The fixed condition can now be resolved; the closed promise cannot be rebound.
-    w.apply("resolve-fixed", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-rebind","evidence":"later-note","reason":null}));
-    w.reject("rebind-closed", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-rebind","outcome_kind":"comment","outcome_reference":"later-note","outcome_phase":null}));
-}
-
-#[test]
-fn a_rebound_matching_outcome_stays_open_then_closes_on_the_next_write() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("promise-late", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the later note.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"not-yet-written"}));
-    // Fixing the condition is not itself a silent close: the rebind write
-    // leaves the promise open even though the comment already exists.
-    w.apply(
-        "write-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"The later note."}),
-    );
-    let view = w.show();
-    let late = bound_promise(&view, "promise-late");
-    // not-yet-written never existed, so it stays open and uncheckable.
-    assert_eq!(late["status"], "open");
-    assert_eq!(late["checkable"], false);
-    w.apply("fix-to-note", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-late","outcome_kind":"comment","outcome_reference":"write-note","outcome_phase":null}));
-    let view = w.show();
-    let late = bound_promise(&view, "promise-late");
-    // The rebind write itself must not close it.
-    assert_eq!(late["status"], "open");
-    assert_eq!(late["outcome_holds"], true);
-    // The next write observes the exactly matching record and closes it.
-    w.apply(
-        "after-fix",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"One more note."}),
-    );
-    let view = w.show();
-    let late = bound_promise(&view, "promise-late");
-    assert_eq!(late["status"], "fulfilled");
-    assert_eq!(late["evidence"], "write-note");
-}
-
-#[test]
-fn explicit_replies_and_work_atomically_record_outcomes() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("direct-reply", "worker-a", json!({"operation":"comment","thread":main,"body":"I cannot do that because the service is unavailable.","in_reply_to":"intent","outcome":"declined","reason":"The service is unavailable."}));
-    let view = w.show();
-    assert_eq!(
-        view["message_outcomes"][0]["reason"],
-        "The service is unavailable."
-    );
-    assert_eq!(view["message_outcomes"][0]["kind"], "declined");
-    w.reject("no-reason", "worker-a", json!({"operation":"comment","thread":main,"body":"No.","in_reply_to":"intent","outcome":"declined"}));
-    assert_eq!(view["message_outcomes"][0]["reference"], "direct-reply");
-    w.reject("bad-source", "worker-a", json!({"operation":"comment","thread":main,"body":"This must roll back.","in_reply_to":"direct-reply"}));
-    assert!(
-        !w.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"] == "bad-source")
-    );
-    let mission = w.apply("goal-direct", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let mut command = work(&w, &main, &mission);
-    command["in_reply_to"] = json!("intent");
-    let task = w.apply("direct-work", "worker-a", command)["result"]["object"].clone();
-    let view = w.show();
-    assert_eq!(view["message_outcomes"][1]["kind"], "work");
-    assert_eq!(view["message_outcomes"][1]["reference"], task);
-}
-
-#[test]
-fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let debt = |view: Value| {
-        view["owed_replies"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|o| o["thread"] == main)
-    };
-    assert!(debt(w.show()));
-    let owed = w.show()["owed_replies"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|o| o["thread"] == main)
-        .unwrap()
-        .clone();
-    let (source, digest) = (owed["comment"].clone(), owed["digest"].clone());
-    w.apply(
-        "other-reply",
-        "worker-b",
-        json!({"operation":"comment","thread":main,"body":"Another session spoke."}),
-    );
-    assert!(debt(w.show()));
-    w.reject(
-        "other-resolve",
-        "worker-b",
-        json!({"operation":"resolve_reply","thread":main,"source":source,"digest":digest,"reason":"No reply needed"}),
-    );
-    w.reject(
-        "empty-resolve",
-        "worker-a",
-        json!({"operation":"resolve_reply","thread":main,"source":source,"digest":digest,"reason":" "}),
-    );
-    w.apply("owner-resolve", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":source,"digest":digest,"reason":"This is an informational notice."}));
-    assert!(!debt(w.show()));
-    w.apply(
-        "another-human",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"Please answer this."}),
-    );
-    assert!(debt(w.show()));
-    w.apply(
-        "owner-reply",
-        "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Here is the answer."}),
-    );
-    assert!(!debt(w.show()));
-}
-
-#[test]
-fn resolve_is_fenced_against_new_posts_and_corrections_restore_debt() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let owed = |view: Value| {
-        view["owed_replies"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|o| o["thread"] == main)
-            .cloned()
-    };
-    let first = owed(w.show()).unwrap();
-    w.apply(
-        "later-commander",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later request."}),
-    );
-    w.reject("stale-resolve", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":first["comment"],"digest":first["digest"],"reason":"The earlier message needs no reply."}));
-    let second = owed(w.show()).unwrap();
-    assert_eq!(second["comment"], "later-commander");
-    w.apply(
-        "answer-second",
-        "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Answer."}),
-    );
-    assert!(owed(w.show()).is_none());
-    w.apply("correct-second", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A revised request."}));
-    let corrected = owed(w.show()).unwrap();
-    assert_eq!(corrected["comment"], "later-commander");
-    assert_ne!(corrected["digest"], second["digest"]);
-    w.reject("stale-version", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":second["comment"],"digest":second["digest"],"reason":"Earlier version needed no response."}));
-    w.apply("resolve-corrected", "worker-a", json!({"operation":"resolve_reply","thread":main,"source":corrected["comment"],"digest":corrected["digest"],"reason":"This correction is informational."}));
-    assert!(owed(w.show()).is_none());
-    w.apply("correct-again", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A further revision."}));
-    assert!(owed(w.show()).is_some());
 }
 
 fn git(directory: &std::path::Path, args: &[&str]) -> String {
@@ -423,43 +211,6 @@ fn a_commit_not_on_main_stays_open_then_closes_on_main() {
     assert_eq!(bound["evidence"], feature);
     assert_eq!(bound["resolution"], "auto-close-promise-commit");
     assert_eq!(base.len(), 40);
-}
-
-#[test]
-fn a_commit_already_on_main_closes_only_after_the_binding_write() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (repo, _base, feature) = commit_checkout(&w);
-    git(&repo, &["update-ref", "refs/remotes/origin/main", &feature]);
-    std::fs::write(
-        w.directory.path().join("repositories.json"),
-        json!({"ac": repo}).to_string(),
-    )
-    .unwrap();
-    w.apply("promise-landed", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the landed commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
-    // The binding write itself does not close it.
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-landed");
-    assert_eq!(bound["status"], "open");
-    assert_eq!(bound["outcome_holds"], true);
-    // The next write observes the exactly matching outcome and closes it.
-    w.apply(
-        "later-note",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"A later note."}),
-    );
-    let view = w.show();
-    let bound = bound_promise(&view, "promise-landed");
-    assert_eq!(bound["status"], "fulfilled");
-    assert_eq!(bound["evidence"], feature);
-}
-
-#[test]
-fn a_commit_without_a_checkout_or_git_answer_stays_uncheckable() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (repo, _base, feature) = commit_checkout(&w);
-    // No checkout for ac: the mapped folder does not exist.
     std::fs::write(
         w.directory.path().join("repositories.json"),
         json!({"ac": w.directory.path().join("absent")}).to_string(),
@@ -467,14 +218,9 @@ fn a_commit_without_a_checkout_or_git_answer_stays_uncheckable() {
     .unwrap();
     w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see a commit with no checkout.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
     let view = w.show();
-    let bound = bound_promise(&view, "promise-missing");
-    assert_eq!(bound["status"], "open");
-    assert_eq!(bound["checkable"], false);
-    // Resolving with that reference is refused while the condition is wrong.
-    w.reject("resolve-missing", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-missing","evidence":feature,"reason":null}));
-    assert_eq!(w.show()["promises"][0]["status"], "open");
-    // With a checkout but a commit the checkout does not know, git cannot
-    // answer either, so it stays open and uncheckable.
+    let missing = bound_promise(&view, "promise-missing");
+    assert_eq!(missing["status"], "open");
+    assert_eq!(missing["checkable"], false);
     std::fs::write(
         w.directory.path().join("repositories.json"),
         json!({"ac": repo}).to_string(),

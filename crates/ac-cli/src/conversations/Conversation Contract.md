@@ -1,28 +1,26 @@
-Conversation import preserves explicit Codex log and Claude Code transcript snapshots, receives their messages into SQLite, and provides contextual JSON and Markdown views.
+Conversation import preserves explicit Codex log and Claude Code transcript snapshots, receives their messages into SQLite, and provides contextual JSON history views.
 [Development](../../../../docs/Development.md) owns the commands; [state ownership](<../../../../docs/adr/State Ownership.md>) distinguishes original conversations from authored knowledge.
 
 ## Contract and proof boundary
 
 [Contract.lean](spec/Contract.lean) proves acceptance of new records, idempotent replay, rejection of rewrites, and preservation of existing values.
 [Containers.lean](spec/Containers.lean) proves the store action for source bytes and that every recorded snapshot stays readable with its digest; [stored sources](#stored-sources) states it.
-Selection proofs exclude records beyond a retained boundary, preserve the selected originals, and reject a stale head change while allowing exact replay.
-The decision tables and boundary-check IL generate the Rust predicates used by [storage](store.rs) and [lineage resolution](lineage.rs).
+The decision tables and boundary-check IL generate the Rust predicates used by [storage](store.rs) and [source storage](sources.rs).
 
 Proofs apply to the declared string, byte-list, and ordinal models.
-The emitter, Rust comparisons, source adapter, lineage traversal, filesystem, and SQLite transaction machinery remain outside the proof.
-Real-boundary tests cover exact content, question context, concurrent import and head selection, nested edits, malformed lineage, replay, source rewrites, incomplete records, damaged containers, an import and a migration killed before their commit, schema migration, and transaction rollback.
+The emitter, Rust comparisons, source adapter, filesystem, and SQLite transaction machinery remain outside the proof.
+Real-boundary tests cover exact content, question context, concurrent import, replay, source rewrites, incomplete records, damaged containers, an import and a migration killed before their commit, schema migration, and transaction rollback.
 
 ## Agent adapters
 
-Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/lib.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT` and `select AGENT`.
+Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/lib.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT`.
 The crate exposes the trait, the registry and the record types and keeps each adapter module private, so this crate does not compile when it names one.
 A [word check](../testing/agent_words.rs) in `cargo xtask verify` is the second guard: it fails when a registry name appears, in any letter case, in a file of this crate, `web/src` or `deploy` that is neither Markdown nor a Rust test file, which is a file or folder named `tests` or `testing` or with a `test_` prefix or a `_test` or `_tests` suffix.
 It permanently allows three persisted names, each only as that phrase in its own file: the input log's file name `codex-inputs.sqlite3` and that log's column default `DEFAULT 'codex'` in the hook, and the engine recorded in the frozen `schema3.json` fixture; it fails when one of them no longer occurs.
 A test file may name an agent as data, namely the `AGENT` argument, a fixture row or path and text the hook prints, and no test decides what to assert by comparing an agent's name.
-Help text takes the agents' names from the registry, and the earlier command names are read as `import-AGENT` and `select-AGENT`.
+Help text takes the agents' names from the registry, and the earlier command name is read as `import-AGENT`.
 [snapshot.rs](snapshot.rs) keeps the bytes, digest, offsets, coverage and the changed-while-reading check.
-`decode` receives one complete source record and answers the session when the record names it, the event with the provider's content and record preserved, and the record's ordinal and rollback mark.
-`lineage` answers one fact per file, its rollout identity and history base, and an adapter whose sources record no lineage answers that selection is unsupported.
+`decode` receives one complete source record and answers the session when the record names it and the event with the provider's content and record preserved.
 `owns` says whether a stored row is the adapter's own, and `marks` reads the origin fields of a provider row, stored or just read, without decoding an event from it.
 `unarchived_receipt_rows` lists the rows of a raw source log that the adapter does not decode as messages but that may account for a prompt receipt, and `command_surface` gives the typed form of a structured command; both answer nothing by default, see [Statements](#statements).
 Every import records its adapter's registry name in the nullable `agent` column of `snapshots`, and an import of bytes that were recorded without one fills it in.
@@ -59,11 +57,11 @@ Some CLI versions write command, interrupt, teammate and compaction rows with no
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
 That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was observed to record a human-origin queued prompt.
 Nothing ties a row that records a human origin to a real person beyond the imported file's own claims, so a crafted file imported under an adapter's name can source a grant or a main commission through local administration.
-`import claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
+`import claude` does not select among rewound branches; every received record remains readable in history.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
 Malformed complete records fail the import; a source whose earlier bytes changed is stored apart, as [stored sources](#stored-sources) describes.
-Source selection is explicit and preserves each full snapshot, including history excluded from the selected conversation.
+Every import preserves each full snapshot as stored source bytes.
 
 Source bytes, events, occurrences, source heads, and receipts commit together under the [schema](schema.sql) and the [container tables](containers.sql).
 On Linux a stored file is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
@@ -113,7 +111,7 @@ Equal digests prove, as far as SHA-256 does, that the source still starts with t
 They do not prove that the container file still holds those bytes: damage inside the recorded length is found when a snapshot is read, and by `ac conversations migrate-sources STORE --check`, which reads every snapshot back.
 An import does refuse to use a container file that is shorter than its record.
 An extension of a container damaged inside its recorded length succeeds and records a snapshot that will never verify.
-Conversation reads, `show` and `history`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
+The `history` read is served from the database and never touches a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
 A failed read names the container file and the remedy.
 No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
 The existing filesystem does not enforce immutability against an uncooperative process with the same OS identity; metadata checks alone cannot prove its absence.
@@ -135,21 +133,6 @@ A store that still has original files stays readable, and an import first stores
 One bad original blocks the adoption of its whole source.
 A build up to c7a39a69 can still convert a whole older store with `--apply` and `--drop-originals`.
 Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
-
-## Codex prompt edits
-
-Paginated Codex history preserves earlier rollouts and writes a replacement rollout when editing a previous prompt.
-The thread identity stays stable; the replacement filename carries a different physical rollout identity.
-Its `session_meta.history_base.thread_id` names an ancestor rollout, and `end_ordinal_exclusive` and `end_byte_offset` bound the retained prefix.
-The ancestor's excluded request and replies remain historical evidence; new messages retain their own provider IDs.
-This records a conversation branch boundary, not a claim that arbitrary individual messages supersede one another.
-
-`select codex` imports a specified head and all supplied ancestors, resolves their retained ranges, and commits the [selection](selection.sql) with those imports.
-It checks continuous ordinals, matching byte boundaries, unambiguous ancestor identities, and cycles.
-The expected head comes from the previous receipt or view; use `none` for an initial selection.
-An exact replay leaves the selection unchanged, while a competing change from an old head is rejected.
-Selecting a source is explicit: callers should obtain the active path from Codex's thread state, rather than choose a file by timestamp or import order.
-Selection is a snapshot of that source, not a claim that it remains Codex's live head indefinitely.
 
 ## Statements
 
@@ -221,17 +204,15 @@ The Claude Code import filter drops meta, compaction summary, sidechain, unmarke
 
 ## Views and limits
 
-The [reader](reader.rs) presents selected events in lineage order and reads the head and its membership from one SQLite transaction.
+The [reader](reader.rs) presents every archived event from one SQLite read transaction.
 The history view orders all imported events by [RFC 3339 instant](reader.rs#instant), including fractional seconds and UTC offsets, using ingestion order for ties.
 Undated events precede dated events and cannot verify a receipt.
-Each event retains its membership in the selected snapshot.
-Before any head has been selected, the default view is explicitly marked `archive` and membership is unknown.
-Importing additional archives does not silently change a selected head.
-Existing message references remain `(session, event ID)`; use the history reader to inspect a message excluded from the selected view.
+Each event lists the imported snapshots and lines that hold it.
+Existing message references remain `(session, event ID)`; use the history reader to inspect a message or its preserved versions.
 Context views report their range and total size; Markdown fences preserve literal content as a reading aid, while JSON retains the original content blocks.
 CLI and future MCP adapters share the domain operations rather than implementing their own storage rules.
 Selection currently supports uncompressed paginated sources for edits within one thread, with recognizable original rollout filenames.
-Foreign-thread ancestry, legacy rollback interpretation, compressed logs, Claude Code branch selection and subagent transcripts, live capture, source discovery, processing assignments, and MCP remain outside these adapters.
+Compressed logs, subagent transcripts, live capture, source discovery, processing assignments, and MCP remain outside these adapters.
 
 ## Finding corrections across sessions
 
@@ -250,7 +231,7 @@ New submissions with the same nonempty turn, provider, session, checkout, source
 This keeps a late replay from displacing a correction in these views.
 A deliberate identical submission can look like a replay, so the raw log retains every receipt.
 Without a turn ID each submission remains visible separately.
-Read the originals and check selected lineage before interpreting intent.
+Read the originals before interpreting intent.
 
 A missing prompt on a recognized submission with a session ID leaves the latest failure time per provider, session and checkout in the local database.
 Each page reports up to ten recent such gaps in scope.
@@ -266,7 +247,7 @@ The hook keeps the input log, the bounded read of a source, the comparison of at
 Each new row also records its provider, the checkout the hook ran in, the provider transcript path when the event supplies one, and the capture time.
 The log keeps its original `codex-inputs.sqlite3` name and columns so hook generations built before this change keep writing to it; their rows are Codex inputs with an unknown checkout, source and time.
 At a new session, such rows take their checkout from the working directory in Codex's thread state when it can be read; otherwise they stay unknown.
-This log is a recovery aid; it does not import or select a conversation snapshot and is not a complete conversation archive.
+This log is a recovery aid; it does not import a conversation snapshot and is not a complete conversation archive.
 After compaction or resume, the hook reads at most the last 8 MiB of the session's provider source and labels user or unknown provenance.
 It reports the source path and its length when read; event-level identity and digests remain with the archive imports.
 The hook locates the source before and after the read and refuses it when the path or the file changed in between.
@@ -285,8 +266,8 @@ Only a regular file is read as a source, and lines that are not JSON are skipped
 An observed path is printed without escaping; it comes from the provider's own state.
 A hook failure in either CLI is reported without blocking the prompt; Claude Code would discard a prompt whose hook exits with status 2.
 Captured inputs that cannot be matched to user-provenance source excerpts are counted, not injected as instructions; prompt edits can exclude earlier inputs without changing the session ID.
-The output identifies the source and bounded coverage, or reports that the source could not be read; older messages, retained ancestors and selected membership require separate inspection.
-`ac conversations inputs SESSION [AFTER_ID]` reads the separate input log as bounded excerpt pages with stable row IDs and unknown selection, without inferring authority or completion.
+The output identifies the source and bounded coverage, or reports that the source could not be read; older messages and retained ancestors require separate inspection.
+`ac conversations inputs SESSION [AFTER_ID]` reads the separate input log as bounded excerpt pages with stable row IDs, without inferring authority or completion.
 `ac conversations input SESSION ID [OFFSET]` retrieves original text in bounded character-offset chunks, preserving even long entries without hiding a page cursor.
 The hook does not determine whether an input was answered or whether a task is complete.
 The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.

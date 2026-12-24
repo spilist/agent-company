@@ -14,12 +14,6 @@ DROP TABLE workspace_routes_legacy;
 CREATE TRIGGER workspace_new_task AFTER INSERT ON tasks BEGIN
     INSERT INTO workspace_threads VALUES(new.id, 'task:' || new.id, json_object('kind','task','id',new.id),1,1,NULL);
 END;
-CREATE TABLE workspace_contexts (
-    thread TEXT NOT NULL REFERENCES workspace_threads(id),
-    revision INTEGER NOT NULL,
-    document TEXT NOT NULL CHECK(json_valid(document)),
-    PRIMARY KEY(thread, revision)
-) STRICT;
 ALTER TABLE workspace_comments RENAME COLUMN task TO thread;
 CREATE TABLE workspace_grants (
     id TEXT PRIMARY KEY,
