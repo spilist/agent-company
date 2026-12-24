@@ -85,14 +85,6 @@ def change (active : Bool) (seen : Seen) (lasted settled : Bool) : Change :=
   | true, .absent => .finish
   | _, _ => .none
 
-
-
-
-
-
-
-
-
 theorem a_silent_reporter_begins_and_ends_no_occurrence_of_a_condition (active lasted settled : Bool) :
     change active .silent lasted settled = .none := by simp [AcDuty.change]
 
@@ -101,18 +93,12 @@ theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : 
     active = true ∧ ((seen = .ok ∧ settled = true) ∨ seen = .absent) := by
   cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [change]
 
-
 /-- An outage belongs to the reporter. It begins after lasting silence and ends once the
 reporter has been back for the settle time. -/
 def outage (active silent lasted settled : Bool) : Change :=
   change active (if silent then .unknown else .ok) lasted settled
 
-
-
 theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by rfl
-
-
-
 
 /-- Whether an occurrence has an owner: the session its reporter's check file names, unless that
 session is unknown to the workspace, is gone, or is main. -/
@@ -126,8 +112,6 @@ theorem a_gone_session_owns_no_occurrence (named known main : Bool) :
 theorem an_unknown_session_owns_no_occurrence (named gone main : Bool) :
     owner named false gone main = false := by simp [owner]
 
-
-
 /-- Tell an eligible owner first. Only a check with an explicit fallback can reach main. -/
 def tell (active told owned fallback : Bool) : Telling :=
   if !active || told then .nothing else if owned then .owner else if fallback then .main else .nothing
@@ -135,14 +119,9 @@ def tell (active told owned fallback : Bool) : Telling :=
 theorem a_told_occurrence_is_not_told_again (active owned fallback : Bool) :
     tell active true owned fallback = .nothing := by cases active <;> rfl
 
-
-
-
-
 /-- The controller tells main once about an open reporter outage. -/
 def tellOutage (active told : Bool) : Telling :=
   if !active || told then .nothing else .main
-
 
 /-- Outage.tla can use the generated Tell table, including the rule against telling twice. -/
 theorem outage_telling_uses_the_ownerless_fallback (active told : Bool) :
@@ -152,9 +131,6 @@ theorem outage_telling_uses_the_ownerless_fallback (active told : Bool) :
 a conversation whose target is main. A post anywhere else went to an owner. -/
 def placed (told toMain : Bool) : Placement :=
   if !told then .waiting else if toMain then .main else .owner
-
-
-
 
 /-- What the board says beside an open occurrence; an owner's name follows the owner label. -/
 def label (isOutage : Bool) : Placement → String
@@ -189,6 +165,8 @@ def apply (r : Record) : Event → Record
 
 def run (r : Record) (events : List Event) : Record := events.foldl apply r
 
+def start : Record := ⟨false, false, 0, 0⟩
+
 /-- A post still owed to an open occurrence that nobody was told about. -/
 def owed (r : Record) : Nat := if r.active && !r.told then 1 else 0
 
@@ -208,6 +186,10 @@ theorem posts_stay_within_occurrences (events : List Event) (r : Record)
   | nil => exact within
   | cons event rest step => exact step (apply r event) (a_step_keeps_posts_within_occurrences r event within)
 
+/-- However sights and the reporter's acts interleave, there is at most one post per occurrence. -/
+theorem one_post_per_occurrence (events : List Event) : (run start events).posts ≤ (run start events).begun := by
+  have h := posts_stay_within_occurrences events start (by decide)
+  omega
 
 /-- A sight that reports neither settled fine nor absence. -/
 def Event.keeps : Event → Bool

@@ -28,6 +28,8 @@ theorem adoption_requires_current_covered_authorized_reviewed_basis_and_exact_fi
 theorem a_conflicting_file_is_never_replaced (current previous covered authorized reviewed : Bool) :
     decide current previous covered authorized reviewed .different ≠ .write := by grind [AcPublication.decide]
 
+theorem stale_work_is_not_adopted (previous covered authorized reviewed : Bool) (file : File) :
+    decide false previous covered authorized reviewed file = .superseded := by simp [decide]
 
 theorem unknown_or_stale_coverage_is_not_adopted (current previous authorized reviewed : Bool) (file : File) :
     decide current previous false authorized reviewed file = .superseded := by simp [decide]
@@ -40,7 +42,6 @@ theorem missing_required_review_is_not_adopted (current previous covered authori
 
 theorem a_lost_receipt_recovers_without_another_write :
     decide true true true true true .matching = .adopt := by rfl
-
 
 /-- Whether a conclusion stands on a task that has been accepted or on work still being carried out.
 Only the server derives it, from the task's phase when the conclusion is proposed. -/
@@ -65,8 +66,6 @@ theorem a_conclusion_in_progress_never_holds_for_an_accepted_or_cancelled_task (
 
 theorem a_task_not_yet_accepted_gives_progress_and_an_accepted_one_settled :
     standingOf false = .progress ∧ standingOf true = .settled := by simp [standingOf]
-
-
 
 def files : List File := [.missing, .matching, .different]
 def File.name : File → String
@@ -115,8 +114,6 @@ def proposalLabel (standing : Standing) (current ready : Bool) : String :=
     else if ready then "Ready for adoption"
     else "Independent critique incomplete")
 
-
-
 /-- `required` is the number of independent critiques the proposal selected, if it recorded one. -/
 def critiqueLabel (required : Option Nat) (ready : Bool) : String :=
   if required == some 0 then "Independent critique not selected"
@@ -129,7 +126,6 @@ theorem an_unrecorded_selection_is_not_read_as_none_selected (ready : Bool) :
 
 theorem any_selected_critique_reads_as_an_unrecorded_selection_does (count : Nat) (ready : Bool) :
     critiqueLabel (some (count + 1)) ready = critiqueLabel none ready := by simp [critiqueLabel]
-
 
 def combinations : List (Bool × Bool × Bool × Bool × Bool × File) :=
   [false,true].flatMap fun c => [false,true].flatMap fun p => [false,true].flatMap fun m =>
@@ -145,8 +141,6 @@ def readable : String :=
 def conclusionLabel (standing : Standing) (current : Bool) (file : Option File) (covered : Bool) : String :=
   standing.tag ++ (reading current file covered).label
 
-
-
 /-- Whether a Decisions Made section is required: only when answered decisions exist. Rust reads
 `hasAnswered` from the answered question·answer records on the thread. -/
 def decisionsSectionRequired (hasAnswered : Bool) : Bool := hasAnswered
@@ -158,11 +152,9 @@ such, not a proof of sense). The server injects the canonical section, so a stub
 def decisionsReady (sectionPresent allAnsweredListed : Bool) : Bool :=
   sectionPresent && allAnsweredListed
 
-
 theorem a_complete_decisions_section_is_exactly_both (sectionPresent allAnsweredListed : Bool) :
     decisionsReady sectionPresent allAnsweredListed = true ↔
       sectionPresent = true ∧ allAnsweredListed = true := by simp [AcPublication.decisionsReady]
-
 
 rust_module rules where
   emit_type File

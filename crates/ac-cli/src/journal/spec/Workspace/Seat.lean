@@ -26,9 +26,8 @@ delivered the report. A main that inherits the seat never judges its own report.
 def judges (named held live reporter : Bool) : Bool :=
   if held then live && (named || !reporter) else named
 
-
-
-
+theorem an_inherited_seat_never_judges_its_own_report :
+    judges false true true true = false := by decide
 
 theorem only_the_named_consumer_or_the_live_main_judges (named held live reporter : Bool)
     (h : judges named held live reporter = true) : named = true ∨ (held = true ∧ live = true) := by grind [AcWorkspace.judges]
@@ -38,7 +37,6 @@ theorem whoever_judges_holds_the_seat (actor named : String) (held reporter : Bo
     (h : judges (actor == named) held (live == some actor) reporter = true) :
     judgeSeat named held live = some actor := by
   cases held <;> simp_all [judges, judgeSeat]
-
 
 /-- The session a view names as judge: the seat's holder, and the named consumer while nobody can
 judge from the seat, which the pulse marks as a former main: the main seat is vacant, or the live

@@ -24,7 +24,6 @@ replaces one. The commander's and main's decisions are folded separately. -/
 def latestDecision (earlier : Option Bool) (sameReport superseded eligible installOption approved : Bool) : Option Bool :=
   if sameReport && !superseded && eligible && installOption then some approved else earlier
 
-
 theorem ineligible_question_keeps_earlier (earlier : Option Bool)
     (same superseded eligible option approved : Bool)
     (h : same = false ∨ superseded = true ∨ eligible = false ∨ option = false) :
@@ -70,7 +69,6 @@ theorem only_the_same_decision_carries_an_install_question (commanderSuccessor :
 theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
     commanderUnsettled f r a s false false = false := by simp [AcLanding.commanderUnsettled]
 
-
 /-- The commander's decision on this report wins. Otherwise main decides unless vetoed. -/
 def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Bool) : Option Bool :=
   match commander with
@@ -111,7 +109,6 @@ theorem latest_screen_answer (prior main : Option Bool) (pending req held openQ 
     installClear pending true req held openQ
       (latestDecision prior true false true true (illustrated (some true) attached && chose)) main =
     (!pending && (attached && chose)) := by rfl
-
 
 /-- A hold is itself a choice. Only an outstanding installation choice without
 a pending question or a commander reservation belongs to main. -/
@@ -175,6 +172,8 @@ def serialAction (held proven installed conflict blocker observed : Bool) (faile
   else if failed == .spent then .retry
   else if observed then .wait else .open
 
+theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool) (f : Failure) :
+    serialAction true false installed conflict blocker observed f = .wait := by rfl
 
 theorem serial_repair_requires_finding (held proven installed conflict blocker observed : Bool)
     (f : Failure) (h : serialAction held proven installed conflict blocker observed f = .retry) :
@@ -222,7 +221,6 @@ theorem parked_never_selected (empty earlier : Bool) (p q : Nat) : serialPrefer 
 theorem higher_priority_wins_both_orders (a b : Bool) (p q : Nat) (h : q < p) :
     serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by simp [AcLanding.serialPrefer]; omega
 
-
 theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)
     (hs : s ≤ high) (ht : t ≤ last) (hn : high < next) :
     serialPrefer false false p p (serialEarlier s t high (last+1)) = true ∧
@@ -235,13 +233,13 @@ A saved decision replaces the snapshot separately. -/
 def serialRelease (finished hold inFlight : Bool) : Bool :=
   finished || (hold && !inFlight)
 
-
 theorem in_flight_keeps_priority (hold : Bool) :
     serialRelease false hold true = false := by simp [serialRelease]
 
 def releaseFence (queue merged : Bool) (a : Action) : Bool :=
   a == .done || a == .retry || (a == .wait && !queue && !merged)
 
+theorem uncertain_queue_wait_keeps_fence (merged : Bool) : releaseFence true merged .wait = false := by cases merged <;> rfl
 
 theorem missing_base_cannot_prove_current_test (head testedHead testedBase testedMerge : Option String) :
     currentTest head none testedHead testedBase testedMerge = false := by simp [currentTest]
