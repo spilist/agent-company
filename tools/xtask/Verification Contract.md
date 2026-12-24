@@ -61,15 +61,14 @@ Files under `ac-verify/` in the shared Git directory hold timings and reuse mark
 ## Order and shares
 
 On Linux each launcher sends every file and connection call through one strace process, so all tests inside it wait on a single tracer.
-[Local verification](rust_parts.rs#checks) therefore starts each process test in its own launcher, and each [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+[Local verification](rust_parts.rs#checks) therefore starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+A part holds about fourteen tests, because a longer file would run on alone after everything else and each launcher costs several seconds of browser start.
 Every check runs even after another failed. A failed one prints its whole output.
 A successful exit is not enough. Each selected spec file must [report a test under its own path](suites.rs#reported), and the names all parts of a Rust binary report must cover its selected tests that are not ignored.
 The run fails and names whatever is missing.
 
-The proven rule counts one busy worker for each CPU.
-A process test waits for half its time, so it takes half a worker's place, and an eleven-CPU lane runs fourteen of them beside four browser workers.
-Browser tests missed their 10 and 30 second limits when ten browser workers ran at once on a busy machine.
-They keep to the proven four while any other test waits, and [take up to eight](suites.rs#Queue::next) once only they are left.
+A lane has two shares for each CPU. A process test and a browser worker each spend about half a CPU, so a process test takes one share and a browser part four with its server.
+Browser tests missed their 10 and 30 second limits when ten browser workers ran under the tracer on a busy machine.
 
 The [root manifest](../../Cargo.toml) optimizes the few libraries that take the most time in process tests, for `ac` and its tests alike.
 Both use one profile, target folder and feature set, so `ac` is compiled once. A test build with its own target or profile compiles everything again and makes a finished slot too large to keep.

@@ -109,7 +109,6 @@ fn checks(
                 program: program.into(),
                 args: args.iter().map(|arg| arg.to_string()).collect(),
                 workers: 1,
-                browsers: 0,
                 shares: if test.process { 1 } else { SHARES },
                 suite: test.binary.clone(),
                 owed: owed.to_vec(),

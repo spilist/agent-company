@@ -48,27 +48,8 @@ pub fn dashboard_fits(compressed: u64) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn browser_workers() -> u64 {
-    4
-}
-
-/// Zero keeps the suites serial. Count harness workers, not OS processes.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn parallel_rust(cpus: u64) -> u64 {
-    if cpus < 10 {
-        0
-    } else if cpus < 16 {
-        cpus.saturating_sub(browser_workers())
-    } else {
-        12
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn overlap_suites(explicit_threads: bool, threads: u64) -> bool {
-    !explicit_threads && (0 < threads)
+pub fn overlap_suites(explicit_threads: bool, cpus: u64) -> bool {
+    !explicit_threads && (10 <= cpus)
 }
 
 /// Reuse a passing local verification only for the same clean tree and environment, unless forced.
@@ -97,8 +78,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "docs_only" => docs_only(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "job_passes" => job_passes(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "dashboard_fits" => dashboard_fits(Case::read(&args[0])).show(),
-        "browser_workers" => browser_workers().show(),
-        "parallel_rust" => parallel_rust(Case::read(&args[0])).show(),
         "overlap_suites" => overlap_suites(Case::read(&args[0]), Case::read(&args[1])).show(),
         "verify_reuse" => verify_reuse(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prune_cache" => prune_cache(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

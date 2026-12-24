@@ -1,5 +1,5 @@
 use super::{
-    Result, ac, cargo, command, env, fs, prepare, run, suite,
+    Result, ac, cargo, command, env, fs, output, prepare, run, suite,
     suites::{Check, SHARES, Suite},
 };
 use std::{io::Seek, path::Path, process::Command};
@@ -98,6 +98,7 @@ pub fn verify(hosted: bool) -> Result {
     playwright(hosted)
 }
 
+const PLAYWRIGHT: &str = "node_modules/.bin/playwright";
 const FORBID_ONLY: &str = "--forbid-only";
 const PLAYWRIGHT_OUTPUT: &str = "--output=../target/web-test-results/playwright";
 
@@ -107,7 +108,7 @@ pub(super) fn playwright_arguments(hosted: bool, scope: &str) -> Vec<String> {
         args.extend(scope.split(' ').map(|p| format!("{}$", literal(p))));
     }
     if !hosted {
-        args.push(format!("--workers={}", super::generated::browser_workers()));
+        args.push("--workers=4".into());
     }
     args.push(PLAYWRIGHT_OUTPUT.to_string());
     args
@@ -155,6 +156,10 @@ pub(super) fn cases() -> Result {
     ] {
         assert!(!test_file(other), "{other}");
     }
+    let listed =
+        "Listing tests:\n  a.spec.ts:3:1 › one\n  a.spec.ts:9:1 › b.spec.ts:1:1\nTotal: 2 tests";
+    assert_eq!(tests_of(listed, "tests/a.spec.ts")?, 2);
+    assert!(tests_of(listed, "tests/b.spec.ts").is_err());
     let temp = tempfile::tempdir()?;
     let tests = temp.path().join("web/tests/Deep");
     fs::create_dir_all(&tests)?;
@@ -224,11 +229,19 @@ fn only(web: &Path, spec: &str) -> Result<String> {
     Ok(format!("/^{}$/", literal(file)))
 }
 
+fn tests_of(listed: &str, spec: &str) -> Result<usize> {
+    let place = format!("{}:", spec.strip_prefix("tests/").unwrap_or(spec));
+    let tests = listed.lines().map(str::trim_start);
+    match tests.filter(|line| line.starts_with(&place)).count() {
+        0 => Err(format!("{spec} lists no tests, so none can be shown to run").into()),
+        tests => Ok(tests),
+    }
+}
+
 pub(super) fn spec_checks(
     suites: &mut Vec<Suite>,
     skipped: &mut Vec<String>,
 ) -> Result<Vec<Check>> {
-    const WORKERS: usize = 2;
     let mut all = Vec::new();
     specs(Path::new("web/tests"), &mut all)?;
     let scope = super::ci::local_playwright_scope();
@@ -244,30 +257,44 @@ pub(super) fn spec_checks(
         skipped.push(format!("playwright {spec} (no changed path reaches it)"));
     }
     let dir = env::current_dir()?.join("web");
+    let listed = output(
+        command(PLAYWRIGHT)
+            .current_dir(&dir)
+            .args(["test", "--list"]),
+    )?;
+    let counts: Vec<_> = chosen
+        .iter()
+        .map(|spec| tests_of(&listed, spec))
+        .collect::<Result<_>>()?;
     suites.push(Suite {
         name: "playwright".into(),
         owed: chosen.clone(),
     });
-    let check = |spec: String| -> Result<Check> {
-        Ok(Check {
-            name: format!("playwright {spec}"),
-            dir: dir.clone(),
-            program: "node_modules/.bin/playwright".into(),
-            args: vec![
-                "test".into(),
-                FORBID_ONLY.into(),
-                only(&dir, &spec)?,
-                format!("--workers={WORKERS}"),
-                format!("{PLAYWRIGHT_OUTPUT}/{}", spec.replace('/', "-")),
-            ],
-            workers: WORKERS,
-            browsers: WORKERS,
-            shares: WORKERS * SHARES,
-            suite: "playwright".into(),
-            owed: vec![spec],
-        })
-    };
-    chosen.into_iter().map(check).collect()
+    const WORKERS: usize = 2;
+    let mut checks = Vec::new();
+    for (spec, tests) in chosen.into_iter().zip(counts) {
+        let parts = tests.div_ceil(14);
+        for part in 1..=parts {
+            checks.push(Check {
+                name: format!("playwright {spec} {part}/{parts}"),
+                dir: dir.clone(),
+                program: PLAYWRIGHT.into(),
+                args: vec![
+                    "test".into(),
+                    FORBID_ONLY.into(),
+                    only(&dir, &spec)?,
+                    format!("--workers={WORKERS}"),
+                    format!("--shard={part}/{parts}"),
+                    format!("{PLAYWRIGHT_OUTPUT}/{}-{part}", spec.replace('/', "-")),
+                ],
+                workers: WORKERS,
+                shares: WORKERS * SHARES,
+                suite: "playwright".into(),
+                owed: vec![spec.clone()],
+            });
+        }
+    }
+    Ok(checks)
 }
 
 pub fn playwright(hosted: bool) -> Result {

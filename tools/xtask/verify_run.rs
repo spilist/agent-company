@@ -1,7 +1,7 @@
 use super::{
     Result, ac, ci, clean_tree, clippy, command, context_with, docs, document_checks, env, formal,
     format_rust, generated, hook, isolation, main_receiver, overlap::all, overlord, passed, phase,
-    pins, prepare, reuse, run, rust_parts, rust_tests, structural_checks, suites, web,
+    pins, prepare, reuse, run, rust_parts, rust_tests, structural_checks, web,
 };
 use std::{fs, path::Path, process::Stdio, time::Instant};
 
@@ -88,12 +88,10 @@ pub(super) fn lease_fd() -> i32 {
 }
 
 pub(super) fn suite_budget() -> (bool, usize) {
-    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
-    let threads = generated::parallel_rust(cpus);
+    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let set = env::var("RUST_TEST_THREADS").ok();
-    if generated::overlap_suites(set.is_some(), threads) {
-        let workers = threads + generated::browser_workers();
-        return (true, workers as usize * suites::SHARES);
+    if generated::overlap_suites(set.is_some(), cpus as u64) {
+        return (true, cpus * super::suites::SHARES);
     }
     (false, set.and_then(|n| n.parse().ok()).unwrap_or(6))
 }

@@ -1,6 +1,5 @@
 use super::{
     Result, command, env, fs,
-    generated::browser_workers,
     heard::{self, Heard, Running},
     overlap::stopped,
 };
@@ -19,7 +18,6 @@ pub struct Check {
     pub program: String,
     pub args: Vec<String>,
     pub workers: usize,
-    pub browsers: usize,
     pub shares: usize,
     pub suite: String,
     pub owed: Vec<String>,
@@ -34,26 +32,19 @@ struct Queue {
     shortest_first: Vec<Check>,
     budget: usize,
     free: usize,
-    browsers: usize,
 }
 
 impl Queue {
     fn next(&mut self) -> Option<Check> {
-        let alone = self.shortest_first.iter().all(|check| check.browsers > 0);
-        let limit = browser_workers() as usize * (1 + usize::from(alone));
-        let at = self.shortest_first.iter().rposition(|check| {
-            check.shares.min(self.budget) <= self.free
-                && (check.browsers == 0 || self.browsers + check.browsers <= limit)
-        })?;
+        let fits = |check: &Check| check.shares.min(self.budget) <= self.free;
+        let at = self.shortest_first.iter().rposition(fits)?;
         let check = self.shortest_first.remove(at);
         self.free -= check.shares.min(self.budget);
-        self.browsers += check.browsers;
         Some(check)
     }
 
     fn done(&mut self, check: &Check) {
         self.free += check.shares.min(self.budget);
-        self.browsers -= check.browsers;
     }
 }
 
@@ -199,7 +190,6 @@ pub fn run(
         shortest_first: checks,
         budget,
         free: budget,
-        browsers: 0,
     });
     let freed = Condvar::new();
     let ended = Mutex::new(Vec::new());
@@ -339,7 +329,6 @@ fn gap_cases() -> Result {
                 program: "%s\\n".into(),
                 args: vec![line.into()],
                 workers: 2,
-                browsers: 2,
                 shares: 4,
                 suite: "playwright".into(),
                 owed: vec![owed.into()],
@@ -401,7 +390,6 @@ fn hang_cases() -> Result {
         program: path(&said),
         args: vec![path(&held)],
         workers: 1,
-        browsers: 0,
         shares: 1,
         suite: "ac_cli".into(),
         owed: vec!["a::second".into()],
@@ -440,45 +428,26 @@ pub(super) fn cases() -> Result {
     super::prepare::cases()?;
     super::overlord::cases()?;
     super::overlap::cases()?;
-    let check = |name: &str, browsers: usize, shares| Check {
+    let check = |name: &str, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),
         program: String::new(),
         args: Vec::new(),
         workers: 1,
-        browsers,
         shares,
         suite: String::new(),
         owed: Vec::new(),
     };
-    let mut specs: Vec<_> = ["a", "b", "c", "d", "e"]
-        .map(|name| check(name, 2, 4))
-        .into();
-    specs.insert(0, check("test", 0, 1));
     let mut queue = Queue {
-        shortest_first: specs,
-        budget: 22,
-        free: 22,
-        browsers: 0,
+        shortest_first: vec![check("a", 1), check("b", 1), check("c", 3), check("d", 9)],
+        budget: 5,
+        free: 7,
     };
-    let mut started = Vec::new();
-    while let Some(check) = queue.next() {
-        started.push(check);
-    }
+    let started: Vec<_> = std::iter::from_fn(|| queue.next()).collect();
     let names: Vec<_> = started.iter().map(|check| &*check.name).collect();
-    assert_eq!(names, ["e", "d", "test", "c", "b"]);
-    assert_eq!((queue.free, queue.browsers), (22 - 17, 8));
-    assert!(queue.next().is_none());
+    assert_eq!((names, queue.free), (vec!["d", "b", "a"], 0));
     queue.done(&started[0]);
-    assert_eq!(queue.next().unwrap().name, "a");
-    let mut narrow = Queue {
-        shortest_first: vec![check("test", 0, 1), check("wide", 2, 4)],
-        budget: 3,
-        free: 3,
-        browsers: 0,
-    };
-    assert_eq!(narrow.next().unwrap().name, "wide");
-    assert!(narrow.next().is_none());
+    assert_eq!(queue.next().unwrap().name, "c");
 
     let rust = "running 3 tests\ntest a::b ... ok\ntest c ... ignored, macOS only\ntest d ... ignored\n\ntest result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 9 filtered out\n";
     assert_eq!(unrun(rust), ["c", "d"]);
