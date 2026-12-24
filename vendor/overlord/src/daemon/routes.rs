@@ -9,8 +9,8 @@ use tiny_http::{Method, Request, Response};
 use super::Http;
 use super::assets::{GHOSTTY_EXT, GHOSTTY_JS, is_font_alias, serve_static, serve_web_asset};
 use super::http_util::{
-    Resp, Sandboxed, add_cors_headers, add_header, add_security_headers, err, header, is_embed, json_resp, query,
-    sandboxed, with_headers, with_mutation,
+    Resp, Sandboxed, add_cors_headers, add_header, add_security_headers, err, gzip_text, header, is_embed, json_resp,
+    query, sandboxed, with_headers, with_mutation,
 };
 use super::scan::{Session, requested_panes, session_json};
 use super::seen::{save_seen, stop_fingerprint, sync_seen};
@@ -178,7 +178,7 @@ impl Http {
             let _ = req.respond(file_resp);
             return;
         }
-        let resp = self.answer(&mut req, refusal, allowed_origin.as_deref());
+        let resp = gzip_text(self.answer(&mut req, refusal, allowed_origin.as_deref()), &req);
         let _ = req.respond(resp);
     }
 

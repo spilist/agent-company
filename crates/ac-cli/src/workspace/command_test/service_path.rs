@@ -16,7 +16,7 @@ fn service_path(root: &Path, os: &str) -> String {
         .env_clear()
         .env("HOME", root)
         .env("PATH", format!("{path}::relative"))
-        .env("OVERLORD_HOSTS", "test")
+        .env("OVERLORD_HOSTS", "build test")
         .env("OVERLORD_ALLOWED_LOGINS", "demo")
         .env("FIXTURE_OS", os)
         .output()
@@ -31,6 +31,7 @@ fn service_path(root: &Path, os: &str) -> String {
             fs::read_to_string(root.join(".config/systemd/user/dev.overlord.daemon.service"))
                 .unwrap();
         assert!(unit.contains("Environment=\"OVERLORD_ALLOWED_LOGINS=demo\""));
+        assert!(unit.contains("daemon --name test --listen"));
         unit.split_once("Environment=\"PATH=")
             .unwrap()
             .1
@@ -42,6 +43,7 @@ fn service_path(root: &Path, os: &str) -> String {
         let plist = fs::read_to_string(root.join("Library/LaunchAgents/dev.overlord.daemon.plist"))
             .unwrap();
         assert!(plist.contains("<key>OVERLORD_ALLOWED_LOGINS</key><string>demo</string>"));
+        assert!(plist.contains("<string>--name</string><string>test</string>"));
         let path = plist
             .split_once("<key>PATH</key><string>")
             .unwrap()
@@ -90,7 +92,12 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         root.join("package/scripts/install.sh"),
     )
     .unwrap();
-    for program in ["bin/uname", "bin/tailscale", "cli & tools%v/codex"] {
+    for program in [
+        "bin/uname",
+        "bin/hostname",
+        "bin/tailscale",
+        "cli & tools%v/codex",
+    ] {
         fixture_link(&root.join(program));
     }
     symlink("/usr/bin/true", root.join("package/overlord")).unwrap();
