@@ -83,6 +83,11 @@ fn web_docs_and_workspace_tests_land_but_moving_code_out_needs_photographs() {
     rejected(&routine, rename("docs/Guide.md", viewport), &needs);
     rejected(
         &routine,
+        json!({"filename":"pnpm-lock.yaml","status":"modified"}),
+        &needs,
+    );
+    rejected(
+        &routine,
         json!({"status":"renamed","filename":"docs/Guide.md","previous_filename":null}),
         "previous_filename",
     );

@@ -49,7 +49,7 @@ Install what is missing and leave existing tools alone:
 
 - Git with `user.name` and `user.email`, authenticated gh, jq and tmux 3.2 or newer.
 - [rustup](https://rustup.rs) and a C compiler.
-- Node.js at the version in `.node-version`, with npm.
+- Node.js at the version in `.node-version`, and [pnpm](https://pnpm.io/installation) on the same `PATH`.
 - A coding CLI, logged in.
 - About 6 GB of free disk for the builds.
 
@@ -398,7 +398,7 @@ First list what this installation created, and remove nothing else.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
 5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`. It leaves trust given by hand: remove only the corresponding checkout's entry from the CLI's configuration after confirming it is the one this installation added.
-6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
+6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and pnpm store may be shared and should stay unless their owner confirms they are unused.
 
 To restore a changed Mac service:
 For an upgrade, restore the previous binary and any changed plist from the saved installation.

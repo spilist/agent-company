@@ -1,62 +1,31 @@
 use super::{
-    Result, ac, cargo, command, env, fs, output,
-    pins::NPM,
-    prepare, run, suite,
+    Result, ac, cargo, command, env, fs, prepare, run, suite,
     suites::{Check, SHARES, Suite},
 };
-use std::{io::Seek, path::Path, sync::OnceLock};
+use std::{io::Seek, path::Path, process::Command};
 
-fn own() -> Result {
-    if Path::new("web/node_modules").is_symlink() {
-        return Err("web/node_modules is shared. Run cargo xtask web-share.".into());
+const MISSING: &str = "pnpm is not on PATH. Install it from https://pnpm.io/installation; package.json pins its version";
+
+pub(super) fn pnpm(dir: &str, args: &[&str]) -> Result<Command> {
+    let mut cmd = command("pnpm");
+    cmd.current_dir(dir).args(args);
+    let path = cmd.get_envs().find(|(key, _)| *key == "PATH");
+    if !path
+        .and_then(|(_, value)| value)
+        .is_some_and(|dirs| env::split_paths(dirs).any(|dir| dir.join("pnpm").is_file()))
+    {
+        return Err(MISSING.into());
     }
-    Ok(())
+    Ok(cmd)
 }
 
-fn resolve_npm() -> Result<String> {
-    let version = |npm: &str| output(command(npm).arg("--version"));
-    if version("npm").is_ok_and(|version| version == NPM) {
-        return Ok("npm".into());
-    }
-    let paths = output(command("npm").args([
-        "exec",
-        "--yes",
-        &format!("--package=npm@{NPM}"),
-        "--",
-        "printenv",
-        "PATH",
-    ]))?;
-    let binary = env::split_paths(&paths)
-        .map(|directory| directory.join("npm"))
-        .find(|path| path.is_file())
-        .ok_or("Pinned npm did not supply an executable")?;
-    let binary = binary.to_str().ok_or("Invalid npm path")?;
-    if version(binary)? != NPM {
-        return Err(format!("npm must report {NPM} after resolving the pin").into());
-    }
-    Ok(binary.into())
-}
-
-pub(super) fn pinned_npm() -> Result<&'static str> {
-    static PINNED: OnceLock<std::result::Result<String, String>> = OnceLock::new();
-    PINNED
-        .get_or_init(|| resolve_npm().map_err(|error| error.to_string()))
-        .as_ref()
-        .map(String::as_str)
-        .map_err(|error| error.clone().into())
-}
-
-pub fn npm(dir: &str, args: &[&str]) -> Result {
-    if dir == "web" {
-        own()?;
-    }
-    run(command(pinned_npm()?).args(["--prefix", dir]).args(args))
+fn script(name: &str) -> Result {
+    run(&mut pnpm("web", &["run", name])?)
 }
 
 pub fn browser(args: &[&str]) -> Result {
-    own()?;
     if !Path::new("web/node_modules/.bin/playwright").is_file() {
-        return Err("Run cargo xtask web-bootstrap or web-share before installing browsers".into());
+        return Err("Run cargo xtask web-bootstrap before installing browsers".into());
     }
     run(command("node_modules/.bin/playwright")
         .current_dir("web")
@@ -70,18 +39,17 @@ pub fn company() -> Result {
 fn company_from(binary: &str) -> Result {
     let source =
         env::var("COMPANY_SOURCE").unwrap_or_else(|_| "docs/Company Vocabulary.yaml".into());
-    own()?;
     fs::create_dir_all("web/build")?;
     let temp = "web/build/company.json.new";
     run(command(binary)
         .args(["company", "describe", "--json", &source])
         .stdout(fs::File::create(temp)?))?;
     fs::rename(temp, "web/build/company.json")?;
-    npm("web", &["run", "build"])
+    script("build")
 }
 
 pub fn workspace() -> Result {
-    npm("web", &["run", "workspace"])
+    script("workspace")
 }
 
 fn lint(binary: &str) -> Result {
@@ -93,11 +61,10 @@ fn lint(binary: &str) -> Result {
         .stdout(styles.try_clone()?))?;
     styles.rewind()?;
     run(command(binary).args(["docs", "styles"]).stdin(styles))?;
-    npm("web", &["run", "lint"])
+    script("lint")
 }
 
 pub fn lint_only() -> Result {
-    own()?;
     lint(&ac()?)
 }
 
@@ -122,7 +89,7 @@ pub(super) fn checks_with(binary: &str) -> Result {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
         }
-        npm("web", &["run", "check"])
+        script("check")
     })
 }
 

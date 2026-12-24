@@ -12,7 +12,7 @@ pub(crate) fn fixture(root: &Path) -> Command {
         "web/node_modules",
         "vendor/overlord/web",
         "target/release",
-        "bin/pinned",
+        "bin",
         "tools",
         ".tools",
     ] {
@@ -20,12 +20,23 @@ pub(crate) fn fixture(root: &Path) -> Command {
     }
     fs::write(
         repo.join(".gitignore"),
-        "bin/\ntarget/\n.tools/\nweb/node_modules/\n",
+        "bin/\ntarget/\n.tools/\nweb/node_modules/\nvendor/overlord/node_modules/\n",
     )
     .unwrap();
     installer(&repo);
-    fs::write(repo.join("web/package-lock.json"), "new").unwrap();
-    fs::write(repo.join("web/package.json"), "new manifest").unwrap();
+    fs::write(repo.join("pnpm-lock.yaml"), "new").unwrap();
+    fs::write(
+        repo.join("pnpm-workspace.yaml"),
+        include_str!("../../../../../pnpm-workspace.yaml"),
+    )
+    .unwrap();
+    for file in [
+        "package.json",
+        "web/package.json",
+        "vendor/overlord/package.json",
+    ] {
+        fs::write(repo.join(file), "").unwrap();
+    }
     fs::write(repo.join("vendor/overlord/web/data"), "data").unwrap();
     fs::write(repo.join("web/node_modules/linked"), "old").unwrap();
     symlink(
@@ -54,12 +65,7 @@ pub(crate) fn fixture(root: &Path) -> Command {
         "-qm",
         "fixture",
     ]);
-    for path in [
-        "bin/cargo",
-        "bin/npm",
-        "bin/pinned/npm",
-        "target/release/ac",
-    ] {
+    for path in ["bin/cargo", "bin/pnpm", "target/release/ac"] {
         fixture_link(&repo.join(path));
     }
     let mut command = Command::new(repo.join("install.sh"));
@@ -86,10 +92,6 @@ fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
     assert_eq!(
         fs::read_to_string(w.store.join("calls")).unwrap(),
         "bootstrap-tools\nformal\ncontext-hook-build\n"
-    );
-    assert_eq!(
-        fs::read_to_string(w.store.join("npm-resolutions")).unwrap(),
-        "npm\n"
     );
     assert!(!root.join("repo/.tools/upgrade-stage").exists());
 }
@@ -169,7 +171,7 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
     fs::write(&revision, "previous").unwrap();
     for outcome in [
         "compiler",
-        "npm-version",
+        "pnpm",
         "dependency",
         "formal",
         "release",
@@ -187,15 +189,27 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
             install.env_remove("AC_UPGRADE_REVISION");
         }
         let id = "a".repeat(32);
-        if matches!(outcome, "dependency" | "release") {
+        if matches!(outcome, "pnpm" | "dependency" | "release") {
             install.env("INVOCATION_ID", &id);
         } else {
             install.env_remove("INVOCATION_ID");
         }
+        let pnpm = w.directory.path().join("repo/bin/pnpm");
+        let hidden = pnpm.with_file_name("hidden");
+        if outcome == "pnpm" {
+            fs::rename(&pnpm, &hidden).unwrap();
+        }
         let result = install.env("OUTCOME", outcome).output().unwrap();
-        if let Some(summary) = match outcome {
-            "dependency" => Some("npm ci --ignore-scripts\t1\tother\n"),
-            "release" => Some("cargo build\t1\tmissing\n"),
+        if outcome == "pnpm" {
+            fs::rename(&hidden, &pnpm).unwrap();
+        }
+        if let Some((summary, detail)) = match outcome {
+            "pnpm" => Some((
+                "pnpm install --frozen-lockfile\tunknown\tmissing\n",
+                "pnpm is not on PATH",
+            )),
+            "dependency" => Some(("pnpm install --frozen-lockfile\t1\tother\n", "SYNTHETIC")),
+            "release" => Some(("cargo build\t1\tmissing\n", "SYNTHETIC")),
             _ => None,
         } {
             let runtime = w.store.join("runtime");
@@ -206,7 +220,7 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
             assert!(
                 fs::read_to_string(runtime.join(format!("landing-install-diagnostic-{id}")))
                     .unwrap()
-                    .contains("SYNTHETIC")
+                    .contains(detail)
             );
             fs::remove_file(runtime.join(format!("landing-install-summary-{id}"))).unwrap();
             fs::remove_file(runtime.join(format!("landing-install-diagnostic-{id}"))).unwrap();
@@ -278,64 +292,67 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
 }
 
 #[test]
-fn a_worker_shares_only_an_install_matching_the_lock_and_manifest() {
+fn installing_packages_replaces_npm_trees_only_when_ready_and_never_through_a_link() {
     let w = Workspace::new();
     let root = w.directory.path();
     let _install = fixture(root);
     let repo = root.join("repo");
+    let web = repo.join("web/node_modules");
+    let vendor = repo.join("vendor/overlord/node_modules");
+    fs::create_dir(&vendor).unwrap();
+    for tree in [&web, &vendor] {
+        fs::write(tree.join(".package-lock.json"), "npm").unwrap();
+    }
+    let install = |target: &str, outcome: &str| {
+        let result = Command::new(XTASK)
+            .current_dir(&repo)
+            .env("PATH", repo.join("bin"))
+            .env("AC_STORE", &w.store)
+            .env("OUTCOME", outcome)
+            .arg(target)
+            .output()
+            .unwrap();
+        let status = Command::new("git")
+            .current_dir(&repo)
+            .args(["status", "--porcelain"])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8(status.stdout).unwrap(), "", "{target}");
+        result
+    };
+    let pnpm = repo.join("bin/pnpm");
+    let hidden = repo.join("bin/hidden");
+    for target in ["overlord-web", "web-bootstrap"] {
+        fs::rename(&pnpm, &hidden).unwrap();
+        let missing = install(target, "success");
+        fs::rename(&hidden, &pnpm).unwrap();
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("pnpm is not on PATH"));
+        assert!(!missing.status.success() && !install(target, "fetch").status.success());
+        assert!(web.join("linked").is_file() && vendor.join(".package-lock.json").is_file());
+    }
+    install("overlord-web", "success");
+    assert!(!vendor.exists());
+    assert_eq!(fs::read_to_string(root.join("worker-link")).unwrap(), "old");
+    assert!(install("web-bootstrap", "success").status.success());
+    assert!(!web.exists());
+
     let primary = root.join("primary");
-    fs::create_dir_all(primary.join("web/node_modules/.bin")).unwrap();
-    fs::write(primary.join("web/package-lock.json"), "new").unwrap();
-    fs::write(primary.join("web/package.json"), "new manifest").unwrap();
-    let receipts = primary.join("web/node_modules");
-    fs::write(receipts.join(".ac-lock"), "old").unwrap();
-    fs::write(receipts.join(".ac-manifest"), "old manifest").unwrap();
-    fixture_link(&repo.join("bin/git"));
-    let mut share = Command::new(XTASK);
-    share
-        .current_dir(&repo)
-        .env("PATH", format!("{}/bin:/usr/bin:/bin", repo.display()))
-        .env("AC_STORE", &w.store)
-        .arg("web-share");
-    let result = share.output().unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
+    fs::create_dir_all(primary.join(".bin")).unwrap();
+    fs::write(primary.join("package"), "main checkout").unwrap();
+    symlink(&primary, &web).unwrap();
+    assert!(install("web-bootstrap", "success").status.success());
+    assert!(!web.is_symlink());
+    fs::create_dir(&web).unwrap();
+    symlink(primary.join(".bin"), web.join(".bin")).unwrap();
+    assert!(install("web-bootstrap", "success").status.success());
+    assert!(!web.exists() && primary.join(".bin").is_dir());
+    assert_eq!(
+        fs::read_to_string(primary.join("package")).unwrap(),
+        "main checkout"
     );
+    let both = "--filter=./web --filter=./vendor/overlord\n";
     assert_eq!(
         fs::read_to_string(w.store.join("calls")).unwrap(),
-        "web-bootstrap\n"
-    );
-    assert_eq!(
-        fs::read_to_string(primary.join("web/node_modules/.ac-lock")).unwrap(),
-        "old"
-    );
-    fs::write(receipts.join(".ac-lock"), "new").unwrap();
-    assert!(share.output().unwrap().status.success());
-    assert!(!repo.join("web/node_modules/.bin").is_symlink());
-    assert_eq!(
-        fs::read_to_string(receipts.join(".ac-manifest")).unwrap(),
-        "old manifest"
-    );
-    fs::write(receipts.join(".ac-manifest"), "new manifest").unwrap();
-    fs::create_dir(primary.join("web/node_modules/$app")).unwrap();
-    assert!(share.output().unwrap().status.success());
-    let bin = repo.join("web/node_modules/.bin");
-    assert_eq!(
-        fs::read_link(&bin).unwrap(),
-        primary.join("web/node_modules/.bin")
-    );
-    assert!(!repo.join("web/node_modules/$app").exists());
-    fs::remove_file(&bin).unwrap();
-    fs::create_dir_all(bin).unwrap();
-    let local = repo.join("web/node_modules/.ac-manifest");
-    fs::write(&local, "old manifest").unwrap();
-    assert!(share.output().unwrap().status.success());
-    assert_eq!(fs::read_to_string(&local).unwrap(), "new manifest");
-    assert!(share.output().unwrap().status.success());
-    assert_eq!(
-        fs::read_to_string(w.store.join("calls")).unwrap(),
-        "web-bootstrap\nweb-bootstrap\nweb-bootstrap\n"
+        format!("--filter=./vendor/overlord\n{}", both.repeat(3))
     );
 }

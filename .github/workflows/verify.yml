@@ -146,7 +146,7 @@ jobs:
           lean: 'true'
           node: 'true'
       - name: Web packages
-        run: cargo xtask web-bootstrap
+        run: cargo xtask ci-packages
       - name: Install the pinned Lean toolchain
         run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
@@ -179,7 +179,7 @@ jobs:
           tool-cache: 'cargo-sources'
           node: 'true'
       - name: Web packages
-        run: cargo xtask web-bootstrap
+        run: cargo xtask ci-packages
       - name: Documentation and structural checks
         run: cargo xtask ci-docs
       - name: Non-Linux xtask build
@@ -212,7 +212,7 @@ jobs:
           tool-cache: 'cargo-sources'
           node: 'true'
       - name: Web packages
-        run: cargo xtask web-bootstrap
+        run: cargo xtask ci-packages
       - name: Restore the Playwright browsers
         id: playwright
         if: needs.plan.outputs.playwright != 'none'

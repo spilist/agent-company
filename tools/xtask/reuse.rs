@@ -165,7 +165,7 @@ pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
         ("rustc", "rustc", &["--version"][..]),
         ("cargo", "cargo", &["--version"][..]),
         ("node", "node", &["--version"][..]),
-        ("npm", "npm", &["--version"][..]),
+        ("pnpm", "pnpm", &["--version"][..]),
         ("lake", "lake", &["--version"][..]),
         ("bwrap", "bwrap", &["--version"][..]),
         ("strace", ".tools/bin/strace", &["-V"][..]),

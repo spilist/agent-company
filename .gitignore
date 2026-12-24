@@ -2,7 +2,7 @@
 /.tools
 **/.lake/
 /AGENTS.local.md
-/web/node_modules
+node_modules/
 /web/build/
 /web/dist/
 /web/test-results/
