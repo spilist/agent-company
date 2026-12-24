@@ -43,7 +43,7 @@
 {/snippet}
 {#snippet line(goal: Card, row: Row)}
   {@const link = go(goal, row.thread)}
-  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? elapsed(row.since, clock) : ''}</span></li>
+  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? `${row.dated}${elapsed(row.since, clock)}` : ''}</span></li>
 {/snippet}
 
 {#if cards.length}
@@ -57,7 +57,7 @@
       <div data-goal={goal.mission}><div class="line">
         <div class="name">
           <a class="title" href={title.href} onclick={e => inside(e, title.run)}>{goal.title}</a>
-          <p class="dim">{#if area || several || !known}<span class="place">{#if area}<a href={addressOf(data, root, area.key)} onclick={e => inside(e, () => zoom(area.key))}>{area.title}</a>{/if}{#if !known}{area ? ' · ' : ''}Unknown product {goal.repository}{:else if several}{area ? ' · ' : ''}<a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository))}>{goal.repository}</a>{/if}</span>{/if}{#if goal.closed || goal.awaiting_outcome}<span data-outcome>{goal.closed ? goalOutcomeLabel(goal.outcome) : 'Awaiting goal outcome'}</span>{/if}<span class="last" data-last>{#if last}{@const link = go(goal, last.thread)}{#if last.at}Accepted <time datetime={last.at} title={`${new Date(last.at).toLocaleString()}${last.by ? ` by ${actorName(data, last.by)}` : ''}`}>{elapsed(last.at, clock)} ago</time>{:else}Accepted, time not recorded{/if}: <a href={link.href} onclick={e => inside(e, link.run)}>{oneLine(last.title)}</a>{:else}{tally.accepted ? 'Accepted, time not recorded' : 'Nothing accepted yet'}{/if}</span></p>
+          <p class="dim">{#if area || several || !known}<span class="place">{#if area}<a href={addressOf(data, root, area.key)} onclick={e => inside(e, () => zoom(area.key))}>{area.title}</a>{/if}{#if !known}{area ? ' · ' : ''}Unknown product {goal.repository}{:else if several}{area ? ' · ' : ''}<a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository))}>{goal.repository}</a>{/if}</span>{/if}{#if goal.closed || goal.awaiting_outcome}<span data-outcome>{goal.closed ? goalOutcomeLabel(goal.outcome) : 'Awaiting goal outcome'}</span>{/if}<span class="last" data-last>{#if last}{@const link = go(goal, last.thread)}<a href={link.href} onclick={e => inside(e, link.run)}>{#if last.at}Accepted <time datetime={last.at} title={`${new Date(last.at).toLocaleString()}${last.by ? ` by ${actorName(data, last.by)}` : ''}`}>{elapsed(last.at, clock)} ago</time>{:else}Accepted, time not recorded{/if}: {oneLine(last.title)}</a>{:else}{tally.accepted ? 'Accepted, time not recorded' : 'Nothing accepted yet'}{/if}</span></p>
         </div>
         <span class="week">{#if goal.work}<svg role="img" aria-label={`Accepted per day, oldest first: ${days.join(', ')}`} width="55" height="24"><title>{days.join(', ')}</title>{#each days as n, day (day)}<rect x={day * 8} y={n ? 23 - Math.max(2, n / peak * 23) : 23} width="7" height={n ? Math.max(2, n / peak * 23) : 1} class:zero={!n} />{/each}</svg>{/if}</span>
         <span class="chart"><Cells accepted={tally.accepted} left={tally.left} {high} /></span>
@@ -110,7 +110,7 @@
   .tasks { padding: 0 0 var(--g4); font-size: var(--fs-ui); }
   .jump { display: none; padding: 0 var(--g3); background: none; color: inherit; font-size: var(--fs-ui); text-decoration: underline; }
   :global(.stage:has(.waiting)) .jump { display: inline-block; }
-  li { display: grid; grid-template-columns: 80px minmax(0, 4fr) minmax(0, 5fr) 64px 64px; gap: 0 var(--g7); padding: var(--g0) var(--g8) var(--g0) 0; }
+  li { display: grid; grid-template-columns: 80px minmax(0, 4fr) minmax(0, 5fr) 64px 104px; gap: 0 var(--g7); padding: var(--g0) var(--g8) var(--g0) 0; }
   li > * { min-width: 0; overflow-wrap: anywhere; }
   ul:not(.whole) > li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   p.alarm, .alarm summary { color: var(--fg); }
@@ -122,6 +122,8 @@
   @container stage (max-width: 880px) {
     .line, .total { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .name p { margin-bottom: var(--g3); }
+    [data-outcome] + .last { grid-area: 2 / 1 / auto / span 3; }
+    .name [data-outcome] + .last::before { content: none; }
     .top .chart, .top .week, .top .counts, .week { display: none; }
     .total .counts { grid-column: 1; }
     .counts { display: flex; flex-wrap: wrap; gap: 0 var(--g5); }

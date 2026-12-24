@@ -70,6 +70,10 @@ pub struct HomeBlock {
     #[serde(flatten)]
     pub holder: super::Holder,
     pub since: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dated_by: Option<generated::Since>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -274,6 +278,8 @@ pub fn home(
                 reason: shortened(reason),
                 holder,
                 since: work.since.clone(),
+                dated_by: work.dated_by,
+                stopped: work.stopped.clone(),
             });
         }
         let last = goal

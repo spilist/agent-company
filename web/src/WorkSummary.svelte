@@ -6,7 +6,6 @@
   const home = $derived(data.home), stalled = $derived(home?.stalled), receiver = $derived(stalled?.main_receiver);
   const ready = $derived((home?.goals ?? []).reduce((sum, goal) => sum + goal.ready, 0));
   const start = $derived(repo ? null : pickup(data.seat, ready));
-  const waiting = $derived(ready ? ` · ${ready} ready ${ready === 1 ? 'task' : 'tasks'}` : '');
   const requests = $derived((home?.requests ?? []).flatMap(id => data.threads.filter(t => t.id === id)));
   const asked = $derived(repo ? 0 : (home?.requests?.length ?? 0) + (home?.requests_more ?? 0));
   const checks = $derived(repo ? '' : [stalled?.conditions_attention ? `${stalled.conditions_attention} need attention` : '', stalled?.conditions_unknown ? `${stalled.conditions_unknown} unknown` : ''].filter(Boolean).join(', '));
@@ -18,7 +17,7 @@
     {#if receiver}<Notice id="workspace-main-receiver" class="board-alert" data-stall="main-receiver"><b>Main cannot receive messages: {receiver.label}</b> {receiver.detail ? `${receiver.detail}. ` : ''}{receiver.pending} {receiver.pending === 1 ? 'message waits' : 'messages wait'}. {receiver.action}.</Notice>{/if}
     {#if start}
       <details class="board-row" data-workers>
-        <summary class:board-alert={start.act}><b>{start.said}{waiting}</b><span>{named(data, start.why)}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
+        <summary class:board-alert={start.act}><b>{start.said}</b><span>{named(data, start.why)}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
         {#if !data.seat?.reason?.startsWith(start.why)}<p>Last attempt: {data.seat?.reason ?? 'not recorded'}</p>{/if}
         {#each home?.machines ?? [] as machine}<p>{machine}</p>{/each}
       </details>

@@ -59,6 +59,8 @@ fn work(
         conditions: vec![],
         accepted: None,
         since: Some("2026-12-19T00:00:00Z".to_owned()),
+        dated_by: None,
+        stopped: None,
         why: None,
         start: None,
         resumes_by: None,

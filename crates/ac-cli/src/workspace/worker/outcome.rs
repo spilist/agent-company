@@ -116,11 +116,12 @@ impl Episode {
         db: &Connection,
         task: &str,
         sortie: &str,
-    ) -> Result<Option<String>> {
-        if let Some((key, _, None)) = Self::latest(db, task, sortie)? {
-            return Ok(Some(key));
-        }
-        Self::current(db, task, sortie)
+    ) -> Result<Option<(String, u64)>> {
+        let Some((key, finished, stage)) = Self::latest(db, task, sortie)? else {
+            return Ok(None);
+        };
+        let open = stage.is_none() || Self::current(db, task, sortie)?.is_some();
+        Ok(open.then_some((key, finished)))
     }
 }
 

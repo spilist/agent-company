@@ -85,6 +85,8 @@ pub(in crate::workspace) fn work_row<C>(
         undecided,
         accepted: None,
         since: None,
+        dated_by: None,
+        stopped: None,
         why: None,
         resumes_by: None,
         resumer: None,

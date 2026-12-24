@@ -1,16 +1,17 @@
 import { oneLine } from './messageText.ts';
-import { holderName, isSettled, parentTitle, type Goal, type HomeBlock, type Listing, type Pulse, type Workspace } from './workspace.ts';
+import { holderName, isSettled, parentTitle, clock, type Goal, type HomeBlock, type Listing, type Pulse, type Workspace } from './workspace.ts';
 
 export type State = 'stopped' | 'undecided' | 'waiting' | 'progress' | 'ready';
 export type Card = Listing['goals'][number] & Partial<Pick<Goal, 'work' | 'met' | 'dropped'>>;
 export type Tally = Record<State | 'accepted' | 'left', number>;
-export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; holder: string | null; former: boolean; since: string | null }
+export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; holder: string | null; former: boolean; since: string | null; dated: string }
 
 const DAY = 86_400_000, NOT_STARTING = 'New work is not starting', SKIPPED = 'Every worker CLI is skipped on this machine in';
 const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped', 'Stopped'], verify_failed: ['stopped', 'Check failed'], queue_blocked: ['stopped', 'Not queued'], unknown: ['progress', 'Unknown'], waiting: ['waiting', 'Waiting'], on_hold: ['waiting', 'On hold'], queued: ['waiting', 'In queue'], paused: ['ready', 'Ready'] };
 export const STATES: [State, string][] = [['stopped', 'Stopped'], ['undecided', 'Undecided'], ['progress', 'In progress'], ['ready', 'Ready'], ['waiting', 'Waiting']];
 const ORDER: State[] = ['stopped', 'undecided', 'waiting', 'progress', 'ready'];
-const HOLDS: Record<string, string> = { landing: 'finished reports land first', slots_full: 'every worker slot is in use', overloaded: 'this machine is overloaded' };
+const HOLDS: Record<string, string> = { landing: 'finished reports land first', slots_full: 'every worker slot is in use', overloaded: 'this machine is overloaded', ready_blocked: 'a question, an owner, a goal or a setting keeps each ready task from starting', ready_held: 'each ready task is taken, on hold or has no conversation' };
+const DATED: Record<string, [string, string[]]> = { report: ['reported ', ['Waiting', 'Check failed']], sortie: ['taken ', ['Working']], reopened: ['ready ', ['Ready']] };
 
 export const homeOf = (data: Listing, goal: Card) => data.home?.goals.find(g => g.mission === goal.mission);
 
@@ -42,15 +43,15 @@ export function rowsOf(data: Listing, goal: Card): Row[] {
     const work = works.get(task), turn = turns.get(task), block = blocks.get(task);
     const [state, word] = stateOf(block, work, turn);
     const open = state === 'ready' && !block, any = open && (turn?.pickup ?? work?.resumes_by?.kind === 'member');
-    const holder = state === 'ready' ? undefined : turn ?? block ?? work?.holder, whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
+    const holder = state === 'ready' ? undefined : turn ?? block ?? work?.holder, from = [block, turn, work].find(r => r?.dated_by), [dated, natural] = DATED[from?.dated_by ?? ''] ?? ['', []], whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
     return {
       task, state, word, title: oneLine((work ?? turn ?? block)!.title), repository: work?.repository ?? turn?.repository ?? goal.repository,
       thread: turn?.thread ?? block?.thread ?? (data.threads.some(t => t.id === task) ? task : null),
       reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? holder?.who === data.actor ? 'Asked under Decisions' : 'Waits for an answer' : named(data, whole ?? turn?.step ?? (open ? work?.why : state === 'waiting' ? work?.standing : '') ?? ''),
       who: any ? 'Any member' : holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
-      since: turn?.since ?? block?.since ?? work?.since ?? null,
+      since: block?.stopped ?? from?.since ?? turn?.since ?? block?.since ?? work?.since ?? null, dated: block?.stopped || natural.includes(word) ? '' : dated,
     };
-  }).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || Date.parse(a.since ?? '') - Date.parse(b.since ?? '') || Number(!a.since) - Number(!b.since));
+  }).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || Number(!!a.dated) - Number(!!b.dated) || Date.parse(a.since ?? '') - Date.parse(b.since ?? '') || Number(!a.since) - Number(!b.since));
 }
 
 export function tallyOf(data: Listing, goal: Card): Tally {
@@ -76,10 +77,10 @@ export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
   if (!seat || (!ready && !seat.failing && !slots)) return null;
   if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
   if (reason.startsWith(SKIPPED)) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
-  const cause = reason.replace(/^start_failed: |backoff until [^·]* · /g, '');
+  const cause = reason.replace(/^start_failed: (every task after: )?/, '').replace(/backoff until (\S+) (\S+) UTC · (every task after: )?/g, (_, day, at) => `Next try ${clock(`${day}T${at}Z`)}: `)
+    .replace(/ \(at (\S+) (\S+) UTC\)/, (_, day, at) => `, last tried ${clock(`${day}T${at}Z`)}`);
   if (seat.failing === 'task') return { act: false, said: 'Some ready work did not start', why: cause };
-  if (seat.failing) return { act: seat.failing === 'act', said: NOT_STARTING, why: cause.replace(/^(every task after|ws-\S+): /, '') || 'No reason was recorded.' };
-  if (ready && reason.startsWith('ready_')) return { act: false, said: 'Ready work is not starting', why: reason.replace(/^ready_\w+: /, '') };
-  const hold = HOLDS[reason.replace(/( \(at |\. Slot ).*$/, '')];
-  return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : null;
+  if (seat.failing) return { act: seat.failing === 'act', said: `${NOT_STARTING}${seat.failing === 'act' ? ' until someone acts' : ', it tries again on its own'}`, why: cause.replace(/^ws-\S+: /, '') || 'No reason was recorded.' };
+  const code = reason.replace(/(^Slot | \(at |\. Slot ).*$/, ''), hold = HOLDS[code.replace(/: .*$/, '')];
+  return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : !ready || !code || /^(no_work|tick_busy|starting ws-\S+)$/.test(code) ? null : { act: false, said: 'Ready work is not starting', why: reason };
 }

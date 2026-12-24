@@ -98,6 +98,13 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         INSERT INTO landing_checks SELECT report,'{\"ready\":true}' FROM landing_progress;
         INSERT INTO tasks SELECT p.task,t.mission,json_set(t.document,'$.id',p.task,'$.state.phase','reported','$.latest_report',p.report) FROM landing_progress p,tasks t;").unwrap();
     seat_loop::held_after(&w, &stand, &grounds, "landing");
+    std::fs::write(
+        root.join("seat.key"),
+        format!("{STARTER}:{}\n", "0".repeat(64)),
+    )
+    .unwrap();
+    seat_loop::held_after(&w, &stand, "landing", invalid_key);
+    assert_eq!(w.show()["seat"]["failing"], "act", "a slot is free");
     w.stop();
 }
 

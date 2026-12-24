@@ -455,12 +455,16 @@ fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
     }
     tx.commit().unwrap();
     check(&a, "Restart limit A", "backoff until 2100-01-01 00:00:00");
-    check(&b, "Restart limit B", "backoff until 2100-01-01 00:01:00");
+    let own = || check(&b, "Restart limit B", "backoff until 2100-01-01 00:01:00");
+    own();
     until("both waits labeled in tick", || {
         let view = w.show();
         let reason = view["seat"]["reason"].as_str()?;
         (reason.contains(&a) && reason.contains(&b) && reason.contains("backoff")).then_some(())
     });
+    let every = "INSERT INTO start_waits VALUES('every task','','machine',4102444800,'')";
+    db.execute(every, []).unwrap();
+    own();
     assert!(!stand.requested_window(), "no window for blocked tasks");
     w.stop();
 }
