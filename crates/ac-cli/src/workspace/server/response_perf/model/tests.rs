@@ -162,7 +162,7 @@ fn report_keeps_spacing_stream_caps_and_trend() {
         TREND_LIMIT
     );
     assert!(trend.view(0).get("trend").is_none());
-    let day = 200 * 86_400 + 2_000;
+    let day = 100 * 86_400 + 2_000;
     trend.add(sample(day, 500, 100_000, "gzip"));
     let same_day: Vec<_> = trend.daily.iter().filter(|row| row.at == day).collect();
     assert_eq!(same_day.len(), 1);
