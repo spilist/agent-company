@@ -217,7 +217,7 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
     assert_eq!(
         seen,
         format!(
-            "{home}\n{path}\n{codex}\nkey={key}\n{home}/slots/1\n{named}--model\ngpt-6.1-terra\n--no-daemon\n--no-alt-screen\n--dangerously-bypass-approvals-and-sandbox\n-c\n{title}\nRead the file {files}/prompt.txt and do what it says.\n",
+            "{home}\n{path}\n{codex}\nkey={key}\n{home}/slots/1\n--model\ngpt-6.1-terra\n{named}--no-daemon\n--no-alt-screen\n--dangerously-bypass-approvals-and-sandbox\n-c\n{title}\nRead the file {files}/prompt.txt and do what it says.\n",
             home = root.display(),
             path = starter_path(&root),
             codex = codex_home.display(),
