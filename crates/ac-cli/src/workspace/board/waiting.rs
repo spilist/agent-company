@@ -398,7 +398,7 @@ pub fn pulse<C>(
                         !unavailable
                             || generated::former_main(mains.held(w), live.as_ref() == Some(w))
                     });
-            let who = work.acting(who);
+            let who = work.resumer_or(who);
             let who = deciders.get(&work.task).cloned().or(who);
             let is_live = who.is_some() && live == &who;
             let was_main = who.as_ref().is_some_and(|w| mains.held(w));

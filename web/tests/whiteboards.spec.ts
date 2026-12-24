@@ -185,7 +185,7 @@ test('opening the page through a recognised tailnet identity never draws the acc
   } finally { await f.close(); }
 });
 
-test('area cards count placed goals and zoom keeps closed goals behind their own disclosure', async ({ page }) => {
+test('area cards count placed goals and zoom keeps closed goals behind their own disclosure', async ({ page }, info) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
@@ -207,16 +207,16 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
     await page.goto(home);
     const card = page.locator('[data-board="area:ac:board"]');
     await expect(card).toContainText('1 open · 1 closed');
-    await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals');
+    await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals'); await card.screenshot({ path: info.outputPath('area-card.png') });
     await card.getByRole('link', { name: '화이트보드' }).click();
     const area = page.locator('[data-zoom="area:ac:board"]');
     const active = area.getByRole('link', { name: 'Readable board on a phone' });
     const archived = area.getByRole('link', { name: 'Earlier layout' });
     await expect(active).toBeVisible();
-    await expect(archived).toBeHidden();
+    await expect(archived).toBeHidden(); await area.screenshot({ path: info.outputPath('area.png') });
     await area.getByText('Closed goals (1)').click();
     await expect(area.locator('li a')).toHaveText(['Readable board on a phone', 'Earlier layout']);
-    await expect(area.locator('li .outcome')).toHaveText('Stopped');
+    await expect(area.locator('li .outcome')).toHaveText('Stopped'); await area.screenshot({ path: info.outputPath('area-expanded.png') });
     await archived.click();
     await expect(page.locator(`[data-zoom="mission:${closed}"]`)).toBeVisible();
     await expect(page.locator(`[data-zoom="mission:${closed}"] [data-goal-outcome]`)).toHaveText('Stopped');
