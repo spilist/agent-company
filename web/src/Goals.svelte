@@ -125,6 +125,9 @@
   }
   @container stage (max-width: 880px) {
     .line, .total { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    [data-goal] .line { display: flex; flex-wrap: wrap; gap: 0 var(--g5); }
+    .line .name { flex: 1 0 100%; }
+    .line .counts { flex: 1 1 auto; }
     .name p { margin-bottom: var(--g3); }
     [data-outcome] + .last { grid-area: 2 / 1 / auto / span 3; }
     .name [data-outcome] + .last::before { content: none; }
