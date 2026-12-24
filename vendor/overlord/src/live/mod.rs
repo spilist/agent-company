@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use tiny_http::Request;
 
-use crate::{procs, tmux};
+use crate::{gzip, procs, tmux};
 use control::{Control, Kind, Parser, dirty_event};
 
 pub use control::{close, invalidate};
@@ -65,20 +65,26 @@ impl Drop for Slot {
 struct Sse {
     writer: Box<dyn Write + Send>,
     buf: Vec<u8>,
+    gzip: Option<gzip::Stream>,
 }
 
 impl Sse {
     fn open(req: Request, origin: Option<String>) -> io::Result<Self> {
+        let gzip = gzip::accepted(&req).then(gzip::Stream::new);
         let mut out = Self {
             writer: req.into_writer(),
             buf: Vec::with_capacity(4096),
+            gzip,
         };
         write!(
             out.buf,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store, no-transform\r\nX-Accel-Buffering: no\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nVary: Origin\r\n"
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store, no-transform\r\nX-Accel-Buffering: no\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nVary: Origin, Accept-Encoding\r\n"
         )?;
         if let Some(origin) = origin {
             write!(out.buf, "Access-Control-Allow-Origin: {origin}\r\n")?;
+        }
+        if out.gzip.is_some() {
+            write!(out.buf, "Content-Encoding: gzip\r\n")?;
         }
         write!(out.buf, "\r\n")?;
         out.writer.write_all(&out.buf)?;
@@ -86,29 +92,43 @@ impl Sse {
         Ok(out)
     }
 
+    fn send_chunk(&mut self, data: &[u8]) -> io::Result<()> {
+        let mut wire = Vec::with_capacity(data.len() + 16);
+        write!(wire, "{:x}\r\n", data.len())?;
+        wire.extend_from_slice(data);
+        wire.extend_from_slice(b"\r\n");
+        self.writer.write_all(&wire)?;
+        self.writer.flush()
+    }
+
+    fn send_buf(&mut self) -> io::Result<()> {
+        let buf = std::mem::take(&mut self.buf);
+        let sent = match &mut self.gzip {
+            Some(stream) => stream.frame(&buf).and_then(|packed| self.send_chunk(&packed)),
+            None => self.send_chunk(&buf),
+        };
+        self.buf = buf;
+        sent
+    }
+
     fn chunk(&mut self, data: &str) -> io::Result<()> {
         self.buf.clear();
-        write!(self.buf, "{:x}\r\n{}\r\n", data.len(), data)?;
-        self.writer.write_all(&self.buf)?;
-        self.writer.flush()
+        self.buf.extend_from_slice(data.as_bytes());
+        self.send_buf()
     }
 
     fn event(&mut self, name: &str, data: &impl serde::Serialize) -> io::Result<()> {
-        // Reserve the chunk length so JSON can stream directly into the reusable buffer.
         self.buf.clear();
-        self.buf.extend_from_slice(b"00000000\r\n");
-        let start = self.buf.len();
         write!(self.buf, "event: {name}\ndata: ")?;
         serde_json::to_writer(&mut self.buf, data)?;
         self.buf.extend_from_slice(b"\n\n");
-        let len = u32::try_from(self.buf.len() - start).map_err(io::Error::other)?;
-        write!(&mut self.buf[..8], "{len:08x}")?;
-        self.buf.extend_from_slice(b"\r\n");
-        self.writer.write_all(&self.buf)?;
-        self.writer.flush()
+        self.send_buf()
     }
 
     fn finish(&mut self) {
+        if let Some(rest) = self.gzip.take().and_then(|mut stream| stream.finish().ok()) {
+            let _ = self.send_chunk(&rest);
+        }
         let _ = self.writer.write_all(b"0\r\n\r\n");
         let _ = self.writer.flush();
     }
@@ -326,13 +346,11 @@ pub fn valid_id(id: &str, prefix: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     fn screen_data(bytes: &[u8]) -> serde_json::Value {
         let wire = std::str::from_utf8(bytes).unwrap();
-        let (size, rest) = wire.split_once("\r\n").unwrap();
-        let chunk = rest.strip_suffix("\r\n").unwrap();
-        assert_eq!(usize::from_str_radix(size, 16).unwrap(), chunk.len());
-        let data = chunk
+        let data = wire
             .strip_prefix("event: screen\ndata: ")
             .unwrap()
             .strip_suffix("\n\n")
@@ -354,6 +372,7 @@ mod tests {
         let mut out = Sse {
             writer: Box::new(io::sink()),
             buf: Vec::new(),
+            gzip: None,
         };
         let text = "한글\n\x1b[0m\"";
         state.emit_screen(&target, &mut out, text.into()).unwrap();
@@ -367,6 +386,39 @@ mod tests {
         out.buf.clear();
         state.emit_screen(&target, &mut out, text.into()).unwrap();
         assert!(out.buf.is_empty());
+    }
+
+    #[test]
+    fn gzip_frames_and_trailer_are_valid_chunks() {
+        let (mut reader, writer) = io::pipe().unwrap();
+        let mut out = Sse {
+            writer: Box::new(writer),
+            buf: Vec::new(),
+            gzip: Some(gzip::Stream::new()),
+        };
+        out.chunk(": connected\n\n").unwrap();
+        out.event("closed", &json!({})).unwrap();
+        out.finish();
+        drop(out);
+        let mut wire = Vec::new();
+        reader.read_to_end(&mut wire).unwrap();
+        let (mut rest, mut packed) = (&wire[..], Vec::new());
+        loop {
+            let at = rest.windows(2).position(|w| w == b"\r\n").unwrap();
+            let size = usize::from_str_radix(std::str::from_utf8(&rest[..at]).unwrap(), 16).unwrap();
+            packed.extend_from_slice(&rest[at + 2..at + 2 + size]);
+            assert_eq!(&rest[at + 2 + size..at + 4 + size], b"\r\n");
+            rest = &rest[at + 4 + size..];
+            if size == 0 {
+                break;
+            }
+        }
+        assert!(rest.is_empty());
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&packed[..])
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, ": connected\n\nevent: closed\ndata: {}\n\n");
     }
 
     #[test]

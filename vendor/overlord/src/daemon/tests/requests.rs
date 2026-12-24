@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tiny_http::{HTTPVersion, Header, Request, TestRequest};
 
-use super::super::http_util::{board_origin, header, new_view_key};
+use super::super::http_util::{board_origin, gzip_text, header, new_view_key};
 use super::super::scan::ScanCache;
 use super::super::seen::IdleSettle;
 use super::super::{Config, Http, peer};
@@ -56,6 +56,34 @@ fn get(http: &Http, path: &str, headers: &[(&str, &str)]) -> String {
         .unwrap();
     // A font body is not text; equal bytes still compare equal once lossily decoded.
     String::from_utf8_lossy(&sent).into_owned()
+}
+
+#[test]
+fn only_text_for_a_reader_of_gzip_is_compressed() {
+    let http = http();
+    let served = |path: &str, accept: &str| {
+        let mut request: Request = TestRequest::new()
+            .with_path(path)
+            .with_header(Header::from_bytes("Accept-Encoding", accept).unwrap())
+            .into();
+        gzip_text(http.answer(&mut request, None, None), &request)
+    };
+    let packed = |path, accept| {
+        let encoding = |h: &&Header| h.field.equiv("Content-Encoding");
+        served(path, accept)
+            .headers()
+            .iter()
+            .find(encoding)
+            .map(|h| h.value.to_string())
+    };
+    assert_eq!(packed("/ext/theme.css", "gzip, br").as_deref(), Some("gzip"));
+    assert_eq!(packed("/ext/theme.css", "gzip;q=0, br"), None);
+    assert_eq!(packed("/icon-512.png", "gzip"), None);
+    assert_eq!(packed("/api/nothing", "gzip"), None);
+    let mut body = String::new();
+    let theme = served("/ext/theme.css", "gzip").into_reader();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(theme), &mut body).unwrap();
+    assert!(body.starts_with(":root"), "{body}");
 }
 
 #[test]
