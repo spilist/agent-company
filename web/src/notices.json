@@ -488,14 +488,8 @@
   "links-storage-unavailable": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Links.svelte: storage unavailable, page only; observation time unreadable",
-    "disappears": "Cause: storage becomes available or the observation time loads"
-  },
-  "links-stats-stale": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "Links.svelte: the first statistics read failed, or two in a row failed and older statistics stay drawn",
-    "disappears": "Cause: a later statistics read succeeds"
+    "where": "Links.svelte: storage unavailable, page only",
+    "disappears": "Cause: storage becomes available"
   },
   "publication-date-unavailable": {
     "role": "status",

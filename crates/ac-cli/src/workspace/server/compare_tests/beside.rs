@@ -37,7 +37,7 @@ pub(super) fn same(app: &App, step: &str, viewer: &str, thread: Option<&str>) {
     let [screen, full] = built(app, viewer, thread);
     let rows = |value: &Value| value.as_array().unwrap().clone();
     assert!(
-        full["stats"].is_object()
+        full["stats"].is_null()
             && screen["stats"].is_null()
             && screen["wiki"]["decisions_made"].is_null()
     );

@@ -167,8 +167,8 @@ pub fn all(boards: &Boards, wiki: &Wiki, repositories: &[Shown]) -> Vec<Link> {
     links.push(Link {
         group: "Pages",
         repository: None,
-        title: "Specimens".into(),
-        text: "Every part of the board drawn from fixtures".into(),
+        title: "Design atlas".into(),
+        text: "What each sign means, and every part of the board in its states".into(),
         board: None,
         page: Some("design".into()),
         path: None,

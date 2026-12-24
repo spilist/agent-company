@@ -438,9 +438,6 @@ pub struct View {
     pub next: Option<super::worker::next::NextWork>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uncovered: Option<super::worker::next::Uncovered>,
-    /// Worker statistics from the journal records, for the company index.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stats: Option<super::stats::Stats>,
     pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
     pub wiki: super::wiki::Wiki,

@@ -196,6 +196,7 @@ Keep one publisher per destination and hold conflicting actions until acknowledg
 
 When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request.
 Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done.
+A reply alone leaves the request among those that have no task yet; when no task is needed, add a nonblank `reason` that says how it was handled.
 [Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
 
 ## Codex receiver

@@ -31,7 +31,7 @@
     {/if}
     {#if asked}
       <details class="board-row" data-requests>
-        <summary><b>{asked} of your requests {asked === 1 ? 'has' : 'have'} no answer or new task yet</b>{#if requests[0]}<span class="brief">{threadTitle(data, requests[0])}{asked > 1 ? `, and ${asked - 1} more` : ''}</span>{/if}</summary>
+        <summary><b>{asked} of your requests {asked === 1 ? 'has' : 'have'} no new task or recorded answer from main yet</b>{#if requests[0]}<span class="brief">{threadTitle(data, requests[0])}{asked > 1 ? `, and ${asked - 1} more` : ''}</span>{/if}</summary>
         {#each requests as thread (thread.id)}<p><a href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>{threadTitle(data, thread)}</a></p>{/each}
         {#if home?.requests_more}<p>{home.requests_more} more under Recent</p>{/if}
       </details>

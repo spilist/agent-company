@@ -459,10 +459,6 @@ rust_module rules where
   emit_fn latestKnown
   emit_fn pulseShown
   emit_fn datesAcceptance
-  emit_type WaitHolder
-  emit_fn waitHolder
-  emit_type WaitEnd
-  emit_fn waitEnd
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

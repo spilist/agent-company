@@ -24,9 +24,8 @@
     :where(p, blockquote, pre, ul, ol, hr, h3, h4, h5, h6) { margin: 0; }
     h3, h4, h5, h6 { font-size: inherit; font-weight: 700; color: var(--fg); }.major { font-size: 1.13em; }
     strong { color: var(--fg); }
-    ul, ol { padding-inline-start: var(--g10); }li + li { margin-top: var(--g0); }li > * + * { margin-top: var(--g1); }
-    ol > .task > p:first-of-type { display: inline; }ol > .task > .check { position: static; }
-    ul > .task { list-style: none; position: relative; }ul > .task > .check { position: absolute; right: 100%; margin: 0 var(--g2) 0 0; }.check + * { margin-top: 0; }
+    ul, ol { list-style: none; padding: 0; }li + li { margin-top: var(--g0); }li > * + * { margin-top: var(--g1); }
+    li { padding-inline-start: var(--g8); }.mark { display: inline-block; min-width: var(--width-icon); margin-inline-start: calc(-1 * var(--g8)); color: var(--fg-muted); white-space: pre; }.mark + p { display: inline; }
     blockquote { padding-inline-start: var(--g4); border-inline-start: 2px solid var(--line-strong); color: var(--fg-muted); }
     code { display: inline; font-size: .92em; background: var(--surface); border-radius: var(--r-s); padding: 0 var(--g1); margin: 0; }
     pre { padding: var(--g3) var(--g4); max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; background: var(--surface); border-radius: var(--r); white-space: pre; }

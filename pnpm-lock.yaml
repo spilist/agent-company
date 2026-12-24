@@ -277,9 +277,6 @@ importers:
       '@csstools/css-tokenizer':
         specifier: 4.0.3
         version: 4.0.3
-      '@dagrejs/dagre':
-        specifier: 3.1.4
-        version: 3.1.4
       '@playwright/test':
         specifier: 1.65.2
         version: 1.65.2
@@ -409,12 +406,6 @@ packages:
   '@csstools/css-tokenizer@4.0.3':
     resolution: {integrity: sha512-gdkFe/Z4KU1q8Y5S3GYScXGcOnO56dgWwIs5+97Ij1VIKISItOIUlCXUq4VLbdnRclF+SSQ49sLsn3KeV111AA==}
     engines: {node: '>=20.19.0'}
-
-  '@dagrejs/dagre@3.1.4':
-    resolution: {integrity: sha512-tW3fsvXxSteGpBHgT/hqPxBxTibPw409mH97S6LzXe+ddak2/RtPtYkYPo5gfvzBtnjxrZnoh8ft62zA3LDAZQ==}
-
-  '@dagrejs/graphlib@4.0.8':
-    resolution: {integrity: sha512-B3G85dH8UebW+r2leKKmYp+YwzJnjCqT1eqDq04BtAbRa5ULgCQuVfsqEQsw+s4dvC01QEw9PE2QX1g7KWDATQ==}
 
   '@emnapi/core@1.11.2':
     resolution: {integrity: sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA==}
@@ -2603,12 +2594,6 @@ snapshots:
       w3c-keyname: 2.2.8
 
   '@csstools/css-tokenizer@4.0.3': {}
-
-  '@dagrejs/dagre@3.1.4':
-    dependencies:
-      '@dagrejs/graphlib': 4.0.8
-
-  '@dagrejs/graphlib@4.0.8': {}
 
   '@emnapi/core@1.11.2':
     dependencies:

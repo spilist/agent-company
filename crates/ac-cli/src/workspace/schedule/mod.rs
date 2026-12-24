@@ -15,8 +15,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
 
-/// One periodic device as the company index shows it: its next due, its last run, and
-/// whether a run started but never finished.
 #[derive(Debug, Serialize)]
 pub struct ScheduleView {
     pub device: String,
@@ -270,7 +268,6 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     Ok(None)
 }
 
-/// Every registered device, uncertain ones first, for the company index.
 pub fn project(db: &Connection, show_premortem: bool) -> Result<Vec<ScheduleView>> {
     let mut views = db
         .prepare("SELECT s.device,s.interval_seconds,strftime('%Y-%m-%dT%H:%M:%SZ',s.next_due_at,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%SZ',s.last_started_at,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%SZ',s.last_finished_at,'unixepoch'),s.last_result,EXISTS(SELECT 1 FROM workspace_schedule_runs r WHERE r.device=s.device AND r.finished_at IS NULL) FROM workspace_schedules s ORDER BY 7 DESC,s.device")?
