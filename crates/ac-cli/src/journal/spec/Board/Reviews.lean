@@ -39,8 +39,7 @@ theorem a_bare_block_blocks : reviewBlocking true true false = true := by decide
 many distinct contexts and perspectives were credited at that commit. -/
 def reviewCovered (needed credited : Nat) : Bool := 0 < needed && needed ≤ credited
 
-theorem a_zero_selection_never_covers (credited : Nat) : reviewCovered 0 credited = false := by
-  simp [reviewCovered]
+theorem a_zero_selection_never_covers (credited : Nat) : reviewCovered 0 credited = false := by rfl
 
 def reviewStatus (hasCommit blocked covered deliveredBlock : Bool) : ReviewStatus :=
   if !hasCommit then .unknown
@@ -53,15 +52,12 @@ theorem a_commitless_report_is_unknown (blocked covered deliveredBlock : Bool) :
     reviewStatus false blocked covered deliveredBlock = .unknown := by simp [reviewStatus]
 
 theorem an_unresolved_finding_is_never_a_pass (hasCommit covered deliveredBlock : Bool) :
-    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by
-  cases hasCommit <;> simp [reviewStatus]
+    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by grind [AcBoard.reviewStatus]
 
 theorem uncovered_is_never_a_pass (hasCommit blocked deliveredBlock : Bool) :
-    reviewStatus hasCommit blocked false deliveredBlock ≠ .pass := by
-  cases hasCommit <;> cases blocked <;> simp [reviewStatus]
+    reviewStatus hasCommit blocked false deliveredBlock ≠ .pass := by grind [AcBoard.reviewStatus]
 
 theorem a_delivered_block_is_never_a_pass (hasCommit blocked covered : Bool) :
-    reviewStatus hasCommit blocked covered true ≠ .pass := by
-  cases hasCommit <;> cases blocked <;> cases covered <;> simp [reviewStatus]
+    reviewStatus hasCommit blocked covered true ≠ .pass := by grind [AcBoard.reviewStatus]
 
 end AcBoard

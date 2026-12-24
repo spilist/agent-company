@@ -70,8 +70,7 @@ def mayPlace (commander main current listed : Bool) : Bool :=
 
 theorem placement_requires_an_author_and_the_current_choice_and_area (commander main current listed : Bool) :
     mayPlace commander main current listed = true ↔
-      (commander = true ∨ main = true) ∧ current = true ∧ listed = true := by
-  simp [mayPlace, and_assoc]
+      (commander = true ∨ main = true) ∧ current = true ∧ listed = true := by simp [mayPlace, and_assoc]
 
 theorem an_ambiguous_area_is_refused (area : String) :
     listedArea area [area, area] = false := by simp [listedArea]

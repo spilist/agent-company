@@ -77,8 +77,7 @@ def Receiver.actionFor (r : Receiver) (refusal : Refusal) : String :=
   if r == .ready then refusal.action else r.action
 
 theorem a_ready_receiver_blocks_exactly_while_a_refusal_is_current (refusal : Refusal) :
-    Receiver.blocked .ready refusal = !(refusal == .absent) := by
-  cases refusal <;> simp [Receiver.blocked, Receiver.needsAction]
+    Receiver.blocked .ready refusal = !(refusal == .absent) := by rfl
 
 theorem refusal_changes_no_other_receiver (r : Receiver) (refusal : Refusal) (h : r ≠ .ready) :
     r.blocked refusal = r.needsAction ∧ r.actionFor refusal = r.action := by

@@ -18,8 +18,7 @@ def decisionPush (enabled decision newer : Bool) : Bool :=
 
 theorem decision_push_exactly_when (routed endpoint consent decision newer : Bool) :
     decisionPush (decisionEnabled routed endpoint consent) decision newer = true ↔
-    routed = true ∧ endpoint = true ∧ consent = true ∧ decision = true ∧ newer = true := by
-  simp [decisionPush, decisionEnabled, and_assoc]
+    routed = true ∧ endpoint = true ∧ consent = true ∧ decision = true ∧ newer = true := by simp [decisionPush, decisionEnabled, and_assoc]
 
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
@@ -49,15 +48,7 @@ theorem an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_
 theorem an_unreadable_time_never_establishes_currency (basis : Bool) (frame : Option Nat)
     (entries : List (Option Nat)) :
     frameCurrent basis none entries = false ∧
-      (none ∈ entries → frameCurrent basis frame entries = false) := by
-  refine ⟨by simp [frameCurrent], fun unread => ?_⟩
-  cases stands : frameCurrent basis frame entries
-  · rfl
-  · obtain ⟨_, _, _, all⟩ :=
-      (an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_earlier
-        basis frame entries).mp stands
-    obtain ⟨_, read, _⟩ := all none unread
-    cases read
+      (none ∈ entries → frameCurrent basis frame entries = false) := by grind [AcBoard.frameCurrent, AcBoard.an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_earlier]
 
 /-- A journal task and the mission it belongs to, by id. -/
 structure Work where
@@ -82,47 +73,33 @@ def concerned (names : List String) (journal : List Work) : List String :=
 theorem what_an_interpretation_names (thread object : String) (target : Option String)
     (links : List String) (interpretations : List (String × String)) :
     object ∈ named thread target links interpretations ↔
-      target = some object ∨ object ∈ links ∨ (thread, object) ∈ interpretations := by
-  simp [named]
+      target = some object ∨ object ∈ links ∨ (thread, object) ∈ interpretations := by simp [named]
 
 theorem a_sibling_conversations_interpretation_is_not_named (thread other object : String)
     (target : Option String) (links : List String) (interpretations : List (String × String))
     (sibling : other ≠ thread) :
     named thread target links ((other, object) :: interpretations) =
-      named thread target links interpretations := by
-  have apart : (other == thread) = false := by simp [sibling]
-  simp [named, List.filter, apart]
+      named thread target links interpretations := by simp_all [AcBoard.named]
 
 theorem what_an_interpretation_concerns (names : List String) (journal : List Work)
     (object : String) :
     object ∈ concerned names journal ↔
       object ∈ names ∨ ∃ work ∈ journal, (work.task ∈ names ∨ work.mission ∈ names) ∧
-        (object = work.task ∨ object = work.mission) := by
-  simp [concerned, touches, and_assoc]
+        (object = work.task ∨ object = work.mission) := by simp [concerned, touches, and_assoc]
 
 theorem a_named_mission_brings_its_tasks (names : List String) (journal : List Work) (work : Work)
     (recorded : work ∈ journal) (linked : work.mission ∈ names) :
-    work.task ∈ concerned names journal :=
-  (what_an_interpretation_concerns names journal work.task).mpr
-    (Or.inr ⟨work, recorded, Or.inr linked, Or.inl rfl⟩)
+    work.task ∈ concerned names journal := by grind [AcBoard.concerned, AcBoard.what_an_interpretation_concerns]
 
 theorem a_named_task_brings_its_mission (names : List String) (journal : List Work) (work : Work)
     (recorded : work ∈ journal) (linked : work.task ∈ names) :
-    work.mission ∈ concerned names journal :=
-  (what_an_interpretation_concerns names journal work.mission).mpr
-    (Or.inr ⟨work, recorded, Or.inl linked, Or.inr rfl⟩)
+    work.mission ∈ concerned names journal := by grind [AcBoard.concerned, AcBoard.what_an_interpretation_concerns]
 
 theorem unrelated_work_is_not_concerned (names : List String) (journal : List Work)
     (object : String) (unnamed : object ∉ names)
     (apart : ∀ work ∈ journal, (object = work.task ∨ object = work.mission) →
       work.task ∉ names ∧ work.mission ∉ names) :
-    object ∉ concerned names journal := by
-  intro found
-  rcases (what_an_interpretation_concerns names journal object).mp found with h | ⟨work, recorded, linked, same⟩
-  · exact unnamed h
-  · rcases linked with h | h
-    · exact (apart work recorded same).1 h
-    · exact (apart work recorded same).2 h
+    object ∉ concerned names journal := by grind [AcBoard.concerned, AcBoard.what_an_interpretation_concerns]
 
 /-- The goal a question belongs to: the mission its conversation is about, or the mission of the
 task it is about. -/
@@ -151,8 +128,7 @@ def boardOf (goal : Option String) : Option String := goal
 
 theorem a_conversation_is_on_its_goals_board_and_otherwise_on_the_board_of_everything_else
     (goal : Option String) (id : String) :
-    (boardOf goal = some id ↔ goal = some id) ∧ (boardOf goal = none ↔ goal = none) := by
-  simp [boardOf]
+    (boardOf goal = some id ↔ goal = some id) ∧ (boardOf goal = none ↔ goal = none) := by simp [boardOf]
 
 /-- The area a goal belongs to, from the areas that goals name; a goal that names none, and
 every conversation outside a goal, has no area, and nothing guesses one. -/
@@ -256,8 +232,7 @@ theorem assessment_exactly_for_unblocked_report (c u h q : Bool) (p : Phase) :
 /-- The queue step is none once the queue is done, so an installed report is assessed as unqueued
 and the installed-report notice, which reads only `done` rows, leaves its row unqueued. -/
 theorem an_installed_report_is_assessed_as_unqueued (c u h a e p r m b : Bool) (ph : Phase) :
-    assessing c u h (queueStep a e true p r m b).isSome ph = assessing c u h false ph := by
-  simp [queue_step_exactly_while_pending]
+    assessing c u h (queueStep a e true p r m b).isSome ph = assessing c u h false ph := by simp [queue_step_exactly_while_pending]
 
 def status (t : Thread) : Status :=
   if t.asked then .yourDecision
@@ -285,8 +260,7 @@ an assessment that is theirs to give, or an interpretation that asks the command
 def alsoNeedsMe (t : Thread) : Bool := !t.asked && needsMe t
 
 theorem what_needs_the_viewer_is_a_decision_or_listed_beside_the_decisions (t : Thread) :
-    needsMe t = true ↔ t.asked = true ∨ alsoNeedsMe t = true := by
-  cases asked : t.asked <;> simp [alsoNeedsMe, needsMe, asked]
+    needsMe t = true ↔ t.asked = true ∨ alsoNeedsMe t = true := by grind [AcBoard.alsoNeedsMe, AcBoard.needsMe]
 
 theorem a_decision_is_never_listed_again_beside_the_decisions (t : Thread) (asked : t.asked = true) :
     alsoNeedsMe t = false := by simp [alsoNeedsMe, asked]
@@ -305,11 +279,7 @@ theorem what_is_called_the_viewers_needs_the_viewer (t : Thread)
 theorem finished_work_is_never_asked_for_an_owner_or_a_look (t : Thread) (phase : Phase)
     (done : finished phase = true) (work : t.phase = some phase) :
     status t ≠ .needsOwner ∧ status t ≠ .yourAttention ∧ status t ≠ .commanderAttention ∧
-      status t ≠ .mainToResolve := by
-  have kept : t.phase.filter finished = some phase := by simp [work, Option.filter, done]
-  unfold status
-  simp only [kept]
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> (repeat' split) <;> simp
+      status t ≠ .mainToResolve := by grind [AcBoard.finished, AcBoard.status]
 
 theorem new_input_outranks_what_the_earlier_interpretation_asked (t : Thread)
     (framed : t.framed = true) (changed : t.current = false)
@@ -394,8 +364,7 @@ def selectionRank (commander recovery goal : Bool) : Nat :=
 
 theorem selection_rank_orders_commander_recovery_goal (r g : Bool) :
     selectionRank true r g = 0 ∧ selectionRank false true g = 1 ∧
-      selectionRank false false true = 2 ∧ selectionRank false false false = 3 := by
-  cases r <;> cases g <;> decide
+      selectionRank false false true = 2 ∧ selectionRank false false false = 3 := by simp [AcBoard.selectionRank]
 
 rust_module rules where
   emit_foreign Raised as Attention

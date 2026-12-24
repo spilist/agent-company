@@ -16,16 +16,14 @@ theorem original_text_required (body choice : String) (reviewed explained : Bool
 
 theorem interpretation_needs_explanation (options : List String) (body choice : String)
     (reviewed : Bool) (different : body ≠ choice) :
-    recognizes options body choice reviewed false = false := by
-  simp [recognizes, different]
+    recognizes options body choice reviewed false = false := by simp [recognizes, different]
 
 theorem later_review_needs_explanation (options : List String) (body choice : String) :
     recognizes options body choice true false = false := by simp [recognizes]
 
 theorem cannot_reverse_a_literal_option (options : List String) (body choice : String)
     (reviewed explained : Bool) (literal : body ∈ options) (different : body ≠ choice) :
-    recognizes options body choice reviewed explained = false := by
-  simp [recognizes, different, literal]
+    recognizes options body choice reviewed explained = false := by simp [recognizes, different, literal]
 
 theorem one_offered_choice (options : List String) (body choice : String)
     (reviewed explained : Bool) (offered : options ≠ [])
@@ -46,15 +44,13 @@ def installationBound (options : List String) (install reported verbatim : Bool)
 theorem interpreted_installation_is_bound_to_a_report (options : List String)
     (reported : Bool) (offered : options ≠ [])
     (h : installationBound options true reported false = true) :
-    reported ∧ options.length = 2 ∧ "Hold" ∈ options := by
-  simpa [installationBound, offered] using h
+    reported ∧ options.length = 2 ∧ "Hold" ∈ options := by simpa [installationBound, offered] using h
 
 def compatibleReview (options : List String) (later choice : String) : Bool :=
   !options.contains later || later == choice
 
 theorem later_alternative_blocks (options : List String) (later choice : String)
     (literal : later ∈ options) (different : later ≠ choice) :
-    compatibleReview options later choice = false := by
-  simp [compatibleReview, literal, different]
+    compatibleReview options later choice = false := by simp_all [AcWorkspace.compatibleReview]
 
 end AcWorkspace

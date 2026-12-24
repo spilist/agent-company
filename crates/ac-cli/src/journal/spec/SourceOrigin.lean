@@ -94,8 +94,7 @@ def attributeAll : List String → List Row → List Sender
   | seen, row :: rest => row.sender seen :: attributeAll (row.counted ++ seen) rest
 
 theorem person_needs_a_recorded_person_and_nothing_else (person marked : Bool) (claim : Claim) :
-    senderOf person marked claim = .person ↔ (person = true ∧ marked = false ∧ claim = .none) := by
-  cases person <;> cases marked <;> cases claim <;> decide
+    senderOf person marked claim = .person ↔ (person = true ∧ marked = false ∧ claim = .none) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
 theorem person_agrees_with_the_source_rule (person marked : Bool) (claim : Claim) :
     senderOf person marked claim = .person ↔
@@ -109,8 +108,7 @@ theorem unknown_is_never_upgraded_to_person (marked : Bool) (claim : Claim) :
   cases marked <;> cases claim <;> decide
 
 theorem a_named_delivery_is_never_a_person (person marked : Bool) (claim : Claim)
-    (named : claim ≠ .none) : senderOf person marked claim ≠ .person := by
-  cases person <;> cases marked <;> cases claim <;> first | decide | exact absurd rfl named
+    (named : claim ≠ .none) : senderOf person marked claim ≠ .person := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
 theorem a_doubtful_delivery_is_never_sent_or_a_person (person marked : Bool) :
     senderOf person marked .doubtful ≠ .sentByAc ∧ senderOf person marked .doubtful ≠ .person := by
@@ -123,16 +121,13 @@ theorem a_provider_mark_is_never_sent_or_a_person (person : Bool) (claim : Claim
 theorem claimed_needs_a_recorded_delivery_of_the_same_session
     (tableRead recorded sameSession : Bool) :
     standing tableRead recorded sameSession = .claimed ↔
-      tableRead = true ∧ recorded = true ∧ sameSession = true := by
-  cases tableRead <;> cases recorded <;> cases sameSession <;> decide
+      tableRead = true ∧ recorded = true ∧ sameSession = true := by grind [AcSourceOrigin.standing]
 
 theorem a_foreign_uncertain_or_repeated_mention_is_doubtful (standing : Standing) (seen : Bool)
     (h : standing = .foreign ∨ standing = .uncertain ∨ (standing = .claimed ∧ seen = true)) :
-    mentionClaim standing seen = .doubtful := by
-  cases standing <;> cases seen <;> first | rfl | (exfalso; revert h; decide)
+    mentionClaim standing seen = .doubtful := by grind [AcSourceOrigin.mentionClaim]
 
-theorem merge_keeps_doubt_left (claim : Claim) : merge .doubtful claim = .doubtful := by
-  cases claim <;> rfl
+theorem merge_keeps_doubt_left (claim : Claim) : merge .doubtful claim = .doubtful := by rfl
 
 theorem merge_keeps_doubt_right (claim : Claim) : merge claim .doubtful = .doubtful := by
   cases claim <;> rfl
@@ -207,16 +202,13 @@ theorem the_first_row_counts_its_claimed_delivery (row : Row) (m : Mention)
   exact List.mem_map.mpr ⟨m, List.mem_filter.mpr ⟨present, by rw [counts, unmarked, claimed]; decide⟩, rfl⟩
 
 theorem sent_by_ac_needs_an_unmarked_row_and_a_sent_claim (person marked : Bool) (claim : Claim) :
-    senderOf person marked claim = .sentByAc ↔ (marked = false ∧ claim = .sent) := by
-  cases person <;> cases marked <;> cases claim <;> decide
+    senderOf person marked claim = .sentByAc ↔ (marked = false ∧ claim = .sent) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
 theorem automated_needs_a_mark_and_no_recorded_person (person marked : Bool) (claim : Claim) :
-    senderOf person marked claim = .automated ↔ (person = false ∧ marked = true) := by
-  cases person <;> cases marked <;> cases claim <;> decide
+    senderOf person marked claim = .automated ↔ (person = false ∧ marked = true) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
 theorem a_marked_row_recording_a_person_is_unknown (claim : Claim) :
-    senderOf true true claim = .unknown := by
-  cases claim <;> decide
+    senderOf true true claim = .unknown := by rfl
 
 theorem no_readable_table_is_uncertain (recorded sameSession : Bool) :
     standing false recorded sameSession = .uncertain := rfl
@@ -293,8 +285,7 @@ theorem unverified_origin_is_unknown (linked : Bool) (commander : Nat) :
     originWords linked false commander = .unknown := by simp [originWords]
 
 theorem no_commander_message_is_never_verified (linked verified : Bool) :
-    originWords linked verified 0 ≠ .verified := by
-  unfold originWords; split <;> simp
+    originWords linked verified 0 ≠ .verified := by grind [AcSourceOrigin.originWords]
 
 rust_module rules where
   emit_type Origin "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"

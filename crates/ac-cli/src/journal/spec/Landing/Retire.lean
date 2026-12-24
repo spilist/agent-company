@@ -22,9 +22,7 @@ theorem retirement_closes_exactly (identified : Bool) (onMain : Option Bool) (he
   all_goals cases held <;> cases current <;> cases finished <;> simp [retirement]
 
 theorem unmerged_is_never_closed (identified : Bool) (onMain : Option Bool) (held current finished : Bool)
-    (h : onMain ≠ some true) : retirement identified onMain held current finished ≠ .close := by
-  intro closed
-  exact h ((retirement_closes_exactly identified onMain held current finished).mp closed).2.1
+    (h : onMain ≠ some true) : retirement identified onMain held current finished ≠ .close := by grind [AcLanding.retirement, AcLanding.retirement_closes_exactly]
 
 theorem left_needs_a_finished_task (identified : Bool) (onMain : Option Bool) (held current finished : Bool) :
     retirement identified onMain held current finished = .left ↔
@@ -33,16 +31,13 @@ theorem left_needs_a_finished_task (identified : Bool) (onMain : Option Bool) (h
   all_goals cases held <;> cases current <;> cases finished <;> simp [retirement]
 
 theorem held_is_never_closed (identified : Bool) (onMain : Option Bool) (current finished : Bool) :
-    retirement identified onMain true current finished ≠ .close := by
-  intro closed
-  simpa using ((retirement_closes_exactly identified onMain true current finished).mp closed).2.2
+    retirement identified onMain true current finished ≠ .close := by grind [AcLanding.retirement, AcLanding.retirement_closes_exactly]
 
 
 def retirementDue (changed hold installing red : Bool) : Bool := changed && !hold && !installing && !red
 
 theorem retirement_waits_for_the_landing (changed hold installing red : Bool) :
     retirementDue changed hold installing red = true ↔
-      changed = true ∧ hold = false ∧ installing = false ∧ red = false := by
-  cases changed <;> cases hold <;> cases installing <;> cases red <;> simp [retirementDue]
+      changed = true ∧ hold = false ∧ installing = false ∧ red = false := by grind [AcLanding.retirementDue]
 
 end AcLanding

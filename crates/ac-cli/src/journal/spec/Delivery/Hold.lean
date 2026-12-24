@@ -42,10 +42,7 @@ def acknowledged (held : Option Nat) (read : Nat) : Nat :=
 
 theorem an_acknowledgement_holds_exactly_the_later_of_the_text_read_and_the_text_held
     (held : Option Nat) (read : Nat) :
-    acknowledged held read = match held with | some had => max had read | none => read := by
-  cases held with
-  | none => simp [acknowledged]
-  | some had => simp only [acknowledged]; split <;> omega
+    acknowledged held read = match held with | some had => max had read | none => read := by grind [AcDelivery.acknowledged]
 
 /-- Acknowledging an earlier text than the latest leaves the correction owed. -/
 theorem a_correction_stays_owed_after_acknowledging_an_earlier_text

@@ -17,15 +17,12 @@ since `gh` cannot tell a refusal from a lost reply: it can neither repeat the re
 report forever. -/
 def rerunWaits (observed asked ageS : Nat) : Bool := observed ≤ asked && ageS < 1800
 
-theorem stale_attempt_waits (attempt : Nat) : rerunWaits attempt attempt 0 = true := by
-  simp [rerunWaits]
+theorem stale_attempt_waits (attempt : Nat) : rerunWaits attempt attempt 0 = true := by simp [rerunWaits]
 
 theorem later_attempt_is_the_rerun (observed asked ageS : Nat) (h : asked < observed) :
-    rerunWaits observed asked ageS = false := by
-  simp [rerunWaits]; omega
+    rerunWaits observed asked ageS = false := by simp [rerunWaits]; omega
 
-theorem unseen_rerun_expires (observed asked : Nat) : rerunWaits observed asked 1800 = false := by
-  simp [rerunWaits]
+theorem unseen_rerun_expires (observed asked : Nat) : rerunWaits observed asked 1800 = false := by simp [rerunWaits]
 
 /-- A Verify failure as the ac queue acts on it: none, or a failure whose single same-tree rerun
 is not asked yet (`fresh`), asked but not yet visible (`pending`), or already spent. -/
@@ -40,8 +37,7 @@ def failure (failed rerunPending rerunSpent : Bool) : Failure :=
   else .fresh
 
 theorem failure_none_iff (failed pending spent : Bool) :
-    failure failed pending spent = .none ↔ failed = false := by
-  cases failed <;> cases pending <;> cases spent <;> simp [failure]
+    failure failed pending spent = .none ↔ failed = false := by grind [AcLanding.failure]
 
 theorem first_failure_is_fresh : failure true false false = .fresh := by rfl
 
@@ -71,9 +67,7 @@ def isRestarting (sinceStartMs : Option Nat) : Bool :=
 theorem repair_handoff_iff (reported requested progressing restarting : Bool) (graceMs ageMs : Nat) :
     repairHandoff reported requested progressing restarting graceMs ageMs = true ↔
       reported = true ∧ requested = true ∧ progressing = false ∧ restarting = false ∧
-        graceMs ≤ ageMs := by
-  cases reported <;> cases requested <;> cases progressing <;> cases restarting <;>
-    simp [repairHandoff]
+        graceMs ≤ ageMs := by grind [AcLanding.repairHandoff]
 
 theorem repair_handoff_waits_for_grace :
     repairHandoff true true false false (repairGraceMs false false) 299999 = false ∧
@@ -84,8 +78,7 @@ theorem repair_handoff_waits_for_grace :
       repairHandoff true true false false (repairGraceMs true true) 10800000 = true := by decide
 
 theorem a_restarting_holder_is_never_displaced (graceMs ageMs : Nat) :
-    repairHandoff true true false true graceMs ageMs = false := by
-  simp [repairHandoff]
+    repairHandoff true true false true graceMs ageMs = false := by rfl
 
 theorem a_restart_is_recent_for_five_minutes :
     isRestarting (some 299999) = true ∧ isRestarting (some 300000) = false ∧
