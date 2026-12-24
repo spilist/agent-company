@@ -94,30 +94,6 @@ impl Workspace {
             server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");
         }
-        if root.join("seat-enabled").exists() {
-            let missing = std::fs::read_to_string(root.join("seat-missing")).unwrap_or_default();
-            if missing != "key" {
-                let key = root.join("seat.key");
-                server.env(
-                    "AC_SEAT_KEY",
-                    if key.exists() {
-                        key
-                    } else {
-                        self.credential("z-main")
-                    },
-                );
-            }
-            if root.join("seat-target-bad").exists() {
-                server.env("AC_SEAT_TARGET", "bad");
-            } else {
-                server.env(
-                    "AC_SEAT_TARGET",
-                    if missing == "target" { "" } else { "%1" },
-                );
-            }
-            server.env("AC_SLOTS", root.join("slots"));
-            server.env("AC_SLOT_COUNT", "5");
-        }
         let wait = std::fs::read_to_string(root.join("view-wait"));
         server.env("AC_VIEW_WAIT_MS", wait.as_deref().unwrap_or("30000"));
         if root.join("login-fast").exists() {
@@ -157,13 +133,13 @@ impl Workspace {
             server.env("AC_TAILSCALE_API", base.trim());
         }
         server.env("CODEX_HOME", root.join("codex-home"));
-        server.env("AC_WORKER_AGENTS", root.join("agents.json"));
         if root.join("discovery").exists() {
             server.env_remove("AC_WORKER_AGENTS");
             server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
             server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
             fixture_bin = Some(root.join("bin"));
         } else if root.join("agents.json").exists() {
+            server.env("AC_WORKER_AGENTS", root.join("agents.json"));
             let bin = root.join(if root.join("builtin-landing").exists() {
                 "builtin-bin"
             } else {
@@ -174,6 +150,8 @@ impl Workspace {
                 crate::fixture::executable::script(bin.join("codex"), "#!/bin/sh\nexit 1\n");
             }
             fixture_bin = Some(bin);
+        } else {
+            server.env_remove("AC_WORKER_AGENTS");
         }
         if root.join("codex-profile").exists() {
             server.env("AC_WORKER_PROFILE_CODEX", "og");

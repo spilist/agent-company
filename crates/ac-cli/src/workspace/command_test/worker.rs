@@ -151,7 +151,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     drop(port);
     let mut unheard = begin(&w, "unheard", "codex", "%1");
     unheard.env("AC_OVERLORD", closed);
-    refused(unheard, "nothing listens");
+    refused(unheard, "codex quota or balance is unreadable");
 
     let unfit = [
         vec![shell(&slot(1), json!({"pane":"%6"}))],

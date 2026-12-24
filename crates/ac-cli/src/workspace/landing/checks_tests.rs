@@ -216,40 +216,6 @@ fn a_new_report_restarts_the_task_attempt_count() {
 }
 
 /// Exercise the SQLite boundary of serialEarlier and parked_never_selected.
-#[test]
-fn five_report_ordering_experiment_counts_publications_and_wait() {
-    let (_dir, db) = open();
-    let reports = deliver(&db, &["first", "second", "third", "fourth", "fifth"]);
-    for (i, (_, expected)) in reports.iter().enumerate() {
-        let mut items = reports[i..].to_vec();
-        items.reverse();
-        select(&db, &mut items, false, ordinary).unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].1.report, expected.report);
-        assert_eq!(snapshot(&db, expected).unwrap()["publishing"], true);
-        record(&db, expected, &json!({"action":"done"})).unwrap();
-    }
-
-    let mut items = reports.clone();
-    for (_, work) in &reports[..2] {
-        record(&db, work, &json!({"check":{"ready":false}})).unwrap();
-    }
-    select(&db, &mut items, false, |w, check| {
-        if check["ready"] == false {
-            Priority::Parked(None)
-        } else {
-            ordinary(w, check)
-        }
-    })
-    .unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].1.report, "third-report");
-    record(&db, &reports[3].1, &json!({"check":{"ready":true}})).unwrap();
-    record(&db, &items[0].1, &json!({"action":"done"})).unwrap();
-    assert!(snapshot(&db, &reports[3].1).unwrap().is_null());
-    assert_eq!(snapshot(&db, &reports[0].1).unwrap()["ready"], false);
-}
-
 fn status(clear: bool, needs_main: bool, reviewed: bool, base: Base) -> Status {
     Status {
         clear,
@@ -371,86 +337,6 @@ fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
     assert_eq!(turn(answered.clone(), base, "fifth"), "report");
     assert_eq!(attempts(&db, &work.report), 3);
     assert_eq!(turn(answered, base, "fifth"), "fifth-report");
-}
-
-#[test]
-fn probe_completed_review_wait_allows_another_report() {
-    let (_dir, db) = open();
-    let mut initial = deliver(&db, &["first", "second"]);
-    select(&db, &mut initial, false, ordinary).unwrap();
-    let first = initial.remove(0).1;
-    record(
-        &db,
-        &first,
-        &json!({"action":"wait","flight":true,"review_request":"complete review awaits main"}),
-    )
-    .unwrap();
-    let mut next = queue(&["first", "second"]);
-    select(&db, &mut next, false, ordinary).unwrap();
-    assert_eq!(next[0].1.report, "first-report");
-    yield_lane(&db, &first).unwrap();
-    let (mut view, mut check) = manual::tests::parked_choice(false);
-    view["comments"] = json!([]);
-    check["review_wait"] = json!(true);
-    let work = Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: "a".repeat(40),
-    };
-    db.execute("INSERT INTO journal(key) VALUES('report')", [])
-        .unwrap();
-    claim(&db, &work).unwrap();
-    bind(
-        &db,
-        &work,
-        check["base"].as_str().unwrap(),
-        check["head"].as_str().unwrap(),
-    )
-    .unwrap();
-    confirm(
-        &db,
-        &work,
-        check["base"].as_str().unwrap(),
-        check["head"].as_str().unwrap(),
-    )
-    .unwrap();
-    record(
-        &db,
-        &work,
-        &json!({"check":check,"observed_publication":{"head":check["head"],"base":check["base"]}}),
-    )
-    .unwrap();
-    let pass = Pass::default();
-    pass.main
-        .set(Ok(check["base"].as_str().unwrap().into()))
-        .unwrap();
-    for (verdict, amended, tried, wakes) in [
-        ("pass", json!(null), json!(null), true),
-        ("blocker", json!(null), json!(7), true),
-        ("pass", json!(null), json!(9), false),
-        ("unknown", json!(null), json!(7), false),
-        ("pass", json!({}), json!(7), false),
-    ] {
-        let (mut view, mut check) = (view.clone(), check.clone());
-        check["decided"] = tried;
-        view["comments"] = json!([{"thread":"task","report":"report","landing_review":true,
-            "main_at_write":true,"sequence":9,"amended":amended,
-            "body":json!({"review":{"reference":"other","observation":"reply"},"verdict":verdict}).to_string()}]);
-        let status = pass.status(&view, &work, &check).unwrap().unwrap();
-        assert_eq!(
-            (status.clear, status.needs_main),
-            (wakes, !wakes),
-            "{verdict}"
-        );
-    }
-    pass.view.set(Ok(view)).unwrap();
-    let mut items = queue(&["second"]);
-    items.push((String::new(), work));
-    select(&db, &mut items, false, |w, c| {
-        pass.priority(Some(&db), _dir.path(), "main", w, c).unwrap()
-    })
-    .unwrap();
-    assert_eq!(items[0].1.report, "second-report");
 }
 
 #[test]

@@ -20,16 +20,6 @@ pub(crate) fn worker_record(stand: &Overlord, task: &str) -> (Value, Value) {
     (created, record)
 }
 
-pub(crate) fn worker_entry(stand: &Overlord) -> Value {
-    until("worker entry", || {
-        stand.posts(200).into_iter().find(|p| {
-            p["text"]
-                .as_str()
-                .is_some_and(|s| s.contains(" worker enter ar-"))
-        })
-    })
-}
-
 pub(crate) fn registered(w: &super::Workspace, name: &str) {
     let began = std::time::Instant::now();
     until("worker registration", || {
@@ -373,13 +363,15 @@ impl super::Stand {
             return feed();
         }
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-        Some(
-            serde_json::json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]}]}),
-        )
+        let account = |provider: &str| serde_json::json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":75}]});
+        Some(serde_json::json!({"accounts":[account("codex"),account("claude")]}))
     }
 }
 
 impl Overlord {
+    pub(crate) fn base(&self) -> String {
+        self.0.lock().unwrap().base.clone()
+    }
     pub(crate) fn requested_window(&self) -> bool {
         let stand = self.0.lock().unwrap();
         stand.lost.is_some() || stand.posts.iter().any(|post| post.1 == 201)

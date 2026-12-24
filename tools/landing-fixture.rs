@@ -305,6 +305,7 @@ fn main() {
             println!("fixture-token");
         }
         "arrival" => landing_cases::arrival(&args),
+        "claude" => {}
         "store-user" => landing_screen::store_user(&args),
         program @ ("cargo" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some()

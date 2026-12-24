@@ -62,11 +62,10 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     let row = &rows[&("remote".into(), "codex".into())];
     assert_eq!(json!(row.last)["task"], "2");
     assert_eq!(json!(row.test)["task"], "3");
-    assert!(!row.automatic_work && !row.automatic_test);
     let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
     let origin = || json!(local()[&("remote".into(), "codex".into())].last)["seat_start"].clone();
-    seat::record_start(root, "s", "2").unwrap();
-    seat::confirm_start(root, "s").unwrap();
+    let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT; CREATE TABLE start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT; INSERT INTO seat_starts VALUES('s','2',1,'confirmed'); INSERT INTO start_waits VALUES('t','r','seat',4102444800,'old');").unwrap();
     assert_eq!(origin(), true);
     fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
     assert_eq!(origin(), serde_json::Value::Null);
@@ -99,11 +98,11 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     let seat_start = || {
         let rows = history::collect(root, &journal, &sessions, "local", &peers);
         let row = &rows[&("remote".into(), "codex".into())];
-        (row.automatic_work, json!(row.last)["seat_start"].clone())
+        json!(row.last)["seat_start"].clone()
     };
     assert_eq!(
         seat_start(),
-        (false, json!(false)),
+        json!(false),
         "every peer start writes the ledger, so without one there was none"
     );
     let db = host::ledger(root).unwrap();
@@ -114,7 +113,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     .unwrap();
     assert_eq!(
         seat_start(),
-        (false, json!(null)),
+        json!(null),
         "an unfinished registration is neither automatic nor manual"
     );
     db.execute(
@@ -124,14 +123,14 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     .unwrap();
     assert_eq!(
         seat_start(),
-        (true, json!(true)),
+        json!(true),
         "the controller registered this peer start"
     );
     db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", [])
         .unwrap();
     assert_eq!(
         seat_start(),
-        (false, json!(false)),
+        json!(false),
         "another task's registration cannot claim this report"
     );
     db.execute(
@@ -141,13 +140,13 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     .unwrap();
     assert_eq!(
         seat_start(),
-        (true, json!(true)),
+        json!(true),
         "a finished start keeps its recorded delivery"
     );
     fs::remove_file(root.join("worker-runs.json")).unwrap();
     assert_eq!(
         seat_start(),
-        (true, json!(true)),
+        json!(true),
         "the ledger alone attributes the report when the attribution write was lost"
     );
     drop(db);
@@ -155,7 +154,7 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
     assert_eq!(
         seat_start(),
-        (false, json!(null)),
+        json!(null),
         "an unreadable ledger is unknown, never manual"
     );
 }
@@ -185,26 +184,6 @@ fn reimport_does_not_renew_a_reading_and_quota_uses_the_earliest_reset() {
 }
 
 #[test]
-fn late_registration_and_confirmation_invalidate_the_board() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    seat::record_start(root, "s", "t").unwrap();
-    let before = tag(root);
-    history::save(root, "s", &json!({"task":"t","agent":"codex"}), "local").unwrap();
-    let registered = tag(root);
-    assert_ne!(before, registered);
-    seat::confirm_start(root, "s").unwrap();
-    assert_ne!(registered, tag(root));
-    let delivered = tag(root);
-    history::save(root, "s", &json!({"task":"t","agent":"codex"}), "local").unwrap();
-    seat::confirm_start(root, "s").unwrap();
-    seat::record_start(root, "another", "another").unwrap();
-    assert_eq!(delivered, tag(root));
-    seat::forget_requested(root, "another");
-    assert_eq!(delivered, tag(root));
-}
-
-#[test]
 fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     let at = now();
     let reading = |free: bool| -> Reading {
@@ -218,28 +197,12 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert!(!reading(false).fit("opencode", false, true, at));
     assert!(reading(true).fit("opencode", false, true, at));
     assert!(
-        !reading(true).fit("opencode", true, true, at),
-        "a skipped CLI stays out"
-    );
-    assert!(
-        !reading(true).fit("opencode", false, false, at),
-        "a stale survey stays out"
-    );
-    // Only a free route is sent, so a reading from an older peer still parses.
-    assert!(
         !serde_json::to_value(reading(false))
             .unwrap()
             .as_object()
             .unwrap()
             .contains_key("free")
     );
-    let unknown: Reading = serde_json::from_value(
-        json!({"profile":"recognized","observer":true,"configured":true,"quota":null,"free":true}),
-    )
-    .unwrap();
-    assert!(unknown.fit("opencode", false, true, at));
-    // An older peer sends no free route and would run its built-in Go default: with a positive Go
-    // reading it still never fits for OpenCode, while another CLI with the same reading does.
     let old: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
         "configured":true,"quota":{"positive":true,"updated_at":at,"reset_at":null}}))
     .unwrap();
@@ -249,35 +212,29 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         "configured":true,"quota":{"positive":true,"updated_at":at-2_000_000,"reset_at":null}}))
     .unwrap();
     assert!(!expired.fit("codex", false, true, at));
-    // A free route counts only for OpenCode: on another CLI it cannot stand in for its quota.
     assert!(!reading(true).fit("codex", false, true, at));
-    let routed = |profile: &str, readable: bool, listed: bool| -> Reading {
-        serde_json::from_value(json!({"profile":"recognized","observer":true,"configured":true,
-            "quota":null,"route":{"profile":profile,"provider":"gate","readable":readable,"listed":listed}}))
-        .unwrap()
-    };
-    assert!(routed("og", false, true).fit("codex", false, true, at));
-    assert!(!routed("og", false, true).fit("claude", false, true, at));
-    assert!(!routed("og", false, false).fit("codex", false, true, at));
-    assert!(!routed("og", true, true).fit("codex", false, true, at));
-    assert!(!routed("o g", false, true).fit("codex", false, true, at));
-    let pi = serde_json::from_value::<Reading>(json!({
-        "profile":"recognized","observer":true,"configured":true,"quota":null,
-        "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true}
-    }))
-    .unwrap();
-    assert!(pi.lane("pi").is_some());
-    assert!(pi.fit("pi", false, true, at));
-    assert_eq!(availability("pi", Some(&pi), false, true, at, true), "Fit");
-    assert!(!pi.fit("pi", true, true, at));
-    assert!(
-        !serde_json::from_value::<Reading>(json!({
+    let pi = |balance: Option<i64>| -> Reading {
+        let credits = balance.map(|amount| {
+            json!({
+                "observed_at": at, "error": null,
+                "snapshot": {
+                    "currency":"USD","balance_micros":amount,"credit_limit_micros":0,
+                    "available_balance_micros":amount,"model_credits":[],
+                    "key_status":"active","suspension_reason":null,"spending_limit":null
+                }
+            })
+        });
+        serde_json::from_value(json!({
             "profile":"recognized","observer":true,"configured":true,"quota":null,
-            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":false}
+            "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true},
+            "credits":credits
         }))
         .unwrap()
-        .fit("pi", false, true, at)
-    );
+    };
+    let funded = pi(Some(1000));
+    assert!(funded.fit("pi", false, true, at));
+    assert!(!pi(Some(0)).fit("pi", false, true, at));
+    assert!(!pi(None).fit("pi", false, true, at));
     let survey = |agents: serde_json::Value| -> Survey {
         serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
     };

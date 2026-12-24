@@ -15,12 +15,12 @@ pub(super) fn pickup_with(
 /// The free form of `opencode-go/custom`, which the fixture service sets as its pair.
 const FREE: &str = "opencode/custom-free";
 #[test]
-fn agy_is_discovered_and_entered_from_the_seat_tick() {
+fn agy_is_discovered_and_entered_by_hand() {
     pickup("agy", true);
 }
 
 #[test]
-fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
+fn open_code_go_is_discovered_and_entered_by_hand() {
     pickup("opencode", true);
 }
 #[test]

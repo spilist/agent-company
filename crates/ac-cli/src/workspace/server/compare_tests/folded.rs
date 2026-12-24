@@ -36,9 +36,9 @@ pub(super) fn only_the_published_one_is_sent(root: &Path) {
     let threads = full["threads"].as_array().unwrap();
     let done = threads.iter().find(|row| row["id"] == REPORTED).unwrap();
     assert_eq!(done["done"], true);
-    assert_eq!(ids(&screen), ["proposed", "closing"]);
+    assert_eq!(ids(&screen), ["closing"]);
     let [screen, _] = beside::built(&app, "commander", Some(REPORTED));
-    assert_eq!(ids(&screen), ["proposed", "closing", "folded"]);
+    assert_eq!(ids(&screen), ["closing", "folded"]);
 }
 
 pub(super) fn another_boards_reviews_are_not_read(root: &Path, db: &rusqlite::Connection) {

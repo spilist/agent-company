@@ -13,6 +13,7 @@ pub(super) fn setup(root: &Path, repo: &Path) {
     for file in [
         "builtin-bin/git",
         "builtin-bin/arrival",
+        "builtin-bin/claude",
         "builtin-bin/gh",
         "builtin-bin/cargo",
         "builtin-bin/node",
@@ -32,6 +33,20 @@ pub(super) fn setup(root: &Path, repo: &Path) {
     git(&["add", "."]);
     git(&["commit", "-qm", "base"]);
     git(&["push", "origin", "main"]);
+    crate::delivery::worker_helpers::opencode_login(root);
+    fs::write(
+        root.join(".claude.json"),
+        r#"{"oauthAccount":{"accountUuid":"account-private"}}"#,
+    )
+    .unwrap();
+}
+
+pub(super) fn overlord(w: &Workspace) -> super::super::Overlord {
+    let stand = super::super::Overlord::start(w, vec![]);
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    stand.quotas(json!({"accounts":[{"id":"claude:1a40d318853e04e906f7","provider":"claude","updated_at":now,"windows":[{"remaining":75}]},
+        {"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}]}]}));
+    stand
 }
 
 impl Workspace {
@@ -52,7 +67,7 @@ impl Workspace {
             "author" => server.env("AC_LANDING_ARRIVAL_CODEX", &adapter),
             "" => server
                 .env("AC_LANDING_ARRIVAL_CLAUDE", &adapter)
-                .env("AC_LANDING_ARRIVAL_PI", &adapter),
+                .env("AC_LANDING_ARRIVAL_OPENCODE", &adapter),
             _ => panic!("unexpected arrival fixture"),
         };
     }
@@ -91,6 +106,7 @@ fn pending(file: &str) -> Workspace {
     .unwrap();
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
+    let _ = overlord(&w);
     w
 }
 
@@ -113,30 +129,6 @@ fn held(w: &mut Workspace, mode: &str, reason: &str) {
         )
         .is_empty()
     );
-}
-
-#[test]
-fn unconfigured_and_approved_reports_publish_for_the_existing_review() {
-    for (mode, required) in [("none", false), ("", true)] {
-        let mut w = pending("ordinary");
-        let root = w.directory.path().to_owned();
-        fs::write(root.join("arrival-fixture"), mode).unwrap();
-        w.start();
-        wait(&root, "ordinary publication", || {
-            root.join("created").exists()
-        });
-        assert_eq!(w.store.join("arrival-required").exists(), required);
-        assert!(!root.join("sent").exists());
-        assert_eq!(
-            run(
-                &root.join("builtin-checkout"),
-                &["ls-remote", "--heads", "origin", "ac-report-*"]
-            )
-            .lines()
-            .count(),
-            1
-        );
-    }
 }
 
 #[test]

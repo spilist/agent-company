@@ -1,4 +1,4 @@
-use super::{Result, command, env, pins, run};
+use super::{Result, command, env, run};
 use std::path::Path;
 
 pub fn prepare() -> Result {
@@ -14,5 +14,5 @@ pub fn prepare() -> Result {
         "-w",
         "kernel.apparmor_restrict_unprivileged_userns=0",
     ]));
-    pins::strace()
+    Ok(())
 }

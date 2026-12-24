@@ -70,64 +70,6 @@ fn taken_fixture(
     entered
 }
 
-fn main_works_the_task(w: &Workspace) {
-    let thread = w.show()["threads"][0].clone();
-    w.apply("theirs", "commander", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":STARTER,"reason":"Fixture"}));
-    w.apply("theirs-take", STARTER, json!({"operation":"take","task":TASK,"expected":w.basis()}));
-}
-
-fn seat_ledger(w: &Workspace) {
-    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    ledger.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT;").unwrap();
-    ledger.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('w5',?1,unixepoch('now'),'confirmed')", [TASK]).unwrap();
-}
-
-fn closes(stand: &Overlord) -> usize {
-    stand.posts(200).iter().filter(|p| p["key"] == "C-b").count()
-}
-
-#[test]
-fn a_seat_start_that_lost_the_task_before_registering_closes_its_pane_and_frees_its_slot() {
-    let (w, stand, root) = fixture();
-    let home = format!("{}/slots/1", root.display());
-    let files = format!("{home}/tree/.worker/.ac");
-    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
-    main_works_the_task(&w);
-    let before = w.show();
-    // A manual start has no ledger row: the refusal stands and nothing is closed.
-    assert!(!pass_command(&w).output().unwrap().status.success());
-    assert!(Path::new(&files).exists() && closes(&stand) == 0);
-    // The seat loop's own ledger row makes it an automatic start, but a dirty slot is kept.
-    seat_ledger(&w);
-    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    ledger.execute("UPDATE seat_starts SET state='requested' WHERE name='w5'", []).unwrap();
-    let record_path = format!("{files}/worker.json");
-    let mut record: Value = serde_json::from_slice(&std::fs::read(&record_path).unwrap()).unwrap();
-    record["seat_start"] = json!(true);
-    std::fs::write(&record_path, record.to_string()).unwrap();
-    assert!(!pass_command(&w).output().unwrap().status.success());
-    assert!(Path::new(&files).exists() && closes(&stand) == 0, "unconfirmed seat is retained");
-    ledger.execute("UPDATE seat_starts SET state='confirmed' WHERE name='w5'", []).unwrap();
-    std::fs::write(format!("{home}/tree/left.txt"), "").unwrap();
-    assert!(!pass_command(&w).output().unwrap().status.success());
-    assert!(Path::new(&files).exists() && closes(&stand) == 0);
-    std::fs::remove_file(format!("{home}/tree/left.txt")).unwrap();
-    // Clean, unregistered, untaken and the task worked by main: the pane closes, then the slot frees.
-    assert_eq!(pass(&w), json!("seen"));
-    assert_eq!(closes(&stand), 1);
-    stand.set(vec![]);
-    assert_eq!(pass(&w), json!("released"));
-    assert!(!Path::new(&files).exists(), "the slot is released");
-    assert!(!w.credential("w5").exists());
-    let view = w.show();
-    assert_eq!(view["sessions"].as_array().unwrap().len(), before["sessions"].as_array().unwrap().len());
-    assert_eq!(view["threads"][0]["session"], STARTER, "main keeps its conversation");
-    assert_eq!(view["journal"]["tasks"][0]["state"]["phase"], "running", "main keeps its task");
-    assert!(view["grants"].as_array().unwrap().iter().all(|g| g["session"] != "w5"));
-    std::fs::write(format!("{home}/go"), "").unwrap();
-    let _ = entered.wait();
-}
-
 #[test]
 fn a_dead_codex_worker_with_a_stale_key_releases_its_slot_and_returns_the_task_to_ready() {
     let (w, stand, root) = fixture();
@@ -151,9 +93,42 @@ fn a_dead_codex_worker_with_a_stale_key_releases_its_slot_and_returns_the_task_t
     assert!(!rejected.status.success());
     assert!(w.show_as(STARTER)["conditions"].as_array().unwrap().iter()
         .all(|row| row["subject"] != "Worker w5 free limit"));
+    let state: Value = serde_json::from_slice(&std::fs::read(root.join("slots/state.json")).unwrap()).unwrap();
+    let listed: Value = serde_json::from_slice(
+        &Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["slot", "list"])
+            .env("AC_SLOTS", root.join("slots"))
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let token = listed["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|slot| slot["owner"] == "w5")
+        .and_then(|slot| slot["token"].as_str())
+        .unwrap();
+    let mark = format!(" claim:{}:{token}", state["inventory"].as_str().unwrap());
+    w.apply(
+        "blocked-row",
+        STARTER,
+        json!({"operation":"observe","valid_seconds":3600,"readings":[
+            {"subject":"Worker w5 exit blocked","level":"attention","summary":format!("Worker w5 exit blocked in pane %5: blocked{mark}")}
+        ]}),
+    );
     let output = pass_command(&w).output().unwrap();
     let gone: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(gone["act"], "release", "{gone}");
+    assert!(
+        w.show()["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["subject"] != "Worker w5 exit blocked"),
+        "a released window leaves no exit-blocked line"
+    );
     assert!(output.status.success());
     let view = w.show();
     assert_eq!(
@@ -236,93 +211,21 @@ fn a_shell_only_dead_worker_releases_and_returns_to_ready() {
 }
 
 #[test]
-fn a_seat_start_whose_session_was_registered_keeps_its_pane_even_without_a_grant() {
-    let (w, stand, root) = fixture();
-    let home = format!("{}/slots/1", root.display());
-    let files = format!("{home}/tree/.worker/.ac");
-    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
-    main_works_the_task(&w);
-    seat_ledger(&w);
-    // The register reply was lost before the grant: the name is known, the grant is not.
-    w.apply("lost-grant", "commander", json!({"operation":"register","session":"w5","engine":"codex","provider_session":"thread-9","label":"w5"}));
-    assert!(!pass_command(&w).output().unwrap().status.success());
-    assert!(Path::new(&files).exists() && closes(&stand) == 0);
-    assert_eq!(w.show()["threads"][0]["session"], STARTER);
-    std::fs::write(format!("{home}/go"), "").unwrap();
-    let _ = entered.wait();
-}
-
-#[test]
-fn a_late_seat_does_not_reopen_a_report_before_registration() {
-    let (w, stand, root) = fixture();
-    let home = format!("{}/slots/1", root.display());
-    let files = format!("{home}/tree/.worker/.ac");
-    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
-    seat_ledger(&w);
-    // Ledger rows pre-dating the requested/confirmed split were confirmed starts.
-    rusqlite::Connection::open(w.store.join("worker-resume.sqlite"))
-        .unwrap()
-        .execute_batch("ALTER TABLE seat_starts DROP COLUMN state")
+fn an_old_start_ledger_with_seat_starts_and_start_waits_rows_still_opens() {
+    let (mut w, _stand, _root) = fixture();
+    w.stop();
+    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    ledger
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT;
+             CREATE TABLE IF NOT EXISTS start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT;
+             INSERT INTO seat_starts(name,task,started_at,state) VALUES('old-worker','ws-request-task',1,'confirmed');
+             INSERT INTO start_waits(task,report,trigger,deadline,cause) VALUES('ws-request-task','ws-wait','seat',4102444800,'old');",
+        )
         .unwrap();
-    main_works_the_task(&w);
-    let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
-    w.apply("main-report", STARTER, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let before = w.show();
-    assert_eq!(pass(&w), json!("seen"));
-    assert_eq!(closes(&stand), 1);
-    stand.set(vec![]);
-    assert_eq!(pass(&w), json!("released"));
-    let after = w.show();
-    assert_eq!(before["journal"]["tasks"], after["journal"]["tasks"]);
-    assert_eq!(before["threads"][0]["session"], after["threads"][0]["session"]);
-    std::fs::write(format!("{home}/go"), "").unwrap();
-    let _ = entered.wait();
-}
-
-#[test]
-fn partially_registered_late_seat_cannot_reassign_a_report_on_retry() {
-    let (w, stand, root) = fixture();
-    let home = format!("{}/slots/1", root.display());
-    let files = format!("{home}/tree/.worker/.ac");
-    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
-    seat_ledger(&w);
-    w.apply("revoke-manage", "commander", json!({"operation":"revoke","grant":"z-manage","reason":"Pause before assignment"}));
-    w.apply("revoke-main", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Pause before assignment"}));
-    let first = pass_command(&w).output().unwrap();
-    assert!(!first.status.success());
-    let partial = w.show();
-    assert!(partial["sessions"].as_array().unwrap().iter().any(|s| s["id"] == "w5"));
-    assert!(partial["grants"].as_array().unwrap().iter().any(|g| g["id"] == "w5-grant"));
-    let source = partial["comments"][0]["source"].clone();
-    w.apply("restore-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Continue fixture"}));
-    main_works_the_task(&w);
-    let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
-    w.apply("main-report-after-registration", STARTER, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let before = w.show();
-    let path = format!("{files}/worker.json");
-    let mut record: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    for flag in [
-        Some(json!(true)),
-        None,
-        Some(Value::Null),
-        Some(json!("false")),
-    ] {
-        if let Some(value) = flag {
-            record["seat_start"] = value;
-        } else {
-            // A legacy in-flight record may have neither a seat flag nor its ledger.
-            record.as_object_mut().unwrap().remove("seat_start");
-            std::fs::remove_file(w.store.join("worker-resume.sqlite")).unwrap();
-        }
-        std::fs::write(&path, record.to_string()).unwrap();
-        let output = pass_command(&w).output().unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("Automatic seat assignment requires a ready task"), "{}", String::from_utf8_lossy(&output.stderr));
-        let after = w.show();
-        assert_eq!(before["journal"]["tasks"], after["journal"]["tasks"]);
-        assert_eq!(before["threads"][0]["session"], after["threads"][0]["session"]);
-    }
-    assert_eq!(closes(&stand), 0);
-    std::fs::write(format!("{home}/go"), "").unwrap();
-    let _ = entered.wait();
+    drop(ledger);
+    w.start();
+    let view = w.show();
+    assert_eq!(view["schema"], "ac.workspace.v3");
+    assert!(view["seat"]["enabled"].is_boolean());
 }

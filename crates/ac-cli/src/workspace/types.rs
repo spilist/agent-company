@@ -380,9 +380,6 @@ pub struct SeatStatus {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unknown_skip: Vec<String>,
     pub version: u64,
-    pub reason: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub failing: Option<super::worker::Failing>,
 }
 
 /// The open-goal WIP limit and how many goals are now open.

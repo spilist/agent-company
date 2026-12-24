@@ -78,15 +78,41 @@ pub(in crate::workspace::worker) struct Snapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(in crate::workspace::worker) struct Reading {
-    pub observed_at: u64,
-    pub error: Option<Error>,
-    pub snapshot: Option<Snapshot>,
+pub(in crate::workspace) struct Reading {
+    pub(in crate::workspace::worker) observed_at: u64,
+    pub(in crate::workspace::worker) error: Option<Error>,
+    pub(in crate::workspace::worker) snapshot: Option<Snapshot>,
 }
 
 impl Reading {
     pub fn fresh(&self, now: u64) -> bool {
         rules::reading_fresh(self.observed_at, now, None)
+    }
+
+    pub(in crate::workspace::worker) fn has_balance(&self, now: u64) -> Option<bool> {
+        if self.error.is_some() || !self.fresh(now) {
+            return None;
+        }
+        let snapshot = self.snapshot.as_ref()?;
+        if snapshot.key_status != KeyStatus::Active {
+            return Some(false);
+        }
+        if let Some(limit) = &snapshot.spending_limit
+            && limit.enforcement == Enforcement::Hard
+            && [&limit.daily, &limit.weekly, &limit.monthly]
+                .into_iter()
+                .flatten()
+                .any(|w| w.remaining_micros <= 0)
+        {
+            return Some(false);
+        }
+        Some(
+            snapshot.available_balance_micros > 0
+                || snapshot
+                    .model_credits
+                    .iter()
+                    .any(|c| c.remaining_micros > 0 && c.expires_at > now),
+        )
     }
 
     fn failed(observed_at: u64, error: Error) -> Self {

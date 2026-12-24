@@ -112,7 +112,7 @@ fn trial() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn ignored_descendant_errors_fail_the_run() {
+fn ignored_descendant_errors_change_nothing_and_fail_a_traced_run() {
     let home = env::temp_dir().join(format!("operator-{}", std::process::id()));
     fs::create_dir(&home).unwrap();
     let files = decoys(&home);
@@ -150,10 +150,11 @@ fn ignored_descendant_errors_fail_the_run() {
         io::ErrorKind::WouldBlock
     );
     let log = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success() && log.contains("child-ok"),
-        "{log}"
-    );
+    assert!(log.contains("child-ok"), "{log}");
+    assert_eq!(output.status.success(), !traced(), "{log}");
+    if !traced() {
+        return;
+    }
     assert!(
         log.contains(&format!(
             "Test isolation refused service port {}",
@@ -304,11 +305,15 @@ fn stop_before_exit() {
         "tests::stop_inside_namespace",
         "--nocapture",
     ]);
-    let error = supervise(&mut cmd, targets, Duration::from_secs(1)).unwrap_err();
-    assert!(
-        error.to_string().contains("before traced test exit"),
-        "{error}"
-    );
+    let error = launch(&mut cmd, targets, Duration::from_secs(1)).unwrap_err();
+    if traced() {
+        assert!(
+            error.to_string().contains("before traced test exit"),
+            "{error}"
+        );
+    } else {
+        assert!(error.to_string().contains("timed out after 1s"), "{error}");
+    }
 }
 
 #[test]

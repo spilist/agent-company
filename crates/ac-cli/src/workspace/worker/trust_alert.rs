@@ -89,3 +89,51 @@ fn trust_question_impl(
     }
     Ok(())
 }
+
+pub(super) struct Watch<'a> {
+    pub endpoint: &'a str,
+    pub by_path: &'a Path,
+    pub base: &'a str,
+    pub name: &'a str,
+    pub agent: &'a str,
+    pub pane: &'a str,
+    pub cwd: &'a str,
+    pub files: &'a Path,
+}
+
+pub(super) fn watch(w: Watch<'_>, record: &mut Value) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while std::time::Instant::now() < until {
+        if let Ok(child) = fs::read_to_string(w.files.join("agent")) {
+            if super::window::exit_status(w.files).is_some() {
+                break;
+            }
+            if let Ok(panes) = super::overlord::sessions(w.base)
+                && let Some(p) = panes
+                    .iter()
+                    .find(|p| p.pane == w.pane && p.pid.to_string() == child && p.cwd == w.cwd)
+            {
+                if !p.state_approx && p.session_id.is_some() {
+                    break;
+                }
+                let detected = super::overlord::screen(w.base, w.pane)
+                    .ok()
+                    .is_some_and(|s| ac_agents::agent(w.agent).is_some_and(|a| a.trust_prompt(&s)));
+                if detected {
+                    let published = client::json_call(w.endpoint, w.by_path, client::WORKERS, None)
+                        .and_then(|fresh| {
+                            trust_question(w.endpoint, w.by_path, w.name, w.files, record, &fresh)
+                        });
+                    record["trust_notice"] = match published {
+                        Ok(()) => json!("Trust dialog detected; commander question recorded."),
+                        Err(error) => json!(format!(
+                            "Trust dialog detected; publishing the commander question failed: {error}. Run worker pass to retry."
+                        )),
+                    };
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}

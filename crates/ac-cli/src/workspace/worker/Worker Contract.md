@@ -5,7 +5,7 @@ A worker session is one agent CLI started for one journal task in a [work slot](
 ## What an operator needs
 
 `start` claims its slot in the checkout of the repository its task belongs to, the task's own `repository`, else its goal's, else `ac`, as the starting machine's `~/.config/agent-company/repositories.json` maps it, so the directory it runs in does not matter; a machine that does not map the repository refuses before it claims anything and names the file.
-With AGENT omitted, the seat loop and hand starts use [automatic rotation](#automatic-rotation). [One judgment](admission.rs) makes it choose nothing when a setting is unread or Settings skips every CLI here, and an automatic start also when the switch is off or the load is over the limit.
+With AGENT omitted, a hand start uses [automatic rotation](#automatic-rotation). [One judgment](admission.rs) makes it choose nothing when a setting is unread or Settings skips every CLI here; scheduled turns and peer starts also obey the switch and load.
 Naming AGENT explicitly bypasses rotation and its quota checks.
 A slot is a worktree of that checkout detached at `HEAD`, so the checkout's own files and branches are not changed and only Git's record of its worktrees grows.
 `start` reserves `.worker/.ac` for its prompt, session record and lifecycle markers.
@@ -75,10 +75,10 @@ The shortcut sends no draft, appends no submission and makes no automatic retry.
 
 Install and sign in to the CLIs the machine should use, put them on the workspace service's PATH and make sure Overlord can observe their sessions.
 On a new machine ac needs no per-CLI configuration.
-Use the company settings seat switch to turn on pickup and its **Skip CLIs** field to exclude names.
+Use the company settings seat switch to turn automatic starts on or off and its **Skip CLIs** field to exclude names.
 The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md#folder-trust).
-Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling pickup.
+Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling automatic starts.
 Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), its `delivery` path (`true`, `false` or null when the daemon does not report one; OpenCode is true only when its automatic database login uses the standalone prompt channel), and any automatic model override or error.
 A recognized row also prints `account`, the ID an allowlist entry on this host names, and `route` when a [CLI profile](#cli-profile) is set.
 Automatic rotation prefers CLIs whose concrete automatic binding and advertised `delivery` capability can receive messages when such a candidate is actually eligible, and falls back to the remaining candidates when none is; a named or selected start whose delivery is false (including an OpenCode start mode that will not be standalone) prints that fact before claiming its slot (visible on stderr), while explicit named starts remain allowed.
@@ -115,14 +115,10 @@ agy's account and usage are read from `agy login --status` and `agy usage --json
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
-A host whose fresh facts show normalized load above twice its CPU count defers new automatic starts on both the local seat and peer reservation, reporting `overloaded`; stale, future-skewed or absent load stays unknown and never blocks a start. Tests or hosts without `/proc/loadavg` may point `AC_WORKER_LOADAVG_FILE` at a loadavg-format file. Ready work is offered in the order that `ac workspace select` shows to a member.
+A host whose fresh facts show normalized load above twice its CPU count defers new automatic starts on its peer reservation and scheduled turns, reporting `overloaded`; stale, future-skewed or absent load stays unknown and never blocks a start. Tests or hosts without `/proc/loadavg` may point `AC_WORKER_LOADAVG_FILE` at a loadavg-format file. Ready work is offered in the order that `ac workspace select` shows to a member.
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
-An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
+An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID"}]`. Any legacy `enabled` field is accepted and ignored; Settings owns the on/off switch.
 Use the exact local account ID from Overlord or from `ac worker list` on that host, or leave discovery enabled.
-The optional file saves previous enablement by path, CLI and account for skip restoration.
-Removing the file during discovery discards that saved state.
-An old saved value with no account does not authorize enabling a worker after upgrade.
-If an old skip left a wanted entry disabled, re-enable it in the file or return to discovery.
 A missing explicit file or invalid configuration stops automatic starts.
 Remove the optional file and override to return to discovery.
 
@@ -140,18 +136,15 @@ A login can still change between that check and the CLI opening its credentials.
 Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
 Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
 An expired reset time needs a new observation.
-When none qualifies, no slot is claimed. The seat loop then starts nothing for 30 seconds and tries again, so a CLI switched on or usage that returns is used within about 30 seconds.
-A window that Overlord refuses or does not hear is this machine's fault, so it rests every task the same way.
-A start refused for its own task's reason rests that task alone for the same 30 seconds.
+When none qualifies, no slot is claimed.
 
-On the enabled loop the seat timer also touches Overlord every five minutes while idle.
 Its demand-driven collector normally refreshes every ten minutes and checks earlier near a reset.
 Overlord runs `muse usage --json` once per provider refresh under the daemon's HOME and PATH, with a five-second timeout and 64 KiB output limit.
 Because the response lacks an account identifier, the collector requires a stable local profile fingerprint across the read and both allowance windows.
 An error disqualifies retained windows.
 Automatic Muse selection also requires an enabled built-in `muse-quota` collector and exactly one `window` and one `weekly` balance with future reset times.
 ac matches that fingerprint to the starter's local profile and never launches a separate usage probe.
-A cold or failed feed may delay pickup until a later refresh.
+A cold or failed feed may delay selection until a later refresh.
 
 The [worker registry](../../../../ac-agents/src/worker.rs) owns the name, profile and JSON pointer, quota provider, arguments and exit input.
 Add a row for another CLI whose login file and quota follow these conventions.
@@ -188,13 +181,12 @@ Revisit that split if the hosts acquire separate checks or the record starts car
 A later positive reading cannot enable a model that skipped the listing check.
 An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
 OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
-A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`), regardless of historical shared-home 429 records. The login and account match, the skip list, the cursor and slot reservation still apply.
+A configured pair makes OpenCode eligible with `Allowance::Uncounted`, regardless of historical shared-home 429 records. The login and account match, the skip list, the cursor and slot reservation still apply.
 
 When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
 `opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
 A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
 The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
-The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
 Allowance exhaustion is handled only from observed typed free-limit 429 evidence: during a session from Overlord's terminal observation under [OpenCode worker limits](#opencode-worker-limits); no other failure switches models or chooses paid.
 On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
 
@@ -210,10 +202,10 @@ At selection, the free route stays first because historical events cannot be tie
 ### Pi and opengateway
 
 Opengateway workers use the `pi` CLI, not a Codex profile. `ac worker list` and the fleet machine survey share the same Pi discovery and recognize it only when the bound executable reports 1.10.0, every managed Pi asset has the reviewed digest, and the effective `models.json` names exactly `opengateway`, `openai-completions`, `https://apis.opengateway.ai/v1`, `$OPENGATEWAY_API_KEY` and `deepseek/deepseek-v4.1-flash-eco`; a model-level API or endpoint override and a stored opengateway credential in Pi `auth.json` are refused because they would change or take precedence over the reviewed request and vault. The account identity names the provider and existing vault scope `ac worker-codex`, so rotating that value changes no configured identity and never exposes the value to inventory.
-The worker survey also reads the team's OpenGateway balance and key status for a recognized Pi binding through the documented `GET https://apis.opengateway.ai/v1/credits` with the vault key in `Authorization: Bearer`, without exposing the key, account name, raw response or provider text. Only the controller's local survey and `ac worker survey` collect it; peer reservation and pickup offers use the survey without credits, and peers supply it through the existing five-minute `ac worker survey` import into `worker-peers.json`. Upgrade the controller before its peers because an older controller refuses a survey carrying `credits`; an older peer survey omits it and shows no reading rather than a failure. The response is parsed at the HTTP boundary into 6-decimal USD micro-integers and UTC epoch milliseconds for the general balance, credit line (nullable), available balance (`balance + credit_limit`, validated against the response), applicable `deepseek/deepseek-v4.1-flash-eco` model credits (`deepseek/*` or exact match, each kept separately, never summed across entries or machines), key status and reason, and each configured daily/weekly/monthly spending window's limit, spent, remaining and reset time plus the separate spend `as_of` time. Unknown fields, error bodies and non-matching model credits are discarded. A 401, 403, 503, transport failure or malformed response records `unauthorized`, `suspended`, `unavailable` or `invalid` with the local observation time and no snapshot, without failing the rest of the survey; the next successful survey replaces the error with a fresh snapshot. Credit observations use the same twenty-minute age and two-minute future freshness rule (`reset = None`), while expired model credits are ignored for usability at render time. Tokens shows each host's Pi balance/status in its summary and cell and all balance, credit, spending and observation details on selection, never as a percentage window or an account total. A fresh suspended or empty credit shows **Suspended** or **No credit** on the cell; this is display-only and the existing Pi allowlist admission and rotation contract stays unchanged.
+The worker survey also reads the team's OpenGateway balance and key status for a recognized Pi binding through the documented `GET https://apis.opengateway.ai/v1/credits` with the vault key in `Authorization: Bearer`, without exposing the key, account name, raw response or provider text. Only the controller's local survey, `ac worker survey` and the survey a peer sends with its start request collect it; peer reservation and offers use that request survey, while the board's per-machine reading uses the existing five-minute `ac worker survey` import into `worker-peers.json`. Upgrade the controller before its peers because an older controller refuses a survey carrying `credits`; an older peer survey omits it and shows no reading rather than a failure. The response is parsed at the HTTP boundary into 6-decimal USD micro-integers and UTC epoch milliseconds for the general balance, credit line (nullable), available balance (`balance + credit_limit`, validated against the response), applicable `deepseek/deepseek-v4.1-flash-eco` model credits (`deepseek/*` or exact match, each kept separately, never summed across entries or machines), key status and reason, and each configured daily/weekly/monthly spending window's limit, spent, remaining and reset time plus the separate spend `as_of` time. Unknown fields, error bodies and non-matching model credits are discarded. A 401, 403, 503, transport failure or malformed response records `unauthorized`, `suspended`, `unavailable` or `invalid` with the local observation time and no snapshot, without failing the rest of the survey; the next successful survey replaces the error with a fresh snapshot. Credit observations use the same twenty-minute age and two-minute future freshness rule (`reset = None`), while expired model credits are ignored for usability at render time. Tokens shows each host's Pi balance/status in its summary and cell and all balance, credit, spending and observation details on selection, never as a percentage window or an account total. A fresh suspended or empty credit shows **Suspended** or **No credit** on the cell, and Pi starts only while that reading is fresh and positive.
 An existing Codex profile whose endpoint resolves to opengateway is reported as retired before its key is read; another provider's Codex profile still takes the ordinary external-route path.
 Run `ac worker install-pi` on a machine with Pi 1.10.0. It installs the reviewed model manifest, four managed agents, the subagent extension, the request-capacity policy and a distinct `ac-overlord-request-preview.ts` copy of Overlord's bridge. Installers serialize on a private lock. A missing asset is published without replacing a file that appeared meanwhile; a replacement first moves the destination aside, checks the displaced bytes against the inspected digest, and only then publishes the reviewed bytes, so a concurrent edit is preserved or restored instead of overwritten. Each displaced inode is retained in a reported `.ac-pi-displaced-*` directory so an editor that writes through an already-open descriptor after inspection does not lose its edit. It checks every ownership conflict before writing anything; its private manifest permits replacement only when the file still has the digest it installed or a reviewed legacy digest, and refuses local edits. It neither reads nor writes `auth.json` or `sessions/`.
-To replace an old opengateway Codex deployment, first remove the retired opengateway profile files while preserving unrelated profiles. Set `AC_WORKER_PROFILE_CODEX` to an ordinary named profile or to `-` when the default Codex sign-in is wanted; profile files on the machine make ac refuse an unstated choice. In `worker-agents.json`, enable the Pi row whose account `ac worker list` reports and remove the retired Codex opengateway row. Keep an enabled ordinary Codex row only with its matching verified profile. Run `ac worker list` again: Pi must be recognized on the reviewed route and the ordinary Codex row must be recognized before either is selected.
+To replace an old opengateway Codex deployment, first remove the retired opengateway profile files while preserving unrelated profiles. Set `AC_WORKER_PROFILE_CODEX` to an ordinary named profile or to `-` when the default Codex sign-in is wanted; profile files on the machine make ac refuse an unstated choice. In `worker-agents.json`, list the Pi row whose account `ac worker list` reports and remove the retired Codex opengateway row. Keep an ordinary Codex row only with its matching verified profile. Run `ac worker list` again: Pi must be recognized on the reviewed route and the ordinary Codex row must be recognized before either is selected.
 The started child receives its provider key only after the same effective configuration, managed files and bound executable are re-read and verified. The key travels over a private one-shot Unix socket named only by the environment, never in the environment, arguments or a file. A Node preload consumes it and closes the socket before Pi code, extensions or tools load, keeping the value only in process memory; interruption before consumption leaves no plaintext file behind. Managed child dispatch sends the same value through an inherited anonymous pipe descriptor. The policy extension then registers the provider from that memory; if the policy cannot load, no provider credential is available to tools or requests. Project Pi resources and extension discovery are disabled; the three Pi extensions are named explicitly from the bound Pi directory, the child is forced to use sessions beneath that directory even when user settings name another session location, and the preload is supplied through `NODE_OPTIONS`. Named, automatic and resumed starts therefore all use Eco. Worker dispatch restricts child agents to the four managed files, strips agent model overrides and pins their requests to Eco. A completed child result requires a terminal assistant response with non-empty text; persistent streaming decodes complete UTF-8 chunks, chain substitution treats prior output literally, and chain forwarding uses that terminal response. The terminal response shown to the parent has a 16 KiB payload cap plus a short truncation notice; parallel child output and the model-visible result share the same cap, a combined parallel result has the same overall cap after its status summary, and omitted bytes remain in the tool details for explicit inspection. This bounds the large-output path that otherwise accumulates in a long parent session.
 The managed launch enables Pi's hardware cursor through `PI_HARDWARE_CURSOR=1` and refuses a settings file that explicitly sets `showHardwareCursor` to false. Pi's empty composer is a visible cursor at column zero on an otherwise blank row between equal rules, followed by Pi's directory and a complete footer whose final field is exactly Eco with no provider or routed-model contradiction; a draft, truncated model, narrow footer, unequal frame, hidden cursor, terminal mode or any other dialog makes guarded typing refuse. Overlord advertises that observed channel, so ac messages and Ctrl-D exit use the same checks as other typed workers. Pi's `--no-session` subagents report usage in their parent tool result together with a stable response identity, provider and model, request timestamp and counters for each assistant response. Tokens validates those response sums against the aggregate, stores each response at its own request time so parallel and boundary-crossing children are not charged to the parent result time, and withholds aggregates that lack that evidence. It reads records with a stable call/result identity, preserves valid siblings, derives outstanding calls from persisted assistant tool calls and requires their recorded mode, ordered agents and consecutive one-based chain step identities, and marks missing, malformed, empty, partial or interrupted results as incomplete instead of estimating them. Persisted Pi auxiliary usage with provider, model and counters is charged under its stable record id; compaction and branch-summary usage without attribution, and unknown usage-bearing records, become gaps. Opengateway reports tokens but no provider cost, so Tokens retains the same token basis without inventing a price. `AC_WORKER_CONCURRENCY_PI` is validated from 1 through 1024 when selection records the worker and that recorded effective limit, rather than the later pane environment, controls every named, automatic and resumed start (default one). One user-owned host database holds the policy state, so separate Pi configuration directories share capacity. A SQLite immediate transaction reads the maximum outstanding cooldown, rejects participating workers with different configured limits, and admits or waits under one lock; live claims remain until release and abandoned or PID-reused claims are removed inside that same transaction. A typed 429 with a usable Retry-After records its deadline; a headerless or invalid-header 429 records a bounded shared fallback cooldown so waiting workers do not immediately repeat it. Provider-level retries are refused so every Pi retry returns through admission, cache warming is stopped before dispatch, and automatic and manual compaction and summary-producing tree navigation are cancelled because Pi's summary requests bypass provider admission and persisted message usage. Capacity claims record the Linux process birth token with the PID and recover a claim only while both still identify the claimant, so PID reuse cannot retain abandoned capacity. The installed policy is inactive outside an ac worker, which selects it with an environment marker inherited only by that worker's managed children. A refused model, admission, cooldown write or claim release exits the request process instead of returning after Pi catches an extension exception.
 
@@ -266,12 +258,12 @@ Any other profile is its own account only when it authenticates with `env_key` a
 Of the 25 `ModelProviderInfo` schema fields, the accepted non-authentication fields are `name`, `base_url`, `env_key`, `env_key_instructions`, `wire_api`, `request_max_retries`, `stream_max_retries`, `stream_idle_timeout_ms`, `websocket_connect_timeout_ms`, `supports_websockets`, `supports_standalone_web_search`, `capabilities` and `model_catalog_url`; the refused fields are `auth`, `aws`, `credential_file`, `env_http_headers`, `experimental_bearer_token`, `gateway_oauth`, `http_headers`, `location`, `project_id`, `query_params`, `requires_openai_auth` and `usage_url`, and every unknown field is refused before the vault is read.
 Such a profile's account is a digest of its provider ID, its `base_url` and the value of its `env_key` variable, with framing `profile\0provider\0base_url\0value`, and Overlord has no usage reading for it.
 A profile missing that bound credential binds no account, shows **Profile?** with the authentication reason, and is never selected or started.
-Such a profile starts, automatically or by name, only when an enabled Codex entry of this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment.
-Under discovery, with a disabled entry, which is how Skip leaves one, or with a file that cannot be read, it never starts.
-`usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and `namedAdmits`, defined through it, for a named start; both leave `quotaAdmits` and the Go fallback as they were.
-The selector, the survey and a named start take the listing from one function, and a named start reads the file only for such a profile, before it looks up a checkout, claims a slot or asks for a window.
+Such a profile starts, automatically or by name, only when a Codex entry of this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment.
+Under discovery or with a file that cannot be read, it never starts.
+`admitCli` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is the single rule for every caller (`Switch` and `Allowance`), and an account named in the file turns an unreadable third-party profile into `Allowance::Uncounted`.
+The selector, the survey and a named start take the listing from one function, and a named start reads the file before it looks up a checkout, claims a slot or asks for a window.
 Listing the account is the operator's statement that this profile may run without a reading; ac cannot tell when its provider's allowance runs out.
-The board's profile line says why in every state that shows the profile: for another provider billed through a profile, the provider bills it, so ac cannot read its usage; for Pi, OpenGateway credits are read and shown separately while the profile's account allowlist still governs starts.
+The board's profile line says why in every state that shows the profile: for another provider billed through a profile, the provider bills it, so ac cannot read its usage; for Pi, its OpenGateway credit must be fresh and positive, and its account named where this machine lists accounts.
 A changed key or address is another account, so the entry stops matching and the board shows **Not allowed**.
 The listing is read when a start is chosen; the pane's entry reads the account, the profile and the key again, and a later change to the file applies to the next start.
 
@@ -313,34 +305,28 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
-If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
 The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
 Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
-A delivered repair can be overtaken by rejection or acceptance. Cancellation and a later revision also displace an unassigned repair or paused restart.
 A waiting task returns to ready only on a message in its own conversation from the commander or the current main whose [stored request comes after the wait](resume/asked.rs) in the shared request sequence. Times are never compared, the worker's own messages do not count, and a wait or message without a stored request returns nothing.
-The [resume tick](resume.rs) opens no window. It sends one `assign` without a session that names the exact wait and message. The task becomes ready, its conversation goes to main, and its earlier reports with their commits stay. A cron wake or the seat loop then takes it under the ordinary generation check, so one message never gives two workers the task, and it continues from the saved commit: the latest commit a wait or report of the task names, unless that report was accepted.
+The [resume tick](resume.rs) opens no window. It sends one `assign` without a session that names the exact wait and message. The task becomes ready, its conversation goes to main, and its earlier reports with their commits stay. A cron wake then takes it under the ordinary generation check, so one message never gives two workers the task, and it continues from the saved commit: the latest commit a wait or report of the task names, unless that report was accepted.
 Every way to take a task again reads one fact, [the saved commit](../../journal/types.rs): the commit of the latest wait or report that names one, back to the last accepted report. A released wait, an answer, a repair, a rejection, a new assignment and a revision therefore all name it, and only acceptance or a newer commit ends it. It is read from those records each time and never stored. The task view shows it as `continues`. The [take receipt](../operations/take.rs), a repeated take, the task view and the worker's prompt say to fetch and check it out, and to wait and say so when origin lacks it; ac moves no checkout itself. A wake that continues its own sortie uses the tip of the handoff branch only when that tip contains the saved commit.
 A report or wait of a later sortie whose commit does not contain it is accepted, because a worker may discard a draft, and its text [ends with one line](../report_commit.rs) that says so.
 Nothing is returned while a slot is held in the name of the sortie's owner or for the task, or while a start for it is reserved. A cron slot counts for the task it was handed and for each task its turn recorded, until the slot is released. The records of an earlier claim of the slot count for nothing. The tick checks this and the owner's grant under the launch lock, and the server refuses the `assign` when a newer wait or report replaced the answered one. This holds too when that worker cannot receive messages: a person ends its window first. A live session outside this controller's slots is not seen.
 A waiting task whose owner holds a `Company` work grant stays with that owner: its own [cron wake](<../../../../../docs/design/Cron Wake.md>) continues the same sortie, and a turn there keeps the task waiting while it works. Revoke the grant of a machine that is gone, and the tick returns its answered waits. A wake continues a waiting sortie only while that grant lives and a running one only while its owner may work on the task, and it reads both again right before it starts the CLI.
 A reported task returns only on the repair instruction recorded for that exact report, never on another message.
 The process fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
-A window that an earlier release opened for a restart still registers, or is released when main overtook it, under the rules here.
 Manual launches have no restart reservation and peer workers use their own reservation protocol.
 A wait that names prerequisite tasks in `after` is never restarted by a message. Resume skips it, and the automatic restart `assign` refuses it. Once the named tasks are accepted, a member takes it with a new generation ([journal rule](<../../journal/Journal Contract.md>)).
-The same holds for a later prose or uncertain wait of that sortie. Resume, the restart `assign` and cron's owner continuation (`prerequisites::message_continues`) allow a message restart only when the latest wait is prose and every earlier hold is accepted with the requirements, consumer and mission revision it recorded. The trigger check `valid_trigger` stays provenance only, so cleanup can still prove a displaced restart after the task leaves the waiting phase.
-Bound: when a hold's prerequisite is revised between restart launch and assignment, the assignment is refused while the task stays waiting. An owner's re-wait in that window has the same effect. Displaced cleanup covers only idle phases, so that keyless attempt keeps its slot until main acts on the supervisor's refusal.
+The same holds for a later prose or uncertain wait of that sortie. Resume, the restart `assign` and cron's owner continuation (`prerequisites::message_continues`) allow a message restart only when the latest wait is prose and every earlier hold is accepted with the requirements, consumer and mission revision it recorded. The trigger check `valid_trigger` stays provenance only.
 The reservation must still match the name, report and trigger. The task must be ready, accepted or cancelled in the same work generation with no newer report or claim. Acceptance keeps the original report. The registration and sole work grant must belong to this launch.
 A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a slot commit unreachable from any Git ref, a credential or uncertain pane identity prevents this recovery.
 Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
-A restart credential also requires the current assignment generation and task basis to match the committed restart.
 
 ## What a start refuses
 
 - A KEY that is the commander's or the administration's, before a slot is claimed; whether KEY's session has `manage` on the task is not checked until `pass` assigns.
 - A NAME that is already registered, before a slot is claimed; a name is used once.
 - A task that another session has taken and is working, in `start` and again in the `pass` that registers; nothing is assigned away from that session.
-  When the seat loop's own confirmed ledger row names this worker and task, and fresh state shows the worker absent from the sessions and grants, unassigned and without a sortie, with the task's conversation and current sortie naming the same other session, and the slot is clean, `pass` instead writes the exit mark and closes the pane, and the next `pass` of the same repeated loop releases the slot; the other session's conversation, task and tree are untouched, and no error text is read.
   A manual start, a dirty slot or any registered worker gets the refusal below.
   After the refusal in `pass` nothing is registered and the slot stays held: the worker stops after its two-minute wait, each later `pass` then answers that the agent exited before it was registered, and the person who started it closes the window and runs `ac slot release` with the slot's token, after which NAME can be started again.
 - An AGENT it does not know, before a slot is claimed.
@@ -383,16 +369,6 @@ To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [C
 Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a local `pass` closes its pane instead and a person quits a peer or restarting OpenCode worker.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
-
-## Decided (seat loop)
-
-A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off.
-When three or more current ac reports are ready for final validation or own a merge or installation fence, local and remote pickup and new hand starts defer ac work.
-Other repositories stay eligible. Checks in progress, open decisions before reservation, manual reports and installed results awaiting assessment consume no capacity. Returns by the resume tick keep their own rules. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), which [cron wakes obey too](<../../../../../docs/design/Cron Wake.md#whether-a-wake-may-start-a-turn>), shown in Settings, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
-
-Home and look show [start waits](resume.rs#waiting) per ready task because the last tick can stop at a different task or truncate its summary.
-A reached restart limit is named first, because no wait ends it; then the task's own wait, so a wait for every task never hides it.
-The [board validator](holdings.rs#ledger_tag) tracks each ledger table independently since they appear on first use and deadlines expire without a write.
 
 ## Native observation
 
@@ -547,7 +523,7 @@ Recognition requires an executable and a verifiable profile in the survey enviro
 The daemon and worker share a [read-only profile reader](../../../../../vendor/overlord/src/quota_collect/go_store.rs) for the default `~/.local/share/opencode/opencode.db`.
 When the credential table exists, exactly one active `opencode-go` entry of type `key` can bind a Go account.
 An inactive, ambiguous or malformed entry cannot borrow a balance from the old file.
-OAuth and external entries can show a stored login without granting automatic pickup.
+OAuth and external entries can show a stored login without granting automatic starts.
 Only an absent database or absent credential table permits the legacy `auth.json` profile.
 The daemon uses the active key with the [Go usage endpoint](https://opencode.ai/docs/console/go/#usage).
 The worker compares the account digest and profile format again before spawning.
@@ -637,7 +613,7 @@ A skip entry is `CLI` for every machine or `CLI@HOST` for the machine with that 
 A peer receives its own skips as plain CLI names, which a peer of any version applies.
 An older controller reads `CLI@HOST` as no CLI at all, so remove scoped entries or make them unscoped before downgrading the controller.
 An entry naming a machine that this machine's reading and its roster do not know skips nothing; `.seat.unknown_skip`, `look` and Settings show it once this machine has a reading of its own.
-When an entry names a machine and the controller cannot read its own roster name, the seat tick stops with `skip_host` before it mirrors the configuration or chooses a CLI.
+When an entry names a machine and the controller cannot read its own roster name, a hand start stops before it chooses a CLI.
 
 ### Host facts
 
@@ -693,9 +669,9 @@ mv "$next" "$file"
 A delayed older reading never replaces a newer one, so a released claim cannot reappear.
 The controller never uses a stored survey to authorize a start; a [peer start](#peer-starts) carries its own survey, checked within thirty seconds.
 A peer's survey shows readiness only, never that its timer runs.
-A delivery from a registered [peer start](#peer-starts) counts as automatic with its report time, like a confirmed local seat start.
+A delivery from a registered [peer start](#peer-starts) counts as automatic with its report time.
 See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
-A separate loop on another store would have independent reservations and could exceed a shared seat limit.
+A separate loop on another store would have independent reservations.
 
 ### Peer starts
 
@@ -781,11 +757,11 @@ A tick follows every worker the peer started, then reserves:
 - A folder trust dialog before registration becomes one commander question through `trust`.
 - `finish` requires `peerFinish`, the same host and a gone pane. In the order of a local release it returns the conversation, revokes the grant, returns taken unreported work to ready, deletes the key and closes the reservation; the peer then deletes its copy and releases the slot.
 
-Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
+Every starter on the controller, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
 A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which discovers again on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
-The seat reason names a task held by a peer, with the worker, host and time, or by a local slot, with the worker, slot and start time; the board shows the same grounds on that task and keeps it out of the idle offer.
+The board names a task held by a peer, with the worker, host and time, or by a local slot, with the worker, slot and start time; it shows the same grounds on that task and keeps it out of the idle offer.
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
 
 ```sh
@@ -821,7 +797,7 @@ Tests display separately and never replace the latest real report.
 A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
 The report link opens the task conversation.
 A report does not establish acceptance or slot release.
-The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
+The report field `seat_start` is true for a confirmed local seat start recorded in the old ledger or, on a peer, a registered or finished peer start for the same session and task.
 It is false when the readable ledger has no matching record.
 It is absent when the [history](machines/history.rs#collect) ledger could not be read or a peer's registration is unfinished, and Capacity then shows **Start unknown**.
 Manual launches can lack that record.
@@ -829,20 +805,6 @@ Every peer start writes the controller's peer ledger, so its absence means none 
 A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).
 [Rotation.lean](../../journal/spec/Rotation.lean) keeps each host's evidence to its own ledger.
 
-Only a recorded automatic start for the same session and task can establish automatic use.
-Off takes precedence when the loop is disabled or a CLI is excluded.
-When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
-With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even assuming no open predecessor and a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
-[Worker.lean](../../journal/spec/Worker.lean) proves that such a task is no candidate under any predecessor or route, and that a loop without work starts nothing; goals, landing and machine policy only remove candidates.
-An unreadable or unexpected snapshot fetches the board as before.
-Errors that only the board would raise surface on the next tick that fetches it, or in the server log from the resume loop, which still reads the board every tick.
-When the fetched board selects nothing, the tick records `no_work` without ready tasks and `ready_blocked` when ready tasks are kept by a question, route, goal or policy.
-An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
-After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
-In use means currently fit with a real automatic delivery in the retained history.
-Only the local tick observes a running start loop, so a peer shows Auto off or Auto unconfirmed however fresh its survey; its automatic deliveries still show with their times.
-Test only means only test deliveries have been observed automatically.
-Other enabled combinations are unobserved.
 Removing peer readings and annotations drops that evidence on the next page refresh.
 Local registration history stays with the store.
 The state tag counts immutable registrations and confirmed starts.

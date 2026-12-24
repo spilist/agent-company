@@ -95,11 +95,11 @@ function sampleMachine(host: string, age: number, agents: SampleAgent[], load?: 
   const checked_at = ATLAS_NOW - age, fresh = age < 1_200_000;
   return { host, local: host === 'build-workstation', fresh, checked_at,
     facts: { observed_at: checked_at, fresh, mobility: load ? 'fixed' : 'portable', power: null, charging: null, intent: 'absent', server: null, load_per_mille: load, cpus: 36 },
-    agents: agents.map(([name, label, availability, profile = 'recognized']) => ({ name, label, availability: fresh ? availability : 'Stale or clock mismatch', profile, pickup: 'off', last: null, test: null })) };
+    agents: agents.map(([name, label, availability, profile = 'recognized']) => ({ name, label, availability: fresh ? availability : 'Stale or clock mismatch', profile, last: null, test: null })) };
 }
 export const ATLAS_MACHINES: Workspace = {
   ...ATLAS,
-  seat: { enabled: true, reason: null, skip: [], version: 0, machines: [
+  seat: { enabled: true, skip: [], version: 0, machines: [
     sampleMachine('build-workstation', 240_000, [['pi', 'Pi', 'Skipped'], [...second, 'Quota exhausted'], [...first, 'Fit'], ['opencode', 'OpenCode', 'Fit'], ['agy', 'agy', 'Fit'], ['muse', 'Muse', 'Quota unknown']], 430),
     sampleMachine('design-studio-macbook-pro-16', 420_000, [[...second, 'Quota exhausted'], [...first, 'Fit', 'login_required'], ['agy', 'agy', 'CLI not found', 'missing']]),
     sampleMachine('travel-laptop', 4 * 86_400_000, [[...second, 'Fit'], [...first, 'Fit']]),
@@ -130,7 +130,7 @@ export const ATLAS_HOSTS = [
 
 export const ATLAS_STACK: Workspace = {
   ...ATLAS,
-  seat: { enabled: true, failing: 'act', skip: [], version: 0, machines: [], reason: `every task after: ${first[0]} on build-workstation: no matching login: the account that was signed in has no allowance left until Friday, ${second[0]} on design-studio-macbook-pro-16: the command ended with exit status 1 before it printed a session name, and opencode: /usr/local/bin/opencode: No such file or directory` },
+  seat: { enabled: true, skip: [], version: 0, machines: [] },
   home: { promises: [], goals: [], machines: ['build-workstation · 5 working, 1 idle', 'travel-laptop · unknown since yesterday'], requests: ['atlas-long', 'atlas-plain'], requests_more: 0,
     blocked: [
       { mission: 'atlas-goal', task: 'atlas-task-5', title: ATLAS_LONG_TITLE, thread: 'atlas-long', state: 'stopped', reason: 'its terminal has a question open: Do you want to allow this command to change files outside the checkout, now and for the rest of the session?', who: 'atlas-owner', main: false, former: false, since: at(2) },

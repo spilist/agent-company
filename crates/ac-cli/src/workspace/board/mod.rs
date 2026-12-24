@@ -3,7 +3,7 @@ pub(super) mod generated;
 mod stops;
 mod waiting;
 pub(in crate::workspace) use stops::told;
-pub use stops::{UNKNOWN, requests, stops};
+pub use stops::{requests, stops};
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
 mod fold;
@@ -260,7 +260,6 @@ pub fn threads(
         .map(|t| (t.id.as_str(), t))
         .collect();
     let commander = sources.actor == Some("commander");
-    let seen = fold::Seen::load(db, commander)?;
     let latest = fold::latest_sequences(db)?;
     threads
         .into_iter()
@@ -337,16 +336,7 @@ pub fn threads(
             let needs_me = generated::needs_me(&facts);
             let also_needs_me = generated::also_needs_me(&facts);
             let share = commander_share || needs_me || also_needs_me;
-            let done = seen.done(
-                commander,
-                &thread.id,
-                &thread.context.coverage.digest,
-                finished,
-                share,
-                task,
-                sources.comments,
-                comment_facts,
-            );
+            let done = commander.then_some(finished && !share);
             Ok(ThreadView {
                 status: Status {
                     state: generated::status_name(status),
@@ -356,10 +346,7 @@ pub fn threads(
                 },
                 opened_by_commander,
                 latest_sequence: latest.get(&thread.id).copied().unwrap_or(0),
-                finished,
-                commander_share,
                 done,
-                fold_revision: seen.revision(&thread.id),
                 interpretation,
                 derived: made.of(&thread.id, &by_task),
                 thread,

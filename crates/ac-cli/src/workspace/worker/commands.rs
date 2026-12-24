@@ -17,20 +17,12 @@ pub fn run(args: &[String]) -> Result<()> {
         ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
             shortcut::run(host, cwd, session, intent)?
         }
-        ["start", store, endpoint, key, name, task, agent, target] => start(
-            Path::new(store),
-            endpoint,
-            [key, name, task, agent, target],
-            false,
-        )
-        .map_err(|failure| failure.message)?,
-        ["start", store, endpoint, key, name, task, target] => start(
-            Path::new(store),
-            endpoint,
-            [key, name, task, "", target],
-            false,
-        )
-        .map_err(|failure| failure.message)?,
+        ["start", store, endpoint, key, name, task, agent, target] => {
+            start(Path::new(store), endpoint, [key, name, task, agent, target])?
+        }
+        ["start", store, endpoint, key, name, task, target] => {
+            start(Path::new(store), endpoint, [key, name, task, "", target])?
+        }
         ["pass", store, endpoint, key, name] => {
             sweep::sweep_ended(endpoint, Path::new(key), Path::new(store));
             pass(Path::new(store), endpoint, key, name)?
@@ -40,7 +32,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 || {
                     ac_agents::worker::TURNS
                         .iter()
-                        .map(|(name, _)| *name)
+                        .map(|turn| turn.name)
                         .collect()
                 },
                 |list| list.split(',').collect(),

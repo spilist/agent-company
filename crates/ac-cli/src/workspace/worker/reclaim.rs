@@ -348,7 +348,7 @@ pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
     Ok((token.into(), tree, files, record))
 }
 
-pub(super) fn base() -> Result<String> {
+pub(in crate::workspace) fn base() -> Result<String> {
     Ok(std::env::var("AC_OVERLORD")
         .map_err(|_| "Set AC_OVERLORD to the overlord daemon's address")?)
 }

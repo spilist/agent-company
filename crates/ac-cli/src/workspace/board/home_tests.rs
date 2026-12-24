@@ -203,7 +203,7 @@ fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
 }
 
 #[test]
-fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
+fn every_open_task_is_counted_once_and_a_recorded_reason_is_not_ready() {
     let every = "backoff until 2100-01-01 00:00:00 UTC · every task after: no CLI";
     let named = |task: &str, phase, why: Option<&str>| {
         let mut row = work(task, task, "judge-a", phase, false, false);
@@ -245,7 +245,7 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     let view = home(&[goal], &[], &[], &[], &boards, main, &wip, &reviewers());
     let row = &view.goals[0];
     let counts = (row.open, row.undecided, row.held, row.ready, row.working);
-    assert_eq!(counts, (11, 1, 3, 4, 1));
+    assert_eq!(counts, (11, 1, 3, 3, 1));
     let states: Vec<_> = view
         .blocked
         .iter()
@@ -254,7 +254,7 @@ fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
     let expected = [
         ("held", "on_hold", None),
         ("kept", "on_hold", None),
-        ("paused", "paused", None),
+        ("paused", "stopped", None),
         ("stopped", "stopped", None),
         ("queued", "queued", Some("judge-a")),
         ("held-report", "on_hold", Some("judge-a")),

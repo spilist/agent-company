@@ -1,33 +1,37 @@
 use super::{Lane, Profile, Reading, profiled, routed, rules};
 
 impl Reading {
-    fn positive(&self, time: u64) -> bool {
-        self.quota
-            .as_ref()
-            .is_some_and(|q| q.positive && q.fresh(time))
-    }
-
     pub(super) fn routable(&self, agent: &str) -> bool {
         rules::route_ready(routed(agent), self.free)
     }
 
     pub(super) fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
-        rules::eligible(
-            rules::enabled_for_rotation(
-                self.configured == Some(true) && self.routable(agent),
-                skipped,
-            ),
-            rules::usage_admits(
-                routed(agent) && self.free,
-                self.lane(agent).is_some_and(|l| !l.readable),
-                self.lane(agent).is_some_and(|l| l.listed),
-                self.positive(time),
-            ),
-            current
-                && !self.service_missing(current, time)
-                && self.observer == Some(true)
-                && self.profile == Profile::Recognized,
-        )
+        let switch = if skipped {
+            rules::Switch::Skipped
+        } else {
+            rules::Switch::On
+        };
+        let uncounted = (routed(agent) && self.free)
+            || (agent != "pi" && self.lane(agent).is_some_and(|l| !l.readable && l.listed));
+        let allowance = if uncounted {
+            rules::Allowance::Uncounted
+        } else {
+            let quota = if agent == "pi" {
+                self.credits.as_ref().and_then(|c| c.has_balance(time))
+            } else {
+                self.quota
+                    .as_ref()
+                    .and_then(|q| q.fresh(time).then_some(q.positive))
+            };
+            super::super::admission::allowance_of(quota)
+        };
+        rules::admit_cli(switch, allowance) == rules::CliVerdict::Allow
+            && self.configured == Some(true)
+            && self.routable(agent)
+            && current
+            && !self.service_missing(current, time)
+            && self.observer == Some(true)
+            && self.profile == Profile::Recognized
     }
 
     pub(super) fn lane(&self, agent: &str) -> Option<&Lane> {

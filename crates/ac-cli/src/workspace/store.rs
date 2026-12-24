@@ -31,8 +31,6 @@ pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 pub use recent::Recent;
 use replay::replay;
-#[cfg(test)]
-pub(super) use scope::oracle::labels;
 pub(super) use scope::scope_value;
 pub use screen::ScreenProgress;
 pub(super) use screen::{amendment_cursors, comment_cursors, screen_value};

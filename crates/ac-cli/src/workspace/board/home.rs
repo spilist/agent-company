@@ -191,10 +191,6 @@ pub fn home(
                 continue;
             }
             open += 1;
-            let shared = work
-                .why
-                .as_deref()
-                .is_some_and(crate::workspace::worker::holdings::shared);
             let unread = (work.phase == Phase::Ready || work.resumes_by == Some(By::Member))
                 && (work.start.as_ref().is_some_and(|s| s.kind == "unread")
                     || work
@@ -217,7 +213,7 @@ pub fn home(
                     }
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
-                    Phase::Ready if work.why.is_none() || shared || unread => ready += 1,
+                    Phase::Ready if work.why.is_none() || unread => ready += 1,
                     Phase::Ready => {}
                     _ => working += 1,
                 }
@@ -252,8 +248,6 @@ pub fn home(
             } else if let Some(unread) = reason.strip_prefix(super::stops::UNKNOWN) {
                 reason = unread;
                 "unknown"
-            } else if shared {
-                "paused"
             } else if work.why.is_some() {
                 "stopped"
             } else {

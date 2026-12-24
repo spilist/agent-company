@@ -31,7 +31,6 @@ mod clock;
 mod compare_tests;
 mod drafts;
 mod first;
-mod fold;
 mod headers;
 pub(super) mod identity;
 mod images;
@@ -211,13 +210,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::tailscale::tick,
     );
     clock::landing(&state);
-    every(
-        "seat",
-        2,
-        state.clone(),
-        "start workers for fresh work",
-        move |store| super::worker::seat::configured(store, &local),
-    );
     let (kept, opened) = (state.clone(), state.clone());
     let api = Router::new()
         .merge(response_perf::routes(&state))
@@ -226,7 +218,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
-        .route("/conversation-fold", put(fold::save))
         .route("/answer-read", put(reading::seen))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))

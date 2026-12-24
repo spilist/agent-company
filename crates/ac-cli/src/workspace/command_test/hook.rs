@@ -488,8 +488,6 @@ mod hook_fault;
 mod hook_input_fault;
 #[path = "hook_publication.rs"]
 mod hook_publication;
-#[path = "hook_route_recovery.rs"]
-mod hook_route_recovery;
 #[path = "peer_request.rs"]
 mod peer_request;
 #[path = "reply_shell.rs"]

@@ -1,6 +1,5 @@
 use super::Workspace;
 use super::delivery::worker::{AGENT, STARTER, git, register_starter};
-use super::delivery::{Overlord, until};
 use serde_json::{Value, json};
 
 pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
@@ -30,31 +29,8 @@ pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
             .to_string(),
     )
     .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     project
-}
-
-// Check the first changed board sample. Waiting for the expected reason hides bad ticks.
-pub(super) fn held_after(w: &Workspace, stand: &Overlord, previous: &str, expected: &str) -> Value {
-    until(expected, || {
-        let view = w.show();
-        assert!(
-            !stand.requested_window(),
-            "window requested despite {expected}"
-        );
-        let reason = view["seat"]["reason"].as_str()?;
-        let decision = reason.split(" (at ").next().unwrap();
-        if decision == previous {
-            return None;
-        }
-        assert!(
-            decision == expected
-                || (expected == "skip_error" && decision.starts_with("skip_error: ")),
-            "expected {expected}, saw {reason}"
-        );
-        Some(view)
-    })
 }
 
 pub(super) fn ready_task(w: &Workspace) {

@@ -110,18 +110,18 @@ pub(super) fn accept(w: &Workspace, task: &str, sortie: &Value, key: &str) {
     w.apply(&format!("{key}-accept"),"worker-b",json!({"operation":"assess","task":task,"expected":expected(w,task),"report":format!("ws-{key}-report"),"verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
 }
 
-fn wake(w: &Workspace, actor: &str) -> Value {
+fn wake(w: &Workspace, stand: &crate::delivery::Overlord, actor: &str) -> Value {
     let root = w.directory.path();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["worker", "cron"])
-        .arg(root.join(format!("wake-{actor}")))
-        .arg(&w.endpoint)
-        .arg(w.credential(actor))
-        .arg(root)
-        .arg("claude")
-        .env("AC_SLOTS", root.join("slots"))
-        .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
-        .env("HOME", "/nonexistent")
+    let output = w
+        .wake_command(
+            stand,
+            &w.endpoint,
+            &root.join(format!("wake-{actor}")),
+            actor,
+            root,
+            "claude",
+            root,
+        )
         .env("AC_SLOT_COUNT", "1")
         .env("PATH", "/nonexistent")
         .output()
@@ -157,6 +157,7 @@ fn company(w: &Workspace, key: &str, session: &str) {
 #[test]
 fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     let w = Workspace::new();
+    let stand = crate::delivery::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
@@ -270,7 +271,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         pickup["step"],
         "Prerequisites accepted · any member resumes it"
     );
-    assert_eq!(wake(&w, "worker-b")["ready"], 1);
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 1);
     refuse(
         &w,
         "draft-only-take",
@@ -304,7 +305,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     )
     .unwrap();
     w.apply("ask", "worker-a", question(&w, draft, "commander"));
-    assert_eq!(wake(&w, "worker-b")["ready"], 0);
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
     refuse(
         &w,
         "undecided-take",
@@ -321,7 +322,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         "needs its answer before the wait resumes",
     );
     w.apply("decide","commander",json!({"operation":"answer","thread":draft,"question":"ask","basis":thread(&w,draft)["basis"],"body":"Whole first use"}));
-    assert_eq!(wake(&w, "worker-b")["ready"], 1);
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 1);
 
     let won = w.apply("resume-b", "worker-b", take(draft, held.clone()));
     w.reject("resume-a", "worker-a", take(draft, held.clone()));
@@ -373,6 +374,7 @@ fn a_prerequisite_only_reassigned_after_the_wait_still_releases_it() {
 #[test]
 fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
     let w = Workspace::new();
+    let stand = crate::delivery::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let p = pair(&w);
     let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
@@ -409,7 +411,7 @@ fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
         )
     );
     w.reject("revised-take", "worker-b", take(draft, expected(&w, draft)));
-    assert_eq!(wake(&w, "worker-b")["ready"], 0);
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
     refuse(
         &w,
         "revised-report",
@@ -458,16 +460,17 @@ fn restart_and_acceptance_in_either_order_resume_the_wait_once() {
         );
         w.stop();
         w.start();
+        let stand = crate::delivery::Overlord::start(&w, vec![]);
         if !accepted_first {
             w.reject(
                 "before-acceptance",
                 "worker-b",
                 take(&draft, expected(&w, &draft)),
             );
-            assert_eq!(wake(&w, "worker-b")["ready"], 0);
+            assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
             accept(&w, &composer, &p.composer_sortie, "composer-done");
         }
-        let found = wake(&w, "worker-b");
+        let found = wake(&w, &stand, "worker-b");
         assert_eq!(
             (found["act"].as_str(), found["ready"].as_u64()),
             (Some("no_cli"), Some(1)),
@@ -476,7 +479,7 @@ fn restart_and_acceptance_in_either_order_resume_the_wait_once() {
         let basis = expected(&w, &draft);
         w.apply("first", "worker-b", take(&draft, basis.clone()));
         w.reject("second", "worker-a", take(&draft, basis));
-        assert_eq!(wake(&w, "worker-a")["ready"], 0);
+        assert_eq!(wake(&w, &stand, "worker-a")["ready"], 0);
         let task = w.show()["journal"]["tasks"]
             .as_array()
             .unwrap()

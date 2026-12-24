@@ -189,10 +189,6 @@ pub(super) fn build(
         let labels = shown.screen_progress.as_mut().map(|row| row.labels.take());
         let mut value = store::screen_value(shown, selected.as_deref(), scope.is_some())?;
         if let Some(scope) = scope.as_deref() {
-            #[cfg(test)]
-            let labels = labels
-                .filter(|_| !store::WHOLE.get())
-                .or_else(|| Some(store::labels(&value)));
             store::scope_value(
                 &mut value,
                 scope,

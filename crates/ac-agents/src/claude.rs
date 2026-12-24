@@ -1,6 +1,4 @@
-use super::{
-    Agent, Decoded, Event, Lineage, Located, Marks, ReceiptRow, Result, Turn, Vars, required,
-};
+use super::{Agent, Decoded, Event, Located, Marks, ReceiptRow, Result, Turn, Vars, required};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -53,7 +51,6 @@ impl Agent for Claude {
         Ok(Decoded {
             session: record["sessionId"].as_str().map(str::to_owned),
             event: decode(record)?,
-            ..Default::default()
         })
     }
 
@@ -78,13 +75,6 @@ impl Agent for Claude {
                 || row["entrypoint"]
                     .as_str()
                     .is_some_and(|entry| entry.starts_with("sdk")),
-        }
-    }
-
-    fn lineage(&self, _: &str, _: &str, _: Option<&Value>) -> Lineage {
-        Lineage {
-            rollout: None,
-            base: Err("this source records no selectable lineage".into()),
         }
     }
 

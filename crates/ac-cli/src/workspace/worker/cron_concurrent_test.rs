@@ -8,10 +8,8 @@ pub mod executable;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, path::Path};
 
@@ -70,11 +68,24 @@ fn wake(root: &Path, port: u16) -> Child {
 }
 
 fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
-    let path = format!(
-        "{}:{}",
-        root.join("bin").display(),
-        std::env::var("PATH").unwrap()
-    );
+    let _ = fs::create_dir_all(root.join(".codex"));
+    for (file, login) in [
+        (
+            ".codex/auth.json",
+            r#"{"tokens":{"account_id":"account-private"}}"#,
+        ),
+        (
+            ".claude.json",
+            r#"{"oauthAccount":{"accountUuid":"account-private"}}"#,
+        ),
+    ] {
+        if !root.join(file).exists() {
+            let _ = fs::write(root.join(file), login);
+        }
+    }
+    let overlord = admission::serve_overlord();
+    let (bin, rest) = (root.join("bin"), std::env::var("PATH").unwrap());
+    let path = format!("{}:{rest}", bin.display());
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
     command
         .args(["worker", "cron"])
@@ -86,6 +97,7 @@ fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
         .env("PATH", path)
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_WORKER_LOADAVG_FILE", "/nonexistent")
+        .env("AC_OVERLORD", format!("http://127.0.0.1:{overlord}"))
         .env("HOME", root)
         .env("AC_SLOT_COUNT", "3")
         .stdout(Stdio::piped())
@@ -95,11 +107,8 @@ fn wake_command(root: &Path, port: u16, clis: &str) -> Command {
 
 fn answer(child: Child) -> Value {
     let out = child.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -382,11 +391,19 @@ fn waiting(unread: &Value, released: bool) -> Vec<u8> {
 #[test]
 fn a_killed_wake_uses_up_its_offer() {
     let dir = tempfile::tempdir().unwrap();
-    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID\n";
-    member(dir.path(), dying);
+    let turn = dir.path().join("turn");
+    let named = format!("echo /proc/$$ /proc/$PPID > {}", turn.display());
+    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID";
+    member(dir.path(), &format!("{named}\n{dying}\n"));
     let port = serve_with(|_| waiting(&json!(["m1"]), false));
     for _ in 0..3 {
         assert!(!wake(dir.path(), port).wait().unwrap().success());
+        let last = fs::read_to_string(&turn).unwrap();
+        let gone = |_| {
+            std::thread::sleep(Duration::from_millis(5));
+            !last.split_whitespace().any(|p| Path::new(p).exists())
+        };
+        assert!((0..4000).any(gone), "{last}");
     }
     let result = answer(wake(dir.path(), port));
     assert_eq!(result["offers_spent"], json!(["w: m1"]), "{result}");

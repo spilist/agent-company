@@ -11,7 +11,7 @@ fn a_reused_slot_shows_only_its_present_claim() {
     in_a_child(|root| {
         repository(root);
         let _guard = lock().unwrap();
-        let cron = owner(ac_agents::worker::TURNS[0].0).unwrap();
+        let cron = owner(ac_agents::worker::TURNS[0].name).unwrap();
         let claim = |owner: &str| {
             let claim = slots::claim(&root.join("repo"), owner, "HEAD").unwrap();
             let field = |name: &str| claim[name].as_str().unwrap().to_owned();

@@ -17,12 +17,6 @@ def resume (eligible newer held registered : Bool) : Bool :=
 def retryAllowed (sameBasis : Bool) (attempts : Nat) : Bool :=
   !sameBasis || attempts < 2
 
-def retryDue (now deadline : Nat) : Bool := deadline ≤ now
-
-theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
-    retryDue now deadline = false ↔ now < deadline := by
-  simp [retryDue]
-
 /-- A ready task must also be released by its goal, have a usable route and be free of a take, hold or open predecessor question. -/
 def seatCandidate (ready taken held predecessor routed goalAllows : Bool) : Bool :=
   ready && !taken && !held && !predecessor && routed && goalAllows
@@ -33,20 +27,6 @@ theorem seat_candidate_exact (ready taken held predecessor routed goalAllows : B
       routed = true ∧ goalAllows = true := by
   simp [seatCandidate, and_assoc]
 
-/-- Ask only what the journal can decide, granting every remaining condition. -/
-def seatPossible (ready taken held : Bool) : Bool :=
-  seatCandidate ready taken held false true true
-
-/-- Before looking up the thread we may assume no hold. A known hold must be real. -/
-theorem favorable_facts_bound_every_candidate
-    (ready taken knownHeld held predecessor routed goalAllows : Bool)
-    (sound : knownHeld = true → held = true)
-    (h : seatPossible ready taken knownHeld = false) :
-    seatCandidate ready taken held predecessor routed goalAllows = false := by
-  cases ready <;> cases taken <;> cases knownHeld <;> simp_all [seatPossible, seatCandidate]
-
-/-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
-nothing. Landing priority applies within the repository. -/
 inductive SeatAct where
   | idle | start
   deriving Repr, DecidableEq
@@ -117,117 +97,6 @@ structure Facts where
   dirty : Bool
   assigned : Bool
   alive : Bool
-
-/-- A restart key follows the same attempt, its live route and the revision created by assignment. -/
-def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
-  attempt && routed && before < current && current == before + 1 && sameGeneration
-
-open AcJournal (Phase)
-
-/-- Work can only restart through a new claim once it leaves the live phases. -/
-def idle : Phase → Bool
-  | .ready | .cancelled | .accepted => true
-  | _ => false
-
-def committedDelivery (delivered committed : Bool) : Bool := delivered && committed
-
-/-- In the same generation, a repair can also end by rejection without a revision. A paused task can be cancelled without first returning to ready. -/
-def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : Nat)
-    (sameGeneration : Bool) : Bool :=
-  sameGeneration && idle phase && before ≤ current &&
-    (if repair then shipped else
-      paused && (match phase with
-        | .cancelled => true
-        | .ready => decide (before < current)
-        | _ => false))
-
-/-- Compare the journal outcome before applying the revision and generation checks.
-An absent or unrecognized outcome never authorizes cleanup. -/
-def reportOvertaken (phase : Phase) (repair : Bool) (outcome : String) (committed : Bool)
-    (before current : Nat) (same : Bool) : Bool :=
-  overtaken phase repair (outcome == "waiting" || outcome == "uncertain")
-    (committedDelivery (outcome == "delivered") committed) before current same
-
-theorem report_overtaken_iff (phase : Phase) (repair : Bool) (outcome : String)
-    (committed : Bool) (b n : Nat) (same : Bool) :
-    reportOvertaken phase repair outcome committed b n same = true ↔
-      same = true ∧ idle phase = true ∧ b ≤ n ∧
-      ((repair = true ∧ outcome = "delivered" ∧ committed = true) ∨
-       (repair = false ∧ (outcome = "waiting" ∨ outcome = "uncertain") ∧
-         (phase = .cancelled ∨ (phase = .ready ∧ b < n)))) := by
-  cases repair <;> cases phase <;>
-    simp [reportOvertaken, overtaken, committedDelivery, idle, and_assoc]
-
-theorem both_waits_are_overtaken_together (phase : Phase) (repair committed : Bool)
-    (b n : Nat) (same : Bool) :
-    reportOvertaken phase repair "waiting" committed b n same =
-      reportOvertaken phase repair "uncertain" committed b n same := by
-  rfl
-theorem a_rejected_repair_is_overtaken (n : Nat) :
-    overtaken .ready true false true n n true = true := by simp [overtaken, idle]
-
-theorem a_rejected_wait_needs_a_revision (n : Nat) (p : Bool) :
-    overtaken .ready false p false n n true = false := by simp [overtaken, idle]
-
-theorem a_repair_needs_a_delivered_committed_report (phase : Phase) (p d c : Bool) (b n : Nat)
-    (missing : d = false ∨ c = false) : overtaken phase true p (committedDelivery d c) b n true = false := by
-  rcases missing with h | h <;> simp [overtaken, committedDelivery, h]
-
-theorem a_new_generation_is_never_overtaken (phase : Phase) (r p d : Bool) (b n : Nat) :
-    overtaken phase r p d b n false = false := by simp [overtaken]
-
-theorem live_work_is_never_overtaken (phase : Phase) (r p d same : Bool) (b n : Nat)
-    (live : idle phase = false) : overtaken phase r p d b n same = false := by
-  simp [overtaken, live]
-
-theorem closing_work_displaces_its_pending_restart (n : Nat) :
-    overtaken .cancelled false true false n n true = true ∧
-    overtaken .cancelled true false true n n true = true ∧
-    overtaken .accepted true false true n n true = true := by
-  simp [overtaken, idle]
-
-/-- Leaving reported for ready without a new revision is exactly the consumer's reject. -/
-theorem reported_to_ready_at_the_same_revision_is_a_reject (s next : AcJournal.State)
-    (i : AcJournal.Input) (h : AcJournal.step s i = some next) (from_reported : s.phase = .reported)
-    (to_ready : next.phase = .ready) (same : next.revision = s.revision) : i.action = .reject := by
-  cases s with
-  | mk phase revision generation =>
-    cases next with
-    | mk nphase nrevision ngeneration =>
-      simp only at from_reported to_ready same
-      subst from_reported to_ready same
-      cases a : i.action <;>
-        simp_all [AcJournal.step, AcJournal.allowed, AcJournal.advance, AcJournal.bump,
-          AcJournal.Action.rule] <;>
-        split at h <;> simp_all <;> omega
-
-/-- One step that keeps the generation leaves an idle task idle: only a claim, which starts another
-    generation, resumes work. With the assignment fence, which accepts a restart only while its
-    report is latest and the task waits or is reported, this keeps an overtaken attempt from being
-    assigned at that step. -/
-theorem idle_stays_idle_within_a_generation (s next : AcJournal.State) (i : AcJournal.Input)
-    (h : AcJournal.step s i = some next) (rest : idle s.phase = true)
-    (same : next.generation = s.generation) : idle next.phase = true := by
-  cases s with
-  | mk phase revision generation =>
-    cases next with
-    | mk nphase nrevision ngeneration =>
-      simp only at rest same ⊢
-      subst same
-      cases a : i.action <;> cases phase <;> cases nphase <;>
-        simp_all [idle, AcJournal.step, AcJournal.allowed, AcJournal.advance, AcJournal.bump,
-          AcJournal.Action.rule] <;>
-        split at h <;> simp_all <;> omega
-
-/-- `referenced`: a Git ref reaches the slot's HEAD, so releasing the slot cannot strand the
-    checked-out commit after the pane was closed and the grant revoked. -/
-def restartEvidence (exact ready keyless unowned samePane referenced : Bool) : Bool :=
-  exact && ready && keyless && unowned && samePane && referenced
-
-/-- The original registration can outlive its assignment opportunity. -/
-def displaced (f : Facts) (proven : Bool) : Bool :=
-  proven && !f.marked && !f.dirty && !f.taken && !f.assigned &&
-    (f.gone || (f.matching && (f.certain || f.exited)))
 
 /-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
 def trustAlert (f : Facts) (child detected : Bool) : Bool :=
@@ -328,19 +197,6 @@ theorem lost_reply_cleanup (f : Facts) (unconfirmed : f.registered = false)
 theorem cancelled_peer_holds_live_pane (f : Facts) (live : f.gone = false) :
     (peerStand f true).act = .wait := by simp [peerStand, live, Standing.act]
 
-/-- Losing an assignment says nothing about a draft in the running CLI. -/
-def restartStanding (gone exited rested pending : Bool) : Standing :=
-  if exited then (if gone then .released else .ended)
-  else if pending then .exitPending
-  else if gone then .vanished
-  else if rested then .finished else .working
-
-theorem restart_cleanup_needs_exit (gone exited rested pending : Bool) :
-    let act := (restartStanding gone exited rested pending).act
-    ((act = .close ∨ act = .release) ↔ exited = true) ∧
-    (act = .exit ↔ gone = false ∧ exited = false ∧ rested = true ∧ pending = false) := by
-  cases gone <;> cases exited <;> cases rested <;> cases pending <;> decide
-
 def Standing.says : Standing → String
   | .released => "Ended: the pane is gone and the slot is released"
   | .leftWork => "Look: the session ended and its slot holds uncommitted work"
@@ -401,9 +257,7 @@ rust_module rules where
   emit_fn trustRemove
   emit_fn resume
   emit_fn retryAllowed
-  emit_fn retryDue
   emit_fn seatCandidate
-  emit_fn seatPossible
   emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn landingFull
   emit_fn seatAct
@@ -411,13 +265,6 @@ rust_module rules where
   emit_fn loadFresh
   emit_fn gateRetryAllowed
   emit_type Facts
-  emit_fn restartKey
-  emit_fn idle
-  emit_fn committedDelivery
-  emit_fn overtaken
-  emit_fn reportOvertaken
-  emit_fn restartEvidence
-  emit_fn displaced
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
@@ -425,7 +272,6 @@ rust_module rules where
   emit_type ExitRefusal
   emit_fn exitRefusal
   emit_fn peerStand
-  emit_fn restartStanding
   emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn advance
   emit_fn firstStage
@@ -443,6 +289,6 @@ rust_module rules where
   emit_fn Standing.act
   emit_fn Standing.says
 
-def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::{Phase, bump, limit};\n" ++ rules.rust
+def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::{bump, limit};\n" ++ rules.rust
 
 end AcWorker

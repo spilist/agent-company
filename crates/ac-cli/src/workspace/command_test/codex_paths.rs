@@ -72,6 +72,7 @@ fn enter(root: &Path, name: &str) -> Output {
         .args(["worker", "enter", name])
         .env_clear()
         .env("AC_SLOTS", root.join("slots"))
+        .env("AC_WORKER_AGENTS", root.join("agents.json"))
         .env("HOME", root.join("pane-home"))
         .env("PATH", format!("{}/pane-bin:/usr/bin:/bin", root.display()))
         .env("CODEX_HOME", root.join("pane-codex"))
@@ -122,8 +123,13 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
     stand.set(vec![pane("%5", "shell", "", "running", shell)]);
     let child = match start {
         Start::Rotation => {
-            seat_loop::enable(&w);
-            None
+            let mut start = starter(&root, setting, &["worker", "start"]);
+            start
+                .arg(&w.store)
+                .arg(&w.endpoint)
+                .arg(w.credential(STARTER))
+                .args(["probe", TASK, "%1"]);
+            Some(start.spawn().unwrap())
         }
         Start::Peer => {
             let mut peer = starter(&root, setting, &["worker", "peer"]);

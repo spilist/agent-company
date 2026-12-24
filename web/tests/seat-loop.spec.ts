@@ -40,16 +40,12 @@ test('a phone opens Settings on the first view alone and changes automatic start
   const slow = new Promise<void>(resolve => { release = resolve; });
   try {
     await twoMachines(f);
-    const checks = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
-    checks.exec("CREATE TABLE IF NOT EXISTS seat_state(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO seat_state VALUES('reason', 'no_work'), ('reason_at', '2026-01-05 12:00:00')");
-    checks.close();
     await page.route('**/api/state', async route => { if (route.request().headers()['ac-view'] === 'board') { boards++; await slow; } await route.fallback().catch(() => {}); });
     const sent = commands(page);
     await f.openAuthenticated(page);
     await expect(firstRead(page)).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).tap();
     await expect(dialog(page)).toBeVisible({ timeout: 1000 });
-    await expect(row(page, 'Automatic starts').locator('small')).toHaveText('Cannot check: needs AC_SEAT_KEY');
     await dialog(page).locator('summary').filter({ hasText: 'desk' }).tap();
     await reads(flip(page, 'Claude on desk'), false);
     await expect(flip(page, 'Muse on desk')).toBeDisabled();
@@ -77,7 +73,6 @@ test('a phone opens Settings on the first view alone and changes automatic start
     await flip(page, 'Automatic starts').tap();
     await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['agy@desk', 'codex@desk', 'opencode@laptop'], version: 7 });
     await reads(flip(page, 'Automatic starts'), false);
-    await expect(row(page, 'Automatic starts').locator('small')).toHaveText(/^Last checked [^:]*Jan[^:]*:\d\d[^:]*: no task was ready$/);
     await shot(page, info, 'settings-390');
     const small = await dialog(page).evaluate(el => Array.from(el.querySelectorAll('button, select, input, textarea, summary')).filter(c => { const r = c.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map(c => c.outerHTML.slice(0, 90)));
     expect(small).toEqual([]);
@@ -428,7 +423,6 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await expect(cell('local', 'agy')).toContainText('not installed');
     await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
     await nextPoll(page);
-    await expect(code).toContainText('automatic start unconfirmed');
     write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
     await nextPoll(page);
     await expect(row('laptop')).toContainText('last checked', { timeout: 15000 });

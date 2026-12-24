@@ -14,7 +14,7 @@ use std::{
 };
 
 mod activity;
-mod credit;
+pub(super) mod credit;
 mod facts;
 mod lane;
 mod login;
@@ -122,15 +122,16 @@ enum Profile {
     Unchosen,
 }
 
+pub(super) fn local_credits(root: &Path, agent: &str) -> Option<credit::Reading> {
+    let (local, _) = readings(root);
+    local?.agents.get(agent)?.credits.clone()
+}
+
 pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
-pub(super) fn survey_credits(base: &str) -> Result<(Survey, Vec<String>)> {
-    survey_with(base, true)
-}
-
-fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>)> {
+pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
@@ -167,7 +168,7 @@ fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>
         let automatic = super::launch::automatic(spec);
         let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
-            if rotation::enabled_entry_names(entries, spec.name, account));
+            if rotation::names_account(entries, spec.name, account));
         let configured = config
             .as_ref()
             .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
@@ -176,16 +177,15 @@ fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
-        let credits = (collect_credits && spec.name == "pi" && profile == Profile::Recognized)
-            .then(|| {
-                let key = binding
-                    .as_ref()
-                    .ok()
-                    .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
-                    .flatten()
-                    .map(|(_, value)| value);
-                credit::collect(key.as_deref())
-            });
+        let credits = (spec.name == "pi" && profile == Profile::Recognized).then(|| {
+            let key = binding
+                .as_ref()
+                .ok()
+                .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
+                .flatten()
+                .map(|(_, value)| value);
+            credit::collect(key.as_deref())
+        });
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
@@ -274,7 +274,6 @@ struct Agent {
     /// Whether the central seat switch skips this CLI on this machine.
     skipped: bool,
     availability: &'static str,
-    pickup: rules::Pickup,
     last: Option<history::Work>,
     test: Option<history::Work>,
 }
@@ -318,13 +317,10 @@ pub(crate) fn tag(root: &Path) -> String {
             local,
             remote,
             validity,
-            seat::checked_version(root),
             history::inputs(root),
             // A board names start holds and the seat's reason; every claim and release
             // changes the slot record, and a start writes its worker record.
             super::holdings::tag(root),
-            seat::read_state(root, "reason"),
-            seat::read_state(root, "failing"),
         ))
         .unwrap_or_default(),
     )
@@ -341,7 +337,6 @@ pub(crate) fn project(
     let here = local
         .as_ref()
         .map_or("This machine".into(), |s| s.host.clone());
-    let ready = seat::checked_version(root) == Some(status.version);
     let history = history::collect(root, journal, sessions, &here, &remote);
     let time = now();
     std::iter::once((here, local))
@@ -376,25 +371,7 @@ pub(crate) fn project(
                         .get(&(host.clone(), name.into()))
                         .cloned()
                         .unwrap_or_default();
-                    // The local loop reads this CLI's configuration directly, so a
-                    // disabled CLI is off there. A remote configuration is a survey
-                    // reading that expires; a stored one never authorizes or refuses a
-                    // peer start, which checks the survey sent with its request. It
-                    // stays in readiness instead of turning automatic pickup off.
-                    let configured = local && read.is_some_and(|r| r.configured == Some(false));
-                    let enabled =
-                        rules::enabled_for_rotation(status.enabled && !configured, skipped);
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
-                    // Only the local seat tick observes a start loop running now. A peer's
-                    // timer is not observed here, so a peer stays unconfirmed however fresh
-                    // its survey; its automatic reports keep their own origin and time.
-                    let pickup = rules::pickup(
-                        enabled,
-                        local && ready,
-                        fit,
-                        records.automatic_work,
-                        records.automatic_test,
-                    );
                     Agent {
                         running: records.running,
                         unmatched: records.unmatched,
@@ -405,7 +382,6 @@ pub(crate) fn project(
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
                         availability: availability(name, read, skipped, fresh, time, fit),
-                        pickup,
                         last: records.last,
                         test: records.test,
                     }

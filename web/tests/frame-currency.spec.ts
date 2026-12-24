@@ -84,7 +84,7 @@ async function connectOverlord(page: Page, quotas: (route: Route) => Promise<voi
   const { data } = observation();
   if (commander) data.actor = 'commander';
   data.overlord = 'https://overlord.test';
-  data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [] };
+  data.seat = { enabled: false, skip: [], version: 0, machines: [] };
   before?.(data);
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   await page.route('https://workspace.test/agent-company/**', async route => {
@@ -318,7 +318,7 @@ type TerminalHost = { name: string; sessions: unknown[] | null };
 
 async function openTerminals(page: Page, width: number, answer: () => TerminalHost[] | 'abort', observe: () => boolean | 'null' = () => true, first = false) {
   const data = { schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [], goals: [], links: [], repositories: [], boards: { no_area: { goals: 0, threads: 0 }, list: [] }, comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: '2026-12-14T00:00:00.000Z', missions: [], tasks: [] }, overlord: 'https://overlord.test' } as unknown as Workspace;
-  data.seat = { enabled: true, skip: [], version: 1, reason: null, machines: ['far', 'survey-only'].map(host => ({ host, local: false, checked_at: 1, fresh: true, agents: [{ name: 'opencode', label: 'OpenCode', availability: 'Fit', profile: 'recognized', pickup: 'unobserved', test: null, last: null }] })) };
+  data.seat = { enabled: true, skip: [], version: 1, machines: ['far', 'survey-only'].map(host => ({ host, local: false, checked_at: 1, fresh: true, agents: [{ name: 'opencode', label: 'OpenCode', availability: 'Fit', profile: 'recognized', test: null, last: null }] })) };
   // Only the fields of a real first view (workspace.ts Listing), so Terminals cannot lean on the full board there.
   const { actor, overlord, sessions, questions, decisions, threads, goals, boards, repositories, frames, comments, journal: { tasks, missions }, wiki: { publications } } = data;
   const firstView = { view: 'first', written: 0, actor, overlord, sessions, questions, decisions, threads, goals, boards, repositories, frames, comments, journal: { tasks, missions }, wiki: { publications } };
@@ -464,7 +464,7 @@ function panelFixtureState() {
   const basis = { context_revision: 1, coverage: { count: 1, digest: 'd', last_message: null }, previous: null, task: null, mission_revision: null };
   const thread = { id: 'main-thread', target: { kind: 'main' }, revision: 1, generation: 0, session: 'owner', route_role: 'main', coverage: basis.coverage, basis, status: { state: 'main', label: 'Main', needs_me: false, also_needs_me: false }, interpretation: null };
   const data = {
-    schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [thread], goals: [], links: [], repositories: [{ slug: 'ac', remote: null, actor: 'upgrade', reason: 'Home', recorded_at: at, checkout: true, areas: [] }], boards: { no_area: { goals: 0, threads: 1 }, list: [{ key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: ['main-thread'], goals: [], readings: [] }] }, comments: [{ sequence: 1, id: 'c1', thread: 'main-thread', actor: 'commander', body: 'Hello', recorded_at: at, source, acknowledged_by: [], images: [], report: null, report_commit: null, mark: 'recent' }], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] }, overlord: 'https://overlord.test', seat: { enabled: true, skip: [], version: 0, reason: null, machines: [{ host: 'local', local: true, fresh: true, checked_at: Date.now(), agents: [] }] },
+    schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [thread], goals: [], links: [], repositories: [{ slug: 'ac', remote: null, actor: 'upgrade', reason: 'Home', recorded_at: at, checkout: true, areas: [] }], boards: { no_area: { goals: 0, threads: 1 }, list: [{ key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: ['main-thread'], goals: [], readings: [] }] }, comments: [{ sequence: 1, id: 'c1', thread: 'main-thread', actor: 'commander', body: 'Hello', recorded_at: at, source, acknowledged_by: [], images: [], report: null, report_commit: null, mark: 'recent' }], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] }, overlord: 'https://overlord.test', seat: { enabled: true, skip: [], version: 0, machines: [{ host: 'local', local: true, fresh: true, checked_at: Date.now(), agents: [] }] },
   };
   return data;
 }
@@ -600,7 +600,7 @@ test('running work, load and unreachable machines are told apart', async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   const at = Date.now();
   const facts = (load_per_mille: number) => ({ observed_at: at, fresh: true, mobility: 'fixed', power: null, charging: null, intent: 'absent', server: null, load_per_mille }) as const;
-  const agents = [{ name: 'codex', label: 'Codex', profile: 'recognized', availability: 'Fit', pickup: 'off', last: null, test: null }] satisfies NonNullable<NonNullable<Workspace['seat']>['machines']>[number]['agents'];
+  const agents = [{ name: 'codex', label: 'Codex', profile: 'recognized', availability: 'Fit', last: null, test: null }] satisfies NonNullable<NonNullable<Workspace['seat']>['machines']>[number]['agents'];
   const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: at, accounts: [] } }), true, data => {
     data.home = { promises: [], goals: [], blocked: [], stalled: { main_missing: false, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, machines: ['machine · Codex idle · available', 'hot · overloaded · Codex idle · available'] };
     data.seat!.machines = [
@@ -627,10 +627,7 @@ test('running work, load and unreachable machines are told apart', async ({ page
   await expect(row('gone').getByRole('img')).toHaveCount(0);
 
   data.seat!.enabled = true;
-  data.seat!.reason = 'overloaded (at 2026-12-24 00:00:00 UTC)';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(row('machine')).toContainText('Overloaded, so nothing starts by itself');
-  data.seat!.reason = null;
   for (const m of data.seat!.machines!) m.agents[0]!.availability = 'Skipped';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('.verdict')).toHaveText('Nothing can start automatically: every CLI is skipped in Settings');
@@ -648,12 +645,12 @@ function piCreditState(at = Date.now(), mutate?: (data: any) => void) {
   };
   const route = { profile: 'pi', provider: 'opengateway', readable: false, listed: true };
   const agent = (name: string) => name === 'pi'
-    ? { name: 'pi', label: 'Pi', profile: 'recognized', route, availability: 'Fit', pickup: 'off', last: null, test: null }
-    : { name: 'codex', label: 'Codex', profile: 'recognized', route: null, availability: 'Fit', pickup: 'off', last: null, test: null };
+    ? { name: 'pi', label: 'Pi', profile: 'recognized', route, availability: 'Fit', last: null, test: null }
+    : { name: 'codex', label: 'Codex', profile: 'recognized', route: null, availability: 'Fit', last: null, test: null };
   const machine = (host: string, local: boolean) => ({
     host, local, checked_at: at, fresh: true, facts: null, agents: [agent('pi'), agent('codex')],
   });
-  data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [machine('local', true), machine('laptop', false), machine('server', false)] };
+  data.seat = { enabled: false, skip: [], version: 0, machines: [machine('local', true), machine('laptop', false), machine('server', false)] };
   mutate?.(data);
   return { data: data as unknown as Listing, at };
 }
