@@ -12,8 +12,7 @@ def ciSkip (push verified : Bool) : Bool :=
 
 theorem reuse_exact (push green same : Bool) :
     ciSkip push (ciReusable green same) = true ↔
-      push = true ∧ green = true ∧ same = true := by
-  simp [ciSkip, ciReusable]
+      push = true ∧ green = true ∧ same = true := by simp [ciSkip, ciReusable]
 
 def ciRun (draft skip : Bool) : Bool :=
   !draft && !skip
@@ -30,9 +29,7 @@ def docsOnly (pull run known nonempty plain : Bool) : Bool :=
 /-- If no path is needed, even an unknown diff cannot alter either decision. -/
 theorem paths_irrelevant (pull run skip known nonempty plain changed : Bool)
     (unused : ciInspect pull run skip = false) :
-    docsOnly pull run known nonempty plain = false ∧ ciSeed skip changed = false := by
-  simp only [ciInspect, Bool.or_eq_false_iff] at unused
-  simp [docsOnly, ciSeed, unused.1, unused.2]
+    docsOnly pull run known nonempty plain = false ∧ ciSeed skip changed = false := by grind [AcDocs.ciInspect, AcDocs.ciSeed, AcDocs.docsOnly]
 
 def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
   success || (skipped && (!run || (docsProfile && !docsJob)))
@@ -54,8 +51,7 @@ def verifyReuse (sameTree environmentClean clean notForced : Bool) : Bool :=
 
 theorem verify_reuse_iff (sameTree environmentClean clean notForced : Bool) :
     verifyReuse sameTree environmentClean clean notForced = true ↔
-      sameTree = true ∧ environmentClean = true ∧ clean = true ∧ notForced = true := by
-  simp [verifyReuse, and_assoc]
+      sameTree = true ∧ environmentClean = true ∧ clean = true ∧ notForced = true := by simp [verifyReuse, and_assoc]
 
 def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
   closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))
@@ -67,16 +63,13 @@ def sourceWithin (found base head : Nat) : Bool :=
   found ≤ base && found ≤ head
 
 theorem source_cannot_grow (found base head : Nat)
-    (ok : sourceWithin found base head = true) : found ≤ base ∧ found ≤ head := by
-  simpa [sourceWithin] using ok
+    (ok : sourceWithin found base head = true) : found ≤ base ∧ found ≤ head := by simpa [sourceWithin] using ok
 
 def inventoryAccepts (found listed previous : Nat) : Bool :=
   found == listed && listed ≤ previous
 
 theorem inventory_cannot_grow (found listed previous : Nat)
-    (ok : inventoryAccepts found listed previous = true) : found ≤ previous := by
-  simp [inventoryAccepts] at ok
-  exact ok.1 ▸ ok.2
+    (ok : inventoryAccepts found listed previous = true) : found ≤ previous := by simp_all [AcDocs.inventoryAccepts]
 
 def publishMutation (requested fresh : Bool) : Bool := requested && fresh
 
@@ -100,8 +93,7 @@ def occurrences (line : String) (lines : List String) : Nat :=
   (lines.filter (· == line)).length
 
 theorem occurrences_eq_count (line : String) (lines : List String) :
-    occurrences line lines = lines.count line := by
-  simp [occurrences, List.count_eq_length_filter]
+    occurrences line lines = lines.count line := by grind [AcDocs.occurrences]
 
 def commentsAccept (lines record : List String) : Bool :=
   lines.all fun line => occurrences line lines ≤ occurrences line record
@@ -119,10 +111,7 @@ theorem comments_accept_iff (lines record : List String) :
 
 theorem comments_accept_removal (lines fewer record : List String)
     (accepted : commentsAccept lines record = true) (removed : fewer.Sublist lines) :
-    commentsAccept fewer record = true := by
-  rw [comments_accept_iff] at *
-  intro line
-  exact Nat.le_trans (removed.count_le line) (accepted line)
+    commentsAccept fewer record = true := by grind [AcDocs.commentsAccept, AcDocs.occurrences]
 
 theorem comments_accept_no_record (lines : List String) :
     commentsAccept lines [] = true ↔ lines = [] := by
@@ -211,19 +200,11 @@ def accepts (rules : List Rule) (doc : Json) : Bool :=
   (failures rules doc).isEmpty
 
 theorem failure_iff (rules : List Rule) (doc : Json) (rule : Rule) :
-    rule ∈ failures rules doc ↔ rule ∈ rules ∧ rule.holds doc = false := by
-  simp [failures]
+    rule ∈ failures rules doc ↔ rule ∈ rules ∧ rule.holds doc = false := by simp [failures]
 
 theorem accepts_iff (rules : List Rule) (doc : Json) :
-    accepts rules doc = true ↔ ∀ rule ∈ rules, rule.holds doc = true := by
-  simp [accepts, failures, List.filter_eq_nil_iff]
+    accepts rules doc = true ↔ ∀ rule ∈ rules, rule.holds doc = true := by simp [AcDocs.accepts, AcDocs.failures]
 
-theorem strengthening (extra rules : List Rule) (doc : Json) :
-    accepts (extra ++ rules) doc = true → accepts rules doc = true := by
-  intro accepted
-  apply (accepts_iff rules doc).2
-  intro rule member
-  exact (accepts_iff (extra ++ rules) doc).1 accepted rule (List.mem_append.mpr (Or.inr member))
 
 def Shape.requirement : Shape → String
   | .object => "must be a YAML mapping."

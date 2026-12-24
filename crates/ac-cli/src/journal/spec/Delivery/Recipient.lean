@@ -22,8 +22,7 @@ def faultForgotten (succeeded : Bool) (age : Nat) : Bool :=
   succeeded && decide (600 ≤ age)
 
 theorem fault_forgotten_exact (succeeded : Bool) (age : Nat) :
-    faultForgotten succeeded age = true ↔ succeeded = true ∧ 600 ≤ age := by
-  simp [faultForgotten]
+    faultForgotten succeeded age = true ↔ succeeded = true ∧ 600 ≤ age := by simp [faultForgotten]
 
 /-- Reconnect an interrupted read within its original two seconds. Times are
 absolute milliseconds since the first attempt, never a new request budget.
@@ -36,22 +35,12 @@ def hookRetry (route : String) (fresh : Bool) (elapsed : Nat) : Option Nat :=
 
 theorem hook_retry_exact (route : String) (fresh : Bool) (elapsed : Nat) :
     (hookRetry route fresh elapsed).isSome = true ↔
-    route = "hook-replies" ∧ fresh = true ∧ elapsed < 1600 := by
-  unfold hookRetry
-  split <;> simp_all <;> split <;> simp_all <;> omega
+    route = "hook-replies" ∧ fresh = true ∧ elapsed < 1600 := by grind [AcDelivery.hookRetry]
 
 theorem hook_retry_bound (route : String) (fresh : Bool) (elapsed next : Nat)
     (retry : hookRetry route fresh elapsed = some next) :
     route = "hook-replies" ∧ fresh = true ∧ elapsed < next ∧ next ≤ 1600 ∧
-      (next = 650 ∨ next = 1600) := by
-  unfold hookRetry at retry
-  split at retry
-  · rename_i h
-    simp at h
-    refine ⟨h.1, h.2, ?_⟩
-    repeat
-      first | split at retry | (simp_all <;> omega)
-  · contradiction
+      (next = 650 ∨ next = 1600) := by grind [AcDelivery.hookRetry]
 
 /-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
 def notOwn (actor recipient : String) : Bool := !(actor == recipient)
@@ -78,14 +67,13 @@ def priorEvidence (held hand retained identity continuous observed hook : Bool) 
   else if hook then "hook"
   else if observed then "seen" else "sent"
 
-theorem prior_evidence_exactly (held hand retained identity continuous observed hook : Bool) :
-    priorEvidence held hand retained identity continuous observed hook ≠ "" ↔
-    held = true ∧ (hand = true ∨ (retained = true ∧ identity = true ∧ continuous = true)) := by
-  cases held <;> cases hand <;> cases retained <;> cases identity <;> cases continuous <;>
-    cases observed <;> cases hook <;> decide
-
 theorem an_unobserved_claim_remains_sent :
     priorEvidence true false true true true false false = "sent" := by decide
+
+theorem prior_evidence_exactly (held hand retained identity continuous observed hook : Bool) :
+    priorEvidence held hand retained identity continuous observed hook ≠ "" ↔
+    held = true ∧ (hand = true ∨ (retained = true ∧ identity = true ∧ continuous = true)) := by grind [AcDelivery.priorEvidence]
+
 
 /-- A claim records the request log's position, so once the attempt was seen or handed to a
 hook a tenure of its session containing it proves main duty received the text whatever was
@@ -96,8 +84,7 @@ def asMain (logged inTenure followsMain unbroken elsewhere : Bool) : Bool :=
 theorem as_main_exactly (logged inTenure followsMain unbroken elsewhere : Bool) :
     asMain logged inTenure followsMain unbroken elsewhere = true ↔
       (logged = true ∧ inTenure = true) ∨ (logged = false ∧ followsMain = true ∧ unbroken = true) ∨
-      (logged = false ∧ followsMain = false ∧ elsewhere = true) := by
-  cases logged <;> cases inTenure <;> cases followsMain <;> cases unbroken <;> cases elsewhere <;> decide
+      (logged = false ∧ followsMain = false ∧ elsewhere = true) := by grind [AcDelivery.asMain]
 
 /-- Main duty's history is asked wherever a text is selected for main as main: a conversation
 following main, and an answer to main on a conversation assigned elsewhere. A session's own
@@ -105,8 +92,7 @@ assigned conversation keeps its per-session reading. -/
 def mainRoute (followsMain assigned mainAnswer : Bool) : Bool := followsMain || (!assigned && mainAnswer)
 theorem main_route_exactly (followsMain assigned mainAnswer : Bool) :
     mainRoute followsMain assigned mainAnswer = true ↔
-      followsMain = true ∨ (assigned = false ∧ mainAnswer = true) := by
-  cases followsMain <;> cases assigned <;> cases mainAnswer <;> decide
+      followsMain = true ∨ (assigned = false ∧ mainAnswer = true) := by simp [AcDelivery.mainRoute]
 
 /-- An unobserved send is a receipt only on a conversation following main, where the page
 shows it beside the text; elsewhere the next main is still sent the text. -/
@@ -114,24 +100,21 @@ def received (followsMain : Bool) (evidence : String) : Bool :=
   !(evidence == "") && (followsMain || !(evidence == "sent"))
 theorem received_exactly (followsMain : Bool) (evidence : String) :
     received followsMain evidence = true ↔
-      evidence ≠ "" ∧ (followsMain = true ∨ evidence ≠ "sent") := by
-  simp [received]
+      evidence ≠ "" ∧ (followsMain = true ∨ evidence ≠ "sent") := by simp [received]
 
 /-- Main's own posts and exact receipts stay in history across relief, on each main route. -/
 def incoming (duty ownPost receipt : Bool) : Bool := !(duty && (ownPost || receipt))
 theorem incoming_exactly (duty ownPost receipt : Bool) :
-    incoming duty ownPost receipt = true ↔ duty = false ∨ (ownPost = false ∧ receipt = false) := by
-  cases duty <;> cases ownPost <;> cases receipt <;> decide
+    incoming duty ownPost receipt = true ↔ duty = false ∨ (ownPost = false ∧ receipt = false) := by simp [AcDelivery.incoming]
 
 /-- Replies and resolutions belong to the holder at the time of the response. -/
 def responder (followsMain bound assigned : Bool) : Bool := if followsMain then bound else assigned
 theorem responder_exactly (followsMain bound assigned : Bool) :
-    responder followsMain bound assigned = true ↔ (followsMain = true ∧ bound = true) ∨ (followsMain = false ∧ assigned = true) := by
-  cases followsMain <;> cases bound <;> cases assigned <;> decide
+    responder followsMain bound assigned = true ↔ (followsMain = true ∧ bound = true) ∨ (followsMain = false ∧ assigned = true) := by grind [AcDelivery.responder]
 
 /-- Worker is a registered non-main non-automated comment; main is write-time. -/
 def workerAuthored (session main : Bool) (engine : String) : Bool := session && !main && !automated engine
-theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by simp [workerAuthored]; cases session <;> cases main <;> cases automated engine <;> simp_all
+theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by grind [AcDelivery.automated, AcDelivery.workerAuthored]
 def noticeKind (kind : String) : Bool := kind == "report_notice" || kind == "wait_notice"
 /-- Notices have only the main route. Landing records stay in the workspace. -/
 def selectedFor (assigned mainAnswer returnedUnread worker isMain anyAck : Bool) (kind : String) : Bool :=
@@ -157,8 +140,7 @@ def awaited (current dropped reviewed : Bool) : Bool := (current || dropped) && 
 
 theorem awaited_exactly (current dropped reviewed : Bool) :
     awaited current dropped reviewed = true ↔
-      (current = true ∨ dropped = true) ∧ reviewed = false := by
-  simp [awaited]
+      (current = true ∨ dropped = true) ∧ reviewed = false := by simp [awaited]
 
 /-- Retirement affects automatic delivery alone. Corrections and requests still need attention.
 `moot`: the report or wait itself no longer needs main. -/
@@ -168,8 +150,7 @@ def retireNotice (amended requested endedDuty verdict finished moot : Bool) : Bo
 theorem retire_notice_exactly (amended requested endedDuty verdict finished moot : Bool) :
     retireNotice amended requested endedDuty verdict finished moot = true ↔
       amended = false ∧ requested = false ∧
-        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ moot = true) := by
-  simp [retireNotice, and_assoc, or_assoc]
+        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ moot = true) := by simp [retireNotice, and_assoc, or_assoc]
 
 /-- Input enters a running turn through its receiver's hook only when the commander wrote it and
 the session's adapter reports a character limit; all other input is typed to a ready receiver. -/

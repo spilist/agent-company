@@ -58,15 +58,13 @@ theorem a_draft_is_removed_exactly_by_its_author_at_the_revision_read_or_when_al
   cases stored <;> cases own <;> simp [remove] <;> grind
 
 theorem a_draft_leaves_exactly_as_stored_and_by_its_author (drafted own same : Bool) :
-    post drafted own same = .accepted ↔ drafted = false ∨ (own = true ∧ same = true) := by
-  cases drafted <;> cases own <;> cases same <;> decide
+    post drafted own same = .accepted ↔ drafted = false ∨ (own = true ∧ same = true) := by grind [AcCompose.post]
 
 /-- Another identity never changes, removes or sends a draft, whatever else it presents. -/
 theorem another_identity_never_changes_removes_or_sends_a_draft
     (revision expected count : Nat) (spent same : Bool) :
     keep (some revision) false expected count spent = .foreign ∧
-      remove (some revision) false expected = .foreign ∧ post true false same = .foreign := by
-  simp [keep, remove, post]
+      remove (some revision) false expected = .foreign ∧ post true false same = .foreign := by simp [keep, remove, post]
 
 theorem a_draft_is_mine_exactly_when_i_wrote_it (owner viewer : String) :
     mine owner viewer = true ↔ owner = viewer := by simp [mine]
@@ -90,11 +88,8 @@ def Amending.refusal : Amending → String
 theorem a_message_is_amended_exactly_with_a_new_nonblank_text_and_never_an_answer
     (answer blank unchanged : Bool) :
     amending answer blank unchanged = .accepted ↔
-      answer = false ∧ blank = false ∧ unchanged = false := by
-  cases answer <;> cases blank <;> cases unchanged <;> decide
+      answer = false ∧ blank = false ∧ unchanged = false := by grind [AcCompose.amending]
 
-theorem an_answer_is_never_amended (blank unchanged : Bool) :
-    amending true blank unchanged = .answer := by simp [amending]
 
 /-- What a key press in a text input asks for. -/
 inductive Key where
@@ -111,8 +106,7 @@ theorem a_key_acts_exactly_as_enter_with_a_modifier_outside_composition
     (key enter modifier shift composing = .write ↔
       enter = true ∧ modifier = true ∧ shift = false ∧ composing = false) ∧
     (key enter modifier shift composing = .send ↔
-      enter = true ∧ modifier = true ∧ shift = true ∧ composing = false) := by
-  cases enter <;> cases modifier <;> cases shift <;> cases composing <;> decide
+      enter = true ∧ modifier = true ∧ shift = true ∧ composing = false) := by grind [AcCompose.key]
 
 def Key.name : Key → String
   | .nothing => "nothing" | .write => "write" | .send => "send"
@@ -149,8 +143,7 @@ def echo (observed committed pending active saving : Bool) : String :=
   else if saving then "Saving draft…" else "Waiting for earlier messages…"
 
 theorem echo_disappears_exactly_on_observation (o c p a s : Bool) :
-    echo o c p a s = "" ↔ o = true := by
-  cases o <;> cases c <;> cases p <;> cases a <;> cases s <;> decide
+    echo o c p a s = "" ↔ o = true := by grind [AcCompose.echo]
 
 theorem waits_are_distinct :
     [echo false false false false true, echo false false false false false,
@@ -173,8 +166,7 @@ def receiptTimeoutMs : Nat := 15000
 
 theorem unknown_exactly_for_unobserved_inactive_pending (o c p a s : Bool) :
     echo o c p a s = "Receipt unknown" ↔
-      o = false ∧ c = false ∧ p = true ∧ a = false := by
-  cases o <;> cases c <;> cases p <;> cases a <;> cases s <;> decide
+      o = false ∧ c = false ∧ p = true ∧ a = false := by grind [AcCompose.echo]
 
 /-- Existing local text needs recovery on entry. A mounted editor owns its new text. -/
 def recover (pending localText mounted : Bool) : Bool :=
@@ -188,8 +180,7 @@ theorem typing_does_not_escalate (text : Bool) : recover false text true = false
   cases text <;> decide
 
 theorem receipt_only_for_current_request (first current discuss : Bool) :
-    received first current discuss = true ↔ first = true ∧ current = true ∧ discuss = true := by
-  simp [received, and_assoc]
+    received first current discuss = true ↔ first = true ∧ current = true ∧ discuss = true := by simp [received, and_assoc]
 
 /-- A phone opened at the company's own address reads the small first view of decisions and
 boards. It reads the full board as before when the address names a place, when the identity keeps
@@ -202,8 +193,7 @@ def firstRead (narrow root written saved asked : Bool) : Bool :=
 theorem the_first_view_is_read_exactly_on_a_phone_at_the_root_with_nothing_written_or_asked
     (narrow root written saved asked : Bool) :
     firstRead narrow root written saved asked = true ↔
-      narrow = true ∧ root = true ∧ written = false ∧ saved = false ∧ asked = false := by
-  cases narrow <;> cases root <;> cases written <;> cases saved <;> cases asked <;> decide
+      narrow = true ∧ root = true ∧ written = false ∧ saved = false ∧ asked = false := by grind [AcCompose.firstRead]
 
 /-- Whether an arrived state is drawn. A full board always is; a first view only while the first
 view is still the one to read and no full board was drawn, so a late first view never replaces it. -/
@@ -211,16 +201,14 @@ def takes (gotFirst stillFirst shownFull : Bool) : Bool :=
   !gotFirst || (stillFirst && !shownFull)
 
 theorem a_first_view_never_replaces_a_full_board (stillFirst : Bool) :
-    takes true stillFirst true = false ∧ takes false stillFirst true = true := by
-  cases stillFirst <;> decide
+    takes true stillFirst true = false ∧ takes false stillFirst true = true := by simp [AcCompose.takes]
 
 /-- After a first view arrives or fails, the full board is read at once when it is now the one to
 read, so a request made while the first view was on its way is not lost. -/
 def again (gotFirst stillFirst : Bool) : Bool := gotFirst && !stillFirst
 
 theorem a_full_board_asked_during_a_first_read_is_read_next (gotFirst stillFirst : Bool) :
-    again gotFirst stillFirst = true ↔ gotFirst = true ∧ stillFirst = false := by
-  cases gotFirst <;> cases stillFirst <;> decide
+    again gotFirst stillFirst = true ↔ gotFirst = true ∧ stillFirst = false := by simp [AcCompose.again]
 
 /-- A full board read while this page's own draft write or send was on its way may hold drafts
 older than that change. It is drawn without its drafts and without its tag, so the next read

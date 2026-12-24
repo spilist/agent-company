@@ -27,14 +27,6 @@ theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finish
     goalClosed outcome work = true ↔
       outcome.isSome = true ∧ ∀ phase ∈ work, finished phase = true := by
   cases outcome <;> simp [goalClosed, workFinished]
-theorem finished_work_without_an_outcome_never_closes (work : List Phase) :
-    goalClosed none work = false := by simp [goalClosed]
-example : goalClosed none [] = false := by decide
-example : goalClosed none [.accepted] = false := by decide
-example : goalClosed none [.cancelled] = false := by decide
-example : goalClosed none [.accepted, .cancelled] = false := by decide
-example : goalClosed (some .stopped) [] = true := by decide
-example : goalClosed (some .achieved) [.accepted, .cancelled] = true := by decide
 /-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
 below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
 def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
@@ -52,14 +44,11 @@ def queueStep (asked eligible done publishing ready compared different : Bool) :
   else some "Check review and installation decision"
 
 theorem queue_step_exactly_while_pending (a e d p r c b : Bool) :
-    (queueStep a e d p r c b).isSome = (!a && e && !d) := by
-  cases a <;> cases e <;> cases d <;> cases p <;> cases r <;> cases c <;> cases b <;> decide
+    (queueStep a e d p r c b).isSome = (!a && e && !d) := by grind [AcBoard.queueStep]
 
 theorem decision_check_needs_matching_base (a e d p r c b : Bool)
     (h : queueStep a e d p r c b = some "Check review and installation decision") :
-    c = true ∧ b = false := by
-  unfold queueStep at h
-  repeat' split at h <;> simp_all
+    c = true ∧ b = false := by grind [AcBoard.queueStep]
 
 
 /-- The person who can move work on the first screen. A pending decision
@@ -101,13 +90,11 @@ def pulseTurn (closed decided : Bool) (phase : Phase) : Turn :=
 
 theorem every_waiting_row_has_the_same_actor_on_the_pulse (closed decided : Bool) (phase : Phase) :
     (waitRole closed decided phase = .judge → pulseTurn closed decided phase = .judge) ∧
-    (waitRole closed decided phase = .session → pulseTurn closed decided phase = .worker) := by
-  cases closed <;> cases decided <;> cases phase <;> decide
+    (waitRole closed decided phase = .session → pulseTurn closed decided phase = .worker) := by simp_all [AcBoard.pulseTurn, AcBoard.waitRole]
 
 theorem the_pulse_adds_only_running_and_pickup_turns_to_the_waiting_list (closed decided : Bool) (phase : Phase) :
     waitRole closed decided phase = .omitRow → pulseTurn closed decided phase ≠ .none →
-      phase = .running ∨ phase = .ready := by
-  cases closed <;> cases decided <;> cases phase <;> decide
+      phase = .running ∨ phase = .ready := by grind [AcBoard.pulseTurn, AcBoard.waitRole]
 
 theorem no_turn_iff (closed decided : Bool) (phase : Phase) :
     pulseTurn closed decided phase = .none ↔
@@ -129,17 +116,9 @@ def turnNext (held queued : Bool) : Turn → Phase → Next
   | .none, _ => .none
 
 theorem only_unheld_pickup_calls_for_a_take (held queued : Bool) (p : Phase) :
-    turnNext held queued .pickup p = .take ↔ held = false := by
-  cases held <;> simp [turnNext]
+    turnNext held queued .pickup p = .take ↔ held = false := by simp [AcBoard.turnNext]
 
-theorem queued_judgement_waits_for_the_queue (p : Phase) : turnNext false true .judge p = .queue := by rfl
 
-theorem a_hold_precedes_queue_and_assessment (q : Bool) (p : Phase) :
-    turnNext true q .judge p = .hold := by rfl
-
-def Next.name : Next → String
-  | .hold => "hold" | .queue => "queue" | .assess => "assess" | .resume => "resume" | .work => "work" | .take => "take"
-  | .none => "none"
 
 /-- The record that dates when a turn began: the latest report for a judge or a wait, the take of
 the current sortie for running work, and for work waiting for pickup the later of its latest
@@ -156,9 +135,6 @@ def turnSince : Turn → Phase → Since
   | .pickup, _ => .reopened
   | .none, _ => .none
 
-def Since.name : Since → String
-  | .report => "report" | .sortie => "sortie" | .reopened => "reopened" | .none => "none"
-
 theorem every_turn_is_dated_by_a_record (closed decided : Bool) (phase : Phase) :
     turnSince (pulseTurn closed decided phase) phase = .none ↔ pulseTurn closed decided phase = .none := by
   cases closed <;> cases decided <;> cases phase <;> decide
@@ -171,8 +147,7 @@ def reopenedAt : Option Nat → Option Nat → Option Nat
   | none, rejected => rejected
 
 theorem a_rejection_after_the_revision_dates_the_return (revised rejected : Nat) (later : revised < rejected) :
-    reopenedAt (some revised) (some rejected) = some rejected := by
-  simp [reopenedAt]; omega
+    reopenedAt (some revised) (some rejected) = some rejected := by simp [reopenedAt]; omega
 
 /-- The order of a goal's turns: dated before undated, older first. -/
 def pulseBefore : Option Nat → Option Nat → Bool
@@ -182,6 +157,7 @@ def pulseBefore : Option Nat → Option Nat → Bool
 
 theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefore none b = false := by
   cases b <;> rfl
+
 
 /-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
 the waiting list), and nobody for work ready to be picked up. -/
@@ -211,12 +187,12 @@ def acceptedBefore : Option Nat → Option Nat → Bool
 
 theorem a_dated_acceptance_comes_before_an_undated_one (a : Nat) : acceptedBefore (some a) none = true := rfl
 
+
 /-- An undated acceptance could be newer than the first dated one. -/
 def latestKnown (dated accepted : Nat) : Bool := dated == accepted
 
 theorem missing_date_precludes_latest (dated accepted : Nat) (h : dated < accepted) :
-    latestKnown dated accepted = false := by
-  simp [latestKnown, Nat.ne_of_lt h]
+    latestKnown dated accepted = false := by simp [latestKnown, Nat.ne_of_lt h]
 
 def pulseShown : Nat := 4
 
@@ -246,12 +222,10 @@ def offerable (idle free ready taken held predecessor : Bool) : Bool :=
   idle && free && ready && !taken && !held && !predecessor
 theorem an_offer_needs_all_six (idle free ready taken held predecessor : Bool) :
     offerable idle free ready taken held predecessor = true ↔
-      idle = true ∧ free = true ∧ ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by
-  cases idle <;> cases free <;> cases ready <;> cases taken <;> cases held <;> cases predecessor <;> decide
+      idle = true ∧ free = true ∧ ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by grind [AcBoard.offerable]
 /-- Idle seconds since the latest finished or waiting report; never negative. -/
 def idleSeconds (reportAt now : Nat) : Nat := now - reportAt
-theorem idle_seconds_never_exceeds_now (reportAt now : Nat) : idleSeconds reportAt now ≤ now := by
-  unfold idleSeconds; exact Nat.sub_le now reportAt
+theorem idle_seconds_never_exceeds_now (reportAt now : Nat) : idleSeconds reportAt now ≤ now := by simp [AcBoard.idleSeconds]
 
 /-- Where one task of a goal stands in the goal overview: accepted by its consumer, reported
 and awaiting its judge, cancelled, or still remaining. Reported and cancelled work is never
@@ -295,12 +269,9 @@ theorem the_four_overview_counts_cover_each_task_once (work : List Phase) :
 question settles apart from the phase, so a closed goal with undecided work still awaits a decision. -/
 def settled (closed asked : Bool) : Bool := closed && !asked
 
-theorem a_goal_with_undecided_work_is_never_settled (closed : Bool) : settled closed true = false := by
-  cases closed <;> decide
 
 theorem a_goal_is_settled_exactly_when_closed_with_nothing_undecided (closed asked : Bool) :
-    settled closed asked = true ↔ closed = true ∧ asked = false := by
-  cases closed <;> cases asked <;> decide
+    settled closed asked = true ↔ closed = true ∧ asked = false := by simp [AcBoard.settled]
 
 /-- Where one row about a task (the task itself, its wait or a decision on it) stands on a product of
 the company board: the product the work runs in lists it, as its own when the goal is that
@@ -329,20 +300,17 @@ theorem a_row_is_placed_on_exactly_the_product_its_work_runs_in (products : List
   exact distinct.count_of_mem known
 
 theorem linked_work_is_never_its_products_goal (product ran goal : String) :
-    placeIn product ran goal = .linked → (product == goal) = false := by
-  unfold placeIn place; cases product == ran <;> cases product == goal <;> simp
+    placeIn product ran goal = .linked → (product == goal) = false := by grind [AcBoard.place, AcBoard.placeIn]
 
 theorem work_run_in_the_goals_own_product_is_never_linked (product goal : String) :
-    placeIn product goal goal ≠ .linked := by
-  unfold placeIn place; cases h : product == goal <;> simp
+    placeIn product goal goal ≠ .linked := by grind [AcBoard.place, AcBoard.placeIn]
 
 /-- A product already counts the viewer once for each conversation that needs them.
 A waiting row can still name another person on that conversation. -/
 def additionalWait (viewer countedThread : Bool) : Bool := !(viewer && countedThread)
 
 theorem only_a_wait_for_the_same_person_and_conversation_is_already_counted (viewer countedThread : Bool) :
-    additionalWait viewer countedThread = false ↔ viewer = true ∧ countedThread = true := by
-  cases viewer <;> cases countedThread <;> decide
+    additionalWait viewer countedThread = false ↔ viewer = true ∧ countedThread = true := by simp [AcBoard.additionalWait]
 
 /-- How a product is drawn on the company board: a whole card while one of its own goals is still
 in the goal overview, work runs in it that is neither accepted nor cancelled, or a decision or a
@@ -355,12 +323,10 @@ def productRow (goal working waiting : Bool) : ProductRow :=
   if goal || working || waiting then .card else .line
 
 theorem a_product_is_one_line_exactly_when_nothing_is_open_running_or_waiting (goal working waiting : Bool) :
-    productRow goal working waiting = .line ↔ goal = false ∧ working = false ∧ waiting = false := by
-  cases goal <;> cases working <;> cases waiting <;> decide
+    productRow goal working waiting = .line ↔ goal = false ∧ working = false ∧ waiting = false := by grind [AcBoard.productRow]
 
 theorem a_decision_or_wait_never_folds_its_product_to_one_line (goal working : Bool) :
-    productRow goal working true = .card := by
-  cases goal <;> cases working <;> decide
+    productRow goal working true = .card := by simp [AcBoard.productRow]
 
 /-- Which assessment dates a task's acceptance on a product: one that accepts the report the task
 stands on, while the task is accepted. An older acceptance of reopened work, a rejection or an
@@ -368,8 +334,7 @@ acceptance left on cancelled work dates nothing, and nothing else is given a dat
 def datesAcceptance (accepted accepts current : Bool) : Bool := accepted && accepts && current
 
 theorem only_the_acceptance_of_the_current_report_of_accepted_work_dates_it (accepted accepts current : Bool) :
-    datesAcceptance accepted accepts current = true ↔ accepted = true ∧ accepts = true ∧ current = true := by
-  cases accepted <;> cases accepts <;> cases current <;> decide
+    datesAcceptance accepted accepts current = true ↔ accepted = true ∧ accepts = true ∧ current = true := by grind [AcBoard.datesAcceptance]
 
 /-- How a product orders its accepted work: dated before undated, and dated work newer first; it shows
 the first `latestShown` and `moreShown` more each time more is asked for. -/

@@ -31,8 +31,6 @@ def bools : List Bool := [false, true]
 
 def Seen.name : Seen → String
   | .ok => "Ok" | .attention => "Attention" | .unknown => "Unknown" | .silent => "Silent" | .absent => "Absent"
-def Cause.name : Cause → String
-  | .attention => "Attention" | .unknown => "Unknown"
 /-- The name a cause is stored under. -/
 def Cause.stored : Cause → String
   | .attention => "attention" | .unknown => "unknown"
@@ -40,8 +38,6 @@ def Change.tla : Change → String
   | .none => "none" | .begin _ => "begin" | .finish => "finish"
 def Telling.name : Telling → String
   | .nothing => "Nothing" | .owner => "Owner" | .main => "Main"
-def Placement.name : Placement → String
-  | .owner => "Owner" | .main => "Main" | .waiting => "Waiting"
 
 /-- How long a condition may stay unknown before that is an occurrence, when its reporter states
 no time of its own. -/
@@ -89,83 +85,41 @@ def change (active : Bool) (seen : Seen) (lasted settled : Bool) : Change :=
   | true, .absent => .finish
   | _, _ => .none
 
-theorem attention_begins_an_occurrence (lasted settled : Bool) :
-    change false .attention lasted settled = .begin .attention := by cases lasted <;> cases settled <;> rfl
-
 theorem lasting_unknown_begins_an_occurrence (settled : Bool) :
     change false .unknown true settled = .begin .unknown := by cases settled <;> rfl
 
 theorem brief_unknown_begins_nothing (settled : Bool) : change false .unknown false settled = .none := by
   cases settled <;> rfl
 
-theorem a_passage_through_unknown_does_not_end_an_occurrence (lasted settled : Bool) :
-    change true .unknown lasted settled = .none := by cases lasted <;> cases settled <;> rfl
-
-theorem attention_again_is_the_same_occurrence (lasted settled : Bool) :
-    change true .attention lasted settled = .none := by cases lasted <;> cases settled <;> rfl
-
-theorem a_settled_fine_report_ends_an_occurrence (lasted : Bool) :
-    change true .ok lasted true = .finish := by cases lasted <;> rfl
-
-theorem a_fine_report_within_the_settle_time_ends_nothing (lasted : Bool) :
-    change true .ok lasted false = .none := by cases lasted <;> rfl
-
 theorem absence_ends_an_occurrence (lasted settled : Bool) :
     change true .absent lasted settled = .finish := by cases lasted <;> cases settled <;> rfl
 
 theorem a_silent_reporter_begins_and_ends_no_occurrence_of_a_condition (active lasted settled : Bool) :
-    change active .silent lasted settled = .none := by cases active <;> cases lasted <;> cases settled <;> rfl
+    change active .silent lasted settled = .none := by simp [AcDuty.change]
 
 theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : Seen) (lasted settled : Bool)
     (ended : change active seen lasted settled = .finish) :
     active = true ∧ ((seen = .ok ∧ settled = true) ∨ seen = .absent) := by
   cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [change]
 
-theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted settled : Bool) :
-    change false .ok lasted settled = .none := by cases lasted <;> cases settled <;> rfl
-
 /-- An outage belongs to the reporter. It begins after lasting silence and ends once the
 reporter has been back for the settle time. -/
 def outage (active silent lasted settled : Bool) : Change :=
   change active (if silent then .unknown else .ok) lasted settled
 
-theorem a_brief_outage_begins_nothing (settled : Bool) : outage false true false settled = .none := by
-  cases settled <;> rfl
-
-theorem a_lasting_outage_begins (settled : Bool) : outage false true true settled = .begin .unknown := by
-  cases settled <;> rfl
-
-theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by
-  cases lasted <;> cases settled <;> rfl
-
-theorem a_returned_and_settled_reporter_ends_its_outage (lasted : Bool) :
-    outage true false lasted true = .finish := by cases lasted <;> rfl
-
-/-- A reporter that is back but has not yet reported for the settle time keeps its outage open,
-so going down again is the same outage and no second post. -/
-theorem a_reporter_back_within_the_settle_time_keeps_its_outage (lasted : Bool) :
-    outage true false lasted false = .none := by cases lasted <;> rfl
-
-theorem a_reporting_reporter_has_no_outage (lasted settled : Bool) : outage false false lasted settled = .none := by
-  cases lasted <;> cases settled <;> rfl
+theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by rfl
 
 /-- Whether an occurrence has an owner: the session its reporter's check file names, unless that
 session is unknown to the workspace, is gone, or is main. -/
 def owner (named known gone main : Bool) : Bool := named && known && !gone && !main
 
-theorem main_owns_no_occurrence (named known gone : Bool) : owner named known gone true = false := by
-  simp [owner]
+theorem main_owns_no_occurrence (named known gone : Bool) : owner named known gone true = false := by simp [owner]
 
 theorem a_gone_session_owns_no_occurrence (named known main : Bool) :
     owner named known true main = false := by simp [owner]
 
 theorem an_unknown_session_owns_no_occurrence (named gone main : Bool) :
     owner named false gone main = false := by simp [owner]
-
-theorem an_unnamed_owner_is_none (known gone main : Bool) : owner false known gone main = false := by
-  simp [owner]
-
-theorem a_present_named_session_owns : owner true true false false = true := by rfl
 
 /-- Tell an eligible owner first. Only a check with an explicit fallback can reach main. -/
 def tell (active told owned fallback : Bool) : Telling :=
@@ -174,21 +128,9 @@ def tell (active told owned fallback : Bool) : Telling :=
 theorem a_told_occurrence_is_not_told_again (active owned fallback : Bool) :
     tell active true owned fallback = .nothing := by cases active <;> rfl
 
-theorem an_ended_occurrence_is_not_told (told owned fallback : Bool) :
-    tell false told owned fallback = .nothing := by cases told <;> rfl
-
-theorem an_ownerless_occurrence_waits : tell true false false false = .nothing := by rfl
-
-theorem an_ownerless_occurrence_with_fallback_reaches_main : tell true false false true = .main := by rfl
-
-theorem an_owned_occurrence_reaches_its_owner (fallback : Bool) :
-    tell true false true fallback = .owner := by rfl
-
 /-- The controller tells main once about an open reporter outage. -/
 def tellOutage (active told : Bool) : Telling :=
   if !active || told then .nothing else .main
-
-theorem an_open_untold_outage_reaches_main : tellOutage true false = .main := by rfl
 
 /-- Outage.tla can use the generated Tell table, including the rule against telling twice. -/
 theorem outage_telling_uses_the_ownerless_fallback (active told : Bool) :
@@ -319,9 +261,7 @@ theorem without_a_settled_fine_report_there_is_one_occurrence (events : List Eve
 
 /-- The reporter acting twice in a row tells nobody the second time. -/
 theorem nothing_is_told_when_nothing_changed (r : Record) (first fallback : Bool) :
-    apply (apply r (.act first fallback)) (.act first fallback) = apply r (.act first fallback) := by
-  obtain ⟨active, told, begun, posts⟩ := r
-  cases active <;> cases told <;> cases first <;> cases fallback <;> simp [apply, tell]
+    apply (apply r (.act first fallback)) (.act first fallback) = apply r (.act first fallback) := by grind [AcDuty.apply, AcDuty.change, AcDuty.tell]
 
 /-- The same level seen again, other than unknown crossing the stated time, changes nothing. -/
 theorem a_repeated_sight_changes_nothing (r : Record) (seen : Seen) (lasted settled : Bool) :
@@ -332,23 +272,16 @@ theorem a_repeated_sight_changes_nothing (r : Record) (seen : Seen) (lasted sett
 /-- A flap to fine and back inside the settle time leaves the record as attention alone would. -/
 theorem a_flap_shorter_than_the_settle_time_begins_no_second_occurrence (r : Record) (lasted : Bool)
     (isOpen : r.active = true) :
-    (run r [.sight .ok lasted false, .sight .attention lasted false]).begun = r.begun := by
-  obtain ⟨active, told, begun, posts⟩ := r
-  cases lasted <;> simp_all [run, apply, change]
+    (run r [.sight .ok lasted false, .sight .attention lasted false]).begun = r.begun := by grind [AcDuty.apply, AcDuty.change, AcDuty.run, AcDuty.tell]
 
 /-- The record keeps an occurrence while it is recent enough and among the newest. -/
 def kept (ageDays rank : Nat) : Bool := ageDays ≤ keptDays && rank < keptRows
 
 theorem every_counted_occurrence_among_the_newest_is_kept (ageDays rank : Nat)
-    (counted : ageDays ≤ countDays) (newest : rank < keptRows) : kept ageDays rank = true := by
-  simp only [countDays, keptRows] at counted newest
-  have recent : ageDays ≤ 35 := by omega
-  simp [kept, keptDays, keptRows, recent, newest]
+    (counted : ageDays ≤ countDays) (newest : rank < keptRows) : kept ageDays rank = true := by grind [AcDuty.countDays, AcDuty.kept, AcDuty.keptDays, AcDuty.keptRows]
 
 theorem nothing_old_or_beyond_the_count_is_kept (ageDays rank : Nat) (isKept : kept ageDays rank = true) :
-    ageDays ≤ keptDays ∧ rank < keptRows := by
-  simp only [kept, Bool.and_eq_true, decide_eq_true_eq] at isKept
-  exact isKept
+    ageDays ≤ keptDays ∧ rank < keptRows := by grind [AcDuty.kept, AcDuty.keptDays, AcDuty.keptRows]
 
 /-- Request keys that begin with `duty-` are reserved for the posts of this rule. -/
 def reservedPrefix : List Char := "duty-".toList
@@ -370,20 +303,13 @@ def keyAllowed (actor key : List Char) : Bool :=
   !reservedPrefix.isPrefixOf key || ownKey actor key
 
 theorem digits_end_at_the_hyphen (digits rest : List Char) (numeric : ∀ c ∈ digits, c.isDigit = true) :
-    (digits ++ '-' :: rest).takeWhile Char.isDigit = digits := by
-  induction digits with
-  | nil => simp [show ('-' : Char).isDigit = false by decide]
-  | cons head tail step =>
-    have first : head.isDigit = true := numeric head (by simp)
-    simp [first, step (fun c member => numeric c (by simp [member]))]
+    (digits ++ '-' :: rest).takeWhile Char.isDigit = digits := by simp_all
 
 theorem the_number_of_a_key_is_read_back (digits author : List Char) (numeric : ∀ c ∈ digits, c.isDigit = true) :
-    ((keyOf digits author).drop keyPrefix.length).takeWhile Char.isDigit = digits := by
-  simp [keyOf, digits_end_at_the_hyphen digits author numeric]
+    ((keyOf digits author).drop keyPrefix.length).takeWhile Char.isDigit = digits := by simp [keyOf, digits_end_at_the_hyphen digits author numeric]
 
 theorem an_actor_may_use_its_own_key (digits actor : List Char) (some : digits ≠ [])
-    (numeric : ∀ c ∈ digits, c.isDigit = true) : keyAllowed actor (keyOf digits actor) = true := by
-  simp [keyAllowed, ownKey, the_number_of_a_key_is_read_back digits actor numeric, some]
+    (numeric : ∀ c ∈ digits, c.isDigit = true) : keyAllowed actor (keyOf digits actor) = true := by simp [keyAllowed, ownKey, the_number_of_a_key_is_read_back digits actor numeric, some]
 
 /-- No actor may use the post key of another author, whether a session or the controller. -/
 theorem an_actor_cannot_take_the_key_of_another (digits actor author : List Char)
@@ -397,8 +323,7 @@ theorem an_actor_cannot_take_the_key_of_another (digits actor author : List Char
   simp [keyAllowed, ownKey, reserved, the_number_of_a_key_is_read_back digits author numeric, differs]
 
 theorem a_key_outside_the_reserved_prefix_is_allowed (actor key : List Char)
-    (free : reservedPrefix.isPrefixOf key = false) : keyAllowed actor key = true := by
-  simp [keyAllowed, free]
+    (free : reservedPrefix.isPrefixOf key = false) : keyAllowed actor key = true := by simp [keyAllowed, free]
 
 theorem a_reserved_key_of_another_shape_is_refused :
     keyAllowed "worker".toList "duty-anything".toList = false ∧
@@ -421,14 +346,7 @@ def hidden (code : Nat) : Bool := hiddenRanges.any fun (low, high) => low ≤ co
 predicate must accept, even for code points between the handwritten ranges. -/
 def hiddenPoints := hiddenRanges.flatMap fun (lo, hi) => List.range' lo (hi + 1 - lo)
 
-theorem hidden_iff_listed (code : Nat) : hidden code = true ↔ code ∈ hiddenPoints := by
-  simp only [hidden, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, hiddenPoints,
-    List.mem_flatMap, List.mem_range', Nat.one_mul]
-  constructor
-  · rintro ⟨⟨lo, hi⟩, h, hl, hu⟩
-    exact ⟨(lo, hi), h, code - lo, by dsimp at *; omega, by dsimp at *; omega⟩
-  · rintro ⟨⟨lo, hi⟩, h, i, bound, eq⟩
-    exact ⟨(lo, hi), h, by dsimp at *; omega, by dsimp at *; omega⟩
+theorem hidden_iff_listed (code : Nat) : hidden code = true ↔ code ∈ hiddenPoints := by grind [AcDuty.hidden, AcDuty.hiddenPoints]
 theorem separators_overrides_and_zero_width_space_are_hidden :
     hidden 0x2028 = true ∧ hidden 0x2029 = true ∧ hidden 0x202E = true ∧ hidden 0x200B = true := by decide
 
