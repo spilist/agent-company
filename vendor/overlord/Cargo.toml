@@ -16,6 +16,7 @@ categories = ["command-line-utilities", "web-programming"]
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"
+flate2 = "1.1"
 getrandom = "0.2"
 hkdf = "0.12"
 libc = "0.2.191"

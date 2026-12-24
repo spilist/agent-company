@@ -318,7 +318,10 @@ fn main() {
             )
         }
         "uname" => println!("{}", env::var("FIXTURE_OS").unwrap()),
-        "tailscale" => println!(r#"{{"MagicDNSSuffix":"test.invalid"}}"#),
+        "hostname" => println!("build"),
+        "tailscale" => println!(
+            r#"{{"Self":{{"DNSName":"test.test.invalid."}},"MagicDNSSuffix":"test.invalid"}}"#
+        ),
         "codex" => {
             assert_eq!(args, ["app-server"]);
             assert!(

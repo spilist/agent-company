@@ -109,7 +109,7 @@
     search = value;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
-      void loadFiles(currentDir, search);
+      void loadFiles(route.dir, search);
     }, 180);
   }
 
@@ -123,7 +123,7 @@
       if (diffFile) void loadDiff(diffFile, route.since);
       else void loadGitStatus();
     } else {
-      void loadFiles(currentDir, search);
+      void loadFiles(route.dir, search);
     }
   }
 
