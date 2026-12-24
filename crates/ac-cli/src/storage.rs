@@ -34,18 +34,29 @@ pub fn read_database(path: &Path) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
-pub fn read_pair(path: &Path) -> rusqlite::Result<(rusqlite::Connection, rusqlite::Connection)> {
+type Pair = (rusqlite::Connection, Option<rusqlite::Connection>);
+
+pub fn read_pair(path: &Path) -> rusqlite::Result<Pair> {
+    pair_around(path, || {})
+}
+
+pub(crate) fn pair_around(path: &Path, mut between: impl FnMut()) -> rusqlite::Result<Pair> {
     let version = |db: &rusqlite::Connection| {
         db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
     };
     let begin = "BEGIN; SELECT 1 FROM sqlite_schema LIMIT 1;";
+    let mut tries = 3;
     loop {
         let (first, second) = (read_database(path)?, read_database(path)?);
         let before = version(&first)?;
         second.execute_batch(begin)?;
+        between();
         first.execute_batch(begin)?;
+        tries -= 1;
         if version(&first)? == before {
-            return Ok((first, second));
+            return Ok((first, Some(second)));
+        } else if tries == 0 {
+            return Ok((first, None));
         }
     }
 }

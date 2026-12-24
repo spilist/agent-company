@@ -1,4 +1,4 @@
-use super::{Observation, Selection, project, tag};
+use super::{Observation, Selection, SnapshotKind, project, tag};
 use crate::storage;
 use crate::workspace::{Result, delivery, store::schema, threads, types::*};
 use rusqlite::Connection;
@@ -12,15 +12,15 @@ pub(in crate::workspace) struct TaskReads {
 
 pub(super) enum Reads<'a> {
     Alone,
-    Beside(Connection),
+    Beside(Option<Connection>),
     Common(&'a Common),
 }
 
 impl<'a> Reads<'a> {
-    pub fn split(self, paged: bool) -> (Option<&'a Common>, Option<Connection>) {
+    pub fn split(self) -> (Option<&'a Common>, Option<Connection>) {
         match self {
             Reads::Alone => (None, None),
-            Reads::Beside(db) => (None, paged.then_some(db)),
+            Reads::Beside(db) => (None, db),
             Reads::Common(common) => (Some(common), None),
         }
     }
@@ -102,7 +102,16 @@ pub(in crate::workspace) fn conditional_snapshot(
     revision: Option<i64>,
     matches: impl FnOnce(&str) -> bool,
 ) -> Result<(String, Option<View>)> {
-    let (db, beside) = storage::read_pair(&root.join("journal.sqlite3"))?;
+    let path = root.join("journal.sqlite3");
+    let paged = selection.kind == SnapshotKind::First || selection.screen.is_some();
+    let (db, beside) = match paged && selection.session.is_none() {
+        true => storage::read_pair(&path)?,
+        false => {
+            let db = storage::read_database(&path)?;
+            db.execute_batch("BEGIN")?;
+            (db, None)
+        }
+    };
     schema(&db)?;
     let beside = Reads::Beside(beside);
     tagged(&db, root, selection, view, revision, beside, matches)
