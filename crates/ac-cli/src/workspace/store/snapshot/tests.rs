@@ -21,14 +21,14 @@ fn store_in_child_environment() -> Result<Option<tempfile::TempDir>> {
 }
 
 #[test]
-fn a_scoped_board_does_not_read_the_terminal_archive() -> Result<()> {
+fn only_the_commander_gets_terminal_words_and_a_board_gets_them_in_recent_alone() -> Result<()> {
     let Some(root) = store_in_child_environment()? else {
         return Ok(());
     };
-    let terminal = |scope: Option<&'static str>| -> Result<bool> {
+    let terminal = |viewer: &'static str, scope, opening| -> Result<Option<bool>> {
         let selection = Selection {
             session: None,
-            viewer: Some("commander"),
+            viewer: Some(viewer),
             task: None,
             kind: SnapshotKind::Full,
             screen: Some(Screen {
@@ -36,14 +36,18 @@ fn a_scoped_board_does_not_read_the_terminal_archive() -> Result<()> {
                 after: None,
                 amended_after: None,
                 scope,
+                opening,
             }),
             detail: false,
         };
         let view = snapshot(root.path(), selection, &mut |_| {})?;
-        Ok(view.history.unwrap().terminal.is_some())
+        assert!(view.history.unwrap().terminal.is_none());
+        Ok(view.recent.map(|recent| recent.terminal.is_some()))
     };
-    assert!(terminal(None)?);
-    assert!(!terminal(Some("other"))?);
+    assert_eq!(terminal("commander", None, false)?, Some(true));
+    assert_eq!(terminal("commander", Some("other"), false)?, Some(true));
+    assert_eq!(terminal("commander", Some("other"), true)?, None);
+    assert_eq!(terminal("worker-a", None, false)?, Some(false));
     Ok(())
 }
 

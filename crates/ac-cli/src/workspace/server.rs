@@ -227,6 +227,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/conversation-fold", put(fold::save))
+        .route("/answer-read", put(reading::seen))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/question-context", get(question_context))

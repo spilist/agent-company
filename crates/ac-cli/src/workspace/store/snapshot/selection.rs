@@ -11,6 +11,7 @@ pub(in crate::workspace) struct Screen<'a> {
     pub after: Option<i64>,
     pub amended_after: Option<u64>,
     pub scope: Option<&'a str>,
+    pub opening: bool,
 }
 
 pub(in crate::workspace) struct Selection<'a> {

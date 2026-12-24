@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, setContext, tick, untrack, type Snippet } from 'svelte';
-  import { followConversation } from './reading.ts';
+  import { followConversation, landOn, whenShown } from './reading.ts';
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
   import InputStatus from './InputStatus.svelte';
@@ -60,6 +60,10 @@
     };
   }
   let opened = $state(false), firstOpen = true, marked = '', failed = '', tries = 0, retry: ReturnType<typeof setTimeout> | undefined;
+  const put = (path: string, body: object) => fetch(`${root.replace(/\/$/, '')}/api/${path}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(15000)
+  });
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
     const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
@@ -71,15 +75,24 @@
     clearTimeout(retry); retry = undefined; marked = key;
     const speculative = observedSpeculatively;
     try {
-      const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 }),
-        signal: AbortSignal.timeout(15000)
-      });
+      const response = await put('conversation-fold', { thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 });
       if (response.ok) await refresh(speculative);
       else if (response.status === 409) marked = '';
     } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => { retry = undefined; void markSeen(force); }, 3000 * 2 ** tries++); }
   }
+  function unseen(message: Comment) {
+    const answer = opened && available && !filling && mode === 'conversation' && message.body.trim() && data.recent?.said.find(row => row.answer?.id === message.id)?.answer;
+    if (!answer || !answer.unseen || !(message.amended?.digest ?? message.source.snapshot).startsWith(answer.digest)) return;
+    return whenShown(() => {
+      const speculative = observedSpeculatively;
+      put('answer-read', [message.id, answer.version]).then(response => { if (response.ok) void refresh(speculative); }, () => {});
+    });
+  }
+  const landing = $derived(data.comments.some(c => c.id === reading?.id) ? reading : undefined);
+  $effect(() => {
+    const entry = landing && `[data-entry="message:${CSS.escape(landing.id)}"]`;
+    if (entry) void tick().then(() => { const message = pane?.querySelector(entry); if (message) landOn(message); });
+  });
   function acknowledge() {
     if (!opened || !available || filling || mode !== 'conversation' || document.hidden) return;
     void markSeen(firstOpen);
@@ -165,7 +178,7 @@
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
                 {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
-                <div class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<Message text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
+                <div class="reply" data-entry={`message:${reply.id}`} data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<div {@attach unseen(reply)}><Message text={reply.body} links={references} {data} {root} repo={taskRepo} /></div>{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
                 {@render receipt(reply)}{/if}
               {/each}
               <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>
@@ -180,7 +193,7 @@
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {@render referenceLink(thread.target.reference, repo)} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:earlier={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
-      <Conversation {root} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {loadImage} {loadEvidence} {visit} />
+      <Conversation {root} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {unseen} {send} {disabled} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
     {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} />

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { workspaceAccessKey, type Comment, type Draft, type Workspace } from '../src/workspace.ts';
+import { workspaceAccessKey, type Comment, type Draft, type Said, type Workspace } from '../src/workspace.ts';
 
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');
@@ -302,6 +302,8 @@ export class Fixture {
     await expect.poll(async () => (await this.state()).comments.at(-1)?.body).toBe(body);
   }
   async thread(id: string) { return (await this.state()).threads.find(t => t.id === id)!; }
+  /** The Recent row of the commander's latest message in a conversation, or of the message with that text. */
+  async said(thread: string, text?: string) { return (await this.request('commander', 'state', { headers: { 'AC-View': 'first' } })).recent.said.find((row: Said) => row.thread === thread && (!text || row.text === text)) as Said; }
   /** A receiver's acknowledgement by hand of the text of a message as it reads now. */
   read(actor: string, comment: Comment) { return this.apply(actor, { operation: 'acknowledge', thread: comment.thread, comment: comment.id, digest: comment.amended?.digest ?? comment.source.snapshot }); }
   /** Keeps a draft as `actor` through the draft route, as another browser of that identity would. */
