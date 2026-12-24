@@ -28,7 +28,7 @@ Repeat the comparison for any different baseline before replacing it.
 Check usage on each machine even if `ac worker list` recognizes the CLI and the observer is enabled.
 Those checks can pass while the daemon cannot run the CLI.
 For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can identify an account and return `codex CLI not found by the service` before sending any request.
-Check the affected host in [Machines](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) because a shared subscription can show a successful reading from another host.
+Check the affected host in [Capacity](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) because a shared subscription can show a successful reading from another host.
 
 1. Identify the local profile and check the running daemon's PATH separately from the starter's.
    Inspect only PATH, keeping other environment values private.

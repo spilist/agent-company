@@ -1,7 +1,3 @@
-<script module lang="ts">
-  export type RailPanel = 'Tokens' | 'Machines';
-</script>
-
 <script lang="ts">
   import { getContext, untrack } from 'svelte';
   import OverlordSidebar from './OverlordSidebar.svelte';
@@ -10,7 +6,7 @@
   import { findMessages, heard as heardIn, type FoundMessage } from './find.ts';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, inside, type First, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
-  let { whole, recentRows, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => void; recentRows?: Workspace; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  let { whole, recentRows, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => void; recentRows?: Workspace; disclosure?: { active: boolean; toggle: () => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -92,16 +88,11 @@
     </div>
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
-    {#snippet control(name: RailPanel)}
-      <button aria-expanded={disclosure?.active === name} aria-controls="RailPanel"
-        onmousedown={e => e.preventDefault()} onclick={() => disclosure?.toggle(name)}>
-        {#if name === 'Tokens'}<span class="glyph" aria-hidden="true">%</span>
-        {:else}<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>{/if}
-        <span class="tab-label">{name}</span>
+    {#if data.overlord || data.actor === 'commander' || data.seat?.machines}
+      <button aria-expanded={disclosure?.active} aria-controls="RailPanel" onmousedown={e => e.preventDefault()} onclick={() => disclosure?.toggle()}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/></svg><span class="tab-label">Capacity</span>
       </button>
-    {/snippet}
-    {#if data.overlord || data.actor === 'commander'}{@render control('Tokens')}{/if}
-    {#if data.seat?.machines}{@render control('Machines')}{/if}
+    {/if}
     <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { if (view === 'boards') setView('boards'); toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
     {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={expanded && mode === 'terminals'} onclick={() => { setMode(expanded && mode === 'terminals' ? 'boards' : 'terminals'); if (!expanded) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}

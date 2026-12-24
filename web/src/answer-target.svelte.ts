@@ -1,6 +1,7 @@
 import { getContext, tick } from 'svelte';
 import { covers } from './boardScope.ts';
 import { answerKey, composeKey, keep, lostImage, read, readable, recorded, recordsUnder, unsent, uploads, words as wordsOf, type Words } from './drafts.svelte.ts';
+import { oneLine } from './messageText.ts';
 import { attachments, type Outbox, type Question, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
 
 type Input = { words: () => Words; spend: (sent: Words, done?: boolean) => void; stow: () => Promise<void>; focus: () => void };
@@ -55,7 +56,7 @@ export class AnswerTarget {
     const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`);
     return id.startsWith(report) ? message + reports + id.slice(report.length) : id ? answerKey(id, outbox.actor) : message;
   }
-  about(id = this.id) { return this.reported(id)?.summary ?? this.asked.find(q => q.id === id)?.body ?? id.replace(report, ''); }
+  about(id = this.id) { return oneLine(this.reported(id)?.summary ?? this.asked.find(q => q.id === id)?.body ?? id.replace(report, '')); }
   get question() { return this.asked.find(q => q.id === this.id); }
   get open() { return this.asked.findLast(q => q.state === 'yours'); }
   get replacement() {

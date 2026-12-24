@@ -14,10 +14,7 @@ fn question_text_and_grounds_render_safely_and_keep_what_was_written() {
     w.apply("grounded", "worker-a", ask);
     let q = w.show()["questions"][0].clone();
     assert_eq!((&q["body"], &q["grounds"]), (&json!(body), &json!(grounds)));
-    assert_eq!(
-        q["body_html"],
-        "<p>Use Vec&lt;T&gt; or Option&lt;T&gt; here?</p>"
-    );
+    assert!(q.get("body_html").is_none());
     let html = q["grounds_html"].as_str().unwrap();
     for kept in [
         "<strong>Tailnet</strong> Vec&lt;T&gt; in prose",

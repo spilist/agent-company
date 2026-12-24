@@ -101,7 +101,9 @@ pub(super) fn peer_state(root: &Path, host: &str, time: u64) -> Option<&'static 
     }
     match last["reason"].as_str()? {
         "exhausted" => Some("restart limit reached"),
-        "overloaded" => Some("overloaded"),
+        "overloaded" if last["age_seconds"].as_u64().is_some_and(|s| s <= 120) => {
+            Some("overloaded")
+        }
         "ineligible" => Some("no eligible worker"),
         _ => None,
     }

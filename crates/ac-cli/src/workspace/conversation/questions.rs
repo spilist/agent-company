@@ -68,7 +68,6 @@ pub(in crate::workspace) fn question(
             current,
             viewer == Some(q.respondent.as_str()),
         ),
-        body_html: wiki::verbatim(&q.body),
         grounds_html: wiki::markdown_grounds(&q.grounds)
             .replace("<a href=", "<a target=\"_blank\" href="),
         rules: RuleView {

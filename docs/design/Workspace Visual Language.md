@@ -38,7 +38,7 @@ Contrast was measured in Chromium on 2026-12-10 for every visible text of the bo
 The lowest pair is 4.91 on the board in the dark mode and 4.53 on the specimen page, 6.15 and 5.52 in the light mode; none is below 4.5.
 A disabled control is drawn at overlord's 0.35 opacity and is outside that measure.
 
-`/agent-company/design/` is the board's specimen page in the frame of overlord's `/design`: the tokens and type, post-its, the decision card in its four states, goal lines, condition lines, messages with written text and the input, and buttons, chips and notices, each a live component drawn from the sample records in `web/src/design-fixtures.ts`.
+`/agent-company/design/` is the board's specimen page in the frame of overlord's `/design`: the tokens and type, the accounts and machines of Capacity, post-its, the decision card in its four states, goal lines, condition lines, messages with written text and the input, and buttons, chips and notices, each a live component drawn from the sample records in `web/src/design-fixtures.ts`.
 `?theme=light` or `?theme=dark` shows it in that mode from the address alone, as overlord's `/design?theme=` does, and each page links to the other: the board's remembers the overlord address its main page last saw, and overlord's reads the board address it was started with.
 `?only=AREA` shows one area and `&capture=1` hides its heading, as on overlord's page.
 The structure view takes the same tokens through `web/render.ts`.
@@ -69,6 +69,13 @@ Grid tracks, positioning, heights, styles written by scripts and the meaning of 
 Use `/agent-company/design/?only=stack&capture=1&theme=dark` and its light counterpart for the live composition.
 No test measures it: look at the edges, the surface roles and the open touch keyboard yourself.
 Keep the desktop example wide enough to expose an accidental reading-column limit.
+
+## Accounts and machines
+
+Capacity uses overlord's quota rows and machine bands, and each shape keeps one meaning: a pie is allowance left, a bar is load in use and an agent icon is one working session.
+Text gives the rounded number beside the shape, in columns that line up between rows.
+Only a window that runs out before it resets, an overloaded machine, a possible stall, a failed session, a session waiting for a person and a Pi credit to check are red; age and absence are one quiet note after the row.
+Use `/agent-company/design/?only=capacity&capture=1&theme=dark` and its light counterpart; the specimen holds an exhausted, an old and an unreadable account, two unavailable machines and a long name.
 
 ## Reference and result
 
