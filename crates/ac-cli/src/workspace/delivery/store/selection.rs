@@ -65,9 +65,6 @@ AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.r
 
 // Reverse the verdict key for an indexed lookup, then verify the complete key,
 // task and workspace timestamp. A later take can reuse an older post.
-// A report notice's id is its report request key: probe that unique key first, then
-// the task row. Reverse the assessment key to check the last bind before the
-// verdict. Its upper bound also excludes judgments during a vacancy.
 pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)"#,
     r#"AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
@@ -99,38 +96,17 @@ AND NOT retire_notice(c.latest<>0,
           AND json_extract(r.receipt,'$.recorded_at')=c.recorded_at
           AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
     ) END,
-    CASE WHEN json_extract(c.source,'$.kind') IN ('report_notice','wait_notice') THEN EXISTS(
-        SELECT 1 FROM workspace_requests r CROSS JOIN tasks t
-        -- Only the final assessment can establish current acceptance. Reports keep their history.
-        CROSS JOIN json_each(CASE json_extract(c.source,'$.kind')
-          WHEN 'wait_notice' THEN jsonb_array(jsonb_extract(t.document,'$.assessments[#-1]'))
-          ELSE jsonb_extract(t.document,'$.assessments') END) j
-        CROSS JOIN workspace_requests judge CROSS JOIN main_binds b
-        WHERE r.key=c.id AND t.id=c.thread
-        AND json_extract(r.request,'$.command.task')=c.thread AND json_extract(r.request,'$.actor')=c.actor
-        AND CASE json_extract(c.source,'$.kind')
-          WHEN 'report_notice' THEN json_extract(r.request,'$.command.operation')='report'
-            AND json_extract(j.value,'$.report')='ws-'||c.id
-          WHEN 'wait_notice' THEN json_extract(r.request,'$.command.operation')='wait'
-            AND json_extract(r.request,'$.command.worker_limit') IS NULL
-            AND json_extract(j.value,'$.report')=json_extract(t.document,'$.latest_report')
-            AND json_extract(j.value,'$.report')=json_extract(t.document,'$.reports[#-1].id')
-            AND settled_wait(json_type(r.request,'$.command.uncertain') IS 'false',
-              json_extract(r.request,'$.command.commit') IS NULL OR
-                json_extract(r.request,'$.command.commit') IS json_extract(t.document,'$.reports[#-1].commit'),
-              json_extract(t.document,'$.state.phase') IS 'accepted',
-              json_extract(j.value,'$.verdict') IS 'accept')
-        END
-        AND (json_extract(c.source,'$.kind')='report_notice' OR judge.sequence>r.sequence)
-        AND judge.key=substr(json_extract(j.value,'$.id'),1+length('ws-'))
-        AND json_extract(j.value,'$.id')='ws-'||judge.key
-        AND json_extract(judge.request,'$.command.operation')='assess'
-        AND json_extract(judge.request,'$.command.task')=c.thread
-        AND json_extract(judge.request,'$.command.report')=json_extract(j.value,'$.report')
-        AND json_extract(judge.request,'$.actor')=json_extract(j.value,'$.consumer')
-        AND b.sequence=(SELECT MAX(sequence) FROM main_binds WHERE sequence<judge.sequence)
-        AND judge.sequence<b.until AND b.session=json_extract(j.value,'$.consumer')
-    ) ELSE 0 END)"#
+    COALESCE((SELECT NOT awaited(
+            json_extract(t.document,'$.state.phase') IN ('reported','waiting')
+              AND json_extract(t.document,'$.latest_report') IS 'ws-'||c.id,
+            json_extract(t.document,'$.state.phase') IS 'ready' AND 'ws-'||c.id IS json_extract(t.document,'$.reports[#-1].id')
+              AND json_extract(t.document,'$.assessments[#-1].report') IS NOT 'ws-'||c.id
+              AND json_extract(t.document,'$.reports[#-1].basis.revision')+1 IS json_extract(t.document,'$.state.revision')
+              AND json_extract(t.document,'$.reports[#-1].basis.mission_revision')
+                IS NOT json_extract(t.document,'$.revisions[#-1].mission_revision'),
+            EXISTS(SELECT 1 FROM main_reviews own WHERE own.report='ws-'||c.id))
+        FROM tasks t WHERE t.id=c.thread
+        AND EXISTS(SELECT 1 FROM json_each(t.document,'$.reports') filed WHERE json_extract(filed.value,'$.id')='ws-'||c.id)),0))"#
 );
 
 const UNCONFIRMED: &str = selected!(
@@ -247,7 +223,7 @@ pub(super) fn rules(
             ))
         },
     )?;
-    #[rustfmt::skip] db.create_scalar_function("settled_wait",4,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::settled_wait(c.get(0)?,c.get(1)?,c.get(2)?,c.get(3)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("awaited",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::awaited(c.get(0)?,c.get(1)?,c.get(2)?)))?;
     let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
     #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;

@@ -77,10 +77,10 @@ fn reconnect_keeps_fresh_input_beside_retired_notices() {
         );
     }
     w.apply("reopen","commander",json!({"operation":"revise","task":thread,"expected":w.basis(),"title":"Reopened","requirements":"Check again.","consumer":"commander","reason":"New work"}));
-    assert_eq!(
-        super::without_messages(w.show()["delivery"]["pending"].clone()),
-        json!([{"session":"worker-c","thread":thread,"count":2}])
-    );
+    let pending = &w.show()["delivery"]["pending"];
+    assert_eq!(pending[0]["session"], "worker-c");
+    assert_eq!(pending[0]["messages"].as_array().unwrap().len(), 1, "{pending}");
+    assert_eq!(pending[0]["messages"][0]["id"], "ws-retry-verdict");
 }
 
 #[test]
@@ -93,7 +93,6 @@ fn a_report_main_judged_on_the_board_retires_beside_newer_reports_and_input() {
 fn check_assessment_order(in_office: bool) {
     let (w, stand, thread) = started(vec![]);
     main_and_worker(&w, &thread);
-    // The commander's verdict does not tell main, so that notice stays.
     submit(&w, &thread, "first", "commander-judged");
     assess(&w, &thread, "commander", "commander-judged", "reject");
     main_consumes(&w, &thread);
@@ -116,16 +115,15 @@ fn check_assessment_order(in_office: bool) {
     say(&w, "commander", &thread, "Fresh-input");
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
     let text = stand.post(200, 0)["text"].as_str().unwrap().to_owned();
-    for kept in ["report:ws-commander-judged", "report:ws-replacement", "Waiting task:", "Fresh-input"] {
+    for kept in ["report:ws-replacement", "Fresh-input"] {
         assert!(text.contains(kept), "{kept} missing from {text}");
     }
-    assert_eq!(text.contains("report:ws-main-judged"), !in_office, "{text}");
-    if !in_office {
-        return; // Ordinary delivery may now acknowledge this notice.
+    for moot in ["report:ws-commander-judged", "report:ws-main-judged", "Waiting task:"] {
+        assert!(!text.contains(moot), "{moot} in {text}");
     }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let acknowledged: i64 = db
-        .query_row("SELECT COUNT(*) FROM workspace_acknowledgements WHERE comment='main-judged'", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM workspace_acknowledgements WHERE comment IN ('commander-judged','main-judged','hold')", [], |r| r.get(0))
         .unwrap();
     assert_eq!(acknowledged, 0, "retirement records no read");
     let pending = || w.show()["delivery"]["pending"].clone();
