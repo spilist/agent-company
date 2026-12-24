@@ -28,6 +28,13 @@ const commands = (page: Page) => {
   page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command); });
   return sent;
 };
+// Holds every command until released, so a test decides what happens before one reaches the server.
+async function holdCommands(page: Page) {
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/api/commands', async route => { await gate.promise; await route.fallback().catch(() => {}); });
+  return gate.resolve;
+}
+const everywhere = (page: Page) => dialog(page).locator('summary').filter({ hasText: 'Every machine' });
 
 test('a phone opens Settings on the first view alone and changes automatic starts by tapping', async ({ browser }, info) => {
   const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
@@ -49,7 +56,7 @@ test('a phone opens Settings on the first view alone and changes automatic start
     await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
     await expect(flip(page, 'Muse on desk')).toBeDisabled();
     await expect(row(page, 'Claude is off on old-laptop')).toContainText('Turns nothing off: unknown machine.');
-    // Two taps in a row both count, and neither loses an entry that no switch here stands for.
+    // Neither tap loses an entry that no switch here stands for.
     await flip(page, 'Claude on desk').tap();
     await flip(page, 'Codex on desk').tap();
     await expect.poll(() => sent.length).toBe(2);
@@ -62,10 +69,12 @@ test('a phone opens Settings on the first view alone and changes automatic start
     ]);
     // A removed entry keeps its place, so the next tap cannot land on another setting.
     const place = await row(page, 'Goal limit').boundingBox();
-    for (const entry of ['claude@old-laptop', 'muse']) await dialog(page).getByRole('button', { name: `Remove ${entry}`, exact: true }).tap();
-    await expect(flip(page, 'Muse on desk')).toHaveAttribute('aria-checked', 'true');
-    await expect(dialog(page).getByRole('button', { name: /^Put back / })).toHaveCount(2);
+    await dialog(page).getByRole('button', { name: 'Remove claude@old-laptop', exact: true }).tap();
+    await expect(dialog(page).getByRole('button', { name: 'Put back claude@old-laptop', exact: true })).toBeEnabled();
     expect(await row(page, 'Goal limit').boundingBox()).toEqual(place);
+    await everywhere(page).tap();
+    await flip(page, 'Muse on every machine').tap();
+    await expect(flip(page, 'Muse on desk')).toHaveAttribute('aria-checked', 'true');
     await flip(page, 'Codex on desk').tap();
     await flip(page, 'Automatic starts').tap();
     await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['agy@desk', 'codex@desk', 'opencode@laptop'], version: 7 });
@@ -102,7 +111,7 @@ test('a switch changed somewhere else first says so in its row and shows the val
     await expect(row(page, 'Claude').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
     await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'true');
     await expect(flip(page, 'Automatic starts')).toHaveAttribute('aria-checked', 'false');
-    await expect(row(page, 'Muse is off on every machine')).toHaveCount(0);
+    await expect(flip(page, 'Muse on desk')).toHaveAttribute('aria-checked', 'true');
     expect((await f.state()).seat).toMatchObject({ enabled: false, skip: ['codex@desk', 'codex@laptop'], version: 2 });
     await flip(page, 'Claude on desk').click();
     await expect(flip(page, 'Claude on desk')).toHaveAttribute('aria-checked', 'false');
@@ -139,30 +148,103 @@ test('on the first view a refused switch says it is reading the value until a fr
     await expect(starts).toBeDisabled();
     release();
     await expect(said).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
-    await expect(row(page, 'Muse is off on every machine')).toBeVisible();
+    await everywhere(page).tap();
+    await expect(flip(page, 'Muse on every machine')).toHaveAttribute('aria-checked', 'false');
     await expect(starts).toHaveAttribute('aria-checked', 'true');
     await expect(starts).toBeEnabled();
     expect((await f.state()).seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
   } finally { release(); await context.close(); await f.close(); }
 });
 
-test('commander turns automatic starts on with a skip for every machine, then off again', async ({ page }) => {
+test('from an empty store a CLI is turned off for every machine and on again, and starts go on and off', async ({ page }) => {
   const fixture = new Fixture();
   try {
     await fixture.start();
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: false, skip: ['muse'], reason: 'Entry from before', expected: 0 });
     await fixture.connect(page);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const starts = flip(page, 'Automatic starts'), muse = dialog(page).getByRole('button', { name: 'Remove muse', exact: true });
+    const starts = flip(page, 'Automatic starts'), muse = flip(page, 'Muse on every machine');
     await expect(starts).toHaveAttribute('aria-checked', 'false');
-    for (const [enabled, version] of [[true, 2], [false, 3]] as const) {
-      await starts.click();
+    await everywhere(page).click();
+    await expect(muse).toHaveAttribute('aria-checked', 'true');
+    const steps = [[starts, true, []], [muse, true, ['muse']], [starts, false, ['muse']], [muse, false, []]] as const;
+    for (const [i, [control, enabled, skip]] of steps.entries()) {
+      await control.click();
+      await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled, skip, version: i + 1 });
+      await expect(control).toBeEnabled();
       await expect(starts).toHaveAttribute('aria-checked', String(enabled));
-      await expect(muse).toBeEnabled();
-      await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled, skip: ['muse'], version });
+      await expect(muse).toHaveAttribute('aria-checked', String(!skip.length));
     }
-    await expect(row(page, 'Muse is off on every machine')).toBeVisible();
+    await muse.click();
+    await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['muse'], version: 5 });
   } finally { await fixture.close(); }
+});
+
+test('nothing is sent on a value another device changed while the save before it was held', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await twoMachines(f, []);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const sent = commands(page), release = await holdCommands(page), starts = flip(page, 'Automatic starts');
+    await dialog(page).locator('summary').filter({ hasText: 'desk' }).click();
+    await flip(page, 'Claude on desk').click();
+    await expect(row(page, 'Claude')).toContainText('Saving…');
+    await expect(starts).toBeDisabled();
+    await starts.click({ force: true });
+    await f.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], reason: 'Off from phone', expected: 1 });
+    release();
+    await expect(row(page, 'Claude').getByRole('alert')).toHaveText('Not saved: it was changed somewhere else first. This is the value now.');
+    await expect(starts).toBeEnabled();
+    await expect(starts).toHaveAttribute('aria-checked', 'false');
+    expect(sent).toHaveLength(1);
+    expect((await f.state()).seat).toMatchObject({ enabled: false, skip: [], version: 2 });
+  } finally { await f.closeRouted(page); }
+});
+
+test('a saved goal limit stays marked until a later read, which wins also when it says the old value', async ({ browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
+  let held: Promise<void> | undefined, release = () => {};
+  try {
+    await twoMachines(f, []);
+    await page.route('**/api/state', async route => { await held; await route.fallback().catch(() => {}); });
+    await f.openAuthenticated(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true }), raise = dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true });
+    held = new Promise<void>(resolve => { release = resolve; });
+    await raise.tap();
+    await expect.poll(async () => (await f.state()).wip.max_open_goals).toBe(6);
+    await expect(limit).toHaveText('6');
+    await expect(row(page, 'Goal limit')).toContainText('Saving…');
+    await expect(raise).toBeDisabled();
+    await f.apply('commander', { operation: 'wip', limit: 5, reason: 'From elsewhere' });
+    release();
+    await expect(limit).toHaveText('5');
+    await expect(raise).toBeEnabled();
+    await expect(row(page, 'Goal limit')).not.toContainText('Saving…');
+  } finally { release(); await context.close(); await f.close(); }
+});
+
+test('Disconnect right after a tap leaves the value of the server after connecting again', async ({ browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
+  try {
+    await twoMachines(f, []);
+    await f.openAuthenticated(page);
+    const key = await page.evaluate(() => Object.values(sessionStorage).join('\n'));
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true });
+    const release = await holdCommands(page);
+    await dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true }).tap();
+    await dialog(page).getByRole('button', { name: 'Disconnect', exact: true }).tap();
+    const saved = page.waitForResponse('**/api/commands');
+    release();
+    await saved;
+    await page.getByLabel('Access key').fill(key);
+    await page.getByRole('button', { name: 'Connect', exact: true }).tap();
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await expect(limit).toHaveText(String((await f.state()).wip.max_open_goals));
+    await expect(limit).toHaveText('6');
+    await expect(row(page, 'Goal limit')).not.toContainText('Saving…');
+  } finally { await f.closeRouted(page); await context.close(); }
 });
 
 test('an untouched Settings screen follows another writer but an older edit cannot replace their change', async ({ page }) => {
@@ -172,9 +254,10 @@ test('an untouched Settings screen follows another writer but an older edit cann
     await pauseClock(page);
     await fixture.connect(page);
     const gear = page.getByRole('button', { name: 'Settings', exact: true }), starts = flip(page, 'Automatic starts');
-    const off = (cli: string) => row(page, `${cli} is off on every machine`);
+    const off = (cli: string) => dialog(page).getByRole('switch', { name: `${cli} on every machine`, exact: true, checked: false });
     const follow = (cli: string) => expect(async () => { await nextPoll(page); await expect(off(cli)).toBeVisible({ timeout: 1000 }); }).toPass({ timeout: 15000 });
     await gear.click();
+    await everywhere(page).click();
     // The writer updates behind the screen's back before the edit.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
     await follow('Muse');
@@ -188,6 +271,7 @@ test('an untouched Settings screen follows another writer but an older edit cann
     // This time the other writer acts after the local edit.
     await page.reload();
     await gear.click();
+    await everywhere(page).click();
     await expect(starts).toHaveAttribute('aria-checked', 'false');
     await expect(off('Muse')).toBeVisible();
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
@@ -242,7 +326,7 @@ test('the last check of automatic starts reads as what was recorded', () => {
   ] as const) expect(lastChecked({ enabled: true, skip: [], version: 1, reason })).toBe(said);
 });
 
-test('the goal limit saves once after the last tap, also when Settings closes, and a refusal is never lost', async ({ browser }) => {
+test('each tap on the goal limit saves one step, also when Settings closes, and a refusal is never lost', async ({ browser }) => {
   const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
   try {
     await twoMachines(f);
@@ -251,10 +335,12 @@ test('the goal limit saves once after the last tap, also when Settings closes, a
     await gear.tap();
     const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true }), raise = dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true });
     await expect(limit).toHaveText('5');
-    await raise.tap(); await raise.tap();
+    await raise.tap();
+    await expect(limit).toHaveText('6');
+    await raise.tap();
     await expect(limit).toHaveText('7');
     await expect.poll(async () => (await f.state()).wip.max_open_goals).toBe(7);
-    expect(sent).toEqual([{ operation: 'wip', limit: 7, reason: 'Settings: goal limit 7' }]);
+    expect(sent).toEqual([6, 7].map(limit => ({ operation: 'wip', limit, reason: `Settings: goal limit ${limit}` })));
     await expect(raise).toBeEnabled();
     await f.apply('commander', { operation: 'wip', limit: 5, reason: 'From elsewhere' });
     await expect(limit).toHaveText('5');
@@ -269,8 +355,10 @@ test('the goal limit saves once after the last tap, also when Settings closes, a
     await raise.tap();
     await expect(row(page, 'Goal limit').getByRole('alert')).toHaveText('Not saved: The limit is held');
     await expect(limit).toHaveText('6');
+    answer = new Promise<void>(resolve => { release = resolve; });
     await raise.tap();
     await dialog(page).getByRole('button', { name: 'Close', exact: true }).tap();
+    release();
     await expect(page.locator('[data-notice="workspace-error"]')).toContainText('Settings: goal limit 7 was not saved. The limit is held');
     // A refusal that comes after Settings was closed and opened again is told in the row.
     answer = new Promise<void>(resolve => { release = resolve; });

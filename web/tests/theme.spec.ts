@@ -30,6 +30,23 @@ test('the colour mode follows the device until a person chooses one, and the cho
   await light.close();
 });
 
+test('a colour mode the browser refuses to store stays chosen after Close and reopen, and says it is not kept', async ({ browser, workspace: f }) => {
+  const page = await browser.newPage({ colorScheme: 'light' });
+  await page.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'ac.theme') throw new Error('full'); set.call(this, key, value); }; });
+  await f.openAuthenticated(page);
+  const gear = page.getByRole('button', { name: 'Settings', exact: true }), mode = page.getByLabel('Colour mode'), said = page.getByText('Not kept: lasts until this page closes.');
+  await gear.click();
+  await expect(said).toHaveCount(0);
+  await mode.selectOption('dark');
+  await expect(said).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await gear.click();
+  await expect(mode).toHaveValue('dark');
+  await expect(said).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.close();
+});
+
 test('the specimen page shows either mode from its address and links to overlord when the board has seen it', async ({ browser, workspace: f }) => {
   test.setTimeout(60000);
   const context = await browser.newContext({ colorScheme: 'dark' });

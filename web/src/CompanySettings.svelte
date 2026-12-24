@@ -1,75 +1,81 @@
 <script lang="ts">
   import { onDestroy, type Snippet } from 'svelte';
   import SettingsModal from '../../vendor/overlord/web/src/SettingsModal.svelte';
-  import { pushSettingsToHosts, saveLocalSettings, type AppSettings } from '../../vendor/overlord/web/src/settings';
+  import { loadLocalSettings, pushSettingsToHosts, saveLocalSettings, type AppSettings } from '../../vendor/overlord/web/src/settings';
   import PushSettings from './PushSettings.svelte';
   import SettingRow from './SettingRow.svelte';
   import ViewportReading from './ViewportReading.svelte';
   import { lastChecked, named } from './goals.ts';
   import { verdict } from './readiness.ts';
   import type { SettingEdits } from './settingEdits.svelte.ts';
-  import { chooseTheme, storedTheme, type Theme } from './theme';
+  import { chooseTheme, storedTheme, themeKept, type Theme } from './theme';
   import { actorName, isFirst, type First, type Machine, type Workspace } from './workspace.ts';
 
   let { data, edits, settings = $bindable(), root, endpoint, token, wide, online, version, notice, whole, disconnect, onclose }: {
     data: First | Workspace; edits: SettingEdits; settings: AppSettings; root: string; endpoint: string; token: string; wide: boolean; online: boolean; version: string; notice: Snippet;
     whole: () => void; disconnect: () => void; onclose: () => void;
   } = $props();
-  type Skips = { skip: string[] };
 
-  const commander = $derived(data.actor === 'commander'), locked = $derived(!commander || !online), seat = $derived(edits.seat), goals = $derived(edits.goals);
+  const commander = $derived(data.actor === 'commander'), locked = $derived(!commander || !online || edits.busy), seat = $derived(data.seat);
   const full = $derived(isFirst(data) || data.scope ? undefined : data);
   const main = $derived(full?.commissions.find(c => c.role === 'main' && !c.revoked_at));
+  const goals = $derived(data.home?.stalled ? { limit: data.home.stalled.wip_limit, open: data.home.stalled.wip_open } : 'wip' in data ? { limit: data.wip.max_open_goals, open: data.wip.open_goals } : undefined);
+  const kept = $derived(JSON.stringify(settings) === JSON.stringify(loadLocalSettings()));
   let theme = $state<Theme>(storedTheme());
   const machines = $derived(data.seat?.machines ?? []);
+  const every = $derived<Machine>({ host: 'every machine', local: false, checked_at: null, fresh: false, agents: machines[0]?.agents ?? [] });
   const unnamed = (m: Machine) => m.local && m.checked_at === null;
-  const loose = $derived((seat?.skip ?? []).filter(entry => { const host = entry.split('@')[1]; return !host || !machines.some(m => m.host === host && !unnamed(m)); }));
-  const status = (id: string, said = '') => ({ said, saving: id in edits.saving, failed: edits.failed(id) });
-  const drop = (entry: string) => ({ skip }: Skips) => ({ skip: skip.filter(e => e !== entry) });
-  const add = (entry: string) => ({ skip }: Skips) => ({ skip: [...skip, entry] });
+  const loose = $derived((seat?.skip ?? []).filter(entry => { const host = entry.split('@')[1]; return !(host ? machines.some(m => m.host === host && !unnamed(m)) : every.agents.some(a => a.name === entry)); }));
+  const status = (id: string, said = '') => ({ said, saving: edits.saving?.id === id, failed: edits.failed(id) });
+  const step = (limit: number) => void edits.save('limit', limit, `goal limit ${limit}`, { operation: 'wip', limit });
+  function saveSeat(id: string, value: boolean, what: string, next: { enabled?: boolean; skip?: string[] }) {
+    const { enabled, skip, version: expected } = seat!;
+    void edits.save(id, value, what, { operation: 'seat_loop', enabled, skip, ...next, expected });
+  }
+  const put = (entry: string, listed: boolean) => ({ skip: listed ? [...seat!.skip, entry] : seat!.skip.filter(e => e !== entry) });
   onDestroy(() => edits.close());
   function change(next: AppSettings) {
-    settings = next;
     saveLocalSettings(next);
+    settings = next;
     if (data.overlord) void pushSettingsToHosts([data.overlord], next);
   }
 </script>
 
 {#snippet toggle(id: string, title: string, on: boolean, said: string, act: () => void, fixed = false, host = '')}
-  {@const shown = edits.saving[id] ?? on}
-  <SettingRow {title} {...status(id, said)}><button type="button" role="switch" aria-label={title + host} aria-checked={shown} disabled={locked || edits.rereading || fixed || id in edits.saving} onclick={act}>{shown ? 'On' : 'Off'}</button></SettingRow>
+  {@const shown = edits.saving?.id === id ? !!edits.saving.value : on}
+  <SettingRow {title} {...status(id, said)}><button type="button" role="switch" aria-label={title + host} aria-checked={shown} disabled={locked || fixed} onclick={act}>{shown ? 'On' : 'Off'}</button></SettingRow>
 {/snippet}
 
-<SettingsModal {settings} syncNote="Kept on this device" desktop={wide} showPush={false} showTheme={false} onchange={change} {onclose}>
+<SettingsModal {settings} syncNote={kept ? 'Kept on this device' : 'Not all kept: lasts until this page closes'} desktop={wide} showPush={false} showTheme={false} onchange={change} {onclose}>
   <div class="company-settings">
     {@render notice()}
     {#if !commander}<p class="muted">Only the commander changes automatic starts and the goal limit.</p>{/if}
     <section aria-label="Automatic starts">
       {#if seat}{@const { enabled, skip } = seat}
-        {@render toggle('starts', 'Automatic starts', enabled, data.seat ? named(data, lastChecked(data.seat)) : '', () => edits.saveSeat('starts', !enabled, `automatic starts ${enabled ? 'off' : 'on'}`, () => ({ enabled: !enabled })))}
-        {#each machines as m (m.host)}
+        {@render toggle('starts', 'Automatic starts', enabled, named(data, lastChecked(seat)), () => saveSeat('starts', !enabled, `automatic starts ${enabled ? 'off' : 'on'}`, { enabled: !enabled }))}
+        {#each every.agents.length ? [every, ...machines] : machines as m (m.host)}
           {#if unnamed(m)}<SettingRow title={m.host} said="Not read yet, so its CLIs cannot be switched here." />{:else}
-            {@const off = (cli: string) => skip.includes(cli) || skip.includes(`${cli}@${m.host}`)}
-            <details bind:open={() => edits.opened[m.host] ?? machines.length === 1, open => edits.opened[m.host] = open}>
-              <summary><span>{m.host}<small>{m.agents.some(a => !off(a.name)) ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
-              {#each m.agents as a (a.name)}{@const entry = `${a.name}@${m.host}`}{@const why = verdict({ ...a, availability: a.availability === 'Skipped' ? 'Fit' : a.availability }, undefined)[0]}
-                {@render toggle(entry, a.label, !off(a.name), skip.includes(a.name) ? 'Off on every machine, see below.' : !off(a.name) && why ? `May not start: ${why}` : '', () => edits.saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, (off(a.name) ? drop : add)(entry)), skip.includes(a.name), ` on ${m.host}`)}
+            {@const off = (cli: string) => skip.includes(cli) || skip.includes(`${cli}@${m.host}`)}{@const all = m === every}
+            <details bind:open={() => edits.opened[m.host] ?? (!all && machines.length === 1), open => edits.opened[m.host] = open}>
+              <summary><span>{all ? 'Every machine' : m.host}<small>{m.agents.some(a => !off(a.name)) ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
+              {#each m.agents as a (a.name)}{@const entry = all ? a.name : `${a.name}@${m.host}`}{@const fixed = !all && skip.includes(a.name)}{@const why = verdict({ ...a, availability: a.availability === 'Skipped' ? 'Fit' : a.availability }, undefined)[0]}
+                {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))), fixed, ` on ${m.host}`)}
               {/each}
             </details>
           {/if}
         {/each}
         {#each [...new Set([...loose, ...edits.removed])].sort() as entry (entry)}{@const gone = !skip.includes(entry)}{@const [cli, host] = entry.split('@')}{@const label = machines[0]?.agents.find(a => a.name === cli)?.label ?? cli}
-          <SettingRow title={`${label} ${gone ? 'was' : 'is'} off on ${host ?? 'every machine'}`} {...status(entry, gone ? 'Removed.' : host ? machines.some(unnamed) ? 'Its machine is not read yet.' : 'Turns nothing off: unknown machine.' : '')}><button type="button" aria-label={`${gone ? 'Put back' : 'Remove'} ${entry}`} disabled={locked || edits.rereading || entry in edits.saving} onclick={() => { edits.removed = [...edits.removed, entry]; edits.saveSeat(entry, true, `${gone ? 'put back' : 'remove'} ${entry}`, (gone ? add : drop)(entry)); }}>{gone ? 'Put back' : 'Remove'}</button></SettingRow>
+          <SettingRow title={`${label} ${gone ? 'was' : 'is'} off on ${host ?? 'every machine'}`} {...status(entry, gone ? 'Removed.' : host ? machines.some(unnamed) ? 'Its machine is not read yet.' : 'Turns nothing off: unknown machine.' : '')}><button type="button" aria-label={`${gone ? 'Put back' : 'Remove'} ${entry}`} disabled={locked} onclick={() => { edits.removed = [...edits.removed, entry]; saveSeat(entry, true, `${gone ? 'put back' : 'remove'} ${entry}`, put(entry, gone)); }}>{gone ? 'Put back' : 'Remove'}</button></SettingRow>
         {/each}
       {:else}<SettingRow title="Automatic starts" said="Not read yet." />{/if}
     </section>
-    {#if goals}{@const { limit, open } = goals}{@const value = edits.wanted ?? limit}
+    {#if goals}{@const { limit, open } = goals}{@const value = edits.saving?.id === 'limit' ? Number(edits.saving.value) : limit}
       <SettingRow title="Goal limit" {...status('limit', `${open} open now${open >= limit ? '; no new goal can start' : ''}`)}>
-        <button type="button" aria-label="Lower the goal limit" disabled={locked || 'limit' in edits.saving || value <= 1} onclick={() => edits.step(-1)}>−</button><output aria-label="Goal limit">{value}</output><button type="button" aria-label="Raise the goal limit" disabled={locked || 'limit' in edits.saving || value >= 100} onclick={() => edits.step(1)}>+</button>
+        <button type="button" aria-label="Lower the goal limit" disabled={locked || value <= 1} onclick={() => step(limit - 1)}>−</button><output aria-label="Goal limit">{value}</output><button type="button" aria-label="Raise the goal limit" disabled={locked || value >= 100} onclick={() => step(limit + 1)}>+</button>
       </SettingRow>
     {:else}<SettingRow title="Goal limit" said="Not read yet." />{/if}
     {#if commander}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}
-    <SettingRow title="Colour mode"><select aria-label="Colour mode" bind:value={() => theme, next => chooseTheme(theme = next)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></SettingRow>
+    <SettingRow title="Colour mode" said={theme && !themeKept() ? 'Not kept: lasts until this page closes.' : ''}><select aria-label="Colour mode" bind:value={() => theme, next => { chooseTheme(next); theme = next; }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></SettingRow>
     <SettingRow title={`Connected as ${actorName(data, data.actor)}`}><button type="button" onclick={disconnect}>Disconnect</button></SettingRow>
     <section>
       <details><summary>About this page</summary><p>Client release <code>{version}</code></p>{#if data.installed}<p>Installed build <span data-installed><code>{data.installed.rev.slice(0, 8)}</code>, {data.installed.confirmed ? 'confirmed by its measured start' : 'start not confirmed'}. Accepted work may not be in it yet.</span></p>{/if}{#if !wide}<ViewportReading />{/if}</details>

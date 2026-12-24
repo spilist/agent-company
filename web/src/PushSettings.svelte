@@ -13,13 +13,13 @@
   let error = $state('');
   let notice = $state('');
   let noticeRevision = $state(0);
-  onMount(() => {
-    void (async () => {
-      try { device = pushDevice(); const status = await readPushSettings(endpoint, root, token, device); settings = { route: status.route, decisions: status.decisions, comments: status.comments }; delivery = status.delivery; subscriptionMissing = !!status.subscriptionMissing; transportError = status.transportError ?? ''; read = true; }
-      catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-      finally { busy = false; }
-    })();
-  });
+  async function load() {
+    read = false;
+    try { device = pushDevice(); const status = await readPushSettings(endpoint, root, token, device); settings = { route: status.route, decisions: status.decisions, comments: status.comments }; delivery = status.delivery; subscriptionMissing = !!status.subscriptionMissing; transportError = status.transportError ?? ''; read = true; }
+    catch (cause) { error ||= cause instanceof Error ? cause.message : String(cause); }
+    finally { busy = false; }
+  }
+  onMount(() => void load());
   async function save(next: PushSettings) {
     busy = true; error = ''; notice = '';
     try {
@@ -35,7 +35,7 @@
       if (next.route === 'ac') subscriptionMissing = false;
       notice = 'Notification settings saved for this device.';
       noticeRevision += 1;
-    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); await load(); }
     finally { busy = false; }
   }
   async function forget() {
@@ -48,13 +48,13 @@
       subscriptionMissing = false;
       notice = 'This device was forgotten.';
       noticeRevision += 1;
-    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); await load(); }
     finally { busy = false; }
   }
 </script>
 
 <section aria-label="Notifications" aria-busy={busy}>
-  <SettingRow title="Decision alerts" said={read ? 'For this device. On iPhone or iPad, first add this page to the Home Screen.' : busy ? 'Reading…' : 'Not read yet.'}>
+  <SettingRow title="Decision alerts" saving={busy && read} said={read ? 'For this device. On iPhone or iPad, first add this page to the Home Screen.' : busy ? 'Reading…' : 'Not read yet.'}>
     <select aria-label="Notification delivery" value={read ? settings.route : ''} disabled={busy || !read} onchange={event => { const route = event.currentTarget.value as PushRoute; event.currentTarget.value = read ? settings.route : ''; void save({ ...settings, route }); }}>
       {#if !read}<option value="" disabled>–</option>{/if}
       <option value="off">Off</option>

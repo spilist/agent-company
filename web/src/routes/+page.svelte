@@ -56,7 +56,7 @@
   const waiting = $derived((shown?.decisions ?? []).length); $effect(() => { updateFavicon(waiting > 0); });
   let wide = $state(true); $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
-  let unanswered = $state(0), entering = $state(false), pending = $state<SavedSubmission | null>(null), written = $state<Draft[]>([]), draftEpoch = 0, reason = ''; const holds = new Set<() => Promise<boolean>>(), settling = new Set<Promise<boolean>>();
+  let unanswered = $state(0), entering = $state(false), pending = $state<SavedSubmission | null>(null), written = $state<Draft[]>([]), draftEpoch = 0, reason = '', proven = $state(true); const holds = new Set<() => Promise<boolean>>(), settling = new Set<Promise<boolean>>();
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false); const root = resolve('/');
   const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => !!terminals.current, () => view, () => shown?.actor);
@@ -136,6 +136,7 @@
       }
     } finally { departing = []; sending = false; if (first) void refresh('confirm'); release.settled(!written.length && (!pending || !!pending.committed)); }
   }
+  const wrote = () => { ++commitEpoch; proven = false; };
   async function refresh(kind: RefreshKind = 'normal') {
     if (!token || (first && sending)) return;
     if (refreshing) { if (kind === 'confirm') { queuedConfirm = true; refreshAfterCommit = true; } return; }
@@ -168,7 +169,7 @@
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = null; pending = null; written = []; failures = {}; }
-        const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
+        const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; proven ||= !staleReads && observationEpoch === commitEpoch; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
@@ -186,7 +187,7 @@
         forget(pending); pending = null;
       }
       if (!data) placed = false;
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; early = undefined; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; proven ||= latest; early = undefined; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null; if (!placed && (scoped || next(snapshot) === active)) { placed = true; release.restore(snapshot.actor, v => view = v); }
       if (gone && pending === gone && response.headers.get('AC-Stale') !== '1' && !snapshot.screen_pending && (snapshot.own_messages || !snapshot.lacking?.has(settling))) { pending = outbox.posted(gone.input.key) ? { ...gone, committed: true } : null; if (pending && gone.draft) spend(gone.draft, gone.actor); } if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (!scoped && next(snapshot) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
@@ -246,7 +247,7 @@
         forget(submission);
         if (current()) {
           refused = true;
-          pending = null;
+          pending = null; wrote();
           departing = departing.filter(item => item.key !== key);
           sendFailure(key, detail);
           await refresh('confirm');
@@ -256,19 +257,19 @@
       if (first && (result.key !== submission.input.key || result.actor !== submission.actor || !(result.result?.thread || isSetting(submission.input.command)))) throw new Error('Could not confirm the request receipt.');
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
       if (data && current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
-      submission.committed = true; forgetHeld(submission.input.key); if (submission.draft) spend(submission.draft, submission.actor); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) takeFirst(asks.drawn(first, false)); }
+      submission.committed = true; wrote(); forgetHeld(submission.input.key); if (submission.draft) spend(submission.draft, submission.actor); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) takeFirst(asks.drawn(first, false)); }
       const { operation, body, question } = submission.input.command, chosen = operation === 'answer' && !selected;
       if (received(!!first, current(), operation === 'discuss' || chosen || isSetting(submission.input.command))) {
-        forget(submission); pending = null; ++commitEpoch; receipt = isSetting(submission.input.command) ? null : { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread: result.result.thread }; if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); } return true; }
+        forget(submission); pending = null; receipt = isSetting(submission.input.command) ? null : { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread: result.result.thread }; if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); } if (isSetting(submission.input.command)) void refresh('confirm'); return true; }
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) {
         if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
-        pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true;
+        pending = { ...submission }; refreshAfterCommit = true;
         await refresh('confirm');
       }
       return true;
     } catch (cause) {
-      if (current()) { if (first) restoring = needsRecovery(first); error = cause instanceof Error ? cause.message : String(cause); }
+      wrote(); if (current()) { if (first) restoring = needsRecovery(first); error = cause instanceof Error ? cause.message : String(cause); }
       return false;
     }
     finally { busy = false; activeSubmission = ''; if (!sending) release.settled(submission.committed); }
@@ -278,8 +279,8 @@
     if (await answerHere(command)) return '';
     const text = error; error = ''; return text || 'The board gave no reason.';
   }
-  const unsettled = $derived(!!pending && !pending.committed && !busy), editsBy = new Map<string, SettingEdits>(), editsOf = (actor: string) => editsBy.get(actor) ?? editsBy.set(actor, new SettingEdits(actor, () => shown, () => unsettled, saveSetting, text => { if (!showCompany) error = text; })).get(actor)!;
-  const edits = $derived(shown && editsOf(shown.actor)); $effect(() => edits?.seen()); let appSettings = $state<AppSettings>(loadLocalSettings()); const openSettings = () => { drop(); dismissPanel(); showCompany = true; };
+  const unsettled = $derived(!!pending && !pending.committed && !busy), editsBy = new Map<string, SettingEdits>(), editsOf = (actor: string) => editsBy.get(actor) ?? editsBy.set(actor, new SettingEdits(() => proven, () => unsettled, saveSetting, text => { if (!showCompany) error = text; })).get(actor)!;
+  const edits = $derived(shown && editsOf(shown.actor)); $effect(() => edits?.landed()); let appSettings = $state<AppSettings>(loadLocalSettings()); const openSettings = () => { drop(); dismissPanel(); showCompany = true; };
   async function download(id: string, title: string) {
     try { await downloadWiki(endpoint, token, id, title); }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }

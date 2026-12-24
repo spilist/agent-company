@@ -72,7 +72,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     expect(writes.at(-1)).toMatchObject({ route: 'ac', comments: false });
     refuse = true;
     await delivery.selectOption('off');
-    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Save failed');
+    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert').filter({ hasText: 'Save failed' })).toBeVisible();
     await expect(delivery).toHaveValue('ac');
     refuse = false;
     await delivery.selectOption('overlord');
@@ -98,7 +98,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     const initialDevice = await page.evaluate(() => localStorage.getItem('ac.push.device'));
     refuse = true;
     await page.getByRole('button', { name: 'Forget this device' }).click();
-    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert')).toContainText('Forget failed');
+    await expect(page.getByRole('region', { name: 'Notifications' }).getByRole('alert').filter({ hasText: 'Forget failed' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('ac.push.device'))).toBe(initialDevice);
     await expect(delivery).toHaveValue('overlord');
     refuse = false;

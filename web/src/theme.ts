@@ -2,8 +2,11 @@
 export type Theme = 'system' | 'light' | 'dark';
 
 const KEY = 'ac.theme';
+let unkept: Theme | undefined;
+export const themeKept = () => !unkept;
 
 export function storedTheme(): Theme {
+  if (unkept) return unkept;
   try {
     const value = localStorage.getItem(KEY);
     return value === 'light' || value === 'dark' ? value : 'system';
@@ -21,8 +24,9 @@ export function chooseTheme(theme: Theme): void {
   try {
     if (theme === 'system') localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, theme);
+    unkept = undefined;
   } catch {
-    /* The choice then lasts until the page is closed. */
+    unkept = theme;
   }
   applyTheme(theme);
 }

@@ -532,7 +532,11 @@ The [identity reader](src/identity.ts#identityReader) keeps one ask at a time un
 A change that got no confirmed receipt says so on the screen being used, Settings included, with Retry.
 [Settings](src/CompanySettings.svelte) opens on whatever the page has read, and a value not read yet says so in its own row.
 Under **Automatic starts** it says when they were last checked and what came of it.
-Each control saves by itself, one after another, and an entry removed there keeps its place until Settings closes, so no row moves under a finger. A refused change says why in its row and the control returns to the value the server holds; if Settings was closed meanwhile, the board says it.
+Each control saves by itself, and an entry removed there keeps its place until Settings closes, so no row moves under a finger.
+A row shows either the value last read or the tapped value marked **Saving…**, and no other control works until a read made after the save has arrived.
+**Every machine** turns a CLI off wherever automatic starts run, machines added later included.
+A refused change says why in its row; if Settings was closed meanwhile, the board says it.
+What this browser refuses to store is said not to be kept.
 Controls are disabled while nothing can be sent.
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
 The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.

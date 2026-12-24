@@ -260,11 +260,14 @@ test('text written in Settings is whole after Close and reopen, also when the br
   try {
     const gear = page.getByRole('button', { name: 'Settings', exact: true }), words = page.getByPlaceholder('overlord, agy, codex, tmux...'), text = `${'k'.repeat(2048)}z`;
     await gear.click();
+    await expect(page.getByText('Kept on this device', { exact: true })).toBeVisible();
     await words.fill(text);
     await words.blur();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await gear.click();
     await expect(words).toHaveValue(text);
+    await expect(page.getByText('Not all kept: lasts until this page closes', { exact: true })).toBeVisible();
+    await expect(page.getByText('Kept on this device', { exact: true })).toHaveCount(0);
   } finally { await f.close(); }
 });
 
