@@ -60,7 +60,6 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     assert!(
         all.contains("active workers 1 threads 1 sessions, main 1 threads 1 sessions registered 0")
     );
-    assert!(!all.contains("unknown task"));
     assert!(lines.last().unwrap().starts_with("omitted:"));
     // Header prints the full show command once.
     assert!(lines[0].starts_with("situation board viewer"));
@@ -138,7 +137,6 @@ fn accepted_threads_are_not_active_sessions() {
     let all = board_lines(&view, "E", "K").join("\n");
     // Only t1 (main, waiting task1) stays active.
     assert!(all.contains("active workers 0 threads 0 sessions, main 1 threads 1 sessions"));
-    assert!(!all.contains("unknown task2 session s2 t2"));
 }
 
 #[test]

@@ -127,7 +127,6 @@ pub(super) fn publish(
         ));
     }
     if survivors.len() > 46 {
-        readings.truncate(49);
         readings.push(reading(
             "mutation survivors overflow",
             true,

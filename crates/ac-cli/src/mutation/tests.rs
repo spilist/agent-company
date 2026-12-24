@@ -210,6 +210,11 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
     assert_ne!(first["key"], second["key"]);
     assert!(!publish(&[], row).0);
     assert!(!publish(survivors, json!([{"mutant":survivors[0],"reason":" "}])).0);
+    let many: Vec<String> = (0..60).map(|n| format!("m{n}")).collect();
+    let capped = publish(&many, json!([])).1;
+    let readings = capped["command"]["readings"].as_array().unwrap();
+    assert_eq!(readings.len(), 50);
+    assert_eq!(readings[49]["subject"], "mutation survivors overflow");
 }
 
 fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {

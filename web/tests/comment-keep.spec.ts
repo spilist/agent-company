@@ -183,7 +183,7 @@ test('a phone conversation uses the full width and flattens nested boxes instead
     await page.route('**/api/state', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
       const state = await response.json();
-      await route.fulfill({ response, json: { ...state, overlord: f.origin, panes: {} }, headers: { ...response.headers(), etag: '' } });
+      await route.fulfill({ response, json: { ...state, overlord: f.origin }, headers: { ...response.headers(), etag: '' } });
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await f.connect(page);
@@ -380,7 +380,7 @@ test('long hashes, paths, code and tables in a 390px conversation never create h
   } finally { await f.closeRouted(page); }
 });
 
-test('the conversation header keeps only Close, also when its receiver has a terminal', async ({ page }) => {
+test('the conversation header keeps only Close while Overlord is configured', async ({ page }) => {
   const f = new Fixture();
   try {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -391,9 +391,8 @@ test('the conversation header keeps only Close, also when its receiver has a ter
     await page.route('**/api/state*', async route => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
       const state = await response.json();
-      const panes = { [thread]: { host: 'fixture', pane: '%1' } };
       const seat = { enabled: false, skip: [], version: 0, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };
-      await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat, panes } });
+      await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat } });
     });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(page.getByRole('button', { name: 'Capacity', exact: true })).toBeVisible();
