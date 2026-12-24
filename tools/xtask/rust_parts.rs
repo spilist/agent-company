@@ -54,18 +54,18 @@ fn owed_by(binary: &str, process: bool, names: Vec<String>) -> Result<Vec<String
     Ok(names)
 }
 
-struct Built {
+pub struct Built {
     name: String,
     dir: PathBuf,
     binary: String,
     process: bool,
 }
 
-fn built() -> Result<Vec<Built>> {
+pub fn built() -> Result<Vec<Built>> {
     phase("Landing test fixture build", || {
         super::tools("build", &["--bin", "landing-fixture"])
     })?;
-    let mut cargo = super::workspace_tests(false, &[])?;
+    let mut cargo = super::test_command(false, &[])?;
     let list = phase("Rust test build", || {
         output(cargo.args(["--no-run", "--message-format=json-render-diagnostics"]))
     })?;
@@ -93,29 +93,31 @@ fn built() -> Result<Vec<Built>> {
     Ok(found)
 }
 
-pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<Check>> {
+fn checks(
+    built: Vec<Built>,
+    suites: &mut Vec<Suite>,
+    skipped: &mut Vec<String>,
+) -> Result<Vec<Check>> {
     let helper = env::current_dir()?.join("target/test-output");
     let helper = helper.to_str().ok_or("Invalid checkout path")?;
     let mut found = Vec::new();
-    for test in built()? {
-        let mut add = |part: &str, program: &str, args: &[&str], owed: &[String]| {
+    for test in built {
+        let mut add = |part: &str, program: &str, args: &[&str]| {
             found.push(Check {
                 name: format!("{} {part}", test.name),
                 dir: test.dir.clone(),
                 program: program.into(),
                 args: args.iter().map(|arg| arg.to_string()).collect(),
                 workers: 1,
-                browsers: 0,
                 shares: if test.process { 1 } else { SHARES },
                 suite: test.binary.clone(),
-                owed: owed.to_vec(),
             });
         };
         let mut owed = owed_by(&test.binary, test.process, names(&test.binary, false)?)?;
         if !test.process {
             for part in 1..=UNIT_PARTS {
                 let part = format!("--part={part}/{UNIT_PARTS}");
-                add(&part, helper, &[&part, &test.binary], &[]);
+                add(&part, helper, &[&part, &test.binary]);
             }
             suites.push(Suite {
                 name: test.binary,
@@ -128,12 +130,7 @@ pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<
             if ignored.contains(name) {
                 skipped.push(format!("{} {name}", test.name));
             } else {
-                add(
-                    name,
-                    &test.binary,
-                    &["--exact", name],
-                    std::slice::from_ref(name),
-                );
+                add(name, &test.binary, &["--exact", name]);
             }
         }
         owed.retain(|name| !ignored.contains(name));
@@ -145,10 +142,10 @@ pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<
     Ok(found)
 }
 
-pub fn local(budget: usize, named: &[&str]) -> Result {
+pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
     let mut skipped = Vec::new();
     let mut suites = Vec::new();
-    let mut all = checks(&mut suites, &mut skipped)?;
+    let mut all = checks(built, &mut suites, &mut skipped)?;
     all.extend(super::web::spec_checks(&mut suites, &mut skipped)?);
     if !named.is_empty() {
         let holds = |name: &str| named.iter().any(|text| name.contains(text));
@@ -170,12 +167,13 @@ pub fn local(budget: usize, named: &[&str]) -> Result {
         return Ok(());
     }
     phase("Doc tests", || {
-        run(super::workspace_tests(false, &[])?.arg("--doc"))
+        run(super::test_command(false, &[])?.arg("--doc"))
     })
 }
 
 pub fn verify() -> Result {
     let part = part(&env::var("CI_RUST_PART").unwrap_or_default())?;
+    phase("Tracer", super::pins::strace)?;
     let rust = || {
         phase("Rust tests", || {
             run(&mut tests(true, &format!("{part}/{PARTS}"))?)
