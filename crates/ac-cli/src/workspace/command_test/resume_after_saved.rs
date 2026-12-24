@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 #[test]
 fn every_way_to_take_a_task_again_names_its_saved_commit_until_acceptance() {
     let w = Workspace::new();
+    std::fs::write(w.directory.path().join("repositories.json"), "{}").unwrap();
     start(&w);
     company(&w, "standing-b", "worker-b");
     w.apply("wip", "commander", json!({"operation":"wip","limit":99,"reason":"Fixture"}));
