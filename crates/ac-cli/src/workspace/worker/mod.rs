@@ -3,6 +3,7 @@ use crate::slots;
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
+mod admission;
 mod start_failure;
 pub(super) use start_failure::StartFailure;
 
@@ -44,7 +45,6 @@ use reclaim::{base, conversation, held, named, source};
 mod pass;
 use pass::pass;
 pub(super) mod resume;
-mod resume_unreachable;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -67,16 +67,10 @@ fn start(
     endpoint: &str,
     names: [&str; 5],
     automatic: bool,
-    resume: Option<(&str, &str, Option<&str>)>,
-    ignore_holders: &[String],
 ) -> std::result::Result<Value, StartFailure> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
-    let _launch_lock = if ignore_holders.is_empty() {
-        resume::launch_lock(store, task, automatic)?
-    } else {
-        resume::launch_lock_except(store, task, automatic, ignore_holders)?
-    };
+    let _launch_lock = resume::launch_lock(store, task, automatic)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
@@ -91,7 +85,7 @@ fn start(
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
-    if automatic && resume.is_none() {
+    if automatic {
         let store_db = store.join("journal.sqlite3");
         let main = match crate::storage::read_database(&store_db) {
             Ok(db) => match crate::workspace::lifecycle::main_session(&db) {
@@ -137,7 +131,7 @@ fn start(
         .map_or((requested, None), |(a, m)| (a, Some(m)));
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (
-            Some(rotation::select(&store, &base).map_err(StartFailure::every_task)?),
+            Some(rotation::select(&store, &base, automatic).map_err(StartFailure::every_task)?),
             None,
         )
     } else {
@@ -168,12 +162,11 @@ fn start(
     });
     if delivery == Some(false) || (delivery == Some(true) && !supported) {
         eprintln!(
-            "Warning: {agent} cannot receive ac messages in this start mode; main sees delivery:false and automatic repair may replace it"
+            "Warning: {agent} cannot receive ac messages in this start mode; main sees delivery:false and its answered work waits until this window ends"
         );
     }
     let slug = repository(&view, &json!(task))?;
-    if resume.is_none()
-        && slug == "ac"
+    if slug == "ac"
         && seat::landing_full(
             &crate::storage::read_database(&store.join("journal.sqlite3"))
                 .map_err(|e| e.to_string())?,
@@ -188,24 +181,10 @@ fn start(
                 .map_or("AC_REPOSITORIES".into(), |f| f.display().to_string())
         )
     })?;
-    let commit = resume.and_then(|(_, _, commit)| commit).unwrap_or("HEAD");
-    if commit != "HEAD"
-        && !((commit.len() == 40 || commit.len() == 64)
-            && commit.bytes().all(|c| c.is_ascii_hexdigit()))
-    {
-        return Err("A repair must name the exact reported commit object".into());
-    }
-    super::landing::share::ensure_commit(&checkout, commit)?;
-    let is_seat = automatic && resume.is_none();
-    if is_seat {
+    if automatic {
         seat::record_start(&store, name, task)?;
     }
-    let mut record = json!({"task":task,"agent":agent,"seat_start":is_seat});
-    if let Some((report, trigger, commit)) = resume {
-        record["resume_report"] = json!(report);
-        record["resume_trigger"] = json!(trigger);
-        record["resume_commit"] = json!(commit);
-    }
+    let mut record = json!({"task":task,"agent":agent,"seat_start":automatic});
     if let Some(selected) = &selected {
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);
@@ -216,14 +195,13 @@ fn start(
     if let Some(model) = model {
         record["model"] = json!(model);
     }
-    let checkpoint = resume.and_then(|(report, _, commit)| commit.map(|c| (report, c)));
-    let tail = prompt_tail(&view, task, &slug, checkpoint);
-    let seat = is_seat.then_some(store.as_path());
+    let tail = prompt_tail(&view, task, &slug);
+    let seat = automatic.then_some(store.as_path());
     let key = store.join(format!("credentials/{name}.key"));
     let window::Window::Started(mut record, files) = window(
         [name, task, endpoint, target],
         &base,
-        (&checkout, commit),
+        &checkout,
         &key,
         &tail,
         record,

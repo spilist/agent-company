@@ -1,5 +1,5 @@
 use super::{Result, Value, json, storage};
-use crate::journal::{Journal, generated::Phase, prerequisites};
+use crate::journal::{Journal, generated::Phase, prerequisites, types::Task};
 use crate::workspace::{
     authority, board, conversation, idle_offer, lifecycle, perf, threads,
     types::{Capability, CommissionView, GrantView, QuestionView, Session, Target, Thread},
@@ -62,21 +62,21 @@ impl Reader {
         (threads, questions): (&[Thread<C>], &[QuestionView]),
         viewer: &str,
     ) -> Result<Own> {
-        let mut work = std::collections::HashSet::new();
-        for task in &journal.tasks {
-            if task.state.phase != Phase::Ready
-                && !prerequisites::released(task, prerequisites::among(&journal.tasks))
-            {
-                continue;
-            }
-            let (grants, commissions) = (&self.grants, &self.commissions);
-            if authority::may(grants, commissions, viewer, &task.id, Capability::Work) {
-                work.insert(task.id.clone());
-            }
-        }
+        let company = worker::selection::company_work(&self.grants, viewer);
+        let (grants, commissions) = (&self.grants, &self.commissions);
+        let works =
+            |task: &Task| authority::may(grants, commissions, viewer, &task.id, Capability::Work);
+        let current = prerequisites::among(&journal.tasks);
+        let work = (journal.tasks.iter())
+            .filter(|task| {
+                task.state.phase == Phase::Ready || prerequisites::released(task, &current)
+            })
+            .filter(|task| works(task))
+            .map(|task| task.id.clone())
+            .collect();
         let taker = worker::selection::Taker::Session {
             id: viewer,
-            company: worker::selection::company_work(&self.grants, viewer),
+            company,
             work: &work,
         };
         let selection = self.rows(journal, (goals, sessions), (threads, questions), taker);
@@ -109,10 +109,14 @@ impl Reader {
                     .collect();
                 let said = (threads.as_slice(), comments.as_slice());
                 let unread = worker::selection::unread(task, &journal.tasks, said, viewer);
+                let works = match task.state.phase {
+                    Phase::Waiting => company,
+                    _ => works(task),
+                };
                 (!threads.is_empty()).then(|| {
                     json!({"id": task.id, "state": task.state, "current_sortie": task.current_sortie,
-                        "latest_report": task.latest_report,
-                        "sorties": task.sorties, "unread": unread})
+                        "latest_report": task.latest_report, "continues": task.saved_commit(),
+                        "sorties": task.sorties, "unread": unread, "works": works})
                 })
             })
             .collect();

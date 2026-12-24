@@ -202,6 +202,8 @@ pub struct Task {
     pub reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
     pub revisions: Vec<TaskRevision>,
     pub sorties: Vec<Sortie>,
     pub reports: Vec<Report>,
@@ -364,6 +366,17 @@ impl Task {
         self.assessments.iter().rfind(|a| a.report == report.id)
     }
 
+    pub fn saved(&self) -> Option<&Report> {
+        let judged = |r: &Report| self.assessment_for(r).map(|a| a.verdict);
+        let open = |r: &&Report| judged(r) != Some(Verdict::Accept);
+        let mut open = self.reports.iter().rev().take_while(open);
+        open.find(|r| r.commit.is_some())
+    }
+
+    pub fn saved_commit(&self) -> Option<&str> {
+        self.saved()?.commit.as_deref()
+    }
+
     pub fn requirements(&self) -> &TaskRevision {
         self.revisions.last().expect("task has an initial revision")
     }
@@ -404,6 +417,7 @@ impl Task {
             latest_report: None,
             reference,
             repository,
+            continues: None,
             revisions: vec![revision],
             sorties: vec![],
             reports: vec![],

@@ -2,7 +2,7 @@ use super::*;
 use std::{fs, path::Path};
 
 fn git(repo: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
+    let output = std::process::Command::new("git")
         .current_dir(repo)
         .args(args)
         .output()
@@ -108,7 +108,7 @@ fn every_admitted_session_and_task_pair_names_a_distinct_branch_git_accepts() {
     let mut seen = std::collections::BTreeSet::new();
     for (actor, task) in pairs {
         let branch = handoff_branch(actor, task);
-        let status = Command::new("git")
+        let status = std::process::Command::new("git")
             .args(["check-ref-format", "--branch", &branch])
             .output()
             .unwrap();

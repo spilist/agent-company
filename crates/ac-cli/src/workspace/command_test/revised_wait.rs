@@ -45,7 +45,6 @@ fn revised_wait(case: Recovery) {
         STARTER,
         json!({"operation":"comment","thread":TASK,"body":"Continue"}),
     );
-    w.stop();
     let cwd = root.join("slots/1");
     let shell = pane(
         "%5",
@@ -55,18 +54,8 @@ fn revised_wait(case: Recovery) {
         json!({"session_id":null,"pid":77,"started":5,"cwd":cwd}),
     );
     stand.set(vec![shell.clone()]);
-    fs::write(root.join("resume-enabled"), "").unwrap();
-    w.start();
-    let entry = super::super::super::worker_helpers::worker_entry(&stand);
-    let name = entry["text"]
-        .as_str()
-        .unwrap()
-        .split_whitespace()
-        .last()
-        .unwrap();
-    w.stop();
-    fs::remove_file(root.join("resume-enabled")).unwrap();
-    w.start();
+    let name = opened_restart(&w, &root, "answer", "ws-old-wait", "HEAD");
+    let name = name.as_str();
     let tree = cwd.join("tree");
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
     let agent = |id: &str| {

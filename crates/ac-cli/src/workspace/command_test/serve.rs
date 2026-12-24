@@ -91,7 +91,6 @@ impl Workspace {
         server.env("AC_WORKER_LOADAVG_FILE", root.join("loadavg"));
         if root.join("resume-enabled").exists() {
             server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
-            server.env("AC_WORKER_RESUME_TARGET", "%1");
             server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");
         }
