@@ -60,7 +60,7 @@ test('goals show marks and counts with no tap and list work on one tap; decision
       expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
-      await expect(detail.locator('.prose li')).toHaveText(['Review the installation log', 'Check the path', 'Keep evidence', 'Contact the owner']);
+      await expect(detail.locator('.prose li')).toHaveText(['- Review the installation log', '- Check the path', '- Keep evidence', '- Contact the owner']);
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByLabel('Your answer', { exact: true })).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
@@ -548,7 +548,9 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await expect(main.locator('[data-decision]')).toBeInViewport();
     expect((await main.locator('[data-decision]').last().boundingBox())!.y).toBeLessThan((await main.locator('[data-work-summary]').boundingBox())!.y);
     const requests = main.locator('[data-requests]');
-    await expect(requests).toHaveCount(0); // main has promised it
+    await expect(requests).toBeVisible();
+    await f.apply('fixture-codex', { operation: 'comment', thread: notes, body: 'It follows the merge.', in_reply_to: (await f.state()).comments.find(c => c.thread === notes && c.actor === 'commander')!.id, reason: 'The promise covers it.' });
+    await expect(requests).toHaveCount(0);
     await f.apply('commander', { operation: 'comment', thread: notes, body: 'Also the March notes.' });
     await requests.locator('summary').click();
     await expect(requests.locator('a', { hasText: 'Refresh the meeting notes' })).toBeVisible();

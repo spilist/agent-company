@@ -55,9 +55,6 @@ fn bind_node(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
 
 fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
     let root = &targets.root;
-    let build = root.join("web/build");
-    cmd.arg("--tmpfs").arg(&build);
-    readonly(cmd, &build.join("company.json"), targets)?;
     let results = root.join("target/web-test-results");
     if results.is_symlink() || root.join("target").is_symlink() {
         return Err(io::Error::other(

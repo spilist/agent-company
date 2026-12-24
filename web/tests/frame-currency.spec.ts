@@ -213,7 +213,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     accounts: [
       { id: 'muse-offline', provider: 'muse', updated_at: now, windows: [], error: 'usage unavailable' },
       { id: 'first', provider: 'codex', number: 1, updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
-      { id: 'second', provider: 'codex', number: 2, current: true, updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
+      { id: 'second', provider: 'codex', number: 2, current: true, updated_at: now, banked: 0, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
       { id: 'third', provider: 'claude', current: true, updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
         windows: [{ label: '5h', remaining: 80, resets_at: afterHours(2) }, { label: '7d', remaining: 64, resets_at: afterHours(121) }] },
     ],
@@ -230,6 +230,8 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
     await expect(claude.getByRole('img', { name: '80% remaining' })).toBeVisible();
     await expect(claude.getByRole('img', { name: '64% remaining' })).toBeVisible();
     await expect(claude).toContainText('2 banked');
+    await expect(bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 2' }) }).locator('.note')).toHaveText('0 banked');
+    await expect(old).not.toContainText('banked');
     await expect(bar.locator('.reset')).toHaveText(['11h', '5d', '120m', '5d']);
     expect(await bar.evaluate(el => [el, ...el.querySelectorAll('.quota, .name, .reset, .note')]
       .filter(cell => cell.scrollWidth > cell.clientWidth).map(cell => cell.textContent))).toEqual([]);

@@ -7,7 +7,7 @@ import { Budget, LIMIT, parseInline, readInline, type Inline } from './markdown-
 export { parseInline, type Inline };
 export interface Item {
   checked: boolean | null;
-  n?: number;
+  mark: string;
   c: Block[];
 }
 export type Block =
@@ -30,12 +30,9 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(?:\s+(.*)|\s*)$/;
 const QUOTE = /^ {0,3}>\s?/;
 const TYPED_RULE = /^ {0,3}([-*])(?:\s*\1){2,}\s*$/;
-const TYPED_ITEM =
-  /^(\s*)([-*](?!\s+[-+]?[$₩€£¥]?[\d.,]+\s*\S{0,3}\s*$)|(?:0|[1-9]\d?)\.(?!\s+\d{1,4}[.)](?:\s|$)))\s+(\S.*)$/;
 const TYPED_QUOTE = /^ {0,3}>(?:\s|$)/;
 const TYPED_SURE_QUOTE = /^ {0,3}>\s+(?![-+~=≈<>$₩€£]*\s*[.,]?\d)\S/;
 const TYPED_HEADING = /^ {0,3}(#{1,6})\s+(\S.*)$/;
-const itemOf = (line: string, typed: boolean): RegExpExecArray | null => (typed ? TYPED_ITEM : ITEM).exec(line);
 const isQuote = (line: string, typed: boolean): boolean => (typed ? TYPED_QUOTE : QUOTE).test(line);
 const startsQuote = (line: string, next: string, typed: boolean): boolean =>
   isQuote(line, typed) &&
@@ -91,7 +88,7 @@ const startsBlock = (line: string, next: string, typed: boolean): boolean =>
   headingOf(line, typed) !== null ||
   isRule(line, typed) ||
   startsQuote(line, next, typed) ||
-  itemOf(line, typed) !== null;
+  ITEM.test(line);
 
 function readMathBlock(
   lines: readonly string[],
@@ -175,6 +172,10 @@ function skipBlankBetweenItems(lines: readonly string[], start: number, base: nu
   while (i < lines.length && !lines[i]!.trim() && ITEM.test(lines[i + 1] ?? '') && indent(lines[i + 1]!) === base) i++;
   return i;
 }
+function itemBlocks(body: string[], budget: Budget, depth: number): Block[] {
+  if (!budget.typed || !ITEM.test(body[0]!)) return parseBlocks(body, budget, depth);
+  return [{ t: 'p', c: readInline(body[0]!, budget, depth) }, ...parseBlocks(body.slice(1), budget, depth)];
+}
 function readListBlock(
   lines: readonly string[],
   start: number,
@@ -188,16 +189,16 @@ function readListBlock(
   let i = start;
   while (i < lines.length) {
     budget.node();
-    const item = itemOf(lines[i]!, budget.typed);
+    const item = ITEM.exec(lines[i]!);
     // Another bullet character or number style starts another list.
     if (!item || indent(lines[i]!) !== base || item[2]!.at(-1) !== first[2]!.at(-1)) break;
     const { body, next } = readListItemBody(lines, i, base, item);
     const task = /^\[([ xX])\]\s+/.exec(body[0]!);
     if (task) body[0] = body[0]!.slice(task[0].length);
     items.push({
+      mark: item[2]!,
       checked: task ? task[1] !== ' ' : null,
-      c: parseBlocks(body, budget, depth + 1),
-      ...(budget.typed && ordered ? { n: Number.parseInt(item[2]!, 10) } : {}),
+      c: itemBlocks(body, budget, depth + 1),
     });
     i = skipBlankBetweenItems(lines, next, base);
   }
@@ -285,7 +286,7 @@ function parseBlockAt(
     };
   if (isRule(line, typed)) return { block: { t: 'hr' }, next: i + 1 };
   if (startsQuote(line, following, typed)) return readQuoteBlock(lines, i, budget, depth);
-  const first = itemOf(line, typed);
+  const first = ITEM.exec(line);
   if (first) return readListBlock(lines, i, first, { budget, depth });
   if (startsTable(line, following, typed)) return readTableBlock(lines, i, budget, depth);
   return readParagraphOrSetext(lines, i, budget, depth);

@@ -341,14 +341,6 @@ fn read_state(root: &Path) -> Result<State> {
     })
 }
 
-pub(crate) fn held_owners() -> Result<Vec<String>> {
-    Ok(read_state(&root()?)?
-        .slots
-        .into_iter()
-        .filter_map(|slot| slot.holder.map(|holder| holder.owner))
-        .collect())
-}
-
 /// Protect local files against reuse. No network or child commands under this lock.
 pub(crate) fn with_claim<T>(token: &str, act: impl FnOnce(&str) -> T) -> Result<T> {
     let root = root()?;

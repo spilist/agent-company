@@ -54,7 +54,6 @@ mod settings;
 mod settings_write;
 mod show;
 mod source_inventory;
-mod stats;
 mod store;
 pub mod tailscale;
 mod task_origin;

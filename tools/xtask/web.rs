@@ -33,23 +33,6 @@ pub fn browser(args: &[&str]) -> Result {
         .args(args))
 }
 
-pub fn company() -> Result {
-    company_from(&ac()?)
-}
-
-fn company_from(binary: &str) -> Result {
-    let source =
-        env::var("COMPANY_SOURCE").unwrap_or_else(|_| "docs/Company Vocabulary.yaml".into());
-    prepare::own(&["web/node_modules"])?;
-    fs::create_dir_all("web/build")?;
-    let temp = "web/build/company.json.new";
-    run(command(binary)
-        .args(["company", "describe", "--json", &source])
-        .stdout(fs::File::create(temp)?))?;
-    fs::rename(temp, "web/build/company.json")?;
-    script("build")
-}
-
 pub fn workspace() -> Result {
     script("workspace")
 }
@@ -75,15 +58,12 @@ pub fn checks() -> Result {
     checks_with(&binary)
 }
 
-pub(super) fn builds(binary: &str) -> Result {
-    super::phase("Web builds", || {
-        company_from(binary)?;
-        workspace()
-    })
+pub(super) fn builds() -> Result {
+    super::phase("Web builds", workspace)
 }
 
 pub(super) fn checks_with(binary: &str) -> Result {
-    builds(binary)?;
+    builds()?;
     super::phase("Web lint and check", || {
         lint(binary)?;
         // svelte-check --tsgo does not prune outputs of deleted components outside --incremental.

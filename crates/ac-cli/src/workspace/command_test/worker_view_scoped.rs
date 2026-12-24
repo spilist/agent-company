@@ -139,6 +139,8 @@ fn a_board_read_with_any_other_parameter_is_built_in_its_turn_like_the_plain_one
             assert_eq!(read(route, headers), plain, "{route}");
         }
     }
+    let retired = read_headers(&w, "commander", "state", &[("ac-view", "stats")]);
+    assert_eq!(retired.0, 410);
 }
 
 #[test]
