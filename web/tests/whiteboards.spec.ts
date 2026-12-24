@@ -81,7 +81,9 @@ test('boards retain their layout, conditions and conversations through zoom and 
     const thread = (await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === first)!.id;
     await page.locator(`article[data-thread="${thread}"] .note-content`).click();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}/${thread}`);
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+    const asked = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await asked.getByText('What was asked', { exact: true }).click();
+    await expect(asked.locator('.reports')).toContainText((await f.state()).journal.tasks.find(t => t.id === first)!.revisions.at(-1)!.requirements.split('\n').at(-1)!);
     await page.goBack();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeHidden();
