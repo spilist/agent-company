@@ -418,10 +418,7 @@ fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repea
     sql(&w, EXPIRE);
     stand.set(vec![own(json!({"latest_request":both}))]);
     until("a text seen late", || seen(&w, 3).then_some(()));
-    assert!(
-        !seen(&w, 2),
-        "only the latest attempt of a session is watched"
-    );
+    assert!(!seen(&w, 2), "only the latest attempt is watched");
 }
 
 #[test]
