@@ -16,13 +16,7 @@
     const board = `mission:${row.goal.mission}`;
     return thread ? { href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) } : { href: addressOf(data, root, board), go: () => zoom(board) };
   };
-  // Linked work its goal's pulse already draws above (level 0 draws every unsettled goal) is not listed again.
-  const linked = (row: Placed) => row.place === 'linked' && (repo || !row.goal.pulse?.turns.some(t => t.task === row.work.task));
-  // The open-goal count goes to the first of those goals where Goals draws it, on this screen.
-  function toGoals(mission: string) {
-    const goal = document.querySelector<HTMLElement>(`.goals [data-goal="${CSS.escape(mission)}"]`);
-    goal?.scrollIntoView({ block: 'start' }); goal?.querySelector<HTMLElement>('.goal-head a')?.focus({ preventScroll: true });
-  }
+  const linked = (row: Placed) => row.place === 'linked';
 </script>
 
 {#snippet history(slug: string, areasKnown: boolean)}
@@ -62,25 +56,19 @@
   <ul data-accepted>{#each product.accepted.slice(0, count) as item (item.work.task)}{@render row(item)}{/each}</ul>
   <p class="more">{#if product.accepted.length > count}<button class="all" onclick={() => showing[product.slug] = count + moreShown}>Show {Math.min(moreShown, product.accepted.length - count)} more</button>{/if}{#if count > latestShown}<button class="all" onclick={() => showing[product.slug] = latestShown}>Show fewer</button>{/if}</p>
 {/snippet}
-<div class="products" aria-label="Products">
+<section class="products board-section" aria-label="Repositories">
+  {#if !repo}<p class="section-title"><strong>Repositories</strong><span class="count">{shown.length}</span></p>{/if}
   {#each shown as product (product.slug)}
     {@const repository = data.repositories.find(r => r.slug === product.slug)!}
     {@const name = `${product.slug} repository`}
     {@const count = showing[product.slug] ?? latestShown}
-    {#if product.line}
-      <section class="product quiet" data-repository={product.slug} aria-label={name}>
-        {#if !repo}<h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>{/if}
-        <p class="state">No open goal or work{#if product.accepted[0] && count === latestShown && !expanded[product.slug]}{@const last = product.accepted[0]}{@const go = link(last)}{' · Accepted '}<a href={go.href} onclick={e => inside(e, go.go)}>{last.work.title}</a>{#if last.accepted}{' '}<time datetime={last.accepted.at}>{stamp(last.accepted.at)}</time>{:else}{' · acceptance time not recorded'}{/if}{#if last.place === 'linked'}{` · for ${last.goal.title} in ${last.goal.repository}`}{/if}{#if product.accepted.length > 1}{' · '}<button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>{/if}{/if}{#if !repository.areas.length}{' · Areas unknown'}{/if}{#if !repository.checkout}{' · No checkout on this server.'}{/if}</p>
-        {#if expanded[product.slug] && product.accepted.length && count === latestShown}
-          <button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>
-        {/if}
-        {#if count > latestShown}<div class="listed">{@render acceptances(product, count)}</div>{/if}
-        {@render history(product.slug, repository.areas.length > 0)}
-      </section>
+    {#if !repo}
+      {@const last = product.open.length ? undefined : product.accepted[0]}{@const here = product.running.filter(r => r.place === 'linked').length}
+      <section class="board-row" aria-label={name} data-repository={product.slug}><b><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></b>
+        <span>{#if product.open.length}<button onclick={() => document.querySelector<HTMLElement>(`.goals [data-goal="${CSS.escape(product.open[0]!.mission)}"] .title`)?.focus()}>{plural(product.open.length, 'open goal')}</button>{:else if !last}No open goal{/if}{here ? `${last && !product.open.length ? '' : ' · '}${plural(here, 'task')} here for other repositories` : ''}{product.closing.length ? ` · ${product.closing.length} closed with open questions` : ''}{#if last}{@const go = link(last)}{here || product.closing.length ? ' · accepted' : 'Accepted'}{#if last.accepted}{' '}<time datetime={last.accepted.at}>{stamp(last.accepted.at)}</time>{:else}, time not recorded{/if}: <a href={go.href} onclick={e => inside(e, go.go)}>{last.work.title}</a>{linked(last) ? ` for ${last.goal.title} in ${last.goal.repository}` : ''}{/if}{repository.checkout ? '' : ' · No checkout on this server'}</span></section>
     {:else}
-      <section class="product plot" data-repository={product.slug} aria-label={name}>
-        {#if !repo}<h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>{/if}
-        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed with open questions` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{:else}{' · Areas unknown'}{/if}</p>
+      <section class="product" data-repository={product.slug} aria-label={name}>
+        <p class="line">{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed with open questions` : ''} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{:else}{' · Areas unknown'}{/if}</p>
         {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
         {#if product.owners.length && productDetail(product.open.length > 0)}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
         {#if product.held}<p class="next">On hold {product.held}</p>{/if}
@@ -94,33 +82,25 @@
       </section>
     {/if}
   {/each}
-</div>
+</section>
 
 <style>
   .history { flex-basis: 100%; min-width: 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   summary { cursor: pointer; padding: var(--g3) 0; }
   .history li { border-top: 1px solid var(--line); }
-  .products { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: var(--g7) var(--g6); align-items: start; padding: var(--g6) 0 var(--g3); }
-  .product.plot { border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: var(--g5); min-width: 0; }
-  .product.quiet { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }
-  @media (max-width: 650px) { .products { grid-template-columns: minmax(0, 1fr); gap: var(--g5) 0; } }
-  h2 { display: table; max-width: var(--width-heading); margin: calc(-1 * var(--g5)) 0 var(--g3); padding: 0 var(--g2); background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
-  .quiet h2 { display: block; margin: 0; padding: 0; }
-  h2 a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
-  .listed { flex-basis: 100%; }
+  .section-title { margin-bottom: var(--g3); }
+  .product { min-width: 0; }
   .count { font-weight: 400; color: var(--dim); }
   .more { display: flex; gap: var(--g5); margin: 0; }
   .more:empty { display: none; }
   h3 { display: flex; align-items: center; gap: var(--g3); min-height: var(--g6); margin: var(--g4) 0 0; font-size: var(--fs-ui); font-weight: 600; }
-  .line, .state, .next { margin: var(--g1) 0 0; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
-  .state a { color: inherit; }
-  .next { color: var(--need); }
-  .jump, .all { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-align: left; }
+  .line, .next { margin: var(--g1) 0 0; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+  .all { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-align: left; }
   .all { font-weight: 400; color: var(--dim); }
   ul { margin: var(--g1) 0 0; padding: 0; list-style: none; }
   li { padding: var(--g1) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   li a { display: flex; flex-wrap: wrap; gap: 0 var(--g3); align-items: baseline; min-width: 0; color: var(--fg); text-decoration: none; }
   li .title { text-decoration: underline; text-underline-offset: .15em; }
   .fact { color: var(--dim); }
-  @media (max-width: 650px), (pointer: coarse) { .jump, .all, .state a { display: inline-flex; align-items: center; min-height: var(--tap); } li a { align-content: center; min-height: var(--tap); } }
+  @media (max-width: 650px), (pointer: coarse) { .all { display: inline-flex; align-items: center; min-height: var(--tap); } li a { align-content: center; min-height: var(--tap); } }
 </style>

@@ -143,7 +143,7 @@ fn line(text: String) -> String {
     text.trim().to_owned()
 }
 
-fn short(commit: &str) -> String {
+pub(super) fn short(commit: &str) -> String {
     commit.chars().take(8).collect()
 }
 

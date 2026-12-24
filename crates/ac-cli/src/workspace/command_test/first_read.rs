@@ -358,7 +358,6 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         at(&fresh).is_none(),
         "the newest turn is the one counted beyond the cap"
     );
-    // A wait row the pulse draws says so; the full board keeps the condition and the time.
     let wait = board["waiting"]
         .as_array()
         .unwrap()
@@ -367,12 +366,8 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .unwrap()
         .clone();
     assert_eq!(
-        (
-            wait["pulsed"].clone(),
-            wait["why"].clone(),
-            wait["since"].clone()
-        ),
-        (json!(true), json!(resume), held["since"].clone())
+        (wait["why"].clone(), wait["since"].clone()),
+        (json!(resume), held["since"].clone())
     );
 
     // The first read carries the same pulse and nothing of the reports behind it.
@@ -476,5 +471,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     check(former, former);
 }
 
+#[path = "first_read/holders.rs"]
+mod holders;
 #[path = "first_read/response_performance.rs"]
 mod response_performance;

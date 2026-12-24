@@ -101,18 +101,16 @@ pub(super) fn idle(db: &Connection) -> Option<Idle> {
 
 /// The seat key must still name main, as the state route would check it.
 pub(super) fn authenticate_main(store: &Path, key: &Path, main: &str) -> Result<()> {
-    let token =
-        fs::read_to_string(key).map_err(|e| super::seat::fail(store, "authenticate main", e))?;
-    let named = crate::workspace::credentials::authenticate(store, token.trim())
-        .map_err(|e| super::seat::fail(store, "authenticate main", e))?;
-    if named.as_deref() != Some(main) {
-        return Err(super::seat::fail(
-            store,
-            "authenticate main",
-            "invalid seat key",
-        ));
-    }
-    Ok(())
+    let named = fs::read_to_string(key)
+        .map_err(Into::into)
+        .and_then(|token| crate::workspace::credentials::authenticate(store, token.trim()));
+    let problem = match named {
+        Ok(Some(named)) if named == main => return Ok(()),
+        Ok(_) => "invalid seat key".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    super::seat::set_failure(store, &format!("authenticate main: {problem}"));
+    Err(format!("Seat loop cannot authenticate main: {problem}").into())
 }
 
 pub(super) fn resume_preflight(store: &Path, main: &str) -> Option<String> {
