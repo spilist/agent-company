@@ -176,7 +176,7 @@ AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
   "${pictures[@]}" --option "Install $head" --option "Hold" --respondent "$RESPONDENT" > "$ASK"
 ```
 
-Asking replaces the open question on that thread. Only a question for the commander can replace the commander's question, whether it is open or answered.
+A question still open on that thread is replaced only with `--supersedes ID`. Only a question for the commander can replace the commander's question, whether it is open or answered.
 
 ### Record main's own choice
 

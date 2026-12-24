@@ -1,5 +1,7 @@
 use super::{question_premise::answer, *};
 
+#[path = "held_question.rs"]
+mod held_question;
 #[path = "legacy_mend.rs"]
 mod legacy_mend;
 
@@ -150,8 +152,9 @@ pub(super) fn reported_install() -> (Workspace, String) {
 fn install_comment_closes_only_the_offered_head_on_the_current_report() {
     let (w, task) = reported_install();
     let choice = "Install 1111111111111111111111111111111111111111";
-    let ask = |id: &str, options: Value| {
+    let ask = |id: &str, options: Value, supersedes: Option<&str>| {
         let mut q = question(&w, &task, "commander");
+        q["supersedes"] = json!(supersedes);
         q["options"] = options;
         q["body"] = json!("Install this change?");
         w.apply(id, "worker-a", q);
@@ -164,12 +167,13 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
             "Install 2222222222222222222222222222222222222222",
             "Hold"
         ]),
+        None,
     );
     post("early", "commander", "설치 승인");
     let mut ambiguous = recognize(&w, &task, "ambiguous", "early", choice);
     ambiguous["rationale"] = json!("This reason cannot disambiguate multiple versions.");
     w.reject("multiple", "worker-a", ambiguous);
-    ask("install", json!([choice, "Hold"]));
+    ask("install", json!([choice, "Hold"]), Some("ambiguous"));
     let record = |id: &str| {
         let mut cmd = recognize(&w, &task, "install", id, choice);
         cmd["rationale"] = json!("The commander confirmed this report's only offered build.");
@@ -278,19 +282,20 @@ fn only_the_latest_unedited_commander_text_is_recognized() {
 fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     let mut w = Workspace::new();
     let main = start(&w);
-    let ask = |id: &str, body: &str| {
+    let ask = |id: &str, body: &str, supersedes: Option<&str>| {
         let mut q = question(&w, &main, "commander");
+        q["supersedes"] = json!(supersedes);
         q["body"] = json!(body);
         w.apply(id, "worker-a", q)["result"].clone()
     };
-    let first = ask("replaced", "Keep the goals?");
+    let first = ask("replaced", "Keep the goals?", None);
     let key = std::fs::read_to_string(w.credential("commander")).unwrap();
     let context = ureq::get(format!("{}/api/question-context?thread={main}", w.endpoint))
         .header("authorization", format!("Bearer {}", key.trim()))
         .call();
     let context: Value = context.unwrap().body_mut().read_json().unwrap();
     assert_eq!(context["state"], "yours", "{context}");
-    ask("reviewed", "Keep the schedule?");
+    ask("reviewed", "Keep the schedule?", Some("replaced"));
     say(&w, "approved", "commander", &main, "Installation");
     say(&w, "later", "commander", &main, "Any news?");
     let mut cmd = recognize(&w, &main, "reviewed", "approved", "Installation");

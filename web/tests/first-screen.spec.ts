@@ -1191,7 +1191,7 @@ test('a phone opens a goal or main conversation with the reports, titles and sub
     const take = await f.apply('fixture-codex', { operation: 'take', task: alpha.task, expected: (await f.thread(alpha.task)).basis.task!.expected });
     const report = (await f.apply('fixture-codex', { operation: 'report', task: alpha.task, expected: (await f.thread(alpha.task)).basis.task!.expected, sortie: take.result.key, summary: `First line. ${'Checked the installer. '.repeat(20)}End of the report.`, evidence: [{ reference: 'fixture', observation: 'Observed the caller.' }] })).result.key as string;
     const goalThread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'mission', id: alpha.mission }, body: 'How is the goal?', session: 'fixture-codex' })).result.thread as string;
-    const about = (await f.apply('fixture-codex', { operation: 'question', thread: beta.task, basis: (await f.thread(beta.task)).basis, body: 'Is the other one enough?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null, about: { kind: 'thread', id: alpha.task } })).key as string;
+    const about = (await f.apply('fixture-codex', { operation: 'question', thread: beta.task, basis: (await f.thread(beta.task)).basis, body: 'Is the other one enough?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: (await f.state()).questions.findLast(q => q.thread === beta.task)!.id, about: { kind: 'thread', id: alpha.task } })).key as string;
     const read = async (page: Page) => {
       const shown: Record<string, string> = {};
       for (const thread of [goalThread, main]) {
@@ -1470,10 +1470,10 @@ test('a goal read alone offers its files, names a conversation of another board 
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha, beta } = await twoGoals(f, browser);
-    const ask = async (thread: string, body: string, about?: string) => f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Yes'], respondent: 'commander', affects: [], supersedes: null, ...about && { about: { kind: 'thread', id: about } } });
+    const ask = async (thread: string, body: string, about?: string, supersedes: string | null = null) => f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Yes'], respondent: 'commander', affects: [], supersedes, ...about && { about: { kind: 'thread', id: about } } });
     const budget = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Budget talk', session: 'fixture-codex' })).result.thread as string;
     await ask(budget, 'Is the budget fine?');
-    const about = await ask(alpha.task, 'Does that settle it?', budget);
+    const about = await ask(alpha.task, 'Does that settle it?', budget, (await f.state()).questions.findLast(q => q.thread === alpha.task)!.id);
     const goal = (await f.apply('commander', { operation: 'discuss', target: { kind: 'mission', id: beta.mission }, body: 'How is the goal?' })).result.thread as string;
     const expected = async (task: string) => (await f.thread(task)).basis.task!.expected;
     const settle = async (task: string, summary: string) => {

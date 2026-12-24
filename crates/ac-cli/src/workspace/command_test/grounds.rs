@@ -38,13 +38,17 @@ fn new_grounds_or_evidence_ask_anew_and_unusable_ones_are_refused() {
         ask[field] = value;
         ask
     };
+    let mut open = None;
     for (key, field, text) in [
         ("grounds-1", "grounds", "First evidence."),
         ("grounds-2", "grounds", "Second evidence."),
         ("page-1", "evidence_html", "<script>window.__p=1</script>"),
         ("page-2", "evidence_html", "<p>second</p>"),
     ] {
-        w.apply(key, "worker-a", with(field, json!(text)));
+        let mut ask = with(field, json!(text));
+        ask["supersedes"] = json!(open);
+        w.apply(key, "worker-a", ask);
+        open = Some(key);
         let view = w.show();
         let questions = view["questions"].as_array().unwrap();
         let last = questions.last().unwrap();
