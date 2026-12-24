@@ -95,7 +95,7 @@ The settings file must load as plain assignments in both Bash and the service ma
     [[ "$path" =~ ^/[a-zA-Z0-9._/-]+$ ]] || exit 1
   done
 
-  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?AC_LANDING_' "$AC_SETTINGS"; then
+  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?AC_LANDING_(PROVIDER|GITHUB_REPO|GITHUB_SLUG|GITHUB_CHECKOUT|MANAGED_INSTALL|LANES)=' "$AC_SETTINGS"; then
     exit 1
   else
     test "$?" = 1 || exit 1
@@ -103,7 +103,7 @@ The settings file must load as plain assignments in both Bash and the service ma
 
   printf '%s\n' '' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
     AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
-    "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS" || exit 1
+    >> "$AC_SETTINGS" || exit 1
 
   systemctl --user restart agent-company-workspace.service || exit 1
   "$AC" workspace look "$ENDPOINT" "$KEY"

@@ -103,6 +103,37 @@ pub fn file(root: &Path, session: &str) -> Result<PathBuf> {
     key(root, Some(session))?;
     path(root, Some(session))
 }
+pub fn main_key(root: &Path) -> Result<Option<(String, PathBuf)>> {
+    let db = rusqlite::Connection::open_with_flags(
+        root.join("journal.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let Some(session) = super::lifecycle::main_session(&db)? else {
+        return Ok(None);
+    };
+    let path = path(root, Some(&session))?;
+    let value = match fs::read_to_string(&path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "The current main's credential {} does not exist; run `ac workspace key {} {}`",
+                path.display(),
+                root.display(),
+                session
+            )
+            .into());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if value.split_once(':').map(|(name, _)| name) != Some(session.as_str()) {
+        return Err(format!(
+            "The current main's credential {} names another session than {session}",
+            path.display()
+        )
+        .into());
+    }
+    Ok(Some((session, path)))
+}
 pub fn authenticate(root: &Path, token: &str) -> Result<Option<String>> {
     let (session, secret) = token
         .split_once(':')

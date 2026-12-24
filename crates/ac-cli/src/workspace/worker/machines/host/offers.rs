@@ -1,10 +1,13 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
 use super::super::now;
 use super::{
-    Connection, Controller, Reservation, Result, Survey, Value, json, ledger, lifecycle, named,
-    named_row, on_roster, open, params, resume, rules, seat, seat_settings,
+    Connection, Controller, Reservation, Result, Survey, Value, json, ledger, named, named_row,
+    on_roster, open, params, resume, rules, seat, seat_settings,
 };
-use crate::workspace::worker::{generated, launch, outcome, prompt_tail, repository};
+use crate::workspace::{
+    lifecycle,
+    worker::{generated, launch, outcome, prompt_tail, repository},
+};
 
 const TRIGGER: &str = "peer";
 

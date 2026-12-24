@@ -5,7 +5,7 @@ use super::{Result, Survey, history, rules, seat};
 use crate::{
     storage,
     workspace::{
-        client, credentials, lifecycle,
+        client, credentials,
         worker::{named, reclaim, resume, seat_settings, source, trust_alert},
     },
 };
@@ -385,10 +385,10 @@ pub(super) fn starter(root: &Path, name: &str) -> Option<String> {
 pub(in crate::workspace::worker) fn serve(
     root: &Path,
     endpoint: &str,
-    key: &Path,
+    _key: &Path,
     host: &str,
 ) -> Result<Value> {
-    let reply = answer(root, endpoint, key, host);
+    let reply = answer(root, endpoint, host);
     // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
     if super::readings(root).1.contains_key(host) {
         let problem = reply.as_ref().err().map(|e| e.to_string());
@@ -403,16 +403,14 @@ pub(in crate::workspace::worker) fn serve(
     reply
 }
 
-fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> {
+fn answer(root: &Path, endpoint: &str, host: &str) -> Result<Value> {
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
     lock.lock()?;
     let _launch = resume::serialize_launches(root)?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
-    let key = seat::seat_credential(root, key, &main)
-        .ok_or("Use the current main credential on the controller")?;
+    let (main, key) = credentials::main_key(root)?.ok_or("No current main")?;
     // Only selection reads the narrow board. Registration and recovery need full authority records.
     let route = match &request {
         Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => {
