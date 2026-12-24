@@ -23,6 +23,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "mermaid": "12.4.1",
     "oxlint": "1.96.0",
+    "playwright-core": "1.65.2",
     "rev-dep": "3.4.0",
     "svelte": "5.60.2",
     "svelte-check": "4.7.9",

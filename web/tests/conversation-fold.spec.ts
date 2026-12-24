@@ -414,3 +414,25 @@ test('a board change does not hurry the retry of a write that could not reach th
     await expect.poll(() => folds).toBe(2);
   } finally { await f.close(); }
 });
+
+test('a message on a phone keeps its name and options on one line, right above its text', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A request from a phone', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'An answer from a member' });
+    const page = await context.newPage();
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const lines = page.locator('article.message');
+    await expect(lines).toHaveCount(2);
+    const gaps = await lines.evaluateAll(all => all.map(el => {
+      const [name, options, text] = ['.meta strong', '.message-menu', '.prose'].map(part => el.querySelector(part)!.getBoundingClientRect());
+      return { apart: Math.round(Math.abs(name.y + name.height / 2 - options.y - options.height / 2)), below: Math.round(text.top - options.bottom) };
+    }));
+    expect(gaps[1]).toEqual({ apart: 0, below: 0 });
+    expect(gaps[0].apart).toBe(0);
+    expect(gaps[0].below, 'only the small outcome line stands between').toBeLessThan(24);
+  } finally { await context.close(); await f.close(); }
+});

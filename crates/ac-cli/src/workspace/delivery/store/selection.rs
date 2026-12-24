@@ -96,7 +96,7 @@ AND NOT retire_notice(c.latest<>0,
           AND json_extract(r.receipt,'$.recorded_at')=c.recorded_at
           AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
     ) END,
-    COALESCE((SELECT NOT awaited(
+    CASE WHEN notice_kind(COALESCE(json_extract(c.source,'$.kind'),'message')) THEN COALESCE((SELECT NOT awaited(
             json_extract(t.document,'$.state.phase') IN ('reported','waiting')
               AND json_extract(t.document,'$.latest_report') IS 'ws-'||c.id,
             json_extract(t.document,'$.state.phase') IS 'ready' AND 'ws-'||c.id IS json_extract(t.document,'$.reports[#-1].id')
@@ -106,7 +106,7 @@ AND NOT retire_notice(c.latest<>0,
                 IS NOT json_extract(t.document,'$.revisions[#-1].mission_revision'),
             EXISTS(SELECT 1 FROM main_reviews own WHERE own.report='ws-'||c.id))
         FROM tasks t WHERE t.id=c.thread
-        AND EXISTS(SELECT 1 FROM json_each(t.document,'$.reports') filed WHERE json_extract(filed.value,'$.id')='ws-'||c.id)),0))"#
+        AND EXISTS(SELECT 1 FROM json_each(t.document,'$.reports') filed WHERE json_extract(filed.value,'$.id')='ws-'||c.id)),0) ELSE 0 END)"#
 );
 
 const UNCONFIRMED: &str = selected!(

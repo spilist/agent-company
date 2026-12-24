@@ -185,12 +185,11 @@ test('opening the page through a recognised tailnet identity never draws the acc
   } finally { await f.close(); }
 });
 
-test('area cards count placed goals and zoom keeps closed goals behind their own disclosure', async ({ page }, info) => {
+test('area cards count placed goals and zoom keeps closed goals behind their own disclosure', async ({ page }) => {
   const f = new Fixture();
   try {
-    await f.start();
-    await f.connect(page);
-    const home = f.origin + '/agent-company/ac';
+    await f.start(); await f.connect(page);
+    const home = f.origin + '/agent-company/ac', form = page.getByRole('form', { name: 'New request composer', exact: true });
     const place = async (title: string, closed: boolean) => {
       const task = (await f.apply('commander', { operation: 'open', title, body: title, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object;
       const mission = (await f.state()).goals.find(g => g.work.some(w => w.task === task))!.mission;
@@ -209,24 +208,25 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
     const card = page.locator('[data-board="area:ac:board"]');
     await expect(card).toContainText('1 open · 1 closed');
     await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals');
-    await card.screenshot({ path: info.outputPath('area-card.png') });
     await card.getByRole('link', { name: '화이트보드' }).click();
     const area = page.locator('[data-zoom="area:ac:board"]');
     const active = area.getByRole('link', { name: 'Readable board on a phone' });
     const archived = area.getByRole('link', { name: 'Earlier layout' });
     await expect(active).toBeVisible();
     await expect(archived).toBeHidden();
-    await area.screenshot({ path: info.outputPath('area.png') });
     await area.getByText('Closed goals (1)').click();
     await expect(area.locator('li a')).toHaveText(['Readable board on a phone', 'Earlier layout']);
     await expect(area.locator('li .outcome')).toHaveText('Stopped');
-    await area.screenshot({ path: info.outputPath('area-expanded.png') });
     await archived.click();
     await expect(page.locator(`[data-zoom="mission:${closed}"]`)).toBeVisible();
     await expect(page.locator(`[data-zoom="mission:${closed}"] [data-goal-outcome]`)).toHaveText('Stopped');
     await page.goBack();
     await active.click();
     await expect(page.locator(`[data-zoom="mission:${open}"]`)).toBeVisible();
+    await page.goBack(); await expect(area).toBeVisible();
+    await form.getByPlaceholder('Request…', { exact: true }).fill('Asked from an area');
+    await form.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(async () => { const now = await f.state(); return now.threads.find(t => t.id === now.comments.find(c => c.body === 'Asked from an area')?.thread)?.target; }).toEqual({ kind: 'main' });
   } finally { await f.close(); }
 });
 

@@ -341,6 +341,34 @@ fn overloaded_local_seat_defers_starts_with_a_visible_reason() {
 }
 
 #[test]
+fn skipping_every_cli_here_is_named_as_a_setting_and_never_backs_off() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    let every = ["agy", "claude", "codex", "muse", "opencode", "pi"];
+    w.apply("seat-skip", "commander", json!({"operation":"seat_loop","enabled":true,"skip":every,"reason":"Fixture","expected":0}));
+    let says = "Every worker CLI is skipped on this machine in Settings";
+    let view = until("the skip reason", || {
+        let seen = w.show();
+        let reason = seen["seat"]["reason"].as_str()?;
+        assert!(!reason.contains("quota"), "{reason}");
+        reason.starts_with(says).then_some(seen)
+    });
+    assert!(view["seat"].get("failing").is_none(), "{}", view["seat"]);
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    for table in ["attempts", "start_waits"] {
+        if db.table_exists(None, table).unwrap() {
+            let sql = format!("SELECT count(*) FROM {table}");
+            assert_eq!(db.query_row(&sql, [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        }
+    }
+    assert!(stand.posts(201).is_empty());
+}
+
+#[test]
 fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();

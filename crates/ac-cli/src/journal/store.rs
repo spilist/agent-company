@@ -303,7 +303,10 @@ fn save_task(db: &Connection, task: &Task) -> Result<()> {
 }
 
 pub(crate) fn load<T: DeserializeOwned>(db: &Connection, sql: &str, id: &str) -> Result<T> {
-    let value: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
+    let value: Option<String> = db
+        .prepare_cached(sql)?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
     Ok(serde_json::from_str(
         &value.ok_or_else(|| format!("No journal object {id}"))?,
     )?)
@@ -314,7 +317,7 @@ pub(crate) fn query<T: DeserializeOwned>(
     sql: &str,
     parameters: impl rusqlite::Params,
 ) -> Result<Vec<T>> {
-    db.prepare(sql)?
+    db.prepare_cached(sql)?
         .query_map(parameters, |row| row.get::<_, String>(0))?
         .map(|row| Ok(serde_json::from_str(&row?)?))
         .collect()
@@ -444,8 +447,11 @@ pub(crate) fn current_in(
 pub(crate) fn current_with(
     db: &Connection,
     root: &Path,
-    (tasks, missions, outcomes): (Vec<Task>, Vec<Mission>, Vec<MissionOutcome>),
+    (mut tasks, missions, outcomes): (Vec<Task>, Vec<Mission>, Vec<MissionOutcome>),
 ) -> Result<Journal> {
+    for task in &mut tasks {
+        task.continues = task.saved_commit().map(str::to_owned);
+    }
     let observed_at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
         row.get(0)
     })?;

@@ -2,11 +2,11 @@
 //! checks (`resume::already_held`), read once so the seat loop, the goal rows and the idle offer
 //! give the same holder, grounds and next action.
 use super::machines::host::{Reservation, open};
-use super::{Result, resume, window};
+use super::{Result, cron_recovery, resume, window};
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
 use crate::workspace::board::StartHold;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
 /// One held local slot: its owner, the task and start time its worker record names, and its number.
@@ -26,14 +26,17 @@ pub(super) fn slot_holders(list: &Value) -> Result<Vec<SlotHolder>> {
         let record = fs::read(window::control(Path::new(tree))?.join("worker.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        found.push(SlotHolder {
+        let window = record.as_ref().and_then(|r| r["task"].as_str());
+        let mut tasks: Vec<_> = cron_recovery::named(slot).into_iter().map(Some).collect();
+        if tasks.is_empty() {
+            tasks.push(window.map(str::to_owned));
+        }
+        found.extend(tasks.into_iter().map(|task| SlotHolder {
             owner: owner.to_owned(),
-            task: record
-                .as_ref()
-                .and_then(|r| r["task"].as_str().map(str::to_owned)),
+            task,
             started: record.as_ref().and_then(|r| r["started"].as_i64()),
             slot: slot["slot"].as_u64().unwrap_or_default(),
-        });
+        }));
     }
     Ok(found)
 }
@@ -68,10 +71,12 @@ fn records() -> Vec<Option<String>> {
         |_| Vec::new(),
         |list| {
             let held = list["slots"].as_array().into_iter().flatten();
-            held.filter_map(|slot| slot["owner"].as_str().and(slot["tree"].as_str()))
-                .map(|tree| {
+            held.filter_map(|slot| Some((slot, slot["owner"].as_str().and(slot["tree"].as_str())?)))
+                .map(|(slot, tree)| {
                     let control = window::control(Path::new(tree)).ok()?;
-                    fs::read(control.join("worker.json")).ok().map(digest)
+                    let window = fs::read(control.join("worker.json")).ok();
+                    let seen = (window, cron_recovery::named(slot));
+                    serde_json::to_vec(&seen).ok().map(digest)
                 })
                 .collect()
         },
@@ -150,7 +155,8 @@ fn blocker(
     db: &rusqlite::Connection,
     task: &crate::journal::types::Task,
 ) -> Result<Option<String>> {
-    let basis = super::seat_policy::attempt_basis_task(task);
+    let judged = json!({"latest_report": task.latest_report, "assessments": task.assessments});
+    let basis = super::seat_policy::attempt_basis(&judged);
     let trigger = super::seat::TRIGGER;
     if db.table_exists(None, "attempts")?
         && resume::next_attempt(db, &task.id, basis, trigger)?.is_none()

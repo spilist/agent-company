@@ -1,5 +1,8 @@
 use super::{
-    Failing, Result, client, generated, resume, seat_idle, seat_settings, seat_skip::apply_skip,
+    Failing, Result,
+    admission::{self, Stop},
+    client, generated, resume, seat_idle, seat_settings,
+    seat_skip::apply_skip,
     start,
 };
 use crate::{slots, storage, workspace::lifecycle};
@@ -303,7 +306,8 @@ fn tick(
         .map_err(|error| fail(store, "read the journal", error))?;
     let seat_settings =
         seat_settings::settings(&db).map_err(|error| fail(store, "read its switch", error))?;
-    if !seat_settings.enabled {
+    let admission = admission::here(Ok(seat_settings.clone()));
+    if admission.stop == Some(Stop::Off) {
         return Ok(Some(Duration::from_secs(2)));
     }
     let lock = fs::File::create(store.join("worker-seat.lock"))?;
@@ -333,15 +337,12 @@ fn tick(
     }
     // A skip that names a machine needs this machine's own name; an unread name stops the tick
     // here, before the configuration is mirrored or a CLI is chosen.
-    let skipped = match seat_settings.skipped_here(|| seat_settings::here(&super::base()?)) {
-        Ok(skipped) => skipped,
-        Err(error) => {
-            let why = format!("skip_host: {error}");
-            record(store, &why, Some(Failing::Retry));
-            return Ok(Some(Duration::from_secs(2)));
-        }
-    };
-    if let Err(error) = apply_skip(store, &skipped) {
+    if let Some(Stop::Unreadable(error)) = &admission.stop {
+        let why = format!("skip_host: {error}");
+        record(store, &why, Some(Failing::Retry));
+        return Ok(Some(Duration::from_secs(2)));
+    }
+    if let Err(error) = apply_skip(store, &admission.skipped) {
         set_failure(
             store,
             &format!(
@@ -359,10 +360,10 @@ fn tick(
         set_reason(store, "slots_full");
         return Ok(Some(Duration::from_secs(2)));
     }
-    if super::machines::overloaded_now() {
+    if let Some(stop) = &admission.stop {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        set_reason(store, "overloaded");
+        set_reason(store, stop.says());
         return Ok(Some(Duration::from_secs(2)));
     }
     // No task can be a candidate at this journal snapshot, so the state would start nothing.
@@ -382,8 +383,7 @@ fn tick(
     let view = client::json_call(endpoint, &key, STATE, None)
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
-    let (mut list, landing) = available(&view, &main, &db)?;
-    super::seat_policy::retain_local(&view, &mut list);
+    let (list, landing) = available(&view, &main, &db)?;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
         let why = seat_idle::board_reason(&view, landing);
@@ -440,8 +440,6 @@ fn tick(
                 target,
             ],
             true,
-            None,
-            &[],
         ) {
             Ok(_) => {
                 set_reason(store, &format!("starting {task_id}"));

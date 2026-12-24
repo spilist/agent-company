@@ -105,33 +105,28 @@ test('company index shows journal statistics and distinguishes recent from stale
 	} finally { await f.close(); }
 });
 
-test('Links draws the later of the board and the stats view observations', async ({ page }) => {
+test('Links keeps its statistics through an unchanged answer and draws the next one', async ({ page }) => {
 	const { f } = await buildFixture(page);
 	try {
 		const board = (await f.state()).stats!;
 		const week = board.week!;
 		const at = (offset: number) => new Date(Date.parse(week.to) + offset).toISOString();
 		let answer = { ...board, week: { ...week, to: at(-60000), resumed: { count: 9, seconds: 9 } } };
-		// Like the server, the mock keeps one tag per answer and answers 304 while the page names it.
-		let served = 0, unchanged = 0;
+		let unchanged = 0;
 		await page.clock.install();
 		await page.route('**/api/state', route => {
 			const headers = route.request().headers();
 			if (headers['ac-view'] !== 'stats') return route.continue();
-			served++;
 			const etag = `"${answer.week!.to}"`;
 			if (headers['if-none-match'] === etag) { unchanged++; return route.fulfill({ status: 304, headers: { etag } }); }
 			return route.fulfill({ json: { stats: answer }, headers: { etag } });
 		});
 		await page.goto(f.origin + '/agent-company/');
 		const index = await openIndex(page);
-		// An older observation from the stats view never replaces the board's.
-		// Reads go one at a time, so a second request means the first answer was already applied.
-		await expect.poll(() => served).toBeGreaterThan(0);
+		await expect(index).toContainText('9 resumed · 9s');
 		await page.clock.runFor(3000);
-		await expect(index).toContainText(/1 resumed · \d+s/);
-		await expect(index).not.toContainText('9 resumed');
 		await expect.poll(() => unchanged).toBeGreaterThan(0);
+		await expect(index).toContainText('9 resumed · 9s');
 		answer = { ...board, week: { ...week, to: at(3600000), resumed: { count: 7, seconds: 7 } } };
 		await page.clock.runFor(3000);
 		await expect(index).toContainText('7 resumed · 7s');

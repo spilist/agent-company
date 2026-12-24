@@ -4,9 +4,9 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, inside, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, inside, type Draft, type Goal, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   import { goalOutcomeLabel } from './outcome.ts';
-  let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
+  let { data, root, board, up, selected, open, outbox, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const above = $derived(data.scope ? '' : board.repository);
   const drawn = $derived(boardOf(data, board.key));
@@ -55,7 +55,7 @@
   {/if}
   {#if board.threads.length}<h2 class="conversations-heading">Conversations</h2>{/if}
   {/snippet}
-  {#if drawn}<div class="canvas"><WhiteboardView {details} {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{:else}{@render details()}{/if}
+  {#if drawn}<div class="canvas"><WhiteboardView {details} {data} board={drawn} {selected} {open} {outbox} {connected} {pending} {busy} /></div>{:else}{@render details()}{/if}
 </section>
 
 <style>

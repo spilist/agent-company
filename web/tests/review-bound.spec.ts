@@ -59,7 +59,7 @@ test('report card shows one-line review status for its own commit', async ({ pag
   const card = page.locator('article[data-thread="work"]');
   await card.locator('.note-content').click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane.locator('.review-status')).toHaveText(new RegExp(`^Review: unknown .* ${head.slice(0, 7)}$`));
+  await expect(pane.locator('.review-status')).toHaveText(`Review: not loaded · ${head.slice(0, 7)}`);
   data.wiki.report_reviews = [{ task: 'work', report: 'report', status: 'pass', receipt: 'review-head-a' }];
   await page.reload();
   await card.locator('.note-content').click();
@@ -93,11 +93,11 @@ test('report card shows one-line review status for its own commit', async ({ pag
 test('review text draws the server status only for the matching report', () => {
   const data = fixture();
   const report = data.journal.tasks[0]!.reports[0]!;
-  for (const [status, line] of [['pass', 'Review: pass · review-head-a'], ['overruled', 'Review: block overruled · review-head-a'], ['blocked', `Review: blocked · ${head.slice(0, 7)}`]] as const) {
-    data.wiki.report_reviews = [{ task: 'work', report: report.id, status, receipt: status === 'blocked' ? null : 'review-head-a' }];
+  for (const [status, line] of [['pass', 'Review: pass · review-head-a'], ['overruled', 'Review: block overruled · review-head-a'], ['blocked', `Review: blocked · ${head.slice(0, 7)}`], ['unknown', `Review: unknown · no credited review for ${head.slice(0, 7)}`]] as const) {
+    data.wiki.report_reviews = [{ task: 'work', report: report.id, status, receipt: status === 'blocked' || status === 'unknown' ? null : 'review-head-a' }];
     expect(reviewLine(data, report)).toBe(line);
   }
-  expect(reviewLine(data, { ...report, id: 'different' })).toBe(`Review: unknown · no credited review for ${head.slice(0, 7)}`);
+  expect(reviewLine(data, { ...report, id: 'different' })).toBe(`Review: not loaded · ${head.slice(0, 7)}`);
   expect(reviewLine(data, { ...report, commit: null })).toBe('Review: unknown · no commit');
 });
 
@@ -182,7 +182,7 @@ test('landing review records fold apart from replies and say nothing in previews
   // The ordinary reply keeps its place; both records fold apart from it, and the Wiki review line is unchanged.
   await expect(card.locator('.reply')).toHaveCount(1);
   await expect(card.locator('.reply')).toContainText('Looks right at this commit.');
-  await expect(card.locator('.review-status')).toHaveText(new RegExp(`^Review: unknown .* ${head.slice(0, 7)}$`));
+  await expect(card.locator('.review-status')).toHaveText(`Review: not loaded · ${head.slice(0, 7)}`);
   const records = card.locator('details.landing-record');
   await expect(records).toHaveCount(2);
   await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · written as main · .+ · Edited$/);

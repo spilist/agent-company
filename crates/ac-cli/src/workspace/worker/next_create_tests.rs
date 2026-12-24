@@ -58,6 +58,7 @@ fn task(requirements: &str) -> Task {
         latest_report: None,
         reference: None,
         repository: Some("ac".into()),
+        continues: None,
         revisions: vec![TaskRevision {
             revision: 1,
             mission_revision: 1,

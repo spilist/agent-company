@@ -19,19 +19,6 @@ impl Packer {
         encoder.write_all(&self.start)?;
         encoder.finish()
     }
-
-    pub fn mark(&mut self) -> Result<&[u8]> {
-        if self.encoder.is_none() {
-            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-            encoder.write_all(&std::mem::take(&mut self.start))?;
-            self.encoder = Some(encoder);
-        }
-        let Some(encoder) = &mut self.encoder else {
-            return Ok(&[]);
-        };
-        encoder.flush()?;
-        Ok(encoder.get_ref())
-    }
 }
 
 impl Write for Packer {

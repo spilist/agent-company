@@ -316,18 +316,18 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
     let invocation = "a".repeat(32);
     fs::write(
         runtime.join(format!("landing-install-diagnostic-{invocation}")),
-        "npm ci: npm ERR! network ECONNRESET token=SYNTHETIC",
+        "pnpm install: ERR_PNPM network ECONNRESET token=SYNTHETIC",
     )
     .unwrap();
     let path = runtime.join(format!("landing-install-summary-{invocation}"));
-    let line = "npm ci --ignore-scripts\t1\n";
+    let line = "pnpm install --frozen-lockfile\t1\n";
     for size in [512, 513] {
         let prefix = "x".repeat(size - line.len() - 1);
         fs::write(&path, format!("{prefix}\n{line}")).unwrap();
         let result = cause(dir, &invocation, None);
         assert!(!result.contains("token=SYNTHETIC"));
         assert_eq!(
-            result.contains("npm ci --ignore-scripts (exit status 1)"),
+            result.contains("pnpm install --frozen-lockfile (exit status 1)"),
             size == 512
         );
     }
@@ -338,10 +338,10 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
     .unwrap();
     let result = cause(dir, &invocation, None);
     assert!(result.starts_with(
-        "npm ci --ignore-scripts (exit status 1), formal verification (exit status unavailable)."
+        "pnpm install --frozen-lockfile (exit status 1), formal verification (exit status unavailable)."
     ));
     assert!(!result.contains("SYNTHETIC"));
-    assert!(!cause(dir, &"b".repeat(32), None).contains("npm"));
+    assert!(!cause(dir, &"b".repeat(32), None).contains("pnpm"));
 }
 
 #[test]

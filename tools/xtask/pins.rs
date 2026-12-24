@@ -8,9 +8,9 @@ pub const AWIKI: &str = "0.8.0";
 pub const SHEAR: &str = "1.14.1";
 pub const DENY: &str = "0.22.3";
 pub const ELAN: &str = "4.5.0";
-pub const NPM: &str = "12.2.3";
 pub const TLC: &str = "1.7.4";
 pub const JAR: &str = ".tools/lib/tla2tools.jar";
+const PNPM_SHA: &str = "6c1c71d00f82765d8f7488df6d1a94533fd1ad5d47c86da41211b1da1093c9d4";
 const TLC_SHA: &str = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 const STRACE: &str = "7.4";
 const STRACE_SHA: &str = "0f25f761009ddf1da342570ee30ebcda48306a30a88c3689aa99f7ee8f4ec2b4";
@@ -100,7 +100,7 @@ fn install(path: &str, url: &str, expected: &str, member: Option<&str>) -> Resul
     }
     fs::create_dir_all(dir)?;
     eprintln!("Installing {path}");
-    let bytes = fetch(&format!("https://github.com/{url}"))?;
+    let bytes = fetch(url)?;
     if !matches(&bytes, expected) {
         return Err(format!("SHA-256 mismatch for {path}").into());
     }
@@ -123,13 +123,27 @@ fn install(path: &str, url: &str, expected: &str, member: Option<&str>) -> Resul
     Ok(())
 }
 
+pub fn ci_pnpm() -> Result {
+    let (_, version) = include_str!("../../package.json")
+        .split_once("pnpm@")
+        .ok_or("Missing pnpm pin")?;
+    let version = version.split('"').next().unwrap_or_default();
+    let name = "exe.linux-x64";
+    install(
+        ".tools/bin/pnpm",
+        &format!("https://registry.npmjs.org/@pnpm/{name}/-/{name}-{version}.tgz"),
+        PNPM_SHA,
+        Some("package/pnpm"),
+    )
+}
+
 pub fn tlc() -> Result {
     if fs::read(JAR).is_ok_and(|bytes| matches(&bytes, TLC_SHA)) {
         return Ok(());
     }
     install(
         JAR,
-        &format!("tlaplus/tlaplus/releases/download/v{TLC}/tla2tools.jar"),
+        &format!("https://github.com/tlaplus/tlaplus/releases/download/v{TLC}/tla2tools.jar"),
         TLC_SHA,
         None,
     )
@@ -143,7 +157,9 @@ pub fn strace() -> Result {
     let archive = format!("{path}.tar.xz");
     install(
         &archive,
-        &format!("strace/strace/releases/download/v{STRACE}/strace-{STRACE}.tar.xz"),
+        &format!(
+            "https://github.com/strace/strace/releases/download/v{STRACE}/strace-{STRACE}.tar.xz"
+        ),
         STRACE_SHA,
         None,
     )?;
@@ -263,7 +279,7 @@ fn tool(name: &str, program: &str, version: &str, expected: &str) -> Result {
     let tag = if name == "DENY" { "" } else { "v" };
     install(
         &path,
-        &format!("{repo}/releases/download/{tag}{version}/{archive}"),
+        &format!("https://github.com/{repo}/releases/download/{tag}{version}/{archive}"),
         hash,
         Some(&member),
     )?;

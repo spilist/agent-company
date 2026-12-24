@@ -14,8 +14,11 @@ pub const NOTICE: &str = "Agent Company delivery";
 /// The identities a text names; providers wrap pasted text and overlord collapses whitespace,
 /// so only the word sequence is matched.
 pub fn named(text: &str) -> Vec<String> {
-    let words: Vec<&str> = text.split_whitespace().collect();
     let notice: Vec<&str> = NOTICE.split(' ').collect();
+    if !notice.iter().all(|word| text.contains(word)) {
+        return Vec::new();
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
     let mut found = Vec::new();
     for window in words.windows(notice.len() + 1) {
         let (identity, lead) = window.split_last().expect("window is not empty");

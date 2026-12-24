@@ -1354,7 +1354,7 @@ test('a message whose conversation closed while it was being saved is sent once 
     await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     release();
     await expect(page.getByText('1 written; not sent')).toBeVisible();
-    await page.locator('main').getByRole('button', { name: /^Send/ }).last().tap();
+    await page.getByRole('form', { name: 'New post-it composer', exact: true }).getByRole('button', { name: 'Send', exact: true }).tap();
     await expect.poll(async () => (await f.state()).comments.filter((c: { body: string }) => c.body === 'Send this once.').length).toBe(1);
     await f.apply('commander', { operation: 'comment', thread: alpha.task, body: 'Said later on the desktop.' });
     for (const n of [1, 2, 3, 4]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n} ${'x'.repeat(30000)}` });

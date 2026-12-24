@@ -11,8 +11,7 @@ fn body(ready: &Ready) -> Value {
 }
 
 #[test]
-fn every_field_of_the_page_answer_except_the_statistics_changes_the_tag()
--> crate::workspace::Result<()> {
+fn every_field_of_the_page_answer_changes_the_tag() -> crate::workspace::Result<()> {
     let root = tempfile::tempdir()?;
     if std::env::var_os("AC_SNAPSHOT_FIXTURE").is_none() {
         let test = std::thread::current();
@@ -47,13 +46,13 @@ fn every_field_of_the_page_answer_except_the_statistics_changes_the_tag()
     }
     let before = page(&view);
     let names: Vec<_> = view.as_object().unwrap().keys().cloned().collect();
-    assert!(names.len() > 30 && names.iter().any(|name| name == "stats"));
+    assert!(names.len() > 30);
     for name in names {
         let mut changed = view.clone();
         changed[&name] = json!({"changed": true});
         let after = page(&changed);
         assert_eq!(body(&after)[&name], changed[&name], "{name} is not sent");
-        assert_eq!(after.tag == before.tag, name == "stats", "{name}");
+        assert_ne!(after.tag, before.tag, "{name}");
     }
     Ok(())
 }
@@ -70,15 +69,12 @@ fn a_repeated_report_and_the_clock_change_neither_the_answer_nor_its_tag() {
             "home": {"goals": [{"mission": "goal", "check": {"at": "then", "age_seconds": count}}, {}]},
             "idle_offer": {"observed_at": time, "goals": [{"goal": "goal", "idle_seconds": count}], "held": []},
             "journal": {"observed_at": time, "store": "atlas"},
-            "stats": {"waits": count},
         })
     };
     let (first, second) = (page(&at("one", 1, false)), page(&at("two", 2, false)));
     assert_eq!(first.tag, second.tag);
-    let mut shown = body(&second);
-    assert_eq!(shown["stats"].take(), json!({"waits": 2}));
     assert_eq!(
-        shown,
+        body(&second),
         json!({
             "conditions": [
                 {"subject": "build", "stale": false},
@@ -88,7 +84,6 @@ fn a_repeated_report_and_the_clock_change_neither_the_answer_nor_its_tag() {
             "home": {"goals": [{"mission": "goal", "check": {"at": "then"}}, {}]},
             "idle_offer": {"goals": [{"goal": "goal"}], "held": []},
             "journal": {"store": "atlas"},
-            "stats": null,
         })
     );
     let stale = page(&at("one", 1, true));
@@ -101,7 +96,7 @@ fn the_same_content_packs_to_the_same_bytes_and_another_reader_gets_another_tag(
     let rows: Vec<_> = (0..5000)
         .map(|n| json!({"id": n, "body": storage::digest(&[n as u8, (n >> 8) as u8])}))
         .collect();
-    let text = json!({"threads": rows, "stats": {"open": 3}, "actor": "commander"}).to_string();
+    let text = json!({"threads": rows, "actor": "commander"}).to_string();
     let read = || serde_json::from_str::<Value>(&text).unwrap();
     let (one, two) = (page(&read()), page(&read()));
     assert_eq!((&one.tag, &one.gzip), (&two.tag, &two.gzip));
@@ -109,23 +104,23 @@ fn the_same_content_packs_to_the_same_bytes_and_another_reader_gets_another_tag(
     let other = Ready::by_content("stamp".into(), "another", read()).unwrap();
     assert_ne!(other.tag, one.tag);
     assert_eq!(body(&page(&json!({}))), json!({}));
-    assert_eq!(body(&page(&json!({"stats": 1}))), json!({"stats": 1}));
 }
 
 #[test]
-fn the_statistics_do_not_change_the_tag_even_where_they_make_the_body_large() {
+fn a_page_answer_on_either_side_of_eight_mebibytes_is_whole_and_packs_the_same_again() {
     let rows: Vec<_> = (0..90_000u32)
         .map(|n| json!(storage::digest(&n.to_le_bytes())))
         .collect();
-    let view = |length: usize| json!({"threads": rows, "stats": "x".repeat(length)});
-    let (small, large) = (page(&view(1)), page(&view(4 << 20)));
-    assert!(small.raw_bytes() < 8 << 20 && large.raw_bytes() > 8 << 20);
-    assert_eq!(small.tag, large.tag);
-    assert_eq!(body(&large), view(4 << 20));
-    let mut whole = view(1);
-    whole["threads"] = json!([rows.clone(), rows.clone()]);
-    let twice = page(&whole);
-    assert!(twice.raw_bytes() > 8 << 20);
-    assert_eq!(twice.gzip, page(&whole).gzip);
-    assert_eq!(body(&twice), whole);
+    let mut tags = Vec::new();
+    for (copies, large) in [(1, false), (2, true)] {
+        let view = json!({"threads": vec![rows.clone(); copies], "actor": "commander"});
+        let one = page(&view);
+        assert_eq!(one.raw_bytes() > 8 << 20, large);
+        assert_eq!(one.raw_bytes() as usize, view.to_string().len());
+        assert_eq!(body(&one), view);
+        let again = page(&view);
+        assert_eq!((&one.tag, &one.gzip), (&again.tag, &again.gzip));
+        tags.push(one.tag);
+    }
+    assert_ne!(tags[0], tags[1]);
 }

@@ -19,7 +19,7 @@
     {#if start}
       <details class="board-row" data-workers>
         <summary class:board-alert={start.act}><b>{start.said}{waiting}</b><span>{named(data, start.why)}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
-        {#if start.why !== data.seat?.reason}<p>Last attempt: {data.seat?.reason ?? 'not recorded'}</p>{/if}
+        {#if !data.seat?.reason?.startsWith(start.why)}<p>Last attempt: {data.seat?.reason ?? 'not recorded'}</p>{/if}
         {#each home?.machines ?? [] as machine}<p>{machine}</p>{/each}
       </details>
     {/if}

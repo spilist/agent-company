@@ -68,6 +68,24 @@ pub(super) fn note(request: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn record(slot: &Value) -> Option<Value> {
+    let path = marker(Path::new(slot["tree"].as_str()?)).ok()?;
+    let record: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let same = record["token"] == slot["token"] && record["owner"] == slot["owner"];
+    same.then_some(record)
+}
+
+pub(super) fn named(slot: &Value) -> BTreeSet<String> {
+    let (Some(record), Some(tree)) = (record(slot), slot["tree"].as_str()) else {
+        return BTreeSet::new();
+    };
+    let handed = record["handed"].as_str().map(str::to_owned);
+    let noted = tasks_file(Path::new(tree)).and_then(|path| Ok(fs::read_to_string(path)?));
+    let noted = noted.unwrap_or_default();
+    let noted = noted.lines().filter_map(|line| line.strip_prefix('-'));
+    handed.into_iter().chain(noted.map(str::to_owned)).collect()
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Cover {
     pub unknown: bool,
@@ -90,13 +108,10 @@ impl Cover {
         )
     }
 
-    fn read(tree: &Path) -> Self {
+    fn read(slot: &Value) -> Self {
         let mut cover = Cover::default();
-        let record = marker(tree)
-            .ok()
-            .and_then(|path| fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .unwrap_or_default();
+        let tree = Path::new(slot["tree"].as_str().unwrap_or_default());
+        let record = record(slot).unwrap_or_default();
         let Some(before) = record["before"].as_array() else {
             return cover;
         };
@@ -109,15 +124,9 @@ impl Cover {
             .iter()
             .filter_map(|sortie| sortie.as_str().map(str::to_owned))
             .collect();
-        cover
-            .named
-            .extend(record["handed"].as_str().map(str::to_owned));
-        if let Ok(written) = tasks_file(tree).and_then(|path| Ok(fs::read_to_string(path)?)) {
-            for task in written.lines().filter_map(|line| line.strip_prefix('-')) {
-                cover.recording = true;
-                cover.named.insert(task.to_owned());
-            }
-        }
+        let noted = tasks_file(tree).and_then(|path| Ok(fs::metadata(path)?.len()));
+        cover.recording = noted.is_ok_and(|bytes| bytes > 0);
+        cover.named = named(slot);
         cover
     }
 }
@@ -177,9 +186,10 @@ fn starting_with(
     let start = observe.start()?;
     let path = marker(tree)?;
     let group = group_file(tree)?;
-    if group.exists() {
+    if group.exists() && record(&json!({"tree":tree,"token":token,"owner":owner})).is_some() {
         return Err("Slot retains an earlier cron process marker".into());
     }
+    remove(&group)?;
     remove(&tasks_file(tree)?)?;
     let staged = path.with_extension("new");
     let mut file = fs::File::create(&staged)?;
@@ -302,8 +312,8 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
             Disposition::Live { pending, gone } => {
                 recovery.live += 1;
                 recovery.pending += usize::from(pending && !gone);
-                if !gone && let Some(tree) = slot["tree"].as_str() {
-                    recovery.covers.push(Cover::read(Path::new(tree)));
+                if !gone {
+                    recovery.covers.push(Cover::read(slot));
                 }
                 recovery.held.push(
                     json!({"token": token, "state": "live", "reason": "still has a live process"}),
@@ -357,15 +367,18 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
         .ok_or("Cron owner has no start time")?
         .parse()?;
     let named_cli = parts.next().is_some() && parts.next().is_none();
-    let record: Value = match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if !named_cli || group_file(tree)?.exists() {
-                return Err(format!("Cron slot {token} has uncertain ownership").into());
-            }
-            json!({"owner":owner,"token":token,"phase":"starting","boot":boot,"start":start})
-        }
+    let record: Option<Value> = match fs::read(&path) {
+        Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
+    };
+    let stale = record.as_ref().is_some_and(|r| r["token"] != token);
+    let record = match record.filter(|_| !stale) {
+        Some(record) => record,
+        None if !named_cli || (!stale && group_file(tree)?.exists()) => {
+            return Err(format!("Cron slot {token} has uncertain ownership").into());
+        }
+        None => json!({"owner":owner,"token":token,"phase":"starting","boot":boot,"start":start}),
     };
     if record["owner"] != owner
         || record["token"] != token
@@ -377,6 +390,7 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
     }
     let group = group_file(tree)?;
     let process_group = match fs::read_to_string(&group) {
+        Ok(_) if stale => None,
         Ok(pid) => Some(
             Some(pid.trim().parse::<i32>()?)
                 .filter(|group| *group > 0)

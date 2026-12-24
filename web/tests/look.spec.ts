@@ -224,14 +224,15 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
       await expect(one.page.locator('main [data-workers] .board-alert')).toHaveCount(0);
       await one.close();
     }
-    seat = { ...seat, reason: `backoff until 2026-12-22 07:04:00 UTC · every task after: No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC). ${SLOT}`, failing: 'retry' };
-    const skipped = await patched(browser, f, PHONE, state => { change(state); state.seat!.machines = [machine('here', true, true)]; state.home!.machines = ['here · 0 working']; });
+    seat = { ...seat, reason: `Every worker CLI is skipped on this machine in Settings (at 2026-12-22 07:00:00 UTC). ${SLOT}`, failing: undefined };
+    const skipped = await patched(browser, f, PHONE, state => { change(state); state.home!.machines = ['here · 0 working']; });
     const workers = skipped.page.locator('main [data-workers]');
     await expect(workers.locator('b + span')).toHaveText(`Every worker CLI is skipped on this machine in Settings. ${SLOT}`);
     await expect(workers.locator('b + span')).toBeVisible();
     await expect(workers.locator('.board-alert')).toHaveCount(0);
     await workers.locator('b').click();
-    await expect(workers.locator('p')).toHaveText([`Last attempt: ${seat.reason}`, 'here · 0 working']);
+    await expect(workers.locator('p')).toHaveText(['here · 0 working']);
+    await expect(workers.getByText('Every worker CLI is skipped')).toHaveCount(1);
     await workers.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(skipped.page.getByRole('heading', { name: 'Seat loop', exact: true })).toBeVisible();
     await skipped.close();
@@ -240,33 +241,27 @@ test('a failing pickup says so and why without a tap, and the phone keeps the su
 
 const UNBROKEN = `https://example.test/${'artifact'.repeat(40)}`, NAME = `ar-${'0123456789abcdef'.repeat(4)}`;
 const SLOT = 'Slot 1 failed its last preparation';
-const machine = (host: string, local: boolean, skipped: boolean, more: object = {}) => ({ host, local, checked_at: 1, fresh: false, agents: [{ name: 'codex', label: 'Codex', profile: null, skipped, availability: 'No reading', pickup: 'off', last: null, test: null }], ...more }) as NonNullable<NonNullable<Workspace['seat']>['machines']>[number];
 
-test('the start line speaks only for this machine and keeps every recorded failure', () => {
+test('the start line keeps every recorded failure and is red only when someone must act', () => {
   const plain = 'No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', choice = `backoff until 2026-12-22 07:04:00 UTC · every task after: ${plain}`, key = 'key_mismatch: mint a key';
-  const login = machine('peer', false, false, { fresh: true, agents: [{ ...machine('', false, false).agents[0], profile: 'login_required', availability: 'Login required' }] });
   const skip = 'Every worker CLI is skipped on this machine in Settings', full = 'slots_full (at 2026-12-22 07:00:00 UTC)';
   const routed = 'ws-one-task: Task ws-one-task is routed to a live session; the seat loop will not start it';
-  const table: [string | null, 'act' | 'retry' | 'task' | undefined, ReturnType<typeof machine>[], string | null, boolean?, string?][] = [
-    [choice, 'retry', [machine('here', true, true), login], skip],
-    [choice, 'retry', [machine('here', true, false), machine('peer', false, true)], plain],
-    [choice, 'retry', [machine('here', true, true, { checked_at: null })], skip, false, 'codex'],
-    [choice, 'retry', [machine('here', true, true, { checked_at: null })], plain, false, 'codex@peer'],
-    ['ready_blocked: 1 ready, none startable here (at 2026-12-22 07:00:00 UTC)', undefined, [], '1 ready, none startable here (at 2026-12-22 07:00:00 UTC)'],
-    [choice, 'retry', [], plain],
-    [`start_failed: ws-one-task: ${plain}`, 'retry', [], plain],
-    [`start_failed: ${routed}`, 'task', [], routed],
-    [`backoff until 2026-12-22 07:04:00 UTC · ${routed}`, 'task', [], routed],
-    [key, 'act', [machine('here', true, true)], key, true],
-    [`${skip} (at 2026-12-22 07:00:00 UTC)`, undefined, [], skip],
-    [`${full}. ${SLOT}`, undefined, [], `every worker slot is in use. ${SLOT}`],
-    [full, undefined, [], 'every worker slot is in use.'],
-    [`no_work (at 2026-12-22 07:00:00 UTC). ${SLOT}`, undefined, [], SLOT],
-    ['no_work (at 2026-12-22 07:00:00 UTC)', undefined, [], null],
-    [null, 'act', [], 'No reason was recorded.', true],
+  const table: [string | null, 'act' | 'retry' | 'task' | undefined, string | null, boolean?][] = [
+    ['ready_blocked: 1 ready, none startable here (at 2026-12-22 07:00:00 UTC)', undefined, '1 ready, none startable here (at 2026-12-22 07:00:00 UTC)'],
+    [choice, 'retry', plain],
+    [`start_failed: ws-one-task: ${plain}`, 'retry', plain],
+    [`start_failed: ${routed}`, 'task', routed],
+    [`backoff until 2026-12-22 07:04:00 UTC · ${routed}`, 'task', routed],
+    [key, 'act', key, true],
+    [`${skip} (at 2026-12-22 07:00:00 UTC)`, undefined, skip],
+    [`${full}. ${SLOT}`, undefined, `every worker slot is in use. ${SLOT}`],
+    [full, undefined, 'every worker slot is in use.'],
+    [`no_work (at 2026-12-22 07:00:00 UTC). ${SLOT}`, undefined, SLOT],
+    ['no_work (at 2026-12-22 07:00:00 UTC)', undefined, null],
+    [null, 'act', 'No reason was recorded.', true],
   ];
-  for (const [reason, failing, machines, said, act = false, skipping] of table) {
-    const line = pickup({ enabled: true, skip: skipping ? [skipping] : [], version: 1, reason, failing, machines }, 1);
+  for (const [reason, failing, said, act = false] of table) {
+    const line = pickup({ enabled: true, skip: [], version: 1, reason, failing }, 1);
     expect(line && [`${line.why}${line.settings === undefined ? '' : ' Settings'}`, line.act], reason ?? '').toEqual(said && [said, act]);
     if (failing) expect(line!.said).toBe(failing === 'task' ? 'Some ready work did not start' : 'New work is not starting');
   }

@@ -125,7 +125,7 @@ fn slot() -> Result<bool> {
 }
 fn docs() -> Result<String> {
     if slot()? {
-        phase("Web dependencies", prepare::share)?;
+        phase("Web dependencies", prepare::web)?;
     }
     let binary = ac()?;
     document_checks(&binary)?;
@@ -385,7 +385,6 @@ fn dispatch(args: &[&str]) -> Result {
         ["worker-observers"] => overlord::observer_check(),
         ["upgrade"] => prepare::upgrade(),
         ["tools-share"] => prepare::tools_share(),
-        ["web-share"] => prepare::share(),
         ["web-bootstrap"] => phase("Web dependency install", prepare::web),
         ["web-browser", flags @ ..] => {
             web::browser(&[&["install"][..], flags, &["chromium"]].concat())
@@ -429,6 +428,10 @@ fn dispatch(args: &[&str]) -> Result {
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-isolation"] => ci_isolation::prepare(),
         ["ci-lean"] => phase("Lean toolchain setup", pins::lean),
+        ["ci-packages"] => {
+            pins::ci_pnpm()?;
+            phase("Web dependency install", prepare::web)
+        }
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => rust_parts::verify(),
         ["ci-static"] => phase("Rust format", format_rust)

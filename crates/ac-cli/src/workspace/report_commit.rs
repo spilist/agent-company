@@ -1,21 +1,11 @@
 use super::Result;
-use rusqlite::{Connection, OptionalExtension};
-use serde_json::Value;
-use std::{path::Path, process::Command};
+use crate::journal::{store::load, types::Task};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
-    let output = Command::new("git")
-        .current_dir(checkout)
-        .args(["rev-parse", "--verify", "--quiet", reference])
-        .output()
-        .ok()?;
-    let value = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    (output.status.success() && !value.is_empty()).then_some(value)
-}
-
-#[cfg(test)]
-pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> Result<()> {
-    verify(checkout, actor, task, commit, true)
+    crate::slots::line(checkout, &["rev-parse", "--verify", "--quiet", reference]).ok()
 }
 
 pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
@@ -38,21 +28,13 @@ pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
     }
 }
 
-fn verify(
-    checkout: &Path,
-    actor: &str,
-    task: &str,
-    commit: &str,
-    require_branch: bool,
-) -> Result<()> {
+pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> Result<()> {
     if !super::landing::oid(commit) {
         return Err(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
         );
     }
-    if rev_parse(checkout, &format!("{commit}^{{commit}}")).is_none() {
-        let _ = super::landing::share::ensure_commit(checkout, commit);
-    }
+    let _ = super::landing::share::ensure_commit(checkout, commit);
     let Some(resolved) = rev_parse(checkout, &format!("{commit}^{{commit}}")) else {
         return Err(format!(
             "Report commit {commit} does not resolve to a commit in this repository"
@@ -65,15 +47,9 @@ fn verify(
     )
     .is_ok();
     let tips = |branch: &str| {
-        [
-            rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).filter(|_| refreshed),
-            rev_parse(checkout, &format!("refs/heads/{branch}")),
-        ]
+        ["remotes/origin", "heads"].map(|at| rev_parse(checkout, &format!("refs/{at}/{branch}")))
     };
-    let exists = |branch: &str| {
-        rev_parse(checkout, &format!("refs/remotes/origin/{branch}")).is_some()
-            || rev_parse(checkout, &format!("refs/heads/{branch}")).is_some()
-    };
+    let exists = |branch: &str| tips(branch).iter().any(Option::is_some);
     let task_branch = handoff_branch(actor, task);
     let session_branch = format!("worker/{actor}");
     let branch = if exists(&task_branch) || !exists(&session_branch) {
@@ -81,10 +57,8 @@ fn verify(
     } else {
         &session_branch
     };
-    if tips(branch)
-        .iter()
-        .any(|tip| tip.as_deref() == Some(&resolved))
-    {
+    let [shared, local] = tips(branch);
+    if [shared.filter(|_| refreshed), local].contains(&Some(resolved)) {
         return Ok(());
     }
     if exists(branch) {
@@ -93,14 +67,10 @@ fn verify(
         )
         .into());
     }
-    if require_branch {
-        Err(format!(
-            "Report commit {commit} requires an existing {task_branch} branch tip; push it there"
-        )
-        .into())
-    } else {
-        Ok(())
-    }
+    Err(format!(
+        "Report commit {commit} requires an existing {task_branch} branch tip; push it there"
+    )
+    .into())
 }
 
 pub(super) fn validate(
@@ -116,47 +86,52 @@ pub(super) fn validate(
     if cfg!(debug_assertions) && root.join("report-commit-fixture").exists() {
         return Ok(());
     }
-    if !super::landing::oid(commit) {
-        return Err(
-            format!("Report commit {commit} must be a full lowercase Git object ID").into(),
-        );
+    let found = load(db, "SELECT document FROM tasks WHERE id=?1", task)
+        .map_err(|error| format!("Report task {task} cannot be validated: {error}"))?;
+    check(&checkout(db, &found)?, actor, task, commit)
+}
+
+fn checkout(db: &Connection, task: &Value) -> Result<PathBuf> {
+    let slug = super::landing::supervisor::task_repository(db, task)?;
+    super::repositories::checkout(&slug).ok_or_else(|| {
+        format!("Report repository {slug} has no checkout to validate its commit").into()
+    })
+}
+
+pub(crate) fn continue_from(commit: &str) -> String {
+    format!(
+        "Continue from {commit}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to."
+    )
+}
+
+pub(super) fn left_out(
+    db: &Connection,
+    task: &str,
+    kind: &str,
+    commit: Option<&str>,
+) -> Result<String> {
+    let task: Task = load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    let Some(by) = task.saved() else {
+        return Ok(String::new());
+    };
+    let saved = by.commit.as_deref().unwrap_or_default();
+    let missing = format!("\n\nThis {kind} does not include saved commit {saved}.");
+    let Some(commit) = commit else {
+        return Ok(missing);
+    };
+    if commit == saved || Some(&by.sortie) == task.current_sortie.as_ref() {
+        return Ok(String::new());
     }
-    let task_doc: Option<String> = db
-        .query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let task_doc = task_doc.ok_or_else(|| format!("Report task {task} cannot be validated"))?;
-    let task_id = task;
-    let task: Value = serde_json::from_str(&task_doc)?;
-    let mission_id = task["mission"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or("Report task has no mission")?;
-    let mission_doc: String = db
-        .query_row(
-            "SELECT document FROM missions WHERE id=?1",
-            [mission_id],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| format!("Report task mission {mission_id} is missing"))?;
-    let mission: Value = serde_json::from_str(&mission_doc)?;
-    let slug = task["repository"]
-        .as_str()
-        .filter(|slug| !slug.is_empty())
-        .or_else(|| {
-            mission["repository"]
-                .as_str()
-                .filter(|slug| !slug.is_empty())
-        })
-        .unwrap_or("ac")
-        .to_owned();
-    let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
-        format!("Report repository {slug} has no checkout to validate its commit")
-    })?;
-    verify(&checkout, actor, task_id, commit, true)?;
-    Ok(())
+    let read = checkout(db, &json!(task))
+        .and_then(|at| super::landing::share::ensure_commit(&at, commit).map(|()| at));
+    let contains = ["merge-base", "--is-ancestor", saved, commit];
+    Ok(match read {
+        Ok(at) if crate::slots::line(&at, &contains).is_ok() => String::new(),
+        Ok(_) => missing,
+        Err(_) => format!(
+            "\n\nCommit {commit} could not be read, so nobody checked that it includes saved commit {saved}."
+        ),
+    })
 }
 
 #[cfg(test)]

@@ -39,15 +39,6 @@ pub(crate) fn registered(w: &super::Workspace, name: &str) {
     assert!(waited.as_secs() < 25, "registered only after {waited:?}");
 }
 
-pub(crate) fn assert_worker_taken(task: &Value, name: &str) {
-    assert_eq!(task["state"]["phase"], "running");
-    assert_eq!(task["state"]["generation"], 2);
-    assert_eq!(
-        task["sorties"].as_array().unwrap().last().unwrap()["owner"],
-        name
-    );
-}
-
 pub(crate) fn main_pending(w: &super::Workspace, task: &str) -> u64 {
     w.show()["delivery"]["pending"]
         .as_array()
@@ -382,9 +373,8 @@ impl super::Stand {
             return feed();
         }
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-        let remaining = if self.quota_exhausted { 0 } else { 75 };
         Some(
-            serde_json::json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":remaining}]}]}),
+            serde_json::json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]}]}),
         )
     }
 }
@@ -396,9 +386,6 @@ impl Overlord {
     }
     pub(crate) fn on_create(&self, change: impl FnOnce() + Send + 'static) {
         self.0.lock().unwrap().on_create = Some(Box::new(change));
-    }
-    pub(crate) fn quota_exhausted(&self, exhausted: bool) {
-        self.0.lock().unwrap().quota_exhausted = exhausted;
     }
     pub(crate) fn quota_feed(&self, feed: impl Fn() -> Option<Value> + Send + 'static) {
         self.0.lock().unwrap().quota = Some(Box::new(feed));

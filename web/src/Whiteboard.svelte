@@ -1,21 +1,16 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import InputStatus from './InputStatus.svelte';
-  import Composer from './Composer.svelte';
   import { oneLine } from './messageText.ts';
   import { inputStatus, written } from './input-status.ts';
-  import { actorName, frameOf, isLandingRecord, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
-  let { details, data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { details?: Snippet; data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  import { actorName, frameOf, isLandingRecord, lastWords, stamp, threadTitle, type Board, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
+  let { details, data, board, selected, open, outbox, connected, pending, busy }: { details?: Snippet; data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox } = $props();
   let canvasWidth = $state(534);
   const columns = $derived(Math.max(1, Math.floor((canvasWidth + 8) / 246)));
   let positions = $state<Record<string, { x: number; y: number }>>({});
   let loaded = $state(false);
   let moved = false;
-  const context = $derived(`board.${targetKey(board.target)}`);
   const kept = (thread: string) => outbox.items.filter(item => item.command.thread === thread).length;
-  // The new-post-it input is always open under the board heading, so a comment can start without picking a control first.
-  // The composer is the point of the tap, so focusing (even on touch) just takes the commander there without a scroll jump.
-  function focusInput() { requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`[data-board="${CSS.escape(board.key)}"] textarea[aria-label="New post-it"]`)?.focus({ preventScroll: true })); }
   let drag: { id: string; x: number; y: number; startX: number; startY: number } | null = null;
   const folded = (id: string) => !kept(id) && !(pending?.input.command.thread === id);
   const compact = $derived(board.threads.filter(t => t.done && !t.status.needs_me && folded(t.id)));
@@ -69,7 +64,6 @@
 
 <section class="board" aria-label={`${board.title} whiteboard`} data-board={board.key}>
   {#if !details}<div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>{/if}
-  <div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} /></div>
   {@render details?.()}
   {#each compact as thread (thread.id)}
     <button class="finished" data-thread={thread.id} onclick={() => open(thread.id)}>✓ Done · {threadTitle(data, thread)}</button>
@@ -103,20 +97,19 @@
         </button>
       </article>
     {/each}
-    {#if !board.threads.length}<button class="empty-board" onclick={focusInput}><strong>No conversations yet.</strong><span>Start a conversation on this board.</span><span class="empty-action">Write a message ↗</span></button>{/if}
+    {#if !board.threads.length}<p class="muted">No conversations yet.</p>{/if}
   </div>
 </section>
 
 <style>
   .finished { display: block; width: 100%; padding: var(--g2); min-height: var(--tap); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; color: var(--dim); background: none; }
   .board { width: 100%; max-width: 100%; flex: 0 0 auto; }
-  .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: var(--g1) var(--g1) var(--g1) var(--g4); background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.new-note { margin: 0 0 var(--g4); border: 1px dashed var(--line-strong); border-radius: var(--r-l); overflow: hidden; }.new-note :global(.composer) { border-top: 0; }.kept { margin: var(--g0) 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
+  .board-heading { display: flex; gap: var(--g5); justify-content: space-between; align-items: center; padding: var(--g1) var(--g1) var(--g1) var(--g4); background: var(--row); }.board-heading > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g3); min-width: 0; }.kind { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.board-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: 700; letter-spacing: .03em; line-height: 1.4; overflow-wrap: anywhere; }.kept { margin: var(--g0) 0; font-size: var(--fs-ui); font-weight: 600; color: var(--fg); text-decoration: underline; flex-shrink: 0; }
   .notes { position: relative; min-height: 320px; }
   .note { position: absolute; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); width: var(--width-note); padding: var(--g3) var(--g4); background: var(--row); border: 1px solid var(--line-strong); border-radius: 1px; box-shadow: var(--note-shadow); overflow: hidden; }.note.needs-attention { border-left: 5px solid var(--need); background: var(--need-bg); }.chosen { box-shadow: inset 0 0 0 1px var(--fg); }
   .note-top { display: flex; justify-content: space-between; align-items: center; min-height: 22px; }.status { color: var(--fg-muted); font-size: var(--fs-meta); line-height: 15px; padding: 0 var(--g2); border: 1px solid var(--line-strong); border-radius: var(--r-l); }.needs-attention .status { color: var(--need); border-color: var(--need); font-weight: 600; }.grip { background: transparent; padding: var(--g0) var(--g1); color: var(--dim); cursor: grab; touch-action: none; }
   .note-content { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: auto; padding: 0; background: transparent; text-align: left; border-radius: 0; color: var(--fg); }@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .note-content:hover { background: transparent; }.note:has(.note-content:hover) { border-color: var(--line-strong); } }
   h3 { flex-shrink: 0; margin: var(--g1) 0; font-size: var(--fs-body); font-weight: 700; line-height: 1.4; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.summary { flex-shrink: 0; margin: var(--g1) 0; font: var(--fs-ui)/1.45 var(--sans); color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }.affected { margin: var(--g1) 0; font-size: var(--fs-ui); color: var(--need); }.next { margin: var(--g2) 0 0; font-size: var(--fs-ui); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }.next span { font-size: var(--fs-tag); font-weight: 700; letter-spacing: .05em; }.note-foot { display: flex; width: 100%; justify-content: space-between; gap: var(--g4); margin-top: auto; padding-top: var(--g2); font-size: var(--fs-ui); color: var(--dim); }.note-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .empty-board { width: 100%; min-height: 120px; border: 1px dashed var(--line-strong); background: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--g1); padding: var(--g5); color: var(--dim); font-size: var(--fs-body); text-align: left; }.empty-board strong { color: var(--fg); }.empty-action { margin-top: var(--g1); color: var(--fg); text-decoration: underline; }
 
   @media (max-width: 650px) { .board { width: 100%; }.notes { display: grid; gap: var(--g4); height: auto !important; padding-bottom: var(--g1); }.note { position: static; width: 100%; height: 280px !important; }.grip { display: none; } }
 </style>

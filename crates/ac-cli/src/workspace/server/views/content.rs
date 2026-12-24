@@ -1,7 +1,5 @@
 use super::{Bytes, Value, pack::Packer};
-use std::io::{BufWriter, Read, Write};
-
-const UNCOUNTED: &str = "stats";
+use std::io::{BufWriter, Read};
 
 #[derive(Debug)]
 pub(in crate::workspace::server) struct Ready {
@@ -35,29 +33,11 @@ impl Ready {
         mut view: Value,
     ) -> crate::workspace::Result<Self> {
         settle(&mut view);
-        let fields = view.as_object_mut().ok_or("A view is an object")?;
-        let uncounted = fields.remove_entry(UNCOUNTED);
-        let mut packer = BufWriter::new(Packer::default());
-        let mut lead = b"{";
-        for (name, value) in fields.iter() {
-            write_field(&mut packer, lead, name, value)?;
-            lead = b",";
-        }
-        packer.flush()?;
-        let packed = crate::storage::digest(packer.get_mut().mark()?);
-        let tag = crate::storage::digest(format!("{reader}{packed}").as_bytes());
-        if let Some((name, value)) = &uncounted {
-            write_field(&mut packer, lead, name, value)?;
-        } else if fields.is_empty() {
-            packer.write_all(lead)?;
-        }
-        packer.write_all(b"}")?;
-        let gzip = finish(packer)?;
+        let ready = Self::new(stamp, &view)?;
+        let tag = crate::storage::digest(format!("{reader}{}", ready.body).as_bytes());
         Ok(Self {
-            stamp,
             tag: format!("\"{tag}\""),
-            body: crate::storage::digest(&gzip),
-            gzip,
+            ..ready
         })
     }
 
@@ -71,19 +51,6 @@ impl Ready {
         flate2::read::GzDecoder::new(&self.gzip[..]).read_to_end(&mut raw)?;
         Ok(raw)
     }
-}
-
-fn write_field(
-    packer: &mut BufWriter<Packer>,
-    lead: &[u8],
-    name: &str,
-    value: &Value,
-) -> crate::workspace::Result<()> {
-    packer.write_all(lead)?;
-    serde_json::to_writer(&mut *packer, name)?;
-    packer.write_all(b":")?;
-    serde_json::to_writer(packer, value)?;
-    Ok(())
 }
 
 fn settle(view: &mut Value) {

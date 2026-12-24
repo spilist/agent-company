@@ -11,7 +11,7 @@ Overlord enforces strict static limits across Rust, TypeScript, Svelte, CSS, and
 
 - Type-checked with `svelte-check --fail-on-warnings` and `tsrs --noEmit`, linted with `oxlint --type-aware --deny-warnings` ([`.oxlintrc.json`](../.oxlintrc.json)), and formatted with `oxfmt` ([`.oxfmtrc.json`](../.oxfmtrc.json)).
 - Limits in `web/src/`: `<= 30` lines per function, `<= 4` parameters, `<= 3` nesting depth, cognitive complexity `<= 12` ([`scripts/check-cognitive-complexity.ts`](../scripts/check-cognitive-complexity.ts)), `<= 500` lines per `.ts` file, `<= 600` lines per `.svelte` file, no explicit `any`, and no circular imports (`import/no-cycle`).
-- Dead code and bundle budget: `knip` ([`knip.json`](../knip.json)) enforces zero unused files, exports, or dependencies; `npm run build` fails if the gzipped main `index-*.js` bundle exceeds `100 KB`.
+- Dead code and bundle budget: `knip` ([`knip.json`](../knip.json)) enforces zero unused files, exports, or dependencies; `pnpm run build` fails if the gzipped main `index-*.js` bundle exceeds `100 KB`.
 
 ## CSS and styling
 
@@ -23,4 +23,4 @@ Overlord enforces strict static limits across Rust, TypeScript, Svelte, CSS, and
 
 - All scripts in `scripts/*.sh` and `.githooks/*` must pass `shellcheck` with zero warnings.
 - Markdown documentation follows [Documentation guide.md](<Documentation guide.md>) and is linted with `awiki lint -root docs/`.
-- Staged changes and commit history are scanned with `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)). See [Testing.md](Testing.md) for how hooks and CI run these gates, and [Architecture.md](Architecture.md) for system structure.
+- Staged changes and commit history are scanned with `gitleaks` ([`.gitleaks.toml`](../.gitleaks.toml)). See [Testing.md](Testing.md) for how the hooks run these gates, and [Architecture.md](Architecture.md) for system structure.

@@ -80,8 +80,12 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
                 _ => Some(field(file, "previous_filename")?),
             };
             web |= [Some(name), previous].into_iter().flatten().any(|path| {
-                let web_input =
-                    path.starts_with("web/") || path.starts_with("vendor/overlord/web/");
+                let web_input = path.starts_with("web/")
+                    || path.starts_with("vendor/overlord/web/")
+                    || matches!(
+                        path,
+                        "package.json" | "pnpm-lock.yaml" | "pnpm-workspace.yaml"
+                    );
                 generated::screen_path(
                     web_input,
                     path.ends_with(".md"),

@@ -122,7 +122,7 @@ The dashboard was rendered from its source with hand-written sample data, becaus
 - A board is a section under a two-pixel dark rule with a tag chip for its kind, not a bordered box; a post-it is the dashboard's card, with a red left bar when it needs the reader.
 - The conversation is a full-height column beside the boards with a hairline on its left, without radius or shadow, and its tabs use the dashboard's 44-pixel tab row.
 - A message is the dashboard's narrow log row: time and author on a 12-pixel line, the body at 15 pixels, hairlines between rows, a dark left bar on the reader's own lines and the source as an 11-pixel affordance.
-- The composer is one row across the bottom of the page: a 42-pixel attach button, a one-line input that grows with its text and a dark send button.
+- The composer is one row across the bottom of the page or pane: a one-line input that grows with its text, then attach, dictate on a touch screen, write and a dark round send button, each 44 pixels.
 - The top bar, toolbar tabs, buttons and search use the dashboard's sizes, and the view switch stays under the top bar while scrolling.
 
 The whiteboards, draggable post-its, semantic zoom and the page's full width stay, because several boards visible together are the requested interaction and the dashboard's 880-pixel column would remove it.

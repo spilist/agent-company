@@ -121,6 +121,7 @@ pub(super) struct Stopped {
     pub(super) fresh: bool,
     pub(super) unread: Vec<String>,
     pub(super) report: Option<String>,
+    pub(super) continues: Option<String>,
 }
 
 const OFFERS: usize = 3;
@@ -213,13 +214,14 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
                 .collect();
             let (running, waiting) = (phase == "running", phase == "waiting");
             let resumes = generated::cron_resume(running, waiting, !unread.is_empty());
-            (routed && resumes).then(|| Stopped {
+            (routed && resumes && task["works"] != false).then(|| Stopped {
                 task: id.to_owned(),
                 sortie: sortie.to_owned(),
                 handoff: super::super::report_commit::handoff_branch(actor, id),
                 fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
                 unread,
                 report: task["latest_report"].as_str().map(str::to_owned),
+                continues: task["continues"].as_str().map(str::to_owned),
             })
         })
         .collect()
@@ -320,6 +322,7 @@ mod tests {
             fresh: false,
             unread: unread.iter().map(|id| (*id).into()).collect(),
             report: Some("before".into()),
+            continues: None,
         };
         let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).0.len();
         for ended in [Ended::Exit(Some(0)), Ended::Wall, Ended::Stalled] {

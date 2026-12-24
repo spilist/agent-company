@@ -20,7 +20,7 @@ use narrow::{Narrow, goal_proposals, keep_session};
 use observation::Observation;
 pub(in crate::workspace) use selection::{Screen, Selection, SnapshotKind};
 use tag::tag;
-use task_reads::Common;
+use task_reads::Reads;
 pub(in crate::workspace) use task_reads::{TaskReads, conditional_snapshot};
 
 pub(in crate::workspace) fn snapshot(
@@ -32,7 +32,7 @@ pub(in crate::workspace) fn snapshot(
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
         measured(Phase::Inputs);
-        project(tx, root, (selection, None), observed, measured)
+        project(tx, root, (selection, Reads::Alone), observed, measured)
     })
 }
 
@@ -55,8 +55,8 @@ fn project(
             screen,
             detail,
         },
-        common,
-    ): (Selection<'_>, Option<&Common>),
+        reads,
+    ): (Selection<'_>, Reads<'_>),
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
@@ -72,10 +72,11 @@ fn project(
     )?;
     let reach = narrow::reach(kind, screen.as_ref()).filter(|_| task.is_none());
     let first = kind == SnapshotKind::First;
-    let every = match common {
+    let paged = session.is_none() && (first || screen.is_some());
+    let (common, beside) = reads.split(paged);
+    let outline = match common {
         Some(common) => common.every.clone(),
-        None if reach.is_some() => threads::outline(tx)?,
-        None => threads::all(tx)?,
+        None => threads::outline(tx)?,
     };
     let placements = repositories::placement::current(tx)?;
     let narrowed = match &reach {
@@ -83,7 +84,7 @@ fn project(
             tx,
             root,
             (reach, first),
-            (&every, &placements, &interpretations),
+            (&outline, &placements, &interpretations),
         )?),
         None => None,
     };
@@ -97,6 +98,10 @@ fn project(
     } else {
         history::journal(tx, root)?
     };
+    let mut every = outline.clone();
+    if narrowed.is_none() && common.is_none() {
+        threads::fill(tx, &journal, &mut every)?;
+    }
     measured(Phase::Journal);
     let sessions = sessions(tx)?;
     if let Some(task) = task
@@ -109,6 +114,10 @@ fn project(
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let mains = lifecycle::Mains::read(tx)?;
+    let speech = (kind == SnapshotKind::Full
+        && reach.is_none()
+        && (viewer, session, task) == (Some("commander"), None, None))
+        .then(|| history::terminal::hear(root, &mains, &sessions));
     let grants = match &narrowed {
         Some(_) => authority::standing(tx)?,
         None => authority::grants(tx)?,
@@ -186,10 +195,15 @@ fn project(
         &reviewers,
     );
     if session.is_none() && viewer == Some("commander") {
-        let asked_all = match &narrowed {
-            Some(_) => conversation::views(tx, asked_ids.iter().cloned(), None)?,
-            None => conversation::questions(tx, &every, None)?,
+        let mut asked_all = match task {
+            Some(_) => conversation::questions(tx, &every, None)?,
+            None => questions.clone(),
         };
+        for asked in &mut asked_all {
+            if asked.state == board::generated::Asking::Yours {
+                asked.state = board::generated::Asking::Waiting;
+            }
+        }
         schedule::goal_check::read(
             tx,
             &journal,
@@ -234,6 +248,10 @@ fn project(
         }
         None => None,
     };
+    let delivering = common.is_none().then(|| {
+        let owners = reach::owners(&journal);
+        task_reads::deliver(beside, outline.clone(), only.clone(), owners, detail)
+    });
     let mut threads = visible.clone();
     if let Some(only) = &only {
         threads.retain(|t| only.contains(&t.id));
@@ -250,7 +268,7 @@ fn project(
     };
     task_view::drop_controller_notices(viewer, &mut comments, comment_facts);
     measured(Phase::Conversations);
-    let wiki = match screen {
+    let mut wiki = match screen {
         _ if first || screen.is_some() => {
             let open = screen.and_then(|screen| screen.selected);
             wiki::preview(tx, root, &journal, &threads, open, first)?
@@ -278,17 +296,7 @@ fn project(
         )?),
     };
     measured(Phase::History);
-    let made = match common {
-        Some(_) => None,
-        None => Some({
-            let owners = reach::owners(&journal);
-            let only = only.as_ref().map(|threads| delivery::Only {
-                threads,
-                owners: &owners,
-            });
-            delivery::project(tx, None, &every, only, detail)?
-        }),
-    };
+    let made = delivering.map(|read| read(tx)).transpose()?;
     let whole = made
         .as_ref()
         .or(common.map(|common| &common.delivery))
@@ -335,20 +343,11 @@ fn project(
             comment_facts,
         },
     )?;
-    if kind == SnapshotKind::Full
-        && screen.is_none_or(|screen| screen.scope.is_none())
-        && let Some(history) = history.as_mut()
-    {
-        let commander = viewer == Some("commander") && session.is_none() && task.is_none();
-        history.terminal = history::terminal::read(
-            tx,
-            root,
-            commander,
-            &mains,
-            &sessions,
-            &journal,
-            (&threads, &frames),
-        )?;
+    if let (Some(speech), Some(history)) = (speech, history.as_mut()) {
+        let context = (&threads[..], &frames[..]);
+        history.terminal = Some(history::terminal::read(
+            tx, root, speech, &journal, context,
+        )?);
     }
     let uncovered = match first {
         true => None,
@@ -392,8 +391,15 @@ fn project(
         &repositories,
         &retro::thread_ids(tx)?,
     );
-    let stats = (narrowed.is_none() && kind != SnapshotKind::Look)
-        .then(|| stats::shown(tx, root, &journal, (&every, all_asked), screen.is_some()))
+    if let Some(screen) = screen {
+        let open = threads
+            .iter()
+            .find(|t| screen.selected == Some(&t.thread.id));
+        let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
+        wiki::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
+    }
+    let stats = (detail || task.is_some())
+        .then(|| stats::shown(tx, root, &journal, (&every, all_asked)))
         .transpose()?;
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
     let links = match kind {

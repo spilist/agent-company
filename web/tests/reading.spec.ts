@@ -94,7 +94,7 @@ test.describe('on a phone', () => {
       await requested;
       await expect(preview.getByRole('status')).toHaveText(sending);
       await expect(preview).toBeInViewport();
-      await expect(page.locator('[data-thread] .kept, .send-written')).toHaveCount(0);
+      await expect(page.locator('[data-thread] .kept, .send sup, .send-written')).toHaveCount(0);
       await shot(page, info, 'sending');
       post.release();
       await expect(preview.getByRole('status')).toHaveText(saved);

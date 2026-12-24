@@ -19,7 +19,6 @@ use serde::Serialize;
 use super::task_time::seconds;
 
 mod week;
-pub(crate) use week::Event as WeekEvent;
 pub use week::{Asked, asked};
 
 #[derive(Serialize)]
@@ -92,43 +91,7 @@ pub(super) fn read(root: &std::path::Path, viewer: Option<&str>) -> super::Resul
     let journal = crate::journal::store::show_in(&tx, root, None)?;
     let every = super::threads::all(&tx)?;
     let questions = super::conversation::questions(&tx, &every, viewer)?;
-    Ok(project(
-        &journal,
-        &super::worker::seat::never_took(root),
-        &asked(&tx, &every, &questions)?,
-    ))
-}
-
-pub(crate) fn screen_events(tx: &rusqlite::Connection) -> super::Result<Vec<WeekEvent>> {
-    let mut statement = tx.prepare(
-        "SELECT sequence,
-                json_extract(receipt,'$.key'),
-                json_extract(receipt,'$.object'),
-                json_extract(request,'$.actor'),
-                json_extract(receipt,'$.recorded_at'),
-                json_extract(receipt,'$.state.phase')
-         FROM journal ORDER BY sequence",
-    )?;
-    Ok(statement
-        .query_map([], |row| {
-            Ok(WeekEvent {
-                sequence: row.get(0)?,
-                key: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                object: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                actor: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                recorded_at: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                phase: match row.get::<_, Option<String>>(5)?.as_deref() {
-                    Some("ready") => Some(crate::journal::generated::Phase::Ready),
-                    Some("running") => Some(crate::journal::generated::Phase::Running),
-                    Some("waiting") => Some(crate::journal::generated::Phase::Waiting),
-                    Some("reported") => Some(crate::journal::generated::Phase::Reported),
-                    Some("accepted") => Some(crate::journal::generated::Phase::Accepted),
-                    Some("cancelled") => Some(crate::journal::generated::Phase::Cancelled),
-                    _ => None,
-                },
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?)
+    shown(&tx, root, &journal, (&every, &questions))
 }
 
 pub(super) fn shown(
@@ -136,27 +99,13 @@ pub(super) fn shown(
     root: &std::path::Path,
     journal: &Journal,
     (every, questions): (&[super::types::Thread], &[super::types::QuestionView]),
-    screen: bool,
 ) -> super::Result<Stats> {
     let starts = super::worker::seat::never_took(root);
-    let asked = asked(tx, every, questions)?;
-    Ok(match screen {
-        true => project_events(journal, &starts, &asked, &screen_events(tx)?),
-        false => project(journal, &starts, &asked),
-    })
+    Ok(project(journal, &starts, &asked(tx, every, questions)?))
 }
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
 pub fn project(journal: &Journal, starts: &[(String, String)], asked: &[Asked]) -> Stats {
-    project_events(journal, starts, asked, &week::events(journal))
-}
-
-pub(crate) fn project_events(
-    journal: &Journal,
-    starts: &[(String, String)],
-    asked: &[Asked],
-    events: &[week::Event],
-) -> Stats {
     let mut tasks: Vec<TaskStats> = journal
         .tasks
         .iter()
@@ -281,7 +230,7 @@ pub(crate) fn project_events(
             partial_reports: None,
             wait_gaps: gaps.len() as u64,
         },
-        week: week::project_events(journal, asked, events),
+        week: week::project(journal, asked),
         tasks,
         gaps,
         tokens: None,
@@ -318,6 +267,7 @@ mod tests {
             latest_report: None,
             reference: None,
             repository: None,
+            continues: None,
             revisions: vec![TaskRevision {
                 revision: 1,
                 mission_revision: 1,

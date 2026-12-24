@@ -2,7 +2,7 @@ import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
-import { mergeDecisions, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
+import { mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 import { firstLine, oneLine } from './messageText.ts';
 import type { GoalOutcome } from './outcome.ts';
 
@@ -136,7 +136,7 @@ export interface Workspace {
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
   schedules?: Schedule[];
-  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[]; report_reviews?: ReportReview[] };
+  threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made?: DecisionMade[]; report_reviews?: ReportReview[] };
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];
@@ -270,7 +270,7 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (update.wiki && typeof update.wiki === 'object') {
     const before = current.wiki, after = update.wiki as Workspace['wiki'];
     merged.wiki = {
-      ...before, ...after, decisions_made: mergeDecisions(before.decisions_made, after.decisions_made),
+      ...before, ...after,
       proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id', mergeWikiRow),
       publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id', mergeWikiRow),
     };
@@ -431,7 +431,8 @@ export function reviewLine(data: Workspace, report: { id: string; commit: string
   if (!report.commit) return 'Review: unknown · no commit';
   const short = report.commit.slice(0, 7);
   const found = data.wiki.report_reviews?.find(r => r.report === report.id);
-  if (!found || found.status === 'unknown') return `Review: unknown · no credited review for ${short}`;
+  if (!found) return `Review: not loaded · ${short}`;
+  if (found.status === 'unknown') return `Review: unknown · no credited review for ${short}`;
   if (found.status === 'blocked') return `Review: blocked · ${short}`;
   if (found.status === 'overruled') return `Review: block overruled · ${found.receipt}`;
   return `Review: pass · ${found.receipt}`;

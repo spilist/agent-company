@@ -70,6 +70,11 @@ pub(super) fn enabled_entry_names(entries: &[Entry], agent: &str, account: &str)
         .any(|e| e.agent == agent && e.enabled && e.account == account)
 }
 
+pub(super) fn enabled_here(entries: &[Entry], agent: &str) -> bool {
+    discovered_binding(agent)
+        .is_ok_and(|binding| enabled_entry_names(entries, agent, binding.account()))
+}
+
 pub(super) const PROVIDER_KEYS: ac_agents::account::ProviderKeys =
     &crate::workspace::vault::worker_provider_key;
 
@@ -164,10 +169,10 @@ pub(super) struct Selected {
     fallback: bool,
 }
 
-pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
+pub(super) fn select(store: &Path, base: &str, automatic: bool) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     select_with(store, base, &|| {
-        seat_settings::settings(&db)?.skipped_here(|| seat_settings::here(base))
+        super::admission::selection(seat_settings::settings(&db), automatic)
     })
 }
 

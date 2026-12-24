@@ -90,6 +90,7 @@ impl WakeReads {
             "journal": {"tasks": self.tasks},
             "threads": self.threads,
             "uncovered": uncovered,
+            "starts": worker::seat_settings::settings(db)?,
             "comments": comments,
             "selection": own.selection,
             "rest": worker::selection::rest(&own.selection),

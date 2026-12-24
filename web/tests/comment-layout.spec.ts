@@ -238,7 +238,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
   const type = async (page: Page, letters: string) => { for (const letter of letters) if (touch) await page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name: letter, exact: true }).tap(); else await page.keyboard.type(letter); };
   const hide = async (page: Page) => { if (touch) await press(page, 'Hide keyboard'); else await answerInput(page).blur(); };
 
-  for (const typed of ['', 'Thanks, ']) test(`words typed and sent where Message was stay a message when a decision arrives over ${typed ? 'a draft' : 'an empty input'}`, async ({ page }, info) => {
+  for (const [typed, across] of [['', .5], ['Thanks, ', .5], ['Thanks, ', .95]] as const) test(`words typed and sent where Message was, ${across * 100}% across, stay a message when a decision arrives over ${typed ? 'a draft' : 'an empty input'}`, async ({ page }, info) => {
     const { f, ask, said, decision } = await conversation(page);
     try {
       await open(page, 'Alpha plan');
@@ -250,22 +250,21 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
         await press(page, 'Hide keyboard');
       }
       for (const view of ['Knowledge', 'Conversation']) { await press(page, view); await expect(message(page)).toBeVisible(); }
-      await message(page).fill(typed);
-      await message(page).blur();
-      const field = await box(message(page));
-      await ask();
+      await message(page).fill(typed); await message(page).blur();
+      const field = await box(message(page)); await ask();
       const control = pane(page).getByRole('button', { name: 'Answer the decision', exact: true });
       await expect(control).toBeVisible();
       await expect(pane(page).getByRole('status').filter({ hasText: 'Ship it now?' })).toBeVisible();
       expect((await box(control)).height).toBeGreaterThanOrEqual(touch ? 44 : 30);
       expect((await box(control)).width).toBeGreaterThan((await box(message(page))).width - 40);
       await shot(page, info, `w${width}-message-target`);
-      await at(page, field);
+      await at(page, { ...field, width: field.width * across * 2 });
       await expect(message(page)).toBeFocused();
+      const caret = across > .5 ? typed.length : await message(page).evaluate(el => (el as HTMLTextAreaElement).selectionStart);
       await expect(control, 'also while the keyboard is open').toBeInViewport({ ratio: 1 });
       await type(page, 'ok');
       await at(page, await box(send(page)));
-      await expect.poll(said).toEqual(['Alpha plan', `${typed}ok`]);
+      await expect.poll(said).toEqual(['Alpha plan', `${typed.slice(0, caret)}ok${typed.slice(caret)}`]);
       expect(await decision()).toBe('yours');
     } finally { await f.close(); }
   });
@@ -463,6 +462,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const answer = pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), back = pane(page).getByRole('button', { name: 'Write a message', exact: true });
       await expect(answer).toBeEnabled();
       await twice(page, answer);
+      if (touch) await hide(page);
       await expect(back).toBeEnabled();
       await twice(page, back);
       await expect(answer).toBeEnabled();

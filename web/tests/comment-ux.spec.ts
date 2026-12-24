@@ -81,7 +81,11 @@ test.describe(name, () => {
       await expect(kept(page), 'the first browser reads the change').toContainText('Beta note, finished on the other device');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
-      await expect(page.getByRole('button', { name: 'Send 3 written', exact: true })).toBeVisible();
+      const all = (await f.fresh(page)).getByRole('button', { name: 'Send', exact: true });
+      await expect(all).toBeVisible();
+      await expect(all).toHaveAccessibleDescription('Send 3 · Ctrl / ⌘ + Shift + Enter · 2 on other post-its');
+      await expect(all.locator('sup')).toBeVisible();
+      await expect(all.locator('sup')).toHaveText('3');
       await shot(page, info, `${name}-board-written-counts`);
       await send(second).click();
       await expect(kept(second)).toHaveCount(0);
