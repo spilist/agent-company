@@ -1,6 +1,4 @@
 //! Admission and timing for full local verification.
-#[cfg(target_os = "linux")]
-mod cancel;
 use super::{Result, clean_tree, git, phase, verify_run::verify_local};
 use std::{
     fs,
@@ -136,13 +134,6 @@ mod lanes {
     }
 
     impl Lease {
-        pub(super) fn lock_name(&self) -> String {
-            match self.lane {
-                Some(index) => format!("lane-{index}.lock"),
-                None => "reserve.lock".into(),
-            }
-        }
-
         pub(super) fn lock_fd(&self) -> Result<i32> {
             use std::os::fd::AsRawFd;
             self._files
@@ -343,7 +334,6 @@ mod lanes {
             .output()?;
         assert!(output.status.success(), "{output:?}");
         assert_eq!(String::from_utf8(output.stdout)?.trim(), chosen.to_string());
-        super::cancel::cases()?;
         Ok(())
     }
 
@@ -453,9 +443,6 @@ pub fn cases() -> Result {
 pub fn fixture(args: &[&str]) -> Result {
     match args {
         ["lock", dir, name] => lanes::lock_probe(dir, name),
-        ["lock", dir, _name, "cancel", mode] => cancel::cancel_probe(dir, mode),
-        ["lock", _dir, _name, "hold"] => cancel::hold_probe(),
-        ["lock", dir, _name, "link"] => cancel::link_probe(dir),
         ["affinity", cpu] => lanes::affinity_probe(cpu),
         ["mask"] => lanes::affinity_mask(),
         _ => Err("Unknown verification lane fixture".into()),

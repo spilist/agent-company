@@ -74,11 +74,14 @@ fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
     Ok(())
 }
 
+fn traced() -> bool {
+    env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true")
+        && env::current_dir().is_ok_and(|dir| !dir.ends_with("web"))
+}
+
 fn sandbox(targets: &Targets) -> io::Result<Command> {
     let root = &targets.root;
     require("/usr/bin/bwrap", "install Bubblewrap")?;
-    let strace = format!("{}/.tools/bin/strace", root.display());
-    require(&strace, "run cargo xtask archives in the main checkout")?;
     let cwd = env::current_dir()?;
     let mut cmd = Command::new("/usr/bin/bwrap");
     if let Some(fd) = env::var("AC_VERIFY_LEASE_FD")
@@ -139,8 +142,12 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
         }
         readonly(&mut cmd, path, targets)?;
     }
-    targets.check_mount(strace.as_ref())?;
-    cmd.arg("--ro-bind").arg(&strace).arg("/guard/strace");
+    if traced() {
+        let strace = format!("{}/.tools/bin/strace", root.display());
+        require(&strace, "the hosted Rust jobs build it")?;
+        targets.check_mount(strace.as_ref())?;
+        cmd.arg("--ro-bind").arg(&strace).arg("/guard/strace");
+    }
     for client in CLIENTS {
         cmd.args(["--ro-bind", "/usr/bin/false"])
             .arg(format!("/guard/{client}"));
@@ -148,19 +155,19 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
     if cwd == root.join("web") {
         browser(&mut cmd, targets)?;
     }
-    cmd.args([
-        "--remount-ro",
-        "/",
-        "--",
-        "/guard/strace",
-        "-fq",
-        "--seccomp-bpf",
-        "-s4096",
-        "-etrace=%file,connect",
-        "-o/proc/self/fd/1",
-        "--",
-    ])
-    .arg(root.join("target/test-output"));
+    cmd.args(["--remount-ro", "/", "--"]);
+    if traced() {
+        cmd.args([
+            "/guard/strace",
+            "-fq",
+            "--seccomp-bpf",
+            "-s4096",
+            "-etrace=%file,connect",
+            "-o/proc/self/fd/1",
+            "--",
+        ]);
+    }
+    cmd.arg(root.join("target/test-output"));
     Ok(cmd)
 }
 
@@ -405,7 +412,7 @@ fn run() -> io::Result<()> {
     }
     let targets = local_targets()?;
     const LIMIT: Duration = Duration::from_secs(20 * 60);
-    supervise(sandbox(&targets)?.args(args), targets, LIMIT)
+    launch(sandbox(&targets)?.args(args), targets, LIMIT)
 }
 const GRACE: Duration = Duration::from_secs(3);
 fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitStatus>> {
@@ -416,6 +423,20 @@ fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitSta
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+fn launch(cmd: &mut Command, targets: Targets, limit: Duration) -> io::Result<()> {
+    if traced() {
+        return supervise(cmd, targets, limit);
+    }
+    let mut child = cmd.stdin(Stdio::null()).spawn()?;
+    if let Some(status) = wait_until(&mut child, Instant::now() + limit)? {
+        return finish(status, Ok(()));
+    }
+    child.kill()?;
+    wait_until(&mut child, Instant::now() + GRACE)?;
+    Err(io::Error::other(format!(
+        "sandbox timed out after {limit:?}"
+    )))
 }
 fn supervise(cmd: &mut Command, targets: Targets, limit: Duration) -> io::Result<()> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;

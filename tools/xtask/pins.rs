@@ -333,9 +333,6 @@ pub fn archives() -> Result {
     nose()?;
     docs_tools()?;
     tool("ELAN", "elan-init", ELAN, "")?;
-    if cfg!(target_os = "linux") {
-        strace()?;
-    }
     tlc()
 }
 

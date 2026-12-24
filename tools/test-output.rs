@@ -2,6 +2,7 @@
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 type Part = (std::ops::RangeInclusive<usize>, usize);
 
@@ -60,8 +61,37 @@ fn main() -> io::Result<()> {
             return Ok(());
         }
         command.arg("--exact").args(names);
+        return Err(command.exec());
     }
-    Err(command.exec())
+    let status = command.status()?;
+    if leftovers() {
+        return Err(io::Error::other(
+            "processes still running after the test exited",
+        ));
+    }
+    std::process::exit(status.code().unwrap_or(101))
+}
+
+fn leftovers() -> bool {
+    let known = [1, std::process::id(), std::os::unix::process::parent_id()];
+    let running = |entry: std::fs::DirEntry| {
+        let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+        let stat = std::fs::read_to_string(entry.path().join("stat")).ok()?;
+        let state = stat.rsplit_once(") ")?.1;
+        (!known.contains(&pid) && !state.starts_with(['Z', 'X'])).then_some(())
+    };
+    let any = || {
+        let mut entries = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+        entries.any(|entry| running(entry).is_some())
+    };
+    let until = Instant::now() + Duration::from_secs(3);
+    while any() {
+        if Instant::now() > until {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
 }
 
 #[test]

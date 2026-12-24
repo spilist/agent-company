@@ -45,12 +45,8 @@ def dashboardFits (compressed : Nat) : Bool :=
 
 def browserWorkers : Nat := 4
 
-/-- Zero keeps the suites serial. Count harness workers, not OS processes. -/
-def parallelRust (cpus : Nat) : Nat :=
-  if cpus < 10 then 0 else if cpus < 16 then cpus - browserWorkers else 12
-
-def overlapSuites (explicitThreads : Bool) (threads : Nat) : Bool :=
-  !explicitThreads && 0 < threads
+def overlapSuites (explicitThreads : Bool) (cpus : Nat) : Bool :=
+  !explicitThreads && 10 ≤ cpus
 
 /-- Reuse a passing local verification only for the same clean tree and environment, unless forced. -/
 def verifyReuse (sameTree environmentClean clean notForced : Bool) : Bool :=
@@ -60,16 +56,6 @@ theorem verify_reuse_iff (sameTree environmentClean clean notForced : Bool) :
     verifyReuse sameTree environmentClean clean notForced = true ↔
       sameTree = true ∧ environmentClean = true ∧ clean = true ∧ notForced = true := by
   simp [verifyReuse, and_assoc]
-
-theorem parallel_rust_fills_budget (explicitThreads : Bool) (cpus : Nat) :
-    (overlapSuites explicitThreads (parallelRust cpus) = true ↔ explicitThreads = false ∧ 10 ≤ cpus) ∧
-    (10 ≤ cpus → 6 ≤ parallelRust cpus ∧ parallelRust cpus ≤ 12 ∧
-      parallelRust cpus + browserWorkers ≤ cpus ∧
-      (parallelRust cpus = 12 ∨ parallelRust cpus + browserWorkers = cpus)) := by
-  by_cases small : cpus < 10
-  · simp [parallelRust, overlapSuites, small, Nat.not_le_of_gt small]
-  · by_cases medium : cpus < 16 <;>
-      simp [overlapSuites, parallelRust, browserWorkers, small, medium, Nat.le_of_not_lt small] <;> omega
 
 def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
   closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))

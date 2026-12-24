@@ -41,7 +41,8 @@ A full inventory withholds local pickup and an unreadable one leaves local avail
 A worktree shares the repository's objects, so a slot costs its checked-out files and whatever ignored build output its work produces.
 Release counts regular files in whole MiB after emptying scratch, without following symlinks.
 The result gives the initial count in `megabytes` and whether trimming began in `caches_dropped`.
-Trimming starts only when that count exceeds `AC_SLOT_MEGABYTES` (3072 by default).
+Trimming starts only when that count exceeds `AC_SLOT_MEGABYTES` (8192 by default).
+The default holds what one full check leaves, so the next claim starts from built output.
 An incomplete first scan warns and gives a lower bound.
 At or below the limit, release leaves caches alone even if the slot may be oversized.
 The same count can hide one byte or 4 MiB.

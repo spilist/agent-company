@@ -18,6 +18,9 @@ pub struct Heard {
 
 impl Heard {
     pub fn listen(&self, cmd: &mut Command, aloud: bool) -> Result<ExitStatus> {
+        if super::overlap::stopped() {
+            return Err("Stopped".into());
+        }
         let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
         let out = child.stdout.take().ok_or("No output pipe")?;
         let err = child.stderr.take().ok_or("No error pipe")?;

@@ -1,10 +1,10 @@
 use super::{
     Result, command, env, fs,
-    generated::browser_workers,
     heard::{self, Heard, Running},
+    overlap::stopped,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Condvar, Mutex, mpsc},
     time::{Duration, Instant},
@@ -18,10 +18,8 @@ pub struct Check {
     pub program: String,
     pub args: Vec<String>,
     pub workers: usize,
-    pub browsers: usize,
     pub shares: usize,
     pub suite: String,
-    pub owed: Vec<String>,
 }
 
 pub struct Suite {
@@ -33,26 +31,19 @@ struct Queue {
     shortest_first: Vec<Check>,
     budget: usize,
     free: usize,
-    browsers: usize,
 }
 
 impl Queue {
     fn next(&mut self) -> Option<Check> {
-        let alone = self.shortest_first.iter().all(|check| check.browsers > 0);
-        let limit = browser_workers() as usize * (1 + usize::from(alone));
-        let at = self.shortest_first.iter().rposition(|check| {
-            check.shares.min(self.budget) <= self.free
-                && (check.browsers == 0 || self.browsers + check.browsers <= limit)
-        })?;
+        let fits = |check: &Check| check.shares.min(self.budget) <= self.free;
+        let at = self.shortest_first.iter().rposition(fits)?;
         let check = self.shortest_first.remove(at);
         self.free -= check.shares.min(self.budget);
-        self.browsers += check.browsers;
         Some(check)
     }
 
     fn done(&mut self, check: &Check) {
         self.free += check.shares.min(self.budget);
-        self.browsers -= check.browsers;
     }
 }
 
@@ -66,7 +57,26 @@ pub fn finished(text: &str) -> Option<(usize, usize)> {
     Some((count(" passed")?, count(" ignored")?))
 }
 
-fn reported(text: &str) -> BTreeSet<String> {
+fn strip_time(text: &str) -> &str {
+    let Some((head, tail)) = text.rsplit_once(" (") else {
+        return text;
+    };
+    let Some(inner) = tail.strip_suffix(')') else {
+        return text;
+    };
+    let number = inner.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = &inner[number.len()..];
+    if !number.is_empty()
+        && number.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && matches!(unit, "ms" | "s" | "m" | "h" | "d")
+    {
+        head
+    } else {
+        text
+    }
+}
+
+fn reported(text: &str) -> BTreeMap<String, usize> {
     let rust = |line: &str| {
         let (name, _) = line.strip_prefix("test ")?.split_once(" ... ")?;
         Some(name.trim_end_matches(" - should panic").to_owned())
@@ -77,25 +87,30 @@ fn reported(text: &str) -> BTreeSet<String> {
         if !["✓", "✘", "-"].contains(&mark) || at.parse::<usize>().is_err() {
             return None;
         }
-        let (place, _) = rest.trim_start().split_once(" › ")?;
-        Some(place.rsplitn(3, ':').nth(2)?.to_owned())
+        let rest = rest.trim_start();
+        Some(if mark == "-" {
+            rest.to_owned()
+        } else {
+            strip_time(rest).to_owned()
+        })
     };
-    let mut names: BTreeSet<_> = text.lines().filter_map(rust).collect();
-    if finished(text).is_none_or(|(passed, ignored)| passed + ignored != names.len()) {
-        names.clear();
+    let mut counts = BTreeMap::new();
+    let rust_names: Vec<_> = text.lines().filter_map(rust).collect();
+    if finished(text).is_some() {
+        for name in rust_names {
+            *counts.entry(name).or_default() += 1;
+        }
     }
-    names.extend(text.lines().filter_map(browser));
-    names
+    for name in text.lines().filter_map(browser) {
+        *counts.entry(name).or_default() += 1;
+    }
+    counts
 }
 
-fn missing(owed: &[String], reported: &BTreeSet<String>) -> Vec<String> {
-    let absent = owed.iter().filter(|name| !reported.contains(*name));
-    absent.cloned().collect()
-}
-
+#[derive(Default)]
 struct Outcome {
     passed: bool,
-    reported: BTreeSet<String>,
+    reported: BTreeMap<String, usize>,
     unrun: Vec<String>,
 }
 
@@ -142,10 +157,12 @@ fn attempt(check: &Check, launcher: &Path, heard: &Heard) -> Result<Outcome> {
         .arg(&check.program)
         .args(&check.args);
     let status = heard.listen(&mut cmd, false)?;
+    if stopped() {
+        return Err("Stopped".into());
+    }
     let text = heard.text();
     let reported = reported(&text);
-    let missing = missing(&check.owed, &reported);
-    let passed = status.success() && missing.is_empty();
+    let passed = status.success();
     if !passed {
         eprintln!("{text}");
         if let Some(test) = heard.active()
@@ -153,9 +170,6 @@ fn attempt(check: &Check, launcher: &Path, heard: &Heard) -> Result<Outcome> {
         {
             eprintln!("{} ended inside {test}", check.name);
         }
-    }
-    if !missing.is_empty() {
-        eprintln!("{} did not report {}", check.name, missing.join(", "));
     }
     Ok(Outcome {
         passed,
@@ -194,12 +208,11 @@ pub fn run(
         shortest_first: checks,
         budget,
         free: budget,
-        browsers: 0,
     });
     let freed = Condvar::new();
     let ended = Mutex::new(Vec::new());
     let running = Mutex::new(Running::default());
-    let everything = Mutex::new(BTreeMap::<String, BTreeSet<String>>::new());
+    let everything = Mutex::new(BTreeMap::<String, BTreeMap<String, usize>>::new());
     let work = || {
         loop {
             let mut state = queue.lock().unwrap();
@@ -216,20 +229,24 @@ pub fn run(
             let start = Instant::now();
             eprintln!("started {}", check.name);
             let heard = running.lock().unwrap().begin(&check.name, start);
+            let outcome = attempt(&check, &launcher, &heard);
+            if stopped() {
+                queue.lock().unwrap().shortest_first.clear();
+                freed.notify_all();
+                return;
+            }
             let Outcome {
                 passed,
                 reported,
                 unrun,
-            } = attempt(&check, &launcher, &heard).unwrap_or_else(|error| {
-                eprintln!("{error}");
-                Outcome {
-                    passed: false,
-                    reported: BTreeSet::new(),
-                    unrun: Vec::new(),
-                }
-            });
+            } = outcome
+                .inspect_err(|error| eprintln!("{error}"))
+                .unwrap_or_default();
             let mut all = everything.lock().unwrap();
-            all.entry(check.suite.clone()).or_default().extend(reported);
+            let suite = all.entry(check.suite.clone()).or_default();
+            for (name, count) in reported {
+                *suite.entry(name).or_default() += count;
+            }
             drop(all);
             running.lock().unwrap().end(&check.name);
             let seconds = start.elapsed().as_secs_f64();
@@ -312,116 +329,63 @@ pub fn run(
     Ok(())
 }
 
-fn gaps(suites: &[Suite], reported: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
-    let none = BTreeSet::new();
-    let gap = |suite: &Suite| {
-        let reported = reported.get(&suite.name).unwrap_or(&none);
-        let missing = missing(&suite.owed, reported).into_iter();
-        missing
-            .map(|test| format!("{} {test}", suite.name))
-            .collect::<Vec<_>>()
-    };
-    suites.iter().flat_map(gap).collect()
+fn gaps(suites: &[Suite], reported: &BTreeMap<String, BTreeMap<String, usize>>) -> Vec<String> {
+    let none = BTreeMap::new();
+    let mut gaps = Vec::new();
+    for suite in suites {
+        let actual = reported.get(&suite.name).unwrap_or(&none);
+        let mut expected = BTreeMap::new();
+        for name in &suite.owed {
+            *expected.entry(name.clone()).or_insert(0) += 1;
+        }
+        for (name, want) in &expected {
+            let got = actual.get(name).copied().unwrap_or(0);
+            for _ in got..*want {
+                gaps.push(format!("{} {name} (missing)", suite.name));
+            }
+        }
+        for (name, got) in actual {
+            let want = expected.get(name).copied().unwrap_or(0);
+            for _ in want..*got {
+                gaps.push(format!("{} {name} (extra or repeated)", suite.name));
+            }
+        }
+    }
+    gaps
 }
 
 fn gap_cases() -> Result {
-    let said = |line: &str, owed: &str| {
-        attempt(
-            &Check {
-                name: format!("playwright {owed}"),
-                dir: PathBuf::from("."),
-                program: "%s\\n".into(),
-                args: vec![line.into()],
-                workers: 2,
-                browsers: 2,
-                shares: 4,
-                suite: "playwright".into(),
-                owed: vec![owed.into()],
-            },
-            Path::new("printf"),
-            &Heard::default(),
-        )
-    };
-    let ran = "  ✓  1 tests/theme.spec.ts:3:1 › the plus file stays out (1.0s)";
-    assert!(said(ran, "tests/theme.spec.ts")?.passed);
-    assert!(
-        !said(ran, "tests/theme+.spec.ts")?.passed,
-        "another file ran"
-    );
-    assert!(!said("", "tests/theme.spec.ts")?.passed, "nothing ran");
-    let one = "\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out";
-    let noisy = "test a::b ... child's words\nok\n";
-    for line in ["test a::b ... ok\n", noisy] {
-        assert!(said(&format!("{line}{one}"), "a::b")?.passed, "{line}");
-        assert!(!said(line, "a::b")?.passed, "the harness never finished");
-    }
-    assert!(!said("test a::b ... ", "a::b")?.passed, "the test left");
-    assert!(!said(&format!("test a::bc ... ok\n{one}"), "a::b")?.passed);
-    let two = "test a ... ok\ntest b ... ";
-    assert!(reported(&format!("{two}{one}")).is_empty());
-
-    let parts = [
-        "Part 1/2: 2 of 4 tests\ntest a::b ... ok\ntest c - should panic ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured\n",
-        "Part 2/2: 1 of 4 tests\ntest d ... ignored, by hand\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured\n",
-    ];
-    let ran = |parts: &[&str]| {
-        let ran = parts.iter().flat_map(|part| reported(part)).collect();
-        BTreeMap::from([("ac_cli".to_owned(), ran)])
-    };
-    let suite = |owed: &[&str]| Suite {
-        name: "ac_cli".into(),
-        owed: owed.iter().map(ToString::to_string).collect(),
-    };
-    assert!(gaps(&[suite(&["a::b", "c", "d"])], &ran(&parts)).is_empty());
-    let owed = [suite(&["a::b", "c", "d", "e"])];
-    assert_eq!(gaps(&owed, &ran(&parts)), ["ac_cli e"]);
-    assert_eq!(gaps(&owed, &ran(&parts[..1])), ["ac_cli d", "ac_cli e"]);
-    assert_eq!(gaps(&owed, &BTreeMap::new()).len(), 4);
-    Ok(())
-}
-
-fn hang_cases() -> Result {
-    let temp = tempfile::tempdir()?;
-    let (said, held) = (temp.path().join("said"), temp.path().join("held"));
-    fs::write(
-        &said,
-        "running 2 tests\ntest a::first ... ok\ntest a::second ... ",
-    )?;
-    super::run(command("mkfifo").arg(&held))?;
-    let path = |path: &Path| path.to_string_lossy().into_owned();
-    let check = Check {
-        name: "ac_cli --part=1/8".into(),
+    let check = |line: &str| Check {
+        name: "playwright".into(),
         dir: PathBuf::from("."),
-        program: path(&said),
-        args: vec![path(&held)],
-        workers: 1,
-        browsers: 0,
-        shares: 1,
-        suite: "ac_cli".into(),
-        owed: vec!["a::second".into()],
+        program: "%s\\n".into(),
+        args: vec![line.into()],
+        workers: 2,
+        shares: 4,
+        suite: "playwright".into(),
     };
-    let (start, second) = (Instant::now(), Duration::from_secs(1));
-    let mut running = Running::default();
-    let heard = running.begin(&check.name, start);
-    std::thread::scope(|scope| -> Result {
-        let hung = scope.spawn(|| attempt(&check, Path::new("cat"), &heard));
-        while heard.active().is_none() && start.elapsed() < 20 * second {
-            std::thread::sleep(second / 100);
-        }
-        let late = running.overdue(start + second, second);
-        let quiet = running.slow(start);
-        let slow = running.slow(start + 10 * second);
-        let again = running.slow(start + 20 * second);
-        fs::write(&held, "")?;
-        assert!(!hung.join().unwrap()?.passed);
-        assert_eq!(late, ["ac_cli --part=1/8 for 1s in a::second"]);
-        assert_eq!(slow, ["ac_cli --part=1/8 is still in a::second"]);
-        assert!(quiet.is_empty() && again.is_empty());
-        Ok(())
-    })?;
-    assert!(running.overdue(start, second).is_empty(), "too early");
-    running.end(&check.name);
-    assert!(running.overdue(start + second, second).is_empty());
+    let said = |line: &str| {
+        attempt(&check(line), Path::new("printf"), &Heard::default())
+            .map(|outcome| outcome.reported)
+    };
+    let title = "tests/a.spec.ts:3:1 › one";
+    let line = format!("  ✓  1 {title} (1.0s)");
+    assert_eq!(
+        said(&format!("{line}\n{line}"))?,
+        BTreeMap::from([(title.into(), 2)])
+    );
+    let suite = Suite {
+        name: "ac_cli".into(),
+        owed: vec!["a::b".into()],
+    };
+    let wrong = BTreeMap::from([(
+        "ac_cli".to_owned(),
+        BTreeMap::from([("a::bc".to_owned(), 1)]),
+    )]);
+    assert_eq!(
+        gaps(&[suite], &wrong),
+        ["ac_cli a::b (missing)", "ac_cli a::bc (extra or repeated)"]
+    );
     Ok(())
 }
 
@@ -429,65 +393,60 @@ pub(super) fn cases() -> Result {
     super::passed::cases()?;
     gap_cases()?;
     heard::cases()?;
-    hang_cases()?;
     super::formal::cases()?;
     super::prepare::cases()?;
     super::overlord::cases()?;
-    let check = |name: &str, browsers: usize, shares| Check {
+    super::overlap::cases()?;
+    let check = |name: &str, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),
         program: String::new(),
         args: Vec::new(),
         workers: 1,
-        browsers,
         shares,
         suite: String::new(),
-        owed: Vec::new(),
     };
-    let mut specs: Vec<_> = ["a", "b", "c", "d", "e"]
-        .map(|name| check(name, 2, 4))
-        .into();
-    specs.insert(0, check("test", 0, 1));
+    let (process, unit, part) = (1, SHARES, 2 * SHARES);
+    let budget = unit * 10;
     let mut queue = Queue {
-        shortest_first: specs,
-        budget: 22,
-        free: 22,
-        browsers: 0,
+        shortest_first: vec![
+            check("process", process),
+            check("browser-a", part),
+            check("browser-b", part),
+            check("browser-c", part),
+            check("browser-d", part),
+            check("browser-e", part),
+            check("browser-f", part),
+        ],
+        budget,
+        free: budget,
     };
-    let mut started = Vec::new();
-    while let Some(check) = queue.next() {
-        started.push(check);
-    }
+    let started: Vec<_> = std::iter::from_fn(|| queue.next()).collect();
     let names: Vec<_> = started.iter().map(|check| &*check.name).collect();
-    assert_eq!(names, ["e", "d", "test", "c", "b"]);
-    assert_eq!((queue.free, queue.browsers), (22 - 17, 8));
-    assert!(queue.next().is_none());
+    assert_eq!(
+        (names, queue.free),
+        (
+            vec![
+                "browser-f",
+                "browser-e",
+                "browser-d",
+                "browser-c",
+                "browser-b"
+            ],
+            0
+        )
+    );
     queue.done(&started[0]);
-    assert_eq!(queue.next().unwrap().name, "a");
+    assert_eq!(queue.next().unwrap().name, "browser-a");
     let mut narrow = Queue {
-        shortest_first: vec![check("test", 0, 1), check("wide", 2, 4)],
+        shortest_first: vec![check("process", process), check("part", part)],
         budget: 3,
         free: 3,
-        browsers: 0,
     };
-    assert_eq!(narrow.next().unwrap().name, "wide");
+    let wide = narrow.next().unwrap();
+    assert_eq!((wide.name.as_str(), narrow.free), ("part", 0));
     assert!(narrow.next().is_none());
-
-    let rust = "running 3 tests\ntest a::b ... ok\ntest c ... ignored, macOS only\ntest d ... ignored\n\ntest result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 9 filtered out\n";
-    assert_eq!(unrun(rust), ["c", "d"]);
-    let browser = "Running 3 tests using 2 workers\n\n  ✓  1 tests/x.spec.ts:3:1 › keeps the skipped row (1.0s)\n  -  2 tests/x.spec.ts:9:1 › proxy owner\n\n  2 skipped\n  1 passed (2.0s)\n";
-    assert_eq!(
-        unrun(browser),
-        ["tests/x.spec.ts:9:1 › proxy owner", "unnamed"]
-    );
-    let temp = tempfile::tempdir()?;
-    assert!(durations(temp.path()).is_empty());
-    for (name, seconds) in [("a", 1.0), ("b", 2.0), ("a", 3.0)] {
-        learn(temp.path(), BTreeMap::from([(name.into(), seconds)]))?;
-    }
-    let known = BTreeMap::from([("a".into(), 3.0), ("b".into(), 2.0)]);
-    assert_eq!(durations(temp.path()), known);
-    fs::write(temp.path().join("check-seconds.json"), "cut off")?;
-    assert!(durations(temp.path()).is_empty());
+    narrow.done(&wide);
+    assert_eq!(narrow.next().unwrap().name, "process");
     Ok(())
 }

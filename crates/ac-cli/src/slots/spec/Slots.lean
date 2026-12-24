@@ -13,7 +13,7 @@ theorem a_count_is_valid_exactly_from_one_to_the_maximum (count : Nat) :
   simp [validCount]
 
 /-- Above this size in whole MiB, release starts trimming ignored output. -/
-def defaultMegabytes : Nat := 3072
+def defaultMegabytes : Nat := 8192
 
 def overgrown (megabytes limit : Nat) : Bool := limit < megabytes
 

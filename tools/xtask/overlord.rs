@@ -57,7 +57,7 @@ pub fn check_bundle(assets: &Path) -> Result {
     if files.is_empty() {
         return Err("Missing dashboard index bundle".into());
     }
-    let output = command("gzip").arg("-c").args(files).output()?;
+    let output = super::capture(command("gzip").arg("-c").args(files))?;
     if !output.status.success() {
         return Err("Could not compress dashboard index bundle".into());
     }
@@ -124,7 +124,7 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers(hosted: bool) -> Result {
-    observe(super::workspace_tests(hosted, &[])?)
+    observe(super::test_command(hosted, &[])?)
 }
 
 pub fn observer_check() -> Result {
