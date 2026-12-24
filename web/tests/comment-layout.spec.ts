@@ -823,7 +823,7 @@ test.describe('saved words above the one input', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await leave();
       await leave();
-      await ask('And the open one?');
+      const openOne = await ask('And the open one?');
       await expect(pane(page).getByRole('button', { name: 'Answer the decision', exact: true })).toBeVisible();
       const write = async (n: number) => {
         await message(page).fill(`Written ${n} ${long}`);
@@ -847,7 +847,7 @@ test.describe('saved words above the one input', () => {
       await pane(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
 
       // A closed decision the input is still turned to, with words and images of its own.
-      const refused = await ask('Turned to and then closed?');
+      const refused = await ask('Turned to and then closed?', undefined, openOne);
       await toAnswer(page);
       await input.fill(long);
       await input.blur();
