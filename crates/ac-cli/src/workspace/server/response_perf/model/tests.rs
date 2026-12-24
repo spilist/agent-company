@@ -54,6 +54,37 @@ fn measurements_confirm_and_clear_across_encodings_and_restart() {
     warning.add(sample(130, 200, 600_000, "gzip"));
     warning.add(sample(140, 200, 600_000, "gzip"));
     assert_eq!(warning.level, "warning");
+    let mut zstd = Report::default();
+    zstd.add(sample(10, 100, 400_000, "zstd"));
+    zstd.add(sample(20, 100, 400_000, "zstd"));
+    assert_eq!(zstd.view(20)["level"], "ok");
+    zstd.add(sample(30 + stale, 100, 100_000, "identity"));
+    assert!(zstd.stale(30 + stale + 1));
+
+    let week = 7 * 86_400;
+    let mut mixed = Report::default();
+    mixed.add(sample(0, 500, 100_000, "gzip"));
+    mixed.add(sample(10, 100, 100_000, "zstd"));
+    assert_eq!(mixed.latency_level, 0);
+    mixed.add(sample(20, 500, 100_000, "gzip"));
+    assert_eq!(mixed.latency_level, 3);
+    mixed.add(sample(30, 100, 100_000, "zstd"));
+    mixed.add(sample(40, 500, 100_000, "gzip"));
+    mixed.add(sample(50, 100, 100_000, "zstd"));
+    mixed.add(sample(60, 100, 100_000, "gzip"));
+    assert_eq!(mixed.latency_level, 3);
+    mixed.add(sample(70, 100, 100_000, "gzip"));
+    assert_eq!(mixed.latency_level, 1);
+    let mut old = Report::default();
+    old.add(sample(0, 500, 100_000, "zstd"));
+    old.add(sample(10, 500, 100_000, "zstd"));
+    old.add(sample(week, 100, 100_000, "gzip"));
+    old.add(sample(week + 10, 100, 100_000, "gzip"));
+    assert_eq!(old.latency_level, 1);
+    old.add(sample(week + 20, 500, 100_000, "zstd"));
+    old.add(sample(week + 30, 500, 100_000, "zstd"));
+    assert_eq!(old.latency_level, 3);
+
     report.add(sample(250, 500, 100_000, "gzip"));
     report.add(sample(260, 500, 100_000, "gzip"));
     assert_eq!(report.level, "attention");
@@ -92,6 +123,7 @@ fn report_keeps_spacing_stream_caps_and_trend() {
         busy.samples.iter().filter(|r| r.view == "board").count(),
         LIMIT / 2
     );
+    assert_eq!(busy.daily.iter().filter(|r| r.view == "first").count(), 1);
     busy.add(sample(1800, 500, 100_000, "gzip"));
     assert_eq!(busy.latency_level, 3);
 
