@@ -113,9 +113,6 @@ def inferred (base : List Edge) : List Edge :=
   let known := closure base
   known ++ known.filterMap inverse
 
-def forbiddenCycle (edge : Edge) : Bool :=
-  edge.source == edge.target && acyclic edge.kind
-
 theorem compose_respects_scope (left right : Edge) (h : composable left right = true) :
     left.scope = right.scope := by
   simp only [composable, Bool.and_eq_true, beq_iff_eq] at h

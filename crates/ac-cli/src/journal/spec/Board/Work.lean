@@ -137,10 +137,6 @@ theorem queued_judgement_waits_for_the_queue (p : Phase) : turnNext false true .
 theorem a_hold_precedes_queue_and_assessment (q : Bool) (p : Phase) :
     turnNext true q .judge p = .hold := by rfl
 
-def Next.name : Next → String
-  | .hold => "hold" | .queue => "queue" | .assess => "assess" | .resume => "resume" | .work => "work" | .take => "take"
-  | .none => "none"
-
 /-- The record that dates when a turn began: the latest report for a judge or a wait, the take of
 the current sortie for running work, and for work waiting for pickup the later of its latest
 revision and its latest rejection (`reopenedAt`), since a rejection returns work to pickup
@@ -155,9 +151,6 @@ def turnSince : Turn → Phase → Since
   | .worker, _ => .sortie
   | .pickup, _ => .reopened
   | .none, _ => .none
-
-def Since.name : Since → String
-  | .report => "report" | .sortie => "sortie" | .reopened => "reopened" | .none => "none"
 
 theorem every_turn_is_dated_by_a_record (closed decided : Bool) (phase : Phase) :
     turnSince (pulseTurn closed decided phase) phase = .none ↔ pulseTurn closed decided phase = .none := by

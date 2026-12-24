@@ -31,8 +31,6 @@ def bools : List Bool := [false, true]
 
 def Seen.name : Seen → String
   | .ok => "Ok" | .attention => "Attention" | .unknown => "Unknown" | .silent => "Silent" | .absent => "Absent"
-def Cause.name : Cause → String
-  | .attention => "Attention" | .unknown => "Unknown"
 /-- The name a cause is stored under. -/
 def Cause.stored : Cause → String
   | .attention => "attention" | .unknown => "unknown"
@@ -40,8 +38,6 @@ def Change.tla : Change → String
   | .none => "none" | .begin _ => "begin" | .finish => "finish"
 def Telling.name : Telling → String
   | .nothing => "Nothing" | .owner => "Owner" | .main => "Main"
-def Placement.name : Placement → String
-  | .owner => "Owner" | .main => "Main" | .waiting => "Waiting"
 
 /-- How long a condition may stay unknown before that is an occurrence, when its reporter states
 no time of its own. -/
