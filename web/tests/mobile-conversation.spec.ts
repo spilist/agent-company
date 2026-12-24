@@ -439,10 +439,9 @@ test('dictation gives the same focused field to the phone keyboard, and a swipe 
   } finally { await f.close(); }
 });
 
-for (const [width, height] of [[1440, 900], [390, 844]] as const) test(`every place writes in the same bottom row, and a goal keeps its own words at ${width}px`, async ({ browser }) => {
+for (const [width, height] of [[1440, 900], [390, 844]] as const) test(`every place writes in the same bottom row, and a goal keeps and sends its own words during a slow save at ${width}px`, async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 500, isMobile: width < 500 });
-  const page = await context.newPage();
-  const f = new Fixture();
+  const page = await context.newPage(), f = new Fixture(), { promise: saved, resolve: save } = Promise.withResolvers<void>();
   await f.start();
   const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Make first use work.', session: 'fixture-codex' })).result.thread as string;
   await f.enroll();
@@ -466,25 +465,26 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) test(`every pl
     const home = await row('New request');
     expect(home).toEqual({ height: 60, below: 0, tops: 1, controls: width < 500 ? 5 : 4 });
     const note = page.getByRole('textbox', { name: 'New post-it', exact: true }), goal = (name: string) => page.getByRole('heading', { level: 1, name: `${name} works`, exact: true });
-    await visit('Alpha');
-    await expect(goal('Alpha')).toBeVisible();
-    await expect(note).toBeEnabled();
+    await page.route('**/api/drafts/**', async route => { await saved; await route.continue(); });
+    await page.getByLabel('New request', { exact: true }).fill('Asked at home'); await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await visit('Alpha'); await expect(goal('Alpha')).toBeVisible();
     expect(await row('New post-it')).toEqual(home);
     await note.fill('Words for Alpha');
-    await visit('Beta');
-    await expect(goal('Beta')).toBeVisible();
+    await visit('Beta'); await expect(goal('Beta')).toBeVisible();
     await expect(note).toHaveValue('');
     await note.fill('Words for Beta');
-    await page.goBack();
-    await expect(goal('Alpha')).toBeVisible();
+    await page.goBack(); await expect(goal('Alpha')).toBeVisible();
     await expect(note).toHaveValue('Words for Alpha');
     await page.getByRole('form', { name: 'New post-it composer', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(message(page)).toBeVisible();
-    expect(await row('Message')).toEqual(home);
+    await expect(note, 'a save elsewhere holds nothing back here').toHaveValue('');
+    await note.fill('Private follow-up'); save();
+    await expect.poll(async () => (await f.state()).comments.map(c => c.body).sort()).toEqual(['Asked at home', 'Make first use work.', 'Words for Alpha']);
+    await expect(note).toHaveValue('Private follow-up');
+    await open(page, 'Words for Alpha');
+    await expect(message(page)).toBeVisible(); expect(await row('Message')).toEqual(home);
     const state = await f.state(), sent = state.comments.find(c => c.body === 'Words for Alpha')!;
     expect(state.threads.find(t => t.id === sent.thread)!.target).toEqual({ kind: 'mission', id: made[0] });
-    expect(state.comments.some(c => c.body === 'Words for Beta')).toBe(false);
-  } finally { await context.close(); await f.close(); }
+  } finally { save(); await context.close(); await f.close(); }
 });
 
 test('the board ends where the input starts while the phone keyboard is open', async ({ page }) => {
