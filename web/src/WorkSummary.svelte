@@ -16,10 +16,9 @@
   <section class="board-section" aria-label="What is stopped" data-work-summary>
     {#if stalled.main_missing}<Notice id="workspace-main-wait" class="board-alert" data-stall="main"><b>No company lead is connected</b> Your message stays on the board until an owner connects.</Notice>{/if}
     {#if receiver}<Notice id="workspace-main-receiver" class="board-alert" data-stall="main-receiver"><b>Main cannot receive messages: {receiver.label}</b> {receiver.detail ? `${receiver.detail}. ` : ''}{receiver.pending} {receiver.pending === 1 ? 'message waits' : 'messages wait'}. {receiver.action}.</Notice>{/if}
-    {#if start?.settings}<p class="board-row" data-workers><b>{start.said}{waiting}</b><span>{start.why} <button onclick={settings}>Settings</button></span></p>
-    {:else if start}
+    {#if start}
       <details class="board-row" data-workers>
-        <summary class:board-alert={start.act}><b>{start.said}{waiting}</b><span>{start.why}</span></summary>
+        <summary class:board-alert={start.act}><b>{start.said}{waiting}</b><span>{start.why}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
         {#if start.why !== data.seat?.reason}<p>Last attempt: {data.seat?.reason ?? 'not recorded'}</p>{/if}
         {#each home?.machines ?? [] as machine}<p>{machine}</p>{/each}
       </details>

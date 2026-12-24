@@ -49,6 +49,7 @@ pub(in crate::workspace::worker) fn work(task: &str) -> GoalWork {
         start: None,
         resumes_by: None,
         resumer: None,
+        holder: None,
     }
 }
 

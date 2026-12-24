@@ -682,7 +682,7 @@ The page folds closed goals into one count except those with undecided work, whi
 Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
 The [board](board/waiting.rs) projects `waiting` once for the page and the text view.
 [Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
-The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries the bounded `home` projection and each goal’s latest accepted result and up to four of its oldest turns; the home card shows the summary by default and folds those turns behind Work details. Where that goal is visible, Waiting omits rows already shown there (`pulsed`).
+The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries the bounded `home` projection and each goal’s latest accepted result and up to four of its oldest turns; each unfinished `work` row of the full board names its `holder` (`who`, `main`, `former`) by the same rule as the turns. The page draws both in one goal table, and its Waiting omits every row whose goal that table draws.
 The brief's `waiting_tasks` retains its journal phase meaning.
 `ac workspace waits ENDPOINT CREDENTIAL_FILE` reads one authenticated `show` snapshot and returns those tasks in brief order with their latest title and full wait report.
 The report's `summary` gives the reason and `resume_when` gives the observable condition, including for an uncertain outcome.

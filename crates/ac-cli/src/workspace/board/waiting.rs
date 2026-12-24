@@ -1,5 +1,5 @@
 use super::{
-    Acceptance, Decision, Goal, Pulse, PulseResult, PulseTurn, ThreadView, generated,
+    Acceptance, Decision, Goal, Holder, Pulse, PulseResult, PulseTurn, ThreadView, generated,
     generated::{Since, Turn, WaitRole, wait_role},
 };
 use crate::journal::{Journal, generated::Phase, types::Verdict};
@@ -35,8 +35,6 @@ pub enum Wait {
         since: Option<String>,
         /// The resume condition a waiting task's latest report names.
         why: Option<String>,
-        /// Whether its goal's pulse draws this task, so a screen that draws that goal need not.
-        pulsed: bool,
     },
 }
 
@@ -86,7 +84,6 @@ pub fn waiting(
                 held: task.held,
                 since: task.since.clone(),
                 why: task.why.clone(),
-                pulsed: goal.pulse.turns.iter().any(|t| t.task == task.task),
             });
         }
     }
@@ -405,17 +402,21 @@ pub fn pulse<C>(
                             || generated::former_main(mains.held(w), live.as_ref() == Some(w))
                     });
             let who = work.resumer.clone().unwrap_or(who);
+            let is_live = who.is_some() && live == &who;
+            let was_main = who.as_ref().is_some_and(|w| mains.held(w));
+            let holder = Holder {
+                main: is_live,
+                former: generated::former_main(was_main, is_live),
+                who,
+            };
+            work.holder = holder.who.is_some().then(|| holder.clone());
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),
                 repository: work.repository.clone(),
                 thread: thread.map(|t| t.id.clone()),
                 turn,
-                main: who.as_ref().is_some_and(|w| live.as_ref() == Some(w)),
-                former: who.as_ref().is_some_and(|w| {
-                    generated::former_main(mains.held(w), live.as_ref() == Some(w))
-                }),
-                who,
+                holder,
                 next,
                 step: if unavailable {
                     Some(super::stops::NO_REVIEWER.into())

@@ -40,13 +40,14 @@ export interface Grant { id: string; issuer: string; session: string; scope: { k
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
 export interface Frame { id: string; thread: string; actor: string; basis: KnowledgeBasis; title: string; summary: string; next: string; attention: 'owner' | 'main' | 'commander' | 'none'; links: Target[]; evidence: { reference: string; observation: string }[]; recorded_at: string }
 /** A goal's pulse as the server derives it (Lean `pulseTurn`, `turnNext`, `turnSince`, `acceptedBefore`, `pulseShown`): accepted of all uncancelled tasks, a linked accepted result and, oldest first, whose turn each unfinished task is. */
+export interface Holder { who: string | null; main: boolean; former: boolean }
 export interface Pulse {
   pending_answers?: { who: string; thread: string; question: string }[];
   met: number; total: number; more: number; latest_known: boolean;
   last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
-  turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; pickup?: boolean; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
+  turns: (Holder & { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; pickup?: boolean; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' })[];
 }
-export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; work_key?: string; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; text_preview?: boolean; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; work_key?: string; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; text_preview?: boolean; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string; holder?: Holder }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */
 export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
@@ -91,7 +92,7 @@ export interface MachineWork { task: string; report: string; reported_at: string
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null; load_per_mille?: number; cpus?: number } | null;
-  agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
+  agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; skipped?: boolean; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
   members?: MachineMember[];
 }
 export interface MachineMember {
@@ -100,7 +101,7 @@ export interface MachineMember {
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
-  | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string; queued?: boolean; held?: boolean; since?: string | null; why?: string | null; pulsed?: boolean };
+  | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string; queued?: boolean; held?: boolean; since?: string | null; why?: string | null };
 interface InstallSample {
   rev: string; at: number; ms: number; local_ms?: number;
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
@@ -113,7 +114,7 @@ export interface CheckMove { id: string; thread: string; by: string; at: string 
 export interface CheckItem { task: string; state: string; since?: string; next?: string; hold?: CheckHold; comment?: CheckMove; changed?: boolean }
 export interface GoalCheck { state: 'changed' | 'uncertain' | 'unobserved' | 'stale' | 'stalled' | 'unconfirmed' | 'watching' | 'paused' | 'waiting' | 'recovered' | 'clear'; at: string | null; changed_open?: number; watching: number; stalled: number; unrouted: number; paused: number; waiting: number; unconfirmed: number; recovered: number; commented: number; silent: number; oldest_since: string | null; moved: CheckMove | null; items: CheckItem[] }
 export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; undecided?: number; more: number; check?: GoalCheck }
-export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'paused' | 'verify_failed' | 'queue_blocked' | 'stopped' | 'unknown'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
+export interface HomeBlock extends Holder { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'paused' | 'verify_failed' | 'queue_blocked' | 'stopped' | 'unknown'; reason: string; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null; attention?: string[] }
 export interface Home { promises: HomePromise[]; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null; machines?: string[]; requests?: string[]; requests_more?: number }
@@ -437,7 +438,7 @@ export function reviewLine(data: Workspace, report: { id: string; commit: string
 }
 export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames'][number] | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
 export function actorName(data: Pick<Listing, 'sessions'>, actor: string | null): string { const session = data.sessions.find(s => s.id === actor); return actor === 'commander' ? 'You' : session?.name ?? session?.label ?? actor ?? 'No owner'; }
-export function holderName(data: Pick<Listing, 'sessions'>, turn: { who: string | null; main: boolean; former: boolean }): string {
+export function holderName(data: Pick<Listing, 'sessions'>, turn: Holder): string {
   const name = actorName(data, turn.who);
   return turn.main ? 'main' : turn.former && name !== 'former main' ? `${name} (former main)` : name;
 }

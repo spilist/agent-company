@@ -1,11 +1,10 @@
 import { oneLine } from './messageText.ts';
-import { verdict } from './readiness.ts';
 import { holderName, isSettled, parentTitle, type Goal, type HomeBlock, type Listing, type Pulse, type Workspace } from './workspace.ts';
 
 export type State = 'stopped' | 'undecided' | 'waiting' | 'progress' | 'ready';
 export type Card = Listing['goals'][number] & Partial<Pick<Goal, 'work' | 'met' | 'dropped'>>;
 export type Tally = Record<State | 'accepted' | 'left', number>;
-export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; since: string | null }
+export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; holder: string | null; former: boolean; since: string | null }
 
 const DAY = 86_400_000, NOT_STARTING = 'New work is not starting', SKIPPED = 'Every worker CLI is skipped on this machine in';
 const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped', 'Stopped'], verify_failed: ['stopped', 'Check failed'], queue_blocked: ['stopped', 'Not queued'], unknown: ['progress', 'Unknown'], waiting: ['waiting', 'Waiting'], on_hold: ['waiting', 'On hold'], queued: ['waiting', 'In queue'], paused: ['ready', 'Ready'] };
@@ -35,22 +34,21 @@ export function stateOf(block?: HomeBlock, work?: Pick<Work, 'undecided' | 'phas
   return work?.phase === 'running' || turn?.next === 'work' ? ['progress', 'Working'] : ['ready', 'Ready'];
 }
 
-export function rowsOf(data: Listing & Partial<Pick<Workspace, 'waiting' | 'commissions'>>, goal: Card): Row[] {
+export function rowsOf(data: Listing, goal: Card): Row[] {
   const byTask = <T extends { task: string }>(rows: T[] = []) => new Map(rows.map(row => [row.task, row]));
-  const blocks = byTask(data.home?.blocked.filter(b => b.mission === goal.mission)), turns = byTask(goal.pulse?.turns), waits = byTask(data.waiting?.filter(w => w.kind === 'work'));
+  const blocks = byTask(data.home?.blocked.filter(b => b.mission === goal.mission)), turns = byTask(goal.pulse?.turns);
   const works = byTask(goal.work?.filter(w => w.phase !== 'accepted' && w.phase !== 'cancelled'));
-  const main = data.commissions?.find(c => c.role === 'main' && !c.revoked_at)?.session;
+  const about = new Map(data.threads.flatMap(t => t.target.kind === 'task' ? [[t.id, t.target.id]] : []));
   return (goal.work ? [...works.keys()] : [...new Set([...blocks.keys(), ...turns.keys()])]).map((task): Row => {
-    const work = works.get(task), turn = turns.get(task), block = blocks.get(task), wait = waits.get(task);
-    const [state, word] = stateOf(block, work, turn), thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
-    const asked = state === 'undecided' ? data.questions.find(q => q.current && !q.answer && (q.thread === thread?.id || q.affects.some(a => a.kind === 'task' && a.id === task))) : undefined;
-    const session = asked?.respondent ?? (work?.phase === 'reported' ? wait?.session : state === 'progress' ? thread?.session : null) ?? null;
-    const holder = asked ? undefined : turn ?? block, whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
+    const work = works.get(task), turn = turns.get(task), block = blocks.get(task);
+    const [state, word] = stateOf(block, work, turn);
+    const asked = state === 'undecided' ? data.questions.find(q => q.current && !q.answer && (about.get(q.thread) === task || q.affects.some(a => a.kind === 'task' && a.id === task))) : undefined;
+    const holder = asked ? { who: asked.respondent, main: false, former: false } : state === 'ready' ? undefined : turn ?? block ?? work?.holder, whole = block?.reason.endsWith('…') && work?.why?.startsWith(block.reason.slice(0, -1)) ? work.why : block?.reason;
     return {
       task, state, word, title: oneLine((work ?? turn ?? block)!.title), repository: work?.repository ?? turn?.repository ?? goal.repository,
-      thread: turn?.thread ?? block?.thread ?? thread?.id ?? null,
+      thread: turn?.thread ?? block?.thread ?? (about.get(task) === task ? task : null),
       reason: block?.state === 'paused' ? NOT_STARTING : named(data, asked ? asked.body : whole ?? (state === 'undecided' ? work!.standing : '')),
-      who: state === 'ready' ? '' : holder ? holder.who ? holderName(data, holder) : '' : session ? holderName(data, { who: session, main: session === main, former: false }) : '',
+      who: holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
       since: turn?.since ?? block?.since ?? work?.since ?? null,
     };
   }).toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || Date.parse(a.since ?? '') - Date.parse(b.since ?? '') || Number(!a.since) - Number(!b.since));
@@ -73,20 +71,14 @@ export function week(goal: Card, now: number): number[] {
   return days;
 }
 
-export interface Pickup { act: boolean; said: string; why: string; settings?: boolean }
+export interface Pickup { act: boolean; said: string; why: string; settings?: string }
 export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
-  if (!seat || (!ready && !seat.failing)) return null;
-  const reason = seat.reason ?? '', skipped = { act: false, said: NOT_STARTING, why: SKIPPED, settings: true };
-  if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: true };
-  if (reason.startsWith(SKIPPED)) return skipped;
-  const hold = HOLDS[reason.replace(/ \(at [^)]*\)$/, '')];
-  if (!seat.failing) return hold ? { act: false, said: 'New work is paused', why: `${hold}.` } : null;
-  const failure = { act: true, said: NOT_STARTING, why: reason || 'No reason was recorded.' };
-  if (!reason.includes('No enabled worker CLI has both a usable quota and a matching login')) return failure;
-  const found = (seat.machines ?? []).filter(m => m.fresh).flatMap(m => m.agents.map(a => ({ name: `${a.label} on ${m.host}`, stop: verdict(a, undefined)[0] }))).filter(a => a.stop !== 'not installed');
-  const used = found.filter(a => a.stop !== 'skipped in Settings'), logins = used.filter(a => a.stop === 'login needed');
-  if (found.length && !used.length) return skipped;
-  if (used.length && used.every(a => a.stop === 'limit reached')) return { act: false, said: NOT_STARTING, why: 'Every worker CLI has reached its limit. Capacity shows when each one resets.' };
-  if (logins.length && used.every(a => a.stop === 'login needed' || a.stop === 'limit reached')) return { act: true, said: NOT_STARTING, why: `Sign in to ${logins.map(a => a.name).join(' or ')}.` };
-  return failure;
+  const reason = seat?.reason ?? '', slots = reason.match(/Slot \d+ failed its last preparation/g)?.join('. ') ?? '';
+  if (!seat || (!ready && !seat.failing && !slots)) return null;
+  if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
+  const here = seat.machines?.find(m => m.local && m.checked_at)?.agents ?? [];
+  if (reason.startsWith(SKIPPED) || (reason.startsWith('No enabled worker CLI has') && here.length && here.every(a => a.skipped))) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
+  if (seat.failing) return { act: true, said: NOT_STARTING, why: reason || 'No reason was recorded.' };
+  const hold = HOLDS[reason.replace(/( \(at |\. Slot ).*$/, '')];
+  return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : null;
 }

@@ -40,7 +40,7 @@
 {/snippet}
 {#snippet line(goal: Card, row: Row)}
   {@const link = go(goal, row.thread)}
-  <li data-turn={row.task} data-state={row.state}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span>{row.who}</span><span class="since">{row.since ? elapsed(row.since, clock) : ''}</span></li>
+  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span>{row.who}</span><span class="since">{row.since ? elapsed(row.since, clock) : ''}</span></li>
 {/snippet}
 
 {#if cards.length}
@@ -67,7 +67,7 @@
           <p>{#if more > 0}<a href={title.href} onclick={e => inside(e, title.run)}>{more} more on the goal board</a>{goal.dropped ? ' · ' : ''}{/if}{goal.dropped ? `${goal.dropped} cancelled` : ''}</p>
           {#if home?.check?.items.length}{@const check = home.check}
             <details data-check={check.state}><summary><time datetime={check.at}>{checked(check)}</time></summary>{#each check.items as item (item.task)}{@render sample(goal, item)}{/each}</details>
-          {:else}<p data-check={home?.check?.state}>{home?.check ? checked(home.check) : 'Not checked yet'}</p>{/if}
+          {:else if home?.check}<p data-check={home.check.state}>{checked(home.check)}</p>{/if}
         {/if}
       </div></div>
     {/each}

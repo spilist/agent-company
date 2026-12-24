@@ -195,7 +195,7 @@
   background: var(--row);
   overflow-wrap: anywhere;
 }
-.board-section a, .board-row a, .board-row > button, .board-row p button, p.board-row button { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: .2em; }
+.board-section a, .board-row a, .board-row > button, .board-row p button, p.board-row button, .board-row > summary button { color: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: .2em; }
 .board-row { margin: 0; border-top: 1px solid var(--line); font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
 section.board-row, p.board-row, .board-row > summary { display: grid; grid-template-columns: minmax(160px, max-content) minmax(0, 1fr) var(--g7); gap: 0 var(--g7); align-items: center; min-height: var(--ctl-l); }
 .board-row > summary { cursor: pointer; list-style: none; }

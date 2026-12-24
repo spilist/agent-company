@@ -67,9 +67,8 @@ pub struct HomeBlock {
     pub thread: Option<String>,
     pub state: &'static str,
     pub reason: String,
-    pub who: Option<String>,
-    pub main: bool,
-    pub former: bool,
+    #[serde(flatten)]
+    pub holder: super::Holder,
     pub since: Option<String>,
 }
 
@@ -199,12 +198,6 @@ pub fn home(
     let mut home_goals = Vec::new();
     let mut blocked = Vec::new();
     for goal in &cards {
-        let turns: std::collections::HashMap<&str, &super::PulseTurn> = goal
-            .pulse
-            .turns
-            .iter()
-            .map(|turn| (turn.task.as_str(), turn))
-            .collect();
         let (mut open, mut working, mut ready, mut reported, mut waiting, mut held, mut queued) =
             (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
         let mut undecided = 0u64;
@@ -270,42 +263,17 @@ pub fn home(
             } else {
                 continue;
             };
-            let turn = turns.get(work.task.as_str());
-            let thread = task_thread.get(work.task.as_str());
-            let holder = match work.phase {
-                Phase::Reported => reviewers.get(&work.task).cloned(),
-                Phase::Ready => None,
-                _ => match (&work.resumer, &work.resumes_by) {
-                    (Some(None), Some(By::Main)) | (None, _) => {
-                        thread.and_then(|t| t.session.clone())
-                    }
-                    (Some(resumer), _) => resumer.clone(),
-                },
-            };
-            let who = turn
-                .and_then(|t| t.who.clone())
-                .or(holder)
-                .filter(|w| !w.is_empty());
-            let main = turn.map_or_else(
-                || who.as_deref().is_some_and(|w| main == Some(w)),
-                |t| t.main,
-            );
+            let holder = work.holder.clone().unwrap_or_default();
             blocked.push(HomeBlock {
                 mission: goal.mission.clone(),
                 goal_title: goal.title.clone(),
                 task: work.task.clone(),
                 title: work.title.clone(),
-                thread: turn
-                    .and_then(|t| t.thread.clone())
-                    .or_else(|| thread.map(|t| t.id.clone())),
+                thread: task_thread.get(work.task.as_str()).map(|t| t.id.clone()),
                 state,
                 reason: shortened(reason),
-                who,
-                main,
-                former: turn.is_some_and(|t| t.former),
-                since: turn
-                    .and_then(|t| t.since.clone())
-                    .or_else(|| work.since.clone()),
+                holder,
+                since: work.since.clone(),
             });
         }
         let last = goal

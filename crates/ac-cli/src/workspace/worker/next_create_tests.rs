@@ -109,6 +109,7 @@ fn finished_goal() -> Goal {
             start: None,
             resumes_by: None,
             resumer: None,
+            holder: None,
         }],
         pulse: Default::default(),
     }

@@ -88,6 +88,7 @@ pub(in crate::workspace) fn work_row<C>(
         why: None,
         resumes_by: None,
         resumer: None,
+        holder: None,
     };
     row.apply_hold(
         task.state.phase == crate::journal::generated::Phase::Ready

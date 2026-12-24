@@ -607,7 +607,9 @@ test('the company shows each product with its decisions, owners, linked work and
       await f.whole(page);
       await page.locator('.goals button.counts').first().click();
       await expect(lag).toContainText(/^In queueMeasure overlord input lag.*Check publicationClaude worker/);
-      await expect(kit).toContainText(new RegExp(`Accepted .*: ${earlier.work.title}`));
+      await expect(kit).toContainText(new RegExp(`Accepted .*: ${earlier.work.title} for Find my turn on the phone in ac`));
+      await expect(kit.locator('time')).toHaveAttribute('datetime', earlier.accepted!.at);
+      await expect(page.locator('.products')).not.toContainText(/latest|last accepted/i);
       await expect(kit.getByRole('link', { name: earlier.work.title })).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
       await visit('overlord');
       await expect(overlord.locator('[data-next]').first()).toHaveText('Waiting on You 3');
@@ -626,7 +628,9 @@ test('the company shows each product with its decisions, owners, linked work and
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals: undate(() => true) } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
-      await expect(kit).toContainText(/Accepted: Kit (colours|fonts)/);
+      await expect(kit).toContainText(/Accepted, time not recorded: Kit (colours|fonts) for Find my turn on the phone in ac/);
+      await expect(page.locator('.products time')).toHaveCount(0);
+      await expect(page.locator('.products')).not.toContainText(/latest|last accepted/i);
       await visit('overlord');
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
       await expect(overlord.locator('[data-accepted]')).toContainText('acceptance time not recorded');
@@ -1026,6 +1030,8 @@ test('cancelled work stays with its product when the company and product exchang
     await malformed.getByRole('link', { name: 'overlord', exact: true }).click();
     await expect(malformed).toContainText('Areas unknown');
     await malformed.locator('summary').click();
+    const closed: (string | null)[] = [], list = async () => { closed.push(...await page.locator('[data-history]').evaluateAll(rows => rows.map(row => row.getAttribute('data-history')))); };
+    await list();
     await expect(malformed.locator('[data-history]')).toContainText('Stopped · Areas unknown · 0 accepted · 1 cancelled');
     await page.getByRole('link', { name: 'Company', exact: true }).click();
     const slides = page.getByRole('region', { name: 'slides repository' });
@@ -1033,6 +1039,9 @@ test('cancelled work stays with its product when the company and product exchang
     await expect(slides).toContainText('Areas unknown');
     await expect(slides.locator('summary')).toContainText('1 closed goal');
     await slides.locator('summary').click();
+    await list();
+    expect(closed.toSorted()).toEqual((await f.state()).goals.filter(g => g.closed).map(g => g.mission).toSorted());
+    expect(closed).toHaveLength(2);
     const history = slides.locator(`[data-history="${mission}"]`);
     await expect(history).toContainText('Stopped · Areas unknown · 0 accepted · 1 cancelled');
     await expect(page.locator('[data-goal]')).toHaveCount(0);
