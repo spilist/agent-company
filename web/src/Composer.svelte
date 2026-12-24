@@ -12,7 +12,7 @@
   import { attach as arrive, composeKey, giveBack, keep as store, read, receive, record, recorded, uploads, words as wordsOf, type Held } from './drafts.svelte.ts';
   import { answerTarget, type AnswerTarget } from './answer-target.svelte.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder, grouped = false }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; grouped?: boolean } = $props();
+  let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string } = $props();
   let body = $state('');
   import { browserTimings } from './browserTimings.svelte.ts';
   const timings = browserTimings();
@@ -98,6 +98,12 @@
       rememberCursor();
       dock.show({ editor, flush: finishInput, keys, composer: true });
     }
+  }
+  function dictate() {
+    dock.current?.flush();
+    dock.current = undefined;
+    editor.inputMode = 'text';
+    editor.focus({ preventScroll: true });
   }
   const around = answerTarget();
   const settling = $derived(!!around?.settling);
@@ -349,6 +355,7 @@
 <svelte:window onpagehide={flushDraft} />
 <svelte:document onvisibilitychange={() => { if (document.hidden) flushDraft(); }} />
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<Notice id="image-unavailable-inline" tag="span" class="muted">Image unavailable</Notice>{/await}{/snippet}
+{#snippet icon(path: string)}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={path}/></svg>{/snippet}
 {#snippet pendingImages()}
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
 {/snippet}
@@ -359,7 +366,7 @@
 {#snippet offered(id: string, name: string)}
   <Notice id="decision-offered" tag="div" class="target offered">{@render choose(id, name, false)}</Notice>
 {/snippet}
-<ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
+<ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} compact={keyboardOpen || (!!editing && !!dock.current)} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
 {#snippet top()}
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
@@ -411,6 +418,7 @@
   {#if clipboardProblem}<Notice id="composer-clipboard" class="problem" revision={clipboardRevision} onclear={() => clipboardProblem = ''}>{clipboardProblem}</Notice>{/if}
 {/snippet}
 {#snippet field()}
+  {@render pendingImages()}
   <textarea class="text" aria-label={answering ? 'Your answer' : replying ? 'Your reply on the report' : label} aria-describedby={decision?.id ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
     onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
@@ -424,13 +432,11 @@
     }} onkeyup={rememberCursor} rows="1" placeholder={over ? 'Write a message to continue.' : answering ? 'Your opinion (optional)' : replying ? 'Reply on this report…' : placeholder} maxlength="65536" onpaste={paste}
     onkeydown={e => { take(); finishInput(); keyed(e, write); }}></textarea>
 {/snippet}
-{#snippet between()}
-  {#if !grouped || keyboardOpen}{@render pendingImages()}{/if}
-{/snippet}
 {#snippet row()}
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label={answering ? 'Attach images to the answer' : 'Attach images'} onchange={() => { void attach([...input.files ?? []], picking || key); picking = input.value = ''; }} oncancel={() => picking = ''} />
-    <button class="attach" type="button" aria-label={answering ? 'Attach an image to the answer' : 'Attach an image'} title={uploading ? 'Uploading image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => { picking = key; input.click(); }}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
     {#if keyboardOpen}<HideKeyboard onclick={toggleKeyboard} />{/if}
+    <button class="attach" type="button" aria-label={answering ? 'Attach an image to the answer' : 'Attach an image'} title={uploading ? 'Uploading image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => { picking = key; input.click(); }}>{#if uploading}<span aria-hidden="true">…</span>{:else}{@render icon('M12 5v14M5 12h14')}{/if}</button>
+    <button class="voice" type="button" aria-label="Dictate" onmousedown={e => e.preventDefault()} onclick={dictate}>{@render icon('M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3')}</button>
     {#if answering}
     <button type="button" class="labeled" disabled={!sendable} onclick={() => void decision!.comment(true)}>Note only</button>
     <button type="button" class="labeled" disabled={!sendable} onclick={() => void decision!.comment()}>Comment</button>
@@ -438,16 +444,13 @@
     {:else}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => { take(); void write(); })}>
-      <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
+      {@render icon('M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z')}<span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
     <button class="send action" type="submit" aria-label={replying ? 'Send reply' : 'Send'} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
-      <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
+      {@render icon('M12 20V4m-7 7 7-7 7 7')}{#if total > 1}<sup aria-hidden="true">{total}</sup>{/if}<span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
     {/if}
-{/snippet}
-{#snippet tail()}
-  {#if grouped && !keyboardOpen}{@render pendingImages()}{/if}
 {/snippet}
 {#snippet after()}
   {#if keyboardOpen && dock.host === 'local'}{@render keys()}{/if}
