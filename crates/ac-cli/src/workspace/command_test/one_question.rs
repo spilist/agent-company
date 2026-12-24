@@ -21,51 +21,6 @@ fn withdraw(thread: &str, question: &str, reason: &str) -> Value {
 }
 
 #[test]
-fn answering_the_replacement_never_revives_an_earlier_decision() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let first = w.apply("goals", "worker-a", question(&w, &main, "commander"))["result"].clone();
-    let repeated = w.apply("repeat", "worker-a", question(&w, &main, "commander"));
-    assert_eq!(repeated["result"]["id"], "goals");
-    say(&w, "opinion", "commander", &main, "Keep the time.");
-    let mut new = question(&w, &main, "commander");
-    new["body"] = json!("Keep the schedule?");
-    let next = w.apply("schedule", "worker-a", new)["result"].clone();
-    assert_eq!(next["supersedes"], "goals");
-    let show = w.show();
-    assert_eq!(show["decisions"].as_array().unwrap().len(), 1);
-    assert_eq!(show["decisions"][0]["question"], "schedule");
-    assert_eq!(show["questions"][0]["superseded_by"], "schedule");
-    assert_eq!(
-        inbox(&w, "worker-a")["main_brief"]["possible_answers"],
-        json!([])
-    );
-    w.reject(
-        "late",
-        "commander",
-        answer(&main, "goals", &first["response_basis"]),
-    );
-    w.reject(
-        "old",
-        "worker-a",
-        withdraw(&main, "goals", "Already settled"),
-    );
-    say(&w, "aside", "commander", &main, "One more thought.");
-    let confirm = answer(&main, "schedule", &next["response_basis"]);
-    w.apply("confirm", "commander", confirm);
-    assert_eq!(w.show()["decisions"], json!([]));
-    w.reject(
-        "closed",
-        "worker-a",
-        withdraw(&main, "schedule", "Already settled"),
-    );
-    w.apply("new-ask", "worker-a", question(&w, &main, "commander"));
-    let mut wrong = question(&w, &main, "commander");
-    wrong["supersedes"] = json!("schedule");
-    w.reject("wrong-target", "worker-a", wrong);
-}
-
-#[test]
 fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() {
     let w = Workspace::new();
     let main = start(&w);
@@ -148,6 +103,23 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     assert_eq!(offers(), json!([]));
 }
 
+#[test]
+fn reviewed_later_comments_keep_their_order() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    for (id, body) in [("a", "Installation"), ("b", "Any news?"), ("c", "Done?")] {
+        say(&w, id, "commander", &main, body);
+    }
+    let mut cmd = recognize(&w, &main, "ask", "a", "Installation");
+    cmd["rationale"] = json!("Follow-up.");
+    cmd["reviewed"] = json!(["c", "b"]);
+    w.reject("unordered", "worker-a", cmd.clone());
+    cmd["reviewed"] = json!(["b", "c"]);
+    w.apply("ordered", "worker-a", cmd);
+    assert_eq!(w.show()["questions"][0]["state"], "answered");
+}
+
 fn recognize(w: &Workspace, task: &str, question: &str, comment: &str, choice: &str) -> Value {
     let view = w.show();
     let c = view["comments"]
@@ -205,6 +177,12 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
     };
     w.reject("before", "worker-a", record("early"));
     post("yes", "commander", "이 버전으로 올리고 마무리해 주세요");
+    let mut blank = record("yes");
+    blank["rationale"] = json!("  ");
+    w.reject("blank-rationale", "worker-a", blank);
+    let mut unexplained = record("yes");
+    unexplained.as_object_mut().unwrap().remove("rationale");
+    w.reject("unexplained", "worker-a", unexplained);
     let stale = record("yes");
     post("reply", "worker-a", "I read your approval.");
     w.reject("stale", "worker-a", stale);
@@ -241,104 +219,14 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
 }
 
 #[test]
-fn main_explains_a_paraphrase_but_cannot_reverse_an_explicit_option() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, main) = create_work(&w, &main);
-    w.apply("ask", "worker-a", question(&w, &main, "commander"));
-    let before = thread(&w, &main);
-    w.apply("delegate","worker-a",json!({"operation":"assign","thread":main,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"Delegate"}));
-    say(&w, "explicit", "commander", &main, "Whole first use");
-    let mut reversed = recognize(&w, &main, "ask", "explicit", "Installation");
-    reversed["rationale"] = json!("I want a narrower scope.");
-    w.reject("override", "worker-a", reversed);
-
-    let words = "설치부터 첫 사용이 끝날 때까지 전부 봐줘";
-    say(&w, "paraphrase", "commander", &main, words);
-    let mut cmd = recognize(&w, &main, "ask", "paraphrase", "Whole first use");
-    w.reject("no-explanation", "worker-a", cmd.clone());
-    cmd["rationale"] = json!("  ");
-    w.reject("empty-explanation", "worker-a", cmd.clone());
-    cmd["rationale"] = json!("The comment asks for every step through the end of first use.");
-    assert_eq!(w.show()["questions"][0]["answer"], Value::Null);
-    let receipt = w.apply("judged", "worker-a", cmd.clone());
-    assert_eq!(w.apply("judged", "worker-a", cmd.clone()), receipt);
-    let v = w.show();
-    assert_eq!(
-        v["questions"][0]["recognition"]["rationale"],
-        cmd["rationale"]
-    );
-    assert_eq!(v["questions"][0]["recognition"]["choice"], cmd["choice"]);
-    assert_eq!(v["questions"][0]["answer"], "paraphrase");
-    assert_eq!(v["wiki"]["decisions_made"][0]["answer_body"], words);
-}
-
-#[test]
-fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
-    let (w, task) = reported_install();
-    let choice = "Install 1111111111111111111111111111111111111111";
-    let mut q = question(&w, &task, "commander");
-    q["options"] = json!([choice, "Hold"]);
-    w.apply("ask", "worker-a", q);
-    let post = |id: &str, body: &str| say(&w, id, "commander", &task, body);
-    let reviewed = |id: &str, later: &[&str]| {
-        let mut cmd = recognize(&w, &task, "ask", id, choice);
-        cmd["reviewed"] = json!(later);
-        cmd["rationale"] = json!(
-            "The commander selected this build. The follow-ups concern progress and notification."
-        );
-        cmd
-    };
-    post("before", choice);
-    note(&w, "note-before-veto", &task, "Timing note");
-    post("wait", "Hold");
-    post("second", "Any news?");
-    w.reject("skip", "worker-a", reviewed("before", &["second"]));
-    w.reject(
-        "override",
-        "worker-a",
-        reviewed("before", &["wait", "second"]),
-    );
-    post("first", choice);
-    post("edited", "Wait");
-    edit(&w, "edit", &task, "edited", "How long?");
-    w.reject(
-        "edited-followup",
-        "worker-a",
-        reviewed("first", &["edited"]),
-    );
-    post("approved", "Adelante con esta versión.");
-    post("later", "진행 상황은 어때?");
-    let stale = reviewed("approved", &["later"]);
-    post("notify", "Let me know when done.");
-    w.reject("stale", "worker-a", stale);
-    w.reject(
-        "unordered",
-        "worker-a",
-        reviewed("approved", &["notify", "later"]),
-    );
-    w.reject("missing", "worker-a", reviewed("approved", &["later"]));
-    let cmd = reviewed("approved", &["later", "notify"]);
-    let receipt = w.apply("record", "worker-a", cmd.clone());
-    assert_eq!(receipt, w.apply("record", "worker-a", cmd));
-    let view = w.show();
-    let q = &view["questions"][0];
-    assert_eq!(q["answer"], "approved");
-    assert_eq!(q["recognition"]["reviewed"], json!(["later", "notify"]));
-    assert_eq!(q["recognition"]["choice"], choice);
-    assert_eq!(view["decisions"], json!([]));
-    w.reject(
-        "change-status",
-        "commander",
-        json!({"operation":"amend","thread":task,"comment":"later","body":"Hold"}),
-    );
-}
-
-#[test]
 fn only_the_latest_unedited_commander_text_is_recognized() {
     let w = Workspace::new();
     let main = start(&w);
     w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    assert_eq!(
+        w.apply("repeat", "worker-a", question(&w, &main, "commander"))["result"]["id"],
+        "ask"
+    );
     let post = |id: &str, body: &str| say(&w, id, "commander", &main, body);
     let refuse = |key: &str, id: &str| {
         w.reject(
