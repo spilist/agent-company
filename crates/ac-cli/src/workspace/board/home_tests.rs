@@ -59,10 +59,16 @@ fn work(
         conditions: vec![],
         accepted: None,
         since: Some("2026-12-19T00:00:00Z".to_owned()),
+        dated_by: None,
+        stopped: None,
         why: None,
         start: None,
         resumes_by: None,
         resumer: None,
+        holder: (phase == Phase::Reported).then(|| super::super::Holder {
+            who: Some(judge.to_owned()),
+            ..Default::default()
+        }),
     }
 }
 
@@ -198,66 +204,76 @@ fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
 }
 
 #[test]
-fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
-    let goal = Goal {
-        area: None,
-        mission: "goal".into(),
-        repository: "ac".into(),
-        title: "Goal".into(),
-        closed: false,
-        outcome: None,
-        awaiting_outcome: false,
-        work_key: String::new(),
-        met: 0,
-        dropped: 0,
-        untouched: false,
-        work: vec![
-            work(
-                "queued",
-                "Queued report",
-                "judge-a",
-                Phase::Reported,
-                false,
-                true,
-            ),
-            work(
-                "held-report",
-                "Held report",
-                "judge-a",
-                Phase::Reported,
-                true,
-                false,
-            ),
-            work(
-                "held-ready",
-                "Held ready work",
-                "judge-a",
-                Phase::Ready,
-                true,
-                false,
-            ),
-        ],
-        pulse: pulse(None),
+fn every_open_task_is_counted_once_and_a_shared_backoff_is_not_a_stop() {
+    let every = "backoff until 2100-01-01 00:00:00 UTC · every task after: no CLI";
+    let named = |task: &str, phase, why: Option<&str>| {
+        let mut row = work(task, task, "judge-a", phase, false, false);
+        row.why = why.map(str::to_owned);
+        row
     };
+    let mut undecided = named("undecided", Phase::Ready, None);
+    undecided.undecided = true;
+    let mut held = named("held", Phase::Ready, None);
+    held.start = Some(super::super::StartHold {
+        kind: "slot",
+        ..super::super::StartHold::unread("busy")
+    });
+    let mut unread = named("unread", Phase::Ready, None);
+    unread.start = Some(super::super::StartHold::unread("busy"));
+    let no_record = "Unknown · the record of start attempts cannot be read";
+    let mut kept = named("kept", Phase::Ready, None);
+    kept.held = true;
+    let mut queued = named("queued", Phase::Reported, None);
+    queued.queued = true;
+    let mut held_report = named("held-report", Phase::Reported, None);
+    held_report.held = true;
+    let mut goal = accepted("goal", "Goal", false, "Result", "2026-12-19T01:00:00Z");
+    goal.work = vec![
+        undecided,
+        held,
+        kept,
+        named("paused", Phase::Ready, Some(every)),
+        named("stopped", Phase::Ready, Some("restart limit reached")),
+        named("ready", Phase::Ready, None),
+        queued,
+        held_report,
+        unread,
+        named("no-record", Phase::Ready, Some(no_record)),
+        named("silent", Phase::Running, Some("Unknown · no answer")),
+    ];
     let (boards, brief, wip) = context();
+    let main = brief.main_session.as_deref();
     let view = home(
         &[goal],
         &[],
         &[],
         &[],
         &boards,
-        brief.main_session.as_deref(),
+        main,
         &wip,
         None,
         &reviewers(),
     );
-    let row = |task: &str| view.blocked.iter().find(|row| row.task == task).unwrap();
-    assert_eq!(row("queued").state, "queued");
-    assert_eq!(row("queued").who.as_deref(), Some("judge-a"));
-    assert_eq!(row("held-report").state, "on_hold");
-    assert_eq!(row("held-report").who.as_deref(), Some("judge-a"));
-    assert_eq!(row("held-ready").state, "on_hold");
-    assert_eq!(row("held-ready").who, None);
+    let row = &view.goals[0];
+    let counts = (row.open, row.undecided, row.held, row.ready, row.working);
+    assert_eq!(counts, (11, 1, 3, 4, 1));
+    let states: Vec<_> = view
+        .blocked
+        .iter()
+        .map(|b| (b.task.as_str(), b.state, b.holder.who.as_deref()))
+        .collect();
+    let expected = [
+        ("held", "on_hold", None),
+        ("kept", "on_hold", None),
+        ("paused", "paused", None),
+        ("stopped", "stopped", None),
+        ("queued", "queued", Some("judge-a")),
+        ("held-report", "on_hold", Some("judge-a")),
+        ("unread", "unread", None),
+        ("no-record", "unread", None),
+        ("silent", "unknown", None),
+    ];
+    assert_eq!(states, expected);
 }
 
 #[test]

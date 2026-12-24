@@ -5,7 +5,7 @@ use std::{fs, io::Write, path::Path};
 
 mod admission;
 mod start_failure;
-pub(super) use start_failure::StartFailure;
+pub(super) use start_failure::{Failing, StartFailure};
 
 mod commands;
 mod cron;

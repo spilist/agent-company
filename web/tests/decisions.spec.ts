@@ -106,13 +106,13 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await page.goto(`${f.origin}/agent-company/`);
     await expect(region(page)).toContainText('No decision is waiting for you.');
     await expect(page).toHaveTitle('Agent Company');
-    await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(`[data-goal="${goal.result.object}"] .title`).first()).toBeInViewport({ ratio: 1 });
     await touch.goto(`${f.origin}/agent-company/`);
     await f.whole(touch);
-    await expect(touch.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toBeInViewport({ ratio: 1 });
+    await expect(touch.locator(`[data-goal="${goal.result.object}"] .title`).first()).toBeInViewport({ ratio: 1 });
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
-    await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toHaveText('First use works');
+    await expect(page.locator(`[data-goal="${goal.result.object}"] .title`).first()).toHaveText('First use works');
     await shots('none', 0);
 
     const one = await ask(first, 'Which scope is reserved for this observation?', ['Installation only', 'Whole first use']);
@@ -592,7 +592,7 @@ test('a long decision list keeps the goals one open away from the phone first re
       await goals.scrollIntoViewIfNeeded();
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
-      await expect(goals.getByText('No accepted result yet', { exact: false }).first()).toBeInViewport({ ratio: 1 });
+      await expect(goals.getByText('Nothing accepted yet', { exact: false }).first()).toBeInViewport({ ratio: 1 });
       if (context === phone) {
         const deferredWorkBeforeNextPollMs = 1000;
         await page.clock.runFor(deferredWorkBeforeNextPollMs);

@@ -1,5 +1,5 @@
 use super::{
-    Acceptance, Decision, Goal, Pulse, PulseResult, PulseTurn, ThreadView, generated,
+    Acceptance, Decision, Goal, Holder, Pulse, PulseResult, PulseTurn, ThreadView, generated,
     generated::{Since, Turn, WaitRole, wait_role},
 };
 use crate::journal::{Journal, generated::Phase, types::Verdict};
@@ -35,8 +35,6 @@ pub enum Wait {
         since: Option<String>,
         /// The resume condition a waiting task's latest report names.
         why: Option<String>,
-        /// Whether its goal's pulse draws this task, so a screen that draws that goal need not.
-        pulsed: bool,
     },
 }
 
@@ -86,7 +84,6 @@ pub fn waiting(
                 held: task.held,
                 since: task.since.clone(),
                 why: task.why.clone(),
-                pulsed: goal.pulse.turns.iter().any(|t| t.task == task.task),
             });
         }
     }
@@ -319,7 +316,7 @@ pub fn pulse<C>(
             .and_then(timestamp)
             .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
     };
-    super::resumer::resolve(goals, (asked, threads), reviewers, live);
+    let deciders = super::resumer::resolve(goals, (asked, threads), reviewers, live);
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
         let mut last: Option<PulseResult> = None;
@@ -362,6 +359,7 @@ pub fn pulse<C>(
             }
             let turn = generated::pulse_turn(goal.closed, work.undecided, work.phase);
             let dated_by = generated::turn_since(turn, work.phase);
+            work.dated_by = Some(dated_by);
             work.since = record.and_then(|task| match dated_by {
                 Since::Report => task.reports.last().map(|r| r.recorded_at.clone()),
                 Since::Sortie => task
@@ -395,32 +393,38 @@ pub fn pulse<C>(
                 work.phase,
             );
             let prose = work.explain_wait(next, record.copied(), &records);
-            if turn == Turn::None {
-                continue;
-            }
             let who =
                 generated::turn_who(turn, &work.judge, &thread.and_then(|t| t.session.clone()))
                     .filter(|w| {
                         !unavailable
                             || generated::former_main(mains.held(w), live.as_ref() == Some(w))
                     });
-            let who = work.resumer.clone().unwrap_or(who);
+            let who = work.resumer_or(who);
+            let who = deciders.get(&work.task).cloned().or(who);
+            let is_live = who.is_some() && live == &who;
+            let was_main = who.as_ref().is_some_and(|w| mains.held(w));
+            let holder = Holder {
+                main: is_live,
+                former: generated::former_main(was_main, is_live),
+                who,
+            };
+            work.holder = holder.who.is_some().then(|| holder.clone());
+            if turn == Turn::None {
+                continue;
+            }
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),
                 repository: work.repository.clone(),
                 thread: thread.map(|t| t.id.clone()),
                 turn,
-                main: who.as_ref().is_some_and(|w| live.as_ref() == Some(w)),
-                former: who.as_ref().is_some_and(|w| {
-                    generated::former_main(mains.held(w), live.as_ref() == Some(w))
-                }),
-                who,
+                holder,
                 next,
                 step: if unavailable {
                     Some(super::stops::NO_REVIEWER.into())
                 } else {
-                    work.step().filter(|_| !prose).map(str::to_owned)
+                    let awaits = (next == generated::Next::Assess).then_some(&*work.standing);
+                    work.step().filter(|_| !prose).or(awaits).map(str::to_owned)
                 },
                 pickup: work.resumes_by == Some(crate::journal::prerequisites::By::Member),
                 why: work.why.clone(),

@@ -52,6 +52,7 @@ pub struct HomeGoal {
     pub waiting: u64,
     pub held: u64,
     pub queued: u64,
+    pub undecided: u64,
     pub more: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<crate::workspace::schedule::GoalCheck>,
@@ -66,10 +67,13 @@ pub struct HomeBlock {
     pub thread: Option<String>,
     pub state: &'static str,
     pub reason: String,
-    pub who: Option<String>,
-    pub main: bool,
-    pub former: bool,
+    #[serde(flatten)]
+    pub holder: super::Holder,
     pub since: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dated_by: Option<generated::Since>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -121,6 +125,14 @@ pub struct Home {
 }
 
 impl Home {
+    pub(crate) fn checks(&mut self, read: Vec<HomeGoal>) {
+        for from in read {
+            if let Some(goal) = self.goals.iter_mut().find(|g| g.mission == from.mission) {
+                goal.check = from.check;
+            }
+        }
+    }
+
     pub(crate) fn company(
         &mut self,
         goals: &[Goal],
@@ -198,33 +210,42 @@ pub fn home(
     let mut home_goals = Vec::new();
     let mut blocked = Vec::new();
     for goal in &cards {
-        let turns: std::collections::HashMap<&str, &super::PulseTurn> = goal
-            .pulse
-            .turns
-            .iter()
-            .map(|turn| (turn.task.as_str(), turn))
-            .collect();
         let (mut open, mut working, mut ready, mut reported, mut waiting, mut held, mut queued) =
             (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+        let mut undecided = 0u64;
         for work in &goal.work {
             if matches!(work.phase, Phase::Accepted | Phase::Cancelled) {
                 continue;
             }
             open += 1;
-            if work.held {
+            let shared = work
+                .why
+                .as_deref()
+                .is_some_and(crate::workspace::worker::holdings::shared);
+            let unread = (work.phase == Phase::Ready || work.resumes_by == Some(By::Member))
+                && (work.start.as_ref().is_some_and(|s| s.kind == "unread")
+                    || work
+                        .why
+                        .as_deref()
+                        .is_some_and(|w| w.starts_with(super::stops::UNKNOWN)));
+            if work.undecided {
+                undecided += 1;
+            } else if work.held || (work.phase == Phase::Ready && work.start.is_some() && !unread) {
                 held += 1;
             } else if work.queued {
                 queued += 1;
             } else {
                 match work.phase {
                     Phase::Waiting
-                        if work.resumes_by == Some(By::Member) && work.start.is_none() =>
+                        if work.resumes_by == Some(By::Member)
+                            && (work.start.is_none() || unread) =>
                     {
                         ready += 1
                     }
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
-                    Phase::Ready => ready += 1,
+                    Phase::Ready if work.why.is_none() || shared || unread => ready += 1,
+                    Phase::Ready => {}
                     _ => working += 1,
                 }
             }
@@ -236,12 +257,16 @@ pub fn home(
             let starts = |prefix: &str| reported && work.standing.starts_with(prefix);
             let mut reason = match (&work.start, &work.resumes_by) {
                 (Some(start), Some(By::Member)) => start.grounds.as_str(),
+                (Some(start), _) if unread => start.grounds.as_str(),
                 _ => work.why.as_deref().unwrap_or(&work.standing),
             };
             let state = if starts("Gate failed ·") || starts("Gate not run ·") {
                 "verify_failed"
             } else if starts("Queue blocked ·") || starts("Not in the landing queue ·") {
                 "queue_blocked"
+            } else if unread && !work.held {
+                reason = reason.strip_prefix(super::stops::UNKNOWN).unwrap_or(reason);
+                "unread"
             } else if work.held || work.start.is_some() {
                 "on_hold"
             } else if work.queued {
@@ -254,47 +279,26 @@ pub fn home(
             } else if let Some(unread) = reason.strip_prefix(super::stops::UNKNOWN) {
                 reason = unread;
                 "unknown"
+            } else if shared {
+                "paused"
             } else if work.why.is_some() {
                 "stopped"
             } else {
                 continue;
             };
-            let turn = turns.get(work.task.as_str());
-            let thread = task_thread.get(work.task.as_str());
-            let holder = match work.phase {
-                Phase::Reported => reviewers.get(&work.task).cloned(),
-                Phase::Ready => None,
-                _ => match (&work.resumer, &work.resumes_by) {
-                    (Some(None), Some(By::Main)) | (None, _) => {
-                        thread.and_then(|t| t.session.clone())
-                    }
-                    (Some(resumer), _) => resumer.clone(),
-                },
-            };
-            let who = turn
-                .and_then(|t| t.who.clone())
-                .or(holder)
-                .filter(|w| !w.is_empty());
-            let main = turn.map_or_else(
-                || who.as_deref().is_some_and(|w| main == Some(w)),
-                |t| t.main,
-            );
+            let holder = work.holder.clone().unwrap_or_default();
             blocked.push(HomeBlock {
                 mission: goal.mission.clone(),
                 goal_title: goal.title.clone(),
                 task: work.task.clone(),
                 title: work.title.clone(),
-                thread: turn
-                    .and_then(|t| t.thread.clone())
-                    .or_else(|| thread.map(|t| t.id.clone())),
+                thread: task_thread.get(work.task.as_str()).map(|t| t.id.clone()),
                 state,
                 reason: shortened(reason),
-                who,
-                main,
-                former: turn.is_some_and(|t| t.former),
-                since: turn
-                    .and_then(|t| t.since.clone())
-                    .or_else(|| work.since.clone()),
+                holder,
+                since: work.since.clone(),
+                dated_by: work.dated_by,
+                stopped: work.stopped.clone(),
             });
         }
         let last = goal
@@ -320,6 +324,7 @@ pub fn home(
             waiting,
             held,
             queued,
+            undecided,
             more: goal.pulse.more,
             check: None,
         });
