@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { stood } from './comment-fixture.ts';
+import { afterLayout, stood } from './comment-fixture.ts';
 import { expectState, Fixture, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
 import { mergeScreen, type Workspace } from '../src/workspace.ts';
 
@@ -66,6 +66,7 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     } else {
       release();
       await expect(previews).toHaveCount(0);
+      await afterLayout(page);
       expect((await choice.boundingBox())!.y).toBe(before!.y);
     }
   } finally { await phone.close(); await f.close(); }
