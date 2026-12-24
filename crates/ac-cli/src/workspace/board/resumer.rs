@@ -19,6 +19,14 @@ impl super::GoalWork {
         self
     }
 
+    /// Without a live main, the row of a wait on main names the task's own session.
+    pub(super) fn acting(&self, session: Option<String>) -> Option<String> {
+        match &self.resumer {
+            Some(None) if self.resumes_by == Some(By::Main) => session,
+            known => known.clone().unwrap_or(session),
+        }
+    }
+
     pub(super) fn explain_wait(
         &mut self,
         next: super::generated::Next,

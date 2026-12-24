@@ -381,8 +381,8 @@ pub struct SeatStatus {
     pub unknown_skip: Vec<String>,
     pub version: u64,
     pub reason: Option<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub failing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failing: Option<super::worker::Failing>,
 }
 
 /// The open-goal WIP limit and how many goals are now open.

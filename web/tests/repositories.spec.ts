@@ -544,7 +544,7 @@ test('the company shows each product with its decisions, owners, linked work and
       const lag = page.locator(`.goals [data-turn="${t.lag}"]`);
       await page.locator('.goals button.counts').last().click();
       await expect(page.locator(`main [data-task="${t.lag}"], main [data-turn="${t.lag}"]`)).toHaveCount(1);
-      await expect(lag).toContainText(/^Checking.*Claude worker/);
+      await expect(lag).toContainText(/^Waiting.*Awaiting judgement.*Claude worker/);
       await expect(lag).toHaveAttribute('data-who', 'fixture-claude');
       await expect(lag).toBeVisible();
       expect(view.goals.flatMap(g => g.pulse!.turns.map(turn => turn.task))).toContain(t.lag);

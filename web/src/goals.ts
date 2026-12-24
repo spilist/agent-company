@@ -21,7 +21,7 @@ export function cardsOf(data: Listing, repo: string): Card[] {
     .toSorted((a, b) => place(a) - place(b));
 }
 
-const named = (data: Listing, reason: string) => oneLine(reason.replace(/\bws-[a-z0-9-]*[a-z0-9]/g, id => {
+export const named = (data: Listing, reason: string) => oneLine(reason.replace(/\bws-[a-z0-9-]*[a-z0-9]/g, id => {
   const title = parentTitle(data, { kind: 'task', id });
   return title === id ? id : `“${title.length > 24 ? `${title.slice(0, 24).trimEnd()}…` : title}”`;
 }));
@@ -30,7 +30,7 @@ type Work = Goal['work'][number];
 export function stateOf(block?: HomeBlock, work?: Pick<Work, 'undecided' | 'phase'>, turn?: Pick<Pulse['turns'][number], 'next'>): [State, string] {
   if (work?.undecided) return ['undecided', 'Undecided'];
   if (block) return BLOCKS[block.state] ?? BLOCKS.unknown;
-  if (work?.phase === 'reported' || turn?.next === 'assess') return ['progress', 'Checking'];
+  if (work?.phase === 'reported' || turn?.next === 'assess') return ['waiting', 'Waiting'];
   return work?.phase === 'running' || turn?.next === 'work' ? ['progress', 'Working'] : ['ready', 'Ready'];
 }
 
@@ -46,7 +46,7 @@ export function rowsOf(data: Listing, goal: Card): Row[] {
     return {
       task, state, word, title: oneLine((work ?? turn ?? block)!.title), repository: work?.repository ?? turn?.repository ?? goal.repository,
       thread: turn?.thread ?? block?.thread ?? (data.threads.some(t => t.id === task) ? task : null),
-      reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? holder?.who === data.actor ? 'Asked under Decisions' : 'Waits for an answer' : named(data, whole ?? turn?.step ?? (open ? work?.why : '') ?? ''),
+      reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? holder?.who === data.actor ? 'Asked under Decisions' : 'Waits for an answer' : named(data, whole ?? turn?.step ?? (open ? work?.why : state === 'waiting' ? work?.standing : '') ?? ''),
       who: any ? 'Any member' : holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
       since: turn?.since ?? block?.since ?? work?.since ?? null,
     };
@@ -56,7 +56,7 @@ export function rowsOf(data: Listing, goal: Card): Row[] {
 export function tallyOf(data: Listing, goal: Card): Tally {
   const rows = rowsOf(data, goal), home = homeOf(data, goal), left = goal.work ? rows.length : home?.open ?? rows.length;
   const count = (state: State) => rows.filter(r => r.state === state).length;
-  const stopped = count('stopped'), waiting = count('waiting'), undecided = goal.work ? count('undecided') : home?.undecided ?? 0;
+  const stopped = count('stopped'), broken = rows.filter(r => r.word === BLOCKS.verify_failed[1] || r.word === BLOCKS.queue_blocked[1]).length, waiting = goal.work || !home ? count('waiting') : home.waiting + home.held + home.queued + home.reported - broken, undecided = goal.work ? count('undecided') : home?.undecided ?? 0;
   const ready = goal.work || !home ? count('ready') : Math.min(home.ready, Math.max(0, left - stopped - waiting - undecided));
   return { accepted: goal.met ?? home?.met ?? goal.pulse?.met ?? 0, left, stopped, undecided, waiting, ready, progress: Math.max(0, left - stopped - waiting - undecided - ready) };
 }
@@ -77,7 +77,9 @@ export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
   if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
   const local = seat.machines?.find(m => m.local), here = local?.agents ?? [];
   if (reason.startsWith(SKIPPED) || (reason.includes('No enabled worker CLI has') && here.length && here.every(a => a.skipped && (local!.checked_at || seat.skip.includes(a.name))))) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
-  if (seat.failing) return { act: true, said: NOT_STARTING, why: reason.replace(/^backoff until .*? · every task after: /, '') || 'No reason was recorded.' };
+  const cause = reason.replace(/^start_failed: |backoff until [^·]* · /g, '');
+  if (seat.failing === 'task') return { act: false, said: 'Some ready work did not start', why: cause };
+  if (seat.failing) return { act: seat.failing === 'act', said: NOT_STARTING, why: cause.replace(/^(every task after|ws-\S+): /, '') || 'No reason was recorded.' };
   if (ready && reason.startsWith('ready_')) return { act: false, said: 'Ready work is not starting', why: reason.replace(/^ready_\w+: /, '') };
   const hold = HOLDS[reason.replace(/( \(at |\. Slot ).*$/, '')];
   return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : null;

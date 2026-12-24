@@ -1,6 +1,6 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { pickup } from './goals.ts';
+  import { named, pickup } from './goals.ts';
   import { addressOf, placeOf, threadTitle, inside, type Listing } from './workspace.ts';
   let { data, root, open, zoom, settings, repo = '' }: { repo?: string; settings: () => void; data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
   const home = $derived(data.home), stalled = $derived(home?.stalled), receiver = $derived(stalled?.main_receiver);
@@ -18,7 +18,7 @@
     {#if receiver}<Notice id="workspace-main-receiver" class="board-alert" data-stall="main-receiver"><b>Main cannot receive messages: {receiver.label}</b> {receiver.detail ? `${receiver.detail}. ` : ''}{receiver.pending} {receiver.pending === 1 ? 'message waits' : 'messages wait'}. {receiver.action}.</Notice>{/if}
     {#if start}
       <details class="board-row" data-workers>
-        <summary class:board-alert={start.act}><b>{start.said}{waiting}</b><span>{start.why}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
+        <summary class:board-alert={start.act}><b>{start.said}{waiting}</b><span>{named(data, start.why)}{#if start.settings !== undefined}{' '}<button onclick={settings}>Settings</button>. {start.settings}{/if}</span></summary>
         {#if start.why !== data.seat?.reason}<p>Last attempt: {data.seat?.reason ?? 'not recorded'}</p>{/if}
         {#each home?.machines ?? [] as machine}<p>{machine}</p>{/each}
       </details>

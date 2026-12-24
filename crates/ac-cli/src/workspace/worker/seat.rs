@@ -1,5 +1,6 @@
 use super::{
-    Result, client, generated, resume, seat_idle, seat_settings, seat_skip::apply_skip, start,
+    Failing, Result, client, generated, resume, seat_idle, seat_settings, seat_skip::apply_skip,
+    start,
 };
 use crate::{slots, storage, workspace::lifecycle};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -118,20 +119,20 @@ pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {
 }
 
 fn set_reason(store: &Path, reason: &str) {
-    record(store, reason, false);
+    record(store, reason, None);
 }
 
-fn set_failure(store: &Path, reason: &str) {
-    record(store, reason, true);
+pub(super) fn set_failure(store: &Path, reason: &str) {
+    record(store, reason, Some(Failing::Act));
 }
 
-fn record(store: &Path, reason: &str, failing: bool) {
+fn record(store: &Path, reason: &str, failing: Option<Failing>) {
     let _ = (|| -> Result<()> {
         let mut db = reserved_db(store)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [reason])?;
         tx.execute("INSERT INTO seat_state(key,value) VALUES('reason_at',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
-        tx.execute("INSERT INTO seat_state(key,value) VALUES('failing',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [failing.to_string()])?;
+        tx.execute("INSERT INTO seat_state(key,value) VALUES('failing',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [serde_json::to_string(&failing)?])?;
         tx.commit()?;
         Ok(())
     })();
@@ -142,7 +143,7 @@ pub(super) fn fail(
     what: &str,
     error: impl std::fmt::Display,
 ) -> Box<dyn std::error::Error> {
-    set_failure(store, &format!("{what}: {error}"));
+    record(store, &format!("{what}: {error}"), Some(Failing::Retry));
     format!("Seat loop cannot {what}: {error}").into()
 }
 
@@ -151,7 +152,7 @@ pub(crate) struct Status {
     pub seat: seat_settings::Settings,
     pub version: u64,
     pub reason: Option<String>,
-    pub failing: bool,
+    pub failing: Option<Failing>,
 }
 
 pub(crate) fn status(store: &Path, db: &Connection) -> Status {
@@ -163,8 +164,13 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
         (Some(reason), None) => Some(reason),
         _ => None,
     };
-    let failing =
-        seat.enabled && (missing || read_state(store, "failing").as_deref() == Some("true"));
+    let recorded =
+        || -> Option<Failing> { serde_json::from_str(&read_state(store, "failing")?).ok()? };
+    let failing = if missing {
+        Some(Failing::Act)
+    } else {
+        recorded().filter(|_| seat.enabled)
+    };
     // The latest claim's preparation failures, from the record as last saved.
     let list = slots::peek().unwrap_or_default();
     let failed = list["slots"].as_array().into_iter().flatten();
@@ -330,7 +336,8 @@ fn tick(
     let skipped = match seat_settings.skipped_here(|| seat_settings::here(&super::base()?)) {
         Ok(skipped) => skipped,
         Err(error) => {
-            set_failure(store, &format!("skip_host: {error}"));
+            let why = format!("skip_host: {error}");
+            record(store, &why, Some(Failing::Retry));
             return Ok(Some(Duration::from_secs(2)));
         }
     };
@@ -369,7 +376,7 @@ fn tick(
     if let Some((_, reason)) = resume::waiting(&ledger, resume::EVERY_TASK)? {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        set_failure(store, &reason);
+        record(store, &reason, Some(Failing::Retry));
         return Ok(Some(Duration::from_secs(2)));
     }
     let view = client::json_call(endpoint, &key, STATE, None)
@@ -387,6 +394,8 @@ fn tick(
         super::holdings::locked(store).map_err(|error| fail(store, "read held slots", error))?;
     let mut problems = Vec::new();
     let mut reasons = Vec::new();
+    let mut failing = Failing::Task;
+    let mut waits = false;
     for task_id in &list {
         if let Some(hold) = holdings.of(task_id) {
             reasons.push(hold.grounds);
@@ -402,6 +411,7 @@ fn tick(
             .map_err(|error| fail(store, "check backoff", error))?;
         if let Some((_, reason)) = wait {
             reasons.push(reason);
+            waits = true;
             continue;
         }
         let reserved = match resume::reserve(
@@ -443,6 +453,7 @@ fn tick(
                 }
                 problems.push(format!("{task_id}: {error}"));
                 if error.every_task {
+                    failing = Failing::Retry;
                     break;
                 }
             }
@@ -450,13 +461,13 @@ fn tick(
     }
     if !problems.is_empty() {
         let problems = problems.join("; ");
-        set_failure(store, &format!("start_failed: {problems}"));
+        record(store, &format!("start_failed: {problems}"), Some(failing));
         return Err(format!("Seat loop needs attention: {problems}").into());
     }
     if reasons.is_empty() {
         set_reason(store, "already_held");
     } else {
-        set_reason(store, &reasons.join("; "));
+        record(store, &reasons.join("; "), waits.then_some(failing));
     }
     Ok(Some(Duration::from_secs(2)))
 }

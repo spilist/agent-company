@@ -47,6 +47,8 @@ test('goals show marks and counts with no tap and list work on one tap; decision
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(goals.locator(`[data-turn="${ready}"]`)).toHaveAttribute('data-state', 'ready');
+    await expect(goals.locator(`[data-turn="${ready}"]`)).toHaveText(/^Ready\s*Observe the journey\s*\d+m$/);
+    await expect(goals.locator(`[data-turn="${ready}"]`)).not.toHaveAttribute('data-who');
     // A question makes a decision card; Waiting must not repeat it.
     const thread = (await f.state()).threads[0].id;
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which action first?\n\n- Review the installation log\n- Check the path\n- Keep evidence\n- Contact the owner', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
@@ -100,7 +102,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     for (const [task, who] of [[running, 'fixture-codex'], [reported, 'fixture-claude'], [waiting, 'fixture-codex'], [fifth, 'fixture-codex']] as const) { await expect(turn(task)).toHaveAttribute('data-who', who); await expect(turn(task)).toBeVisible(); }
     await expect(turn(fifth)).toContainText(/^WorkingFifth repair task.*main\d+m$/);
     await expect(turn(fifth).locator('a')).toHaveAttribute('href', new RegExp(`/${fifth}$`));
-    await expect(turn(reported)).toContainText(/^CheckingReported repair task.*Claude worker\d+m$/);
+    await expect(turn(reported)).toContainText(/^WaitingReported repair task.*Awaiting judgement.*Claude worker\d+m$/);
     await expect(turn(waiting)).toContainText(/^WaitingWaiting repair task.*The other service needs a new reading.*main\d+m$/);
     await expect(waits.locator('[data-kind="work"]')).toHaveCount(0);
     for (const task of [running, reported, waiting]) await expect(page.locator(`main [data-turn="${task}"]`)).toHaveCount(1);
@@ -134,6 +136,13 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     }
     await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
     await expect(page.locator('main [data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('former main → main');
+    for (const [width, height] of [[1280, 300], [390, 500]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.locator('main.workspace').evaluate(el => el.scrollTo(0, 0));
+      await expect(page.locator('main .waiting .head').first()).not.toBeInViewport();
+      await goals.getByRole('button', { name: 'Waiting below ↓', exact: true }).click();
+      await expect(page.locator('main .waiting .head').first()).toBeInViewport({ ratio: 1 });
+    }
   } finally { await f.close(); }
 });
 
@@ -181,7 +190,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await expect(rest).toBeVisible();
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(early.locator(`[data-goal="${large}"] .name p`)).toContainText(/Accepted \d+m ago: Accepted part \d$/);
-    await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toContainText(/^Checking/);
+    await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toContainText(/^Waiting.*Awaiting judgement/);
     await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toHaveAttribute('data-who', 'commander');
     await expectState(views, 'first');
     const beforeTap = views.length;
@@ -204,7 +213,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(big.locator('[data-last]')).toHaveText(/^Accepted \d+m ago: Accepted part \d$/);
       await expect(big.locator('[data-last]')).toBeVisible();
       await expect(big.locator('[data-turn]:visible')).toHaveCount(2);
-      await expect(big.locator('[data-turn]').first()).toContainText(/^CheckingReported part 1.*You\d+m$/);
+      await expect(big.locator('[data-turn]').first()).toContainText(/^WaitingReported part 1.*Awaiting judgement.*You\d+m$/);
       await expect(big.locator('[data-turn]').first()).toHaveAttribute('data-who', 'commander');
       const cells = big.getByRole('img', { name: '4 accepted, 7 left', exact: true });
       expect(await cells.evaluate(el => el.getBoundingClientRect().width <= el.closest('[data-goal]')!.clientWidth)).toBe(true);
@@ -212,7 +221,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(big.locator('[data-turn]')).toHaveCount(7);
       await expect(big.locator('[data-turn]').nth(3)).toContainText(/^ReadyObserve the journey.*\d+m$/);
       await expect(big).toContainText('1 cancelled');
-      expect(await big.locator('[data-count]').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['3in progress', '4ready', '0waiting'] : ['3', '4', '0']);
+      expect(await big.locator('[data-count]').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['0in progress', '4ready', '3waiting'] : ['0', '4', '3']);
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', new RegExp(`/ac/mission(:|%3A)${large}$`));
       await big.getByRole('link', { name: 'First use works' }).click();
@@ -241,7 +250,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
         const desk = p.viewportSize()!.width > 900, reports = initial.slice(1);
         const expected = pending ? [...desk ? [affected, pickup] : [], ...reports.slice(1), ...late.slice(0, desk ? 3 : 2)] : [...reports, pickup, ...desk ? late : []];
         await expect.poll(() => card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
-        expect((await card.locator('[data-count]').allInnerTexts()).map(parseFloat)).toEqual(pending ? [0, 2, 2, 3, 0] : [3, 4, 0]);
+        expect((await card.locator('[data-count]').allInnerTexts()).map(parseFloat)).toEqual(pending ? [0, 2, 0, 3, 2] : [0, 4, 3]);
         await expect(card.getByText(/\d+ more on the goal board/)).toHaveText(expected.length < 7 ? [`${7 - expected.length} more on the goal board`] : []);
         await expect(p.locator('main').getByText('Which part should go first?')).toHaveCount(pending ? 1 : 0);
         await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
@@ -261,7 +270,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await f.apply('fixture-codex', { operation: 'answer', thread: own, question: other.key, basis: other.result.response_basis, body: 'Checked.' });
     for (const p of pages) {
       await p.goto(`${f.origin}/agent-company/`);
-      await expect(p.locator(`main [data-goal="${small}"] [data-turn="${own}"]`)).toContainText(/^Checking/);
+      await expect(p.locator(`main [data-goal="${small}"] [data-turn="${own}"]`)).toContainText(/^Waiting.*Awaiting judgement/);
       await expect(p.locator(`main [data-goal="${small}"] [data-turn="${own}"]`)).toHaveAttribute('data-who', 'commander');
     }
     const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: (await f.thread(where)).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
@@ -271,12 +280,19 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await f.whole(page);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const big = goals.locator(`[data-goal="${large}"]`);
+    await big.scrollIntoViewIfNeeded();
+    await expect(big.locator('[data-count="undecided"]')).toHaveText('1undecided');
+    await expect(big.locator('[data-count="undecided"]')).toBeInViewport({ ratio: 1 });
+    for (const [asked, where] of [[onLate.key, late[2]], [onAccepted.key, thread]]) {
+      const card = page.locator(`[data-decision="${asked}"]`);
+      await card.scrollIntoViewIfNeeded();
+      await expect(card).toContainText('Which boundary?');
+      await expect(card.locator('a.grounds')).toBeInViewport({ ratio: 1 });
+      await expect(card.locator('a.grounds')).toHaveAttribute('href', new RegExp(`/${where}\\?decision=${asked}$`));
+    }
     await big.locator('button.counts').click();
     await expect(big.locator(`[data-turn="${late[2]}"]`)).toContainText(/^UndecidedReady part 3Asked under DecisionsYou/);
     await expect(big.locator(`[data-turn="${accepted[0]}"]`)).toHaveCount(0);
-    await expect(big.locator('[data-count="undecided"]')).toHaveText('1undecided');
-    await expect(big.locator('[data-count="undecided"]')).toBeVisible();
-    for (const [asked, where] of [[onLate.key, late[2]], [onAccepted.key, thread]]) await expect(page.locator(`[data-decision="${asked}"] a.grounds`)).toHaveAttribute('href', new RegExp(`/${where}\\?decision=${asked}$`));
     // Accepting the small goal's last task closes it; a question asked before that keeps its card,
     // while the count of open goals drops and the closed goal names no turn.
     const last = await ask(own);
@@ -488,7 +504,9 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await expect(promises.locator('[data-promise]').filter({ hasText: 'Refresh the meeting notes' })).toHaveAttribute('data-overdue', 'false');
     const goals = main.getByRole('region', { name: 'Goals', exact: true });
     await expect(goals.locator(`[data-turn="${waiting}"]`)).toContainText(/^Waiting.*The other service needs a new reading\./);
-    await expect(goals.locator('[data-state="waiting"]:visible')).toHaveCount(2);
+    await expect(goals.locator('[data-state="waiting"]:visible')).toHaveCount(3);
+    await expect(goals.locator('[data-state="waiting"]:visible', { hasText: 'Awaiting judgement' })).toHaveCount(1);
+    for (const fold of await goals.locator('button.counts').all()) await expect(fold).toHaveAttribute('aria-expanded', 'false');
     await expect(goals).not.toContainText('Need a reading.');
     await expect(goals.locator('[data-turn]').filter({ hasText: 'On hold' })).toContainText('Wait for the gate');
     await expect(main.locator('[data-decision]')).toBeInViewport();
@@ -559,6 +577,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     const card = page.locator(`main [data-goal="${mission}"]`);
     await card.locator('button.counts').click();
     await expect(card.locator(`[data-turn="${reported}"][data-state="waiting"]`)).toContainText(/^On hold.*commander answered: Hold.*You\d+m$/);
+    await expect(card.locator(`[data-turn="${reported}"]`)).not.toContainText(/worker/i);
   } finally { await context.close(); await f.close(); }
 });
 

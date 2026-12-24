@@ -398,7 +398,7 @@ pub fn pulse<C>(
                         !unavailable
                             || generated::former_main(mains.held(w), live.as_ref() == Some(w))
                     });
-            let who = work.resumer.clone().unwrap_or(who);
+            let who = work.acting(who);
             let who = deciders.get(&work.task).cloned().or(who);
             let is_live = who.is_some() && live == &who;
             let was_main = who.as_ref().is_some_and(|w| mains.held(w));
@@ -422,7 +422,8 @@ pub fn pulse<C>(
                 step: if unavailable {
                     Some(super::stops::NO_REVIEWER.into())
                 } else {
-                    work.step().filter(|_| !prose).map(str::to_owned)
+                    let awaits = (next == generated::Next::Assess).then_some(&*work.standing);
+                    work.step().filter(|_| !prose).or(awaits).map(str::to_owned)
                 },
                 pickup: work.resumes_by == Some(crate::journal::prerequisites::By::Member),
                 why: work.why.clone(),

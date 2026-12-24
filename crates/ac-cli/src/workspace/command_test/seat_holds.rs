@@ -42,7 +42,7 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
     seat_loop::enable(&w);
     let invalid_key = "authenticate main: invalid seat key";
     seat_loop::held_after(&w, &stand, "", invalid_key);
-    assert_eq!(w.show()["seat"]["failing"], true);
+    assert_eq!(w.show()["seat"]["failing"], "act");
     std::fs::write(root.join("seat.key"), format!("{token}\n")).unwrap();
     let view = seat_loop::held_after(&w, &stand, invalid_key, "slots_full");
     assert!(view["seat"].get("failing").is_none(), "{}", view["seat"]);

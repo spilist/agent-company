@@ -1,3 +1,13 @@
+/// What the last pickup pass could not start: some tasks, every task until its own next try, or
+/// every task until someone acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Failing {
+    Task,
+    Retry,
+    Act,
+}
+
 #[derive(Debug)]
 pub(crate) struct StartFailure {
     pub message: String,

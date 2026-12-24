@@ -43,12 +43,12 @@
 {/snippet}
 {#snippet line(goal: Card, row: Row)}
   {@const link = go(goal, row.thread)}
-  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span>{row.who}</span><span class="since">{row.since ? elapsed(row.since, clock) : ''}</span></li>
+  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? elapsed(row.since, clock) : ''}</span></li>
 {/snippet}
 
 {#if cards.length}
   <section class="goals board-section" aria-label="Goals" data-destination="goals" class:more={columns.length > 3}>
-    <div class="line top"><p class="section-title"><strong>Goals</strong><span class="dim">{live}{live < cards.length ? ` open, ${cards.length - live} closed with open questions` : ''}</span></p>
+    <div class="line top"><p class="section-title"><strong>Goals</strong><span class="dim">{live}{live < cards.length ? ` open, ${cards.length - live} closed with open questions` : ''}</span><button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting below ↓</button></p>
       <span class="week">Last 7 days</span><span class="chart"><Cells accepted={1} left={0} /> Accepted <Cells accepted={0} left={1} /> Left</span>
       <span class="counts">{#each columns as [state, word] (state)}<span>{word}</span>{/each}</span></div>
     {#each cards as { goal, tally, days } (goal.mission)}
@@ -108,8 +108,11 @@
   rect.zero { fill: var(--line-strong); }
   ul { margin: 0; padding: 0; list-style: none; }
   .tasks { padding: 0 0 var(--g4); font-size: var(--fs-ui); }
+  .jump { display: none; padding: 0 var(--g3); background: none; color: inherit; font-size: var(--fs-ui); text-decoration: underline; }
+  :global(.stage:has(.waiting)) .jump { display: inline-block; }
   li { display: grid; grid-template-columns: 80px minmax(0, 4fr) minmax(0, 5fr) 64px 64px; gap: 0 var(--g7); padding: var(--g0) var(--g8) var(--g0) 0; }
-  ul:not(.whole) a, ul:not(.whole) .why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li > * { min-width: 0; overflow-wrap: anywhere; }
+  ul:not(.whole) > li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   p.alarm, .alarm summary { color: var(--fg); }
   .since { text-align: right; font-variant-numeric: tabular-nums; }
   @container stage (min-width: 1500px) {
