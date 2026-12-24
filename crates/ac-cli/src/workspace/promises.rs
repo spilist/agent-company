@@ -335,10 +335,7 @@ pub fn link_outcome(
                 .into(),
         );
     }
-    if !promise_generated::outcome_reason(
-        kind == "declined",
-        reason.is_some_and(|s| !s.trim().is_empty()),
-    ) {
+    if !promise_generated::outcome_reason(kind == "declined", reasoned(reason)) {
         return Err("A declined outcome requires a nonblank reason".into());
     }
     let reference_valid: bool = if kind == "work" {
@@ -351,6 +348,10 @@ pub fn link_outcome(
     }
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,source,kind,reference,reason])?;
     Ok(())
+}
+
+pub(super) fn reasoned(reason: Option<&str>) -> bool {
+    reason.is_some_and(|s| !s.trim().is_empty())
 }
 
 /// Bound outcomes are checked on writes. The schedule owns unbound deadlines.

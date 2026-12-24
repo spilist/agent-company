@@ -28,7 +28,7 @@
     if (condition({ ...a, windows }, now, false) === 'Unverified') return a.error ? 'last reading failed' : 'unverified';
     return condition(a, now, failed) ? old(a.updatedAt) : '';
   }
-  const note = (a: Account) => [a.banked ? a.banked + ' banked' : '', trust(a)].filter(Boolean).join(' · ');
+  const note = (a: Account) => [a.banked === null ? '' : a.banked + ' banked', trust(a)].filter(Boolean).join(' · ');
   const icon = (cli: string) => cli === 'opencode' ? 'go' : cli;
 
   const credits = $derived(machines.flatMap(m => {

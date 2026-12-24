@@ -673,6 +673,19 @@ for (const width of [390, 1280]) {
       // A peer whose version reports no facts says so instead of showing nothing.
       await open('older');
       await expect(details('older')).toContainText('Host facts not reported');
+      // Each fact expires alone and without another write: first the failed start, then the whole survey.
+      const survey = (checked_at: number, missing_cli_at: number) => writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
+        laptop: { host: 'laptop', checked_at, agents: { codex: ready, agy: { profile: 'missing', observer: false, configured: false, quota: null, missing_cli_at } } },
+      }));
+      const nearExpiry = () => Date.now() - 1_193_000, row = details('laptop').locator('summary').first();
+      survey(Date.now(), nearExpiry());
+      await expect(row).toContainText('not found by Overlord');
+      await expect(row).not.toContainText('not found by Overlord', { timeout: 15000 });
+      await expect(details('laptop').locator('[data-cli=agy]')).toContainText('not installed');
+      await expect(row.getByTitle('Codex can start')).toBeVisible();
+      survey(nearExpiry(), 1);
+      expect((await f.state()).seat!.machines!.find(m => m.host === 'laptop')!.fresh).toBe(true);
+      await expect(row).toContainText('last checked', { timeout: 15000 });
     } finally { await f.close(); await page.close(); }
   });
 }

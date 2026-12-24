@@ -220,50 +220,6 @@ theorem missing_date_precludes_latest (dated accepted : Nat) (h : dated < accept
 
 def pulseShown : Nat := 4
 
-/-- Who one stretch of a task's wait is on, read from records alone: an open question names
-its respondent, the commander first; once an answer arrived or the task was made ready again, the
-next start belongs to main or to automatic resume; with no such record nobody is named. -/
-inductive WaitHolder where
-  | commander | main | released | unattributed
-  deriving Repr, DecidableEq
-
-def waitHolder (commanderAsked mainAsked released : Bool) : WaitHolder :=
-  if commanderAsked then .commander
-  else if mainAsked then .main
-  else if released then .released
-  else .unattributed
-
-theorem main_holds_a_wait_only_while_its_question_is_open (c m r : Bool) :
-    waitHolder c m r = .main ↔ c = false ∧ m = true := by
-  cases c <;> cases m <;> cases r <;> decide
-
-/-- What a receipt's phase does to a wait in progress: it keeps waiting, releases the wait for
-the next start, continues the work (a worker started or reported), or ends the task. -/
-inductive WaitEnd where
-  | waiting | released | resumed | ended
-  deriving Repr, DecidableEq
-
-def waitEnd : Phase → WaitEnd
-  | .waiting => .waiting | .ready => .released
-  | .running | .reported => .resumed | .accepted | .cancelled => .ended
-
-/-- The weekly projection and goal closure agree on a terminal receipt. -/
-theorem wait_ends_with_the_task (p : Phase) :
-    waitEnd p = .ended ↔ finished p = true := by cases p <;> decide
-
-/-- Any number of waiting and pickup receipts leave the first stop unchanged.
-Later receipts cannot replace the worker or terminal phase that stopped this wait. -/
-theorem first_stop_of_a_wait (before after : List Phase) (stop : Phase)
-    (pending : ∀ p ∈ before, p = .waiting ∨ p = .ready)
-    (done : stop = .running ∨ stop = .reported ∨ finished stop = true) :
-    (before ++ stop :: after).find? (fun p => waitEnd p == .resumed || waitEnd p == .ended) =
-      some stop := by
-  induction before with
-  | nil => cases stop <;> simp_all [finished, waitEnd]
-  | cons p ps ih =>
-    have tail := ih (fun q h => pending q (by simp [h]))
-    rcases pending p (by simp) with rfl | rfl <;> simpa [waitEnd] using tail
-
 def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"

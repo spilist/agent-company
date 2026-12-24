@@ -73,18 +73,8 @@ impl ScreenHeaders {
     }
 }
 
-/// How long the stats view keeps one answer: the waits are shown to the minute.
-const STATS_REFRESH_SECONDS: u64 = 60;
 pub(super) const VARY: &str =
     "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope, AC-Base";
-
-fn stats_refresh_seconds() -> u64 {
-    std::env::var("AC_STATS_REFRESH_SECONDS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .filter(|&seconds| seconds > 0)
-        .unwrap_or(STATS_REFRESH_SECONDS)
-}
 
 #[derive(Clone, Copy)]
 pub(super) enum Under<'a> {
@@ -115,17 +105,6 @@ pub(super) fn build(
         scope,
         brief: _,
     } = screen.clone();
-    if kind == "stats" {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
-        let bucket = now.as_secs() / stats_refresh_seconds();
-        let view = format!("{:?}{}{kind}{bucket}", app.started, actor.0);
-        let tag = format!("\"{}\"", crate::storage::digest(view.as_bytes()));
-        if known.is_some_and(|known| known.contains(&tag)) {
-            return Ok((tag, None));
-        }
-        let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
-        return Ok((tag, Some(json!({"stats": stats}))));
-    }
     if known.is_some()
         && scope.is_none()
         && matches!(kind, "full" | "board")
@@ -409,6 +388,9 @@ pub(super) async fn snapshot(
     if selection.wake == Some(true) {
         return share::wake(app, actor, &headers).await;
     }
+    if headers.get("ac-view").is_some_and(|view| view == "stats") {
+        return Err((StatusCode::GONE, Json(json!({"error":"reload the page"}))));
+    }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (
         selection.task.is_some(),
@@ -418,7 +400,6 @@ pub(super) async fn snapshot(
         (_, Some("look")) => "look",
         (_, Some("board")) => "board",
         (_, Some("first")) => "first",
-        (_, Some("stats")) => "stats",
         _ => "full",
     };
     if kind == "look"

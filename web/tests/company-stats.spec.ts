@@ -1,191 +1,160 @@
 import { test, expect, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
+import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/workspace.ts';
 
 const shots = resolve('../target/web-test-results');
 
-async function openIndex(page: Page) {
-	const close = page.getByRole('button', { name: 'Close conversation', exact: true });
-	if (await close.isVisible()) await close.click();
-	await page.getByRole('button', { name: 'Links', exact: true }).click();
-	await page.getByText('Company index', { exact: true }).click();
-	const index = page.getByRole('region', { name: 'Company index', exact: true });
-	await expect(index).toBeVisible();
-	return index;
+async function rewrite(page: Page, change: (data: Workspace) => void) {
+	await page.route('**/api/state', async route => {
+		const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }), data = await response.json();
+		change(data);
+		await route.fulfill({ response, json: data, headers: { ...response.headers(), etag: '' } });
+	});
 }
 
-async function buildFixture(page: Page) {
+test('Links on a phone says whether the last install slowed the board and whether each periodic job ran', async ({ page }) => {
 	const f = new Fixture();
 	await f.start();
-	await f.connect(page);
-	await f.say(page);
-	await f.enroll();
-	mkdirSync(shots, { recursive: true });
-	// A task that waited and then took a second worker: one waiting sortie, one without report, one gap.
-	const waiting = (await f.apply('fixture-codex', { operation: 'open', title: 'Company stats wait demo', body: 'Wait then resume.', requirements: 'Show the wait gap.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-	const first = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
-	await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: first.result.key, reason: 'Need a main answer.', resume_when: 'Main replies.', uncertain: false, commit: null });
-	await f.apply('commander', { operation: 'revise', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, title: 'Company stats wait demo', requirements: 'Show the wait gap.', consumer: 'commander', reason: 'Resume after the answer.' });
-	await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
-	// Free text alone never establishes partial completion.
-	const partial = (await f.apply('fixture-codex', { operation: 'open', title: 'Company stats partial demo', body: 'Partial report.', requirements: 'Show the partial marker.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
-	const taken = await f.apply('fixture-codex', { operation: 'take', task: partial, expected: (await f.thread(partial)).basis.task!.expected });
-	await f.apply('fixture-codex', { operation: 'report', task: partial, expected: (await f.thread(partial)).basis.task!.expected, sortie: taken.result.key, summary: '모든 부분을 마쳤습니다.', evidence: [{ reference: 'browser fixture', observation: 'Partial result.' }], commit: null });
-	return { f, waiting, partial };
-}
-
-test('company index shows journal statistics and distinguishes recent from stale timings', async ({ browser }) => {
-	const context = await browser.newContext({ viewport: { width: 390, height: 664 } });
-	const page = await context.newPage();
-	const { f, waiting, partial } = await buildFixture(page);
 	try {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await f.connect(page);
 		mkdirSync(join(f.store, 'evidence'), { recursive: true });
-		const timings = (age: number) => {
+		const installs = (age: number) => {
 			const at = Math.floor(Date.now() / 1000) - age;
 			return writeFile(join(f.store, 'evidence/perf-series.jsonl'), [
 				{ rev: '0123456789', at: at - 3600, ms: 150 },
 				{ rev: '89abcdef12', at, ms: 310, build: { threads: 0, comments: 0, proposals: 0, wall_us: {}, thread_cpu_us: {}, confirmation: { pairs: [], fastest_ratio: 2, reproduced: true, load_1: null, cpus: null } }, local_ms: 92000, ci: { pr: 1, run: 1234, queue_seconds: 0, run_seconds: 419 } },
 			].map(row => JSON.stringify(row)).join('\n'));
 		};
-		await timings(60);
-		const views: string[] = [];
-		page.on('request', request => { if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view'] ?? ''); });
+		await installs(60);
+		const at = '2026-12-23T01:00:00Z', later = '2026-12-23T04:00:00Z';
+		const job = (device: string, last_started_at: string, last_result: string, status: 'waiting' | 'uncertain' = 'uncertain') => ({ device, interval_seconds: 60, next_due_at: later, last_started_at, last_finished_at: at, last_result, status });
+		await rewrite(page, data => { data.schedules = [job('fine', at, 'ok', 'waiting'), job('broken', at, 'Premortem sample failed: no goals'), job('dangling', later, 'ok')]; });
 		await page.goto(f.origin + '/agent-company/');
-		const index = await openIndex(page);
+		await page.getByRole('button', { name: 'Links', exact: true }).click();
+		const index = page.getByRole('region', { name: 'Installs and schedules', exact: true });
+		await page.getByText('Installs and schedules', { exact: true }).click();
+		await expect(index).toBeVisible();
+		await expect(index).toContainText('Regression · building the board took 2.07× the time of the previous record');
+		await expect(index.getByRole('heading')).toHaveText(['Did the last install slow the board?', 'Did the periodic jobs run?']);
 		const table = index.getByRole('table', { name: 'Recent installs' });
-		await expect(index.getByRole('heading').first()).toHaveText('State build');
-		await expect(index).toContainText('Regression · 2.07×');
 		await expect(table.locator('tbody code')).toHaveText(['89abcde', '0123456']);
 		await expect(table.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
 		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/1234');
-		await expect(index).toContainText('Workers per task');
-		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · partial completion unknown · 1 waits with a next worker');
-		// The fixture's wait ends when the task is made ready and the next worker takes it: one resumed wait,
-		// no question was asked, so nobody is named, and main is never credited without a record.
-		await expect(index).not.toContainText('Waiting for main');
-		await expect(index.getByRole('heading', { name: 'Waits, last 7 days', exact: true })).toBeVisible();
-		await expect(index).toContainText(/1 resumed · \d+s · 0 still open · 0 ended without a worker · 0s/);
-		await expect(index).toContainText(/On the commander 0s · on main 0s · released, awaiting the next start \d+s · no record says who \d+s/);
-		const waits = index.locator('details.task').filter({ hasText: '1 wait, longest first, times in UTC' });
-		await waits.locator('summary').click();
-		await expect(waits.locator('.item')).toContainText(waiting);
-		await expect(waits.locator('.item')).toContainText('next worker');
-		// Links reads the statistics again by themselves, so a quiet store still moves them with the clock.
-		expect(views).toContain('stats');
-		await expect(index).toContainText('no token record');
-		await expect(index).toContainText('CI per pull request');
-		await expect(index).toContainText('Code growth');
-		await expect(index).toContainText('Daily retrospective');
-		await expect(index).toContainText('Prompts');
-		await expect(index).toContainText('member');
-		await expect(index).toContainText('Automatic devices');
-		await expect(index).toContainText('ac workspace watch');
-		// Opening a report cannot turn an unrecorded outcome into a count.
-		const link = page.getByRole('link', { name: 'Company stats partial demo', exact: true });
-		await index.locator('details.task').filter({ has: link }).locator('summary .muted').click();
-		await expect(index).not.toContainText('partial 1/1');
-		// The same stored facts work on a narrow display. Resize and move
-		// the clock input before checking the independent stale case.
-		const overflow = () => index.evaluate(node => node.scrollWidth - node.clientWidth);
+		await expect(index.locator('.item')).toHaveText([/^fine\s*ok · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^broken\s*Premortem sample failed: no goals · last 12-23 01:00 · due 12-23 04:00 UTC$/, /^dangling\s*ok · a run started and has not finished · last 12-23 01:00 · due 12-23 04:00 UTC$/]);
+		await page.getByText(/^Prompts/).click();
+		await expect(page.locator('details.group').filter({ has: page.getByText(/^Prompts/) }).getByText('member', { exact: true })).toBeVisible();
+		const overflow = () => page.getByRole('region', { name: 'Links', exact: true }).evaluate(el => el.scrollWidth - el.clientWidth);
 		expect(await overflow()).toBeLessThanOrEqual(0);
-		await page.setViewportSize({ width: 1280, height: 800 });
-		await timings(3 * 86400);
-		await page.goto(f.origin + '/agent-company/?links');
-		await page.getByText('Company index', { exact: true }).click();
+		await installs(3 * 86400);
+		await page.reload();
+		await page.getByText('Installs and schedules', { exact: true }).click();
 		await expect(index).toContainText('stale 89abcdef12');
-		expect(await overflow()).toBeLessThanOrEqual(0);
-		await index.locator('details.task').filter({ has: link }).locator('summary .muted').click();
-		await link.press('Enter');
-		await expect(page).toHaveURL(new RegExp('/' + partial + '$'));
+		for (const width of [1024, 1280, 1440, 1920]) {
+			await page.setViewportSize({ width, height: 800 });
+			expect(await overflow(), String(width)).toBeLessThanOrEqual(0);
+		}
+	} finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
+});
+
+test('Links names who took the work, not who must answer or who is main now', async ({ page }) => {
+	test.setTimeout(60000);
+	const f = new Fixture();
+	await f.start();
+	try {
+		const { catalogue } = JSON.parse(execFileSync(resolve('../target/debug/ac'), ['company', 'describe', '--json', resolve('../docs/Company Vocabulary.yaml')], { encoding: 'utf8' })) as { catalogue: { concepts: Record<string, { kind: string; label: string }> } };
+		const roles = ['commander', 'main', 'member', 'task_force'].map(id => catalogue.concepts[id]!.label);
+		expect(Object.values(catalogue.concepts).filter(c => c.kind === 'role').map(c => c.label).sort()).toEqual([...roles].sort());
+		await f.connect(page);
+		await f.say(page);
+		await f.enroll();
+		const thread = (await f.state()).comments[0].thread, basisOf = async (id: string) => (await f.thread(id)).basis;
+		const source = (await f.state()).comments[0].source, mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: await basisOf(thread), mission: null, mission_revision: null, title: 'First use works', intent: 'A map.', source, reason: 'Interpret the original request' })).result.object as string;
+		const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: await basisOf(thread), mission, mission_revision: 1, title: 'Map the first use', requirements: 'One map.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+		const expected = async () => (await f.thread(task)).basis.task!.expected;
+		const take = async (actor: string) => f.apply(actor, { operation: 'take', task, expected: await expected() });
+		const reading = (host: string, name: string | null, fresh = true, task_ = task, sortie: string | null = null) => ({ host, fresh, local: false, checked_at: 1, agents: [], members: [{ slot: 1, agent: 'codex', name, task: task_, sortie, class: 'running', kinds: [], advanced_at: 1, sampled_at: 1 }] }) as unknown as Machine;
+		await take('fixture-codex');
+		let machines = [reading('first-host', 'fixture-codex')];
+		let landing = '';
+		await rewrite(page, data => {
+			data.seat = { enabled: true, skip: [], version: 0, reason: null, machines };
+			for (const goal of data.goals) for (const { task, title } of goal.work) if (task === landing) data.home!.blocked.push({ mission: goal.mission, goal_title: goal.title, task, title, thread: task, state: 'queue_blocked', reason: 'Not in the landing queue', who: 'commander', main: false, former: false } as HomeBlock);
+		});
+		const role = (name: string) => page.getByRole('region', { name, exact: true }), member = role('Member'), holder = (name: string) => role(name).locator('.holder');
+		await page.goto(f.origin + '/agent-company/?links');
+		await expect(page.getByRole('region', { name: 'Organisation', exact: true }).getByRole('heading', { level: 3 })).toHaveText(roles);
+		await expect(holder('Task force')).toHaveText('None recorded the board keeps no record of one');
+		await expect(holder('Commander')).toHaveText('You no decision on Home and no report to judge');
+		await expect(holder('Member')).toHaveText('main on first-host');
+		await f.apply('fixture-codex', { operation: 'question', thread, basis: await basisOf(thread), body: 'Which map?', options: ['Short'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home');
+		await expect(holder('Member')).toHaveText('main on first-host');
+		await expect(member.getByRole('link', { name: 'Map the first use' })).toHaveAttribute('href', new RegExp('/' + task + '$'));
+		const main = (await f.state()).commissions[0];
+		await f.apply('fixture-claude', { operation: 'bind', commission: main.id, generation: main.generation, session: 'fixture-claude', reason: 'Take over.', evidence: [{ reference: 'fixture', observation: 'Registered identity.' }] });
+		await expect(holder('Member')).toHaveText('former main on first-host');
+		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
+		await f.apply('commander', { operation: 'revise', task, expected: await expected(), title: 'Map the first use', requirements: 'One map.', consumer: 'commander', reason: 'Hand it over.' });
+		await f.apply('fixture-claude', { operation: 'assign', thread: task, generation: (await f.thread(task)).generation, expected: await expected(), session: 'fixture-claude', reason: 'Hand it over.' });
+		const turn = (await take('fixture-claude')).result.key as string;
+		machines = [reading('first-host', 'fixture-codex'), reading('old-host', 'fixture-claude', false), reading('second-host', 'fixture-claude')];
+		await expect(holder('Member')).toHaveText('main on second-host');
+		machines = machines.slice(0, 2);
+		await expect(holder('Member')).toHaveText('main no current reading names the machine');
+		machines = [reading('earlier-host', null, true, task, 'an-earlier-turn'), reading('cron-host', null, true, task, turn)];
+		await expect(holder('Member')).toHaveText('main on cron-host');
+		const judged = (await f.apply('fixture-claude', { operation: 'open', title: 'Judge the map', body: 'Start.', requirements: 'One map.', session: null, consumer: 'commander' })).result.object as string, basis = async () => (await f.thread(judged)).basis.task!.expected;
+		const sortie = (await f.apply('fixture-claude', { operation: 'take', task: judged, expected: await basis() })).result.key;
+		await expect(holder('Member').filter({ hasText: 'Unknown' })).toHaveText('Unknown no current reading names the worker');
+		machines = [reading('third-host', 'fixture-claude', true, judged, sortie)];
+		await expect(holder('Member').filter({ hasText: 'on third-host' })).toHaveText('main on third-host');
+		const standing = async () => (await f.state()).goals.flatMap(goal => goal.work).find(w => w.task === judged)!.standing;
+		const report = async (turn: string, status: string, commit: string | null) => (await f.apply('fixture-claude', { operation: 'report', task: judged, expected: await basis(), sortie: turn, summary: 'Drawn.', gate: { status, observation: 'Read the map.' }, evidence: [{ reference: 'fixture', observation: 'Read the map.' }], commit })).result.key;
+		const failed = await report(sortie, 'fail', null);
+		expect(await standing()).toContain('Gate failed');
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
+		await f.apply('commander', { operation: 'assess', task: judged, expected: await basis(), report: failed, verdict: 'reject', summary: 'Draw it again.', evidence: [{ reference: 'fixture', observation: 'The gate failed.' }] });
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home');
+		const again = (await f.apply('fixture-claude', { operation: 'take', task: judged, expected: await basis() })).result.key;
+		landing = judged;
+		await report(again, 'pass', 'a'.repeat(40));
+		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
+		const paused = (await f.apply('fixture-claude', { operation: 'open', title: 'Colour the map', body: 'Start.', requirements: 'One colour.', session: 'fixture-claude', consumer: 'commander' })).result.object as string, now = async () => (await f.thread(paused)).basis.task!.expected;
+		const begun = (await f.apply('fixture-claude', { operation: 'take', task: paused, expected: await now() })).result.key;
+		await f.apply('fixture-claude', { operation: 'wait', task: paused, expected: await now(), sortie: begun, reason: 'No paint.', resume_when: 'Paint arrives.', uncertain: false, commit: null });
+		expect((await f.state()).waiting).toContainEqual(expect.objectContaining({ task: paused, phase: 'waiting', session: 'fixture-claude' }));
+		await role('Commander').getByRole('link', { name: 'Judge the map' }).press('Enter');
+		await expect(page).toHaveURL(new RegExp('/' + judged + '$'));
 		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
-		await context.close();
-	} finally { await f.close(); }
-});
-
-test('Links keeps its statistics through an unchanged answer and draws the next one', async ({ page }) => {
-	const { f } = await buildFixture(page);
-	try {
-		const board = (await f.state()).stats!;
-		const week = board.week!;
-		const at = (offset: number) => new Date(Date.parse(week.to) + offset).toISOString();
-		let answer = { ...board, week: { ...week, to: at(-60000), resumed: { count: 9, seconds: 9 } } };
-		let unchanged = 0;
-		await page.clock.install();
-		await page.route('**/api/state', route => {
-			const headers = route.request().headers();
-			if (headers['ac-view'] !== 'stats') return route.continue();
-			const etag = `"${answer.week!.to}"`;
-			if (headers['if-none-match'] === etag) { unchanged++; return route.fulfill({ status: 304, headers: { etag } }); }
-			return route.fulfill({ json: { stats: answer }, headers: { etag } });
-		});
-		await page.goto(f.origin + '/agent-company/');
-		const index = await openIndex(page);
-		await expect(index).toContainText('9 resumed · 9s');
-		await page.clock.runFor(3000);
-		await expect.poll(() => unchanged).toBeGreaterThan(0);
-		await expect(index).toContainText('9 resumed · 9s');
-		answer = { ...board, week: { ...week, to: at(3600000), resumed: { count: 7, seconds: 7 } } };
-		await page.clock.runFor(3000);
-		await expect(index).toContainText('7 resumed · 7s');
-		await expect(index).toContainText(`to ${at(3600000).slice(0, 16).replace('T', ' ')} UTC`);
-	} finally { await f.close(); }
-});
-
-test('Links says when its statistics could not be read again, until a read succeeds', async ({ page }) => {
-	const { f } = await buildFixture(page);
-	try {
-		let failing = false;
-		await page.route('**/api/state', route => failing && route.request().headers()['ac-view'] === 'stats' ? route.abort() : route.continue());
-		await page.goto(f.origin + '/agent-company/');
-		const index = await openIndex(page), old = page.locator('[data-notice="links-stats-stale"]');
-		await expect(index).toContainText('Waits, last 7 days');
-		await expect(old).toHaveCount(0);
-		failing = true;
-		await expect(old).toHaveText('Statistics could not be read again · showing the last ones', { timeout: 15000 });
-		failing = false;
-		await expect(old).toHaveCount(0);
-	} finally { await f.close(); }
-});
-
-test('Links keeps its headings and says that the first statistics are loading or could not be read', async ({ page }) => {
-	const { f } = await buildFixture(page);
-	let release = () => {};
-	try {
-		let answer = 'hold';
-		const held = new Promise<void>(done => { release = done; });
-		await page.clock.install();
-		await page.route('**/api/state', async route => {
-			if (route.request().headers()['ac-view'] !== 'stats') return route.continue();
-			if (answer === 'hold') { await held; return route.abort(); }
-			return answer === 'fail' ? route.abort() : route.continue();
-		});
-		await page.goto(f.origin + '/agent-company/');
-		const index = await openIndex(page), wait = index.locator('[data-stats-wait]'), failed = page.locator('[data-notice="links-stats-stale"]');
-		const headings = async () => { for (const name of ['Workers per task', 'Waits, last 7 days', 'Tokens']) await expect(index.getByRole('heading', { name, exact: true })).toBeVisible(); };
-		await expect(wait).toHaveText('Loading worker and wait statistics…');
-		await headings();
-		await expect(index).toContainText('The journal has no token record per worker session.');
-		answer = 'fail'; release();
-		await expect(failed).toHaveText('Worker and wait statistics could not be read. Trying again.');
-		await expect(wait).toHaveCount(0);
-		await headings();
-		answer = 'pass';
-		await page.clock.runFor(3000);
-		await expect(index).toContainText('still open');
-		await expect(failed).toHaveCount(0);
-		await headings();
-	} finally { release(); await f.close(); }
+		await page.goto(f.origin + '/agent-company/?links');
+		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
+		await page.evaluate(([key, token]) => sessionStorage.setItem(key!, token!), [workspaceAccessKey, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim()]);
+		await page.reload();
+		await expect(holder('Commander')).toHaveText('Commander what waits for the commander is not counted here');
+		await member.getByRole('link', { name: 'Map the first use' }).press('Enter');
+		await expect(page).toHaveURL(new RegExp('/' + task + '$'));
+		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
+	} finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
 });
 
 test.use({ locale: 'ko-KR' });
 
 test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page, browser }) => {
 	test.setTimeout(90000);
-	const { f, waiting } = await buildFixture(page);
+	const f = new Fixture();
+	await f.start();
 	try {
+		await f.connect(page);
+		await f.say(page);
+		await f.enroll();
+		mkdirSync(shots, { recursive: true });
+		const waiting = (await f.apply('fixture-codex', { operation: 'open', title: 'Reading demo', body: 'Wait for an answer.', requirements: 'Ask once.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
 		const root = f.origin + '/agent-company/';
 		const links = page.getByRole('button', { name: 'Links' });
 		const list = page.getByRole('region', { name: 'Recently published' });
@@ -558,6 +527,38 @@ test('whole inline code references respect collisions, checkout access and readi
 	} finally { await f.close(); }
 });
 
+test('commander sees a budget warning, its trend and recovery on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const f = new Fixture();
+  await f.start();
+  let level = 'attention';
+  const reads: string[] = [];
+  await page.route('**/api/response-performance', route => { reads.push('status'); return route.fulfill({ json: { level, stale: false } }); });
+  await page.route('**/api/response-performance/trend', route => { reads.push('trend'); return route.fulfill({ json: {
+    level, stale: false,
+    trend: [{ at: 1797672600, view: 'board', encoding: 'identity', build_ms: 900, first_ms: 900, raw_bytes: 9000000, encoded_bytes: 9000000 }, { at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
+  } }); });
+  try {
+    await page.clock.install();
+    await f.connect(page);
+    const summary = page.locator('summary', { hasText: 'Board speed' });
+    await expect(summary).toHaveText(/Over its limit$/);
+    await expect(summary).toBeVisible();
+    expect(reads).not.toContain('trend');
+    await summary.click();
+    await expect(page.getByRole('row', { name: /Phone 420 ms 400 ms 1\.10 MB$/ })).toBeVisible();
+    expect(reads.filter(read => read === 'trend')).toHaveLength(1);
+    expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(page.locator('td.over')).toHaveText(['420 ms', '1.10 MB']);
+    for (const [next, said] of [['unknown', 'Not measured enough yet'], ['ok', '']]) {
+      level = next!;
+      await page.clock.fastForward(30000);
+      if (said) { await expect(summary).toHaveText(new RegExp(`${said}$`)); await expect(summary).toBeVisible(); } else await expect(summary).toHaveCount(0);
+    }
+  } finally { await context.close(); await f.close(); }
+});
+
 test.describe('Browser timings', () => {
 	test.use({ locale: 'en-US', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -565,21 +566,31 @@ test.describe('Browser timings', () => {
 		await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 	}
 
+	async function fold(page: Page) {
+		await page.getByText('Installs and schedules', { exact: true }).click();
+		await page.getByText('Display and typing time on this device', { exact: true }).click();
+		const panel = page.getByRole('region', { name: 'Browser timings' });
+		await expect(panel).toBeVisible();
+		return panel;
+	}
+
 	async function index(page: Page) {
-		return (await openIndex(page)).getByRole('region', { name: 'Browser timings' });
+		const close = page.getByRole('button', { name: 'Close conversation', exact: true });
+		if (await close.isVisible()) await close.click();
+		await page.getByRole('button', { name: 'Links', exact: true }).click();
+		return fold(page);
 	}
 
 	test('foreground board and edit estimates include delayed work and survive a visit', async ({ page }, info) => {
 		test.setTimeout(60000);
 		const f = await started(page);
 		try {
-			await expect(await index(page)).toContainText('First view · 0 samples');
+			await expect(await index(page)).toContainText('First view · 0 samples · Not measured yet');
 			const reads: string[] = [];
 			let delay = 0;
 			await page.route('**/api/state', async route => {
 				const view = route.request().headers()['ac-view'];
-				// The open index's own stats clock may still read once before the visit leaves it.
-				if (view !== 'stats') reads.push(view);
+				reads.push(view);
 				if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
 				await route.continue();
 			});
@@ -625,7 +636,7 @@ test.describe('Browser timings', () => {
 			await expect(panel).toContainText('Comment edit · 3 samples');
 			await panel.screenshot({ path: info.outputPath('timings.png') });
 			await page.goto(root + '?links');
-			await page.getByText('Company index', { exact: true }).click();
+			await fold(page);
 			await expect(panel).toContainText('Comment edit · 3 samples');
 			const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
 			const { board, comment } = stored;
@@ -714,36 +725,4 @@ test.describe('Browser timings', () => {
 			await expect(panel).toContainText('Comment edit · 0 samples');
 		} finally { await f.close(); }
 	});
-});
-
-test('commander sees a budget warning, its trend and recovery on a phone', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
-  const f = new Fixture();
-  await f.start();
-  let level = 'attention';
-  const reads: string[] = [];
-  await page.route('**/api/response-performance', route => { reads.push('status'); return route.fulfill({ json: { level, stale: false } }); });
-  await page.route('**/api/response-performance/trend', route => { reads.push('trend'); return route.fulfill({ json: {
-    level, stale: false,
-    trend: [{ at: 1797672600, view: 'board', encoding: 'identity', build_ms: 900, first_ms: 900, raw_bytes: 9000000, encoded_bytes: 9000000 }, { at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
-  } }); });
-  try {
-    await page.clock.install();
-    await f.connect(page);
-    const summary = page.locator('summary', { hasText: 'Board speed' });
-    await expect(summary).toHaveText(/Over its limit$/);
-    await expect(summary).toBeVisible();
-    expect(reads).not.toContain('trend');
-    await summary.click();
-    await expect(page.getByRole('row', { name: /Phone 420 ms 400 ms 1\.10 MB$/ })).toBeVisible();
-    expect(reads.filter(read => read === 'trend')).toHaveLength(1);
-    expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    await expect(page.locator('td.over')).toHaveText(['420 ms', '1.10 MB']);
-    for (const [next, said] of [['unknown', 'Not measured enough yet'], ['ok', '']]) {
-      level = next!;
-      await page.clock.fastForward(30000);
-      if (said) { await expect(summary).toHaveText(new RegExp(`${said}$`)); await expect(summary).toBeVisible(); } else await expect(summary).toHaveCount(0);
-    }
-  } finally { await context.close(); await f.close(); }
 });

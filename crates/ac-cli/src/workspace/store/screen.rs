@@ -336,7 +336,6 @@ mod tests {
                 message("p1", "picked", "w"), message("p2", "picked", "w"),
             ],
             "delivery": {"attempts": [{"thread": "open"}, {"thread": "done"}, {"thread": "picked"}]},
-            "stats": {"tasks": []},
         });
         let mut board = value.clone();
         narrow_to_open_work(&mut board, Some("picked"), true);
@@ -361,6 +360,5 @@ mod tests {
             ["open", "done", "picked"]
         );
         assert_eq!(value["threads"].as_array().unwrap().len(), 3);
-        assert!(value.get("stats").is_some());
     }
 }

@@ -398,12 +398,12 @@ fn dispatch(args: &[&str]) -> Result {
         ["suites", named @ ..] => reuse::judged(&clean_tree(), || {
             verify::reserved(|| {
                 formal::build()?;
-                web::builds(&ac()?)?;
+                ac()?;
+                web::builds()?;
                 rust_parts::local(verify_run::suite_budget().1, named)
             })
         }),
         ["web-verify"] => web::verify(false),
-        ["company-view"] => web::company(),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
