@@ -17,11 +17,6 @@ fn rev_parse(checkout: &Path, reference: &str) -> Option<String> {
     (output.status.success() && !value.is_empty()).then_some(value)
 }
 
-#[cfg(test)]
-pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> Result<()> {
-    verify(checkout, actor, task, commit, true)
-}
-
 pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
     let name = format!("{actor}@{task}");
     let safe = name.len() <= 200
@@ -42,21 +37,13 @@ pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
     }
 }
 
-fn verify(
-    checkout: &Path,
-    actor: &str,
-    task: &str,
-    commit: &str,
-    require_branch: bool,
-) -> Result<()> {
+pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> Result<()> {
     if !super::landing::oid(commit) {
         return Err(
             format!("Report commit {commit} must be a full lowercase Git object ID").into(),
         );
     }
-    if rev_parse(checkout, &format!("{commit}^{{commit}}")).is_none() {
-        let _ = super::landing::share::ensure_commit(checkout, commit);
-    }
+    let _ = super::landing::share::ensure_commit(checkout, commit);
     let Some(resolved) = rev_parse(checkout, &format!("{commit}^{{commit}}")) else {
         return Err(format!(
             "Report commit {commit} does not resolve to a commit in this repository"
@@ -97,14 +84,10 @@ fn verify(
         )
         .into());
     }
-    if require_branch {
-        Err(format!(
-            "Report commit {commit} requires an existing {task_branch} branch tip; push it there"
-        )
-        .into())
-    } else {
-        Ok(())
-    }
+    Err(format!(
+        "Report commit {commit} requires an existing {task_branch} branch tip; push it there"
+    )
+    .into())
 }
 
 pub(super) fn validate(
@@ -120,15 +103,9 @@ pub(super) fn validate(
     if cfg!(debug_assertions) && root.join("report-commit-fixture").exists() {
         return Ok(());
     }
-    if !super::landing::oid(commit) {
-        return Err(
-            format!("Report commit {commit} must be a full lowercase Git object ID").into(),
-        );
-    }
     let found = load(db, "SELECT document FROM tasks WHERE id=?1", task)
         .map_err(|error| format!("Report task {task} cannot be validated: {error}"))?;
-    verify(&checkout(db, &found)?, actor, task, commit, true)?;
-    Ok(())
+    check(&checkout(db, &found)?, actor, task, commit)
 }
 
 fn checkout(db: &Connection, task: &Value) -> Result<PathBuf> {

@@ -183,10 +183,14 @@ impl Machine {
     }
 }
 
-fn broken_worker(root: &Path) {
+fn hex(text: &str, bytes: usize) -> String {
     use sha2::{Digest, Sha256};
-    let hash = Sha256::digest(b"unrelated");
-    let hex: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let hash = Sha256::digest(text.as_bytes());
+    hash.iter().take(bytes).map(|b| format!("{b:02x}")).collect()
+}
+
+fn broken_worker(root: &Path) {
+    let hex = hex("unrelated", 8);
     let project = root.join("project");
     slot(root, &["claim", project.to_str().unwrap(), &format!("ar-{hex}-1")]);
     let files = root.join("slots/1/tree/.worker/.ac");
@@ -287,10 +291,7 @@ fn a_standing_session_keeps_its_answered_wait_for_its_own_next_wake() {
 }
 
 fn opened_restart(w: &Workspace, root: &Path, trigger: &str, report: &str, commit: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let hash = Sha256::digest(TASK.as_bytes());
-    let hex: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
-    let name = format!("ar-{hex}-2");
+    let name = format!("ar-{}-2", hex(TASK, 8));
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT;").unwrap();
     db.execute("INSERT INTO attempts VALUES(?1,?2,?3,'2',1)", [TASK, report, trigger]).unwrap();
@@ -335,11 +336,8 @@ fn an_opened_restart_registers_and_reports_as_a_hand_start() {
 }
 
 fn request_repair(w: &Workspace) {
-    use sha2::{Digest, Sha256};
-    let hash = Sha256::digest(format!("{TASK}:ws-old-report").as_bytes());
-    let hex: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
     w.apply(
-        &format!("repair-{hex}"),
+        &format!("repair-{}", hex(&format!("{TASK}:ws-old-report"), 16)),
         STARTER,
         json!({"operation":"comment","thread":TASK,"body":"Repair the reported commit"}),
     );

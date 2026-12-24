@@ -291,10 +291,11 @@ pub(super) fn tick(
         }
         Err(error) => return Err(error),
     };
-    let token = claim["token"]
-        .as_str()
-        .ok_or("claim has no token")?
-        .to_owned();
+    let field = |name: &str| {
+        let value = claim[name].as_str().map(str::to_owned);
+        value.ok_or_else(|| format!("claim has no {name}"))
+    };
+    let token = field("token")?;
     let now = crate::workspace::next_work::cron_call(endpoint, &key);
     let admission = judged(now.as_ref().map_err(|error| error.to_string().into()));
     if !admission.admits(cli) {
@@ -306,14 +307,7 @@ pub(super) fn tick(
             "route_return": early, "opened": opened,
         }));
     }
-    let tree = claim["tree"]
-        .as_str()
-        .ok_or("claim has no tree")?
-        .to_owned();
-    let scratch = claim["scratch"]
-        .as_str()
-        .ok_or("claim has no scratch")?
-        .to_owned();
+    let (tree, scratch) = (field("tree")?, field("scratch")?);
     let handed = next_stopped(
         &stopped,
         &fs::read_to_string(handed_path(state)).unwrap_or_default(),
