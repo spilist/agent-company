@@ -24,7 +24,8 @@ def seatCandidate (ready taken held predecessor routed goalAllows : Bool) : Bool
 theorem seat_candidate_exact (ready taken held predecessor routed goalAllows : Bool) :
     seatCandidate ready taken held predecessor routed goalAllows = true ↔
       ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧
-      routed = true ∧ goalAllows = true := by simp [seatCandidate, and_assoc]
+      routed = true ∧ goalAllows = true := by
+  simp [seatCandidate, and_assoc]
 
 inductive SeatAct where
   | idle | start
@@ -64,14 +65,16 @@ theorem retry_is_bounded (attempts : Nat) (h : attempts ≥ 2) :
 theorem resume_needs_new_message_and_a_released_worker
     (eligible newer held registered : Bool) :
     resume eligible newer held registered = true ↔
-      eligible = true ∧ newer = true ∧ held = false ∧ registered = false := by grind [AcWorker.resume]
+      eligible = true ∧ newer = true ∧ held = false ∧ registered = false := by
+  cases eligible <;> cases newer <;> cases held <;> cases registered <;> decide
 
 theorem trust_never_added_without_consent (present : Bool) :
     trustAdd false present = false := by simp [trustAdd]
 
 theorem trust_removal_requires_ownership_and_unchanged_entry (consented owned unchanged : Bool) :
     trustRemove consented owned unchanged = true ↔
-      consented = false ∧ owned = true ∧ unchanged = true := by grind [AcWorker.trustRemove]
+      consented = false ∧ owned = true ∧ unchanged = true := by
+  cases consented <;> cases owned <;> cases unchanged <;> decide
 
 /-- What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
@@ -145,7 +148,9 @@ theorem current_holder_survives (n : Nat) : claimEnded n n true = false := by si
 
 theorem ended_stays_ended (stamp current : Nat) (held : Bool)
     (ended : claimEnded stamp current held = true) :
-    claimEnded stamp current false = true ∧ claimEnded stamp (current + 1) true = true := by grind [AcWorker.claimEnded]
+    claimEnded stamp current false = true ∧ claimEnded stamp (current + 1) true = true := by
+  simp [claimEnded] at *
+  omega
 
 /-- The counter and board effects of one refused exit. -/
 structure ExitRefusal where
@@ -186,7 +191,8 @@ theorem recalled_peer_release (f : Facts) :
 
 theorem lost_reply_cleanup (f : Facts) (unconfirmed : f.registered = false)
     (gone : f.gone = true) (exited : f.exited = true) (clean : f.dirty = false) :
-    (peerStand f false).act = .release := by simp [peerStand, unconfirmed, gone, exited, clean, Standing.act]
+    (peerStand f false).act = .release := by
+  simp [peerStand, unconfirmed, gone, exited, clean, Standing.act]
 
 theorem cancelled_peer_holds_live_pane (f : Facts) (live : f.gone = false) :
     (peerStand f true).act = .wait := by simp [peerStand, live, Standing.act]

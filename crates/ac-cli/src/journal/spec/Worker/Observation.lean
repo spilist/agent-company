@@ -12,7 +12,8 @@ theorem load_fresh_iff (ageMs aheadMs : Nat) :
 def cronQuiet (live unknown : Bool) : Bool := !live && !unknown
 
 theorem cron_quiet_exact (live unknown : Bool) :
-    cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by simp [AcWorker.cronQuiet]
+    cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by
+  cases live <;> cases unknown <;> decide
 
 /-- Whether one cron slot may still be working on one task. `gone`: its turn's process group is
 proven empty. `tracked`: the slot recorded which sorties preceded its turn. `named`: the task was
@@ -25,7 +26,9 @@ def cronCovers (gone tracked named recording later fresh : Bool) : Bool :=
 theorem cron_covers_exact (gone tracked named recording later fresh : Bool) :
     cronCovers gone tracked named recording later fresh = true ↔
       gone = false ∧ (tracked = false ∨ named = true ∨
-        (recording = false ∧ later = true ∧ fresh = true)) := by grind [AcWorker.cronCovers]
+        (recording = false ∧ later = true ∧ fresh = true)) := by
+  cases gone <;> cases tracked <;> cases named <;> cases recording <;> cases later <;>
+    cases fresh <;> decide
 
 /-- Hold the admission lock during the bounded wait for group registration. -/
 def cronHold (registered expired : Bool) : Bool := !registered && !expired
@@ -46,15 +49,18 @@ theorem cron_admit_exact (stopped ready pending : Nat) :
     cronAdmit stopped ready pending = true ↔ 0 < stopped ∨ pending < ready := by simp [cronAdmit]
 
 theorem cron_hold_exact (registered expired : Bool) :
-    cronHold registered expired = true ↔ registered = false ∧ expired = false := by simp [AcWorker.cronHold]
+    cronHold registered expired = true ↔ registered = false ∧ expired = false := by
+  cases registered <;> cases expired <;> decide
 
 theorem cron_release_exact (groupBusy treeBusy : Bool) :
-    cronRelease groupBusy treeBusy = true ↔ groupBusy = false ∧ treeBusy = false := by simp [AcWorker.cronRelease]
+    cronRelease groupBusy treeBusy = true ↔ groupBusy = false ∧ treeBusy = false := by
+  cases groupBusy <;> cases treeBusy <;> decide
 
 theorem cron_route_partition (running waiting answered : Bool) :
     (cronReturn running waiting = true ↔ running = false ∧ waiting = false) ∧
     (cronResume running waiting answered = true ↔
-      running = true ∨ (waiting = true ∧ answered = true)) := by simp [AcWorker.cronResume, AcWorker.cronReturn]
+      running = true ∨ (waiting = true ∧ answered = true)) := by
+  cases running <;> cases waiting <;> cases answered <;> decide
 
 /-- Where a session stands. -/
 inductive Standing where
@@ -81,9 +87,11 @@ def firstStage (p f : Nat) (desired : Idle) (confirmWork : Bool) : Idle :=
 
 theorem newer_before_confirmation {p f : Nat} (h : p < f) (prev desired : Idle)
     (work : Bool) (confirm : desired = .alert ∨ work = true) :
-    firstStage p f desired work = .observed ∧ advance p f prev .observed = true := by simp [firstStage, advance, h, confirm]
+    firstStage p f desired work = .observed ∧ advance p f prev .observed = true := by
+  simp [firstStage, advance, h, confirm]
 
-theorem stale_cannot_resume {p f : Nat} (h : f < p) (a b : Idle) : advance p f a b = false := by simp [advance, Nat.ne_of_gt h]; omega
+theorem stale_cannot_resume {p f : Nat} (h : f < p) (a b : Idle) : advance p f a b = false := by
+  simp [advance, Nat.ne_of_gt h]; omega
 
 theorem once_closed (f : Nat) (b : Idle) : advance f f .closed b = false := by simp [advance]
 
@@ -111,13 +119,16 @@ def progress (readable : Bool) (advanced now : Nat) (prev : Progress) : Progress
   else .running
 
 theorem progress_unknown_iff (r : Bool) (a n : Nat) (p : Progress) :
-    progress r a n p = .unknown ↔ r = false := by grind [AcWorker.progress]
+    progress r a n p = .unknown ↔ r = false := by
+  cases r <;> simp [progress] <;> split <;> (try split) <;> simp
 
 theorem progress_candidate_iff (r : Bool) (a n : Nat) (p : Progress) :
-    progress r a n p = .candidate ↔ r = true ∧ a + 1200000 ≤ n := by grind [AcWorker.progress]
+    progress r a n p = .candidate ↔ r = true ∧ a + 1200000 ≤ n := by
+  cases r <;> simp [progress] <;> split <;> (try split) <;> simp_all <;> omega
 
 theorem progress_recovered_only_after_candidate (r : Bool) (a n : Nat) (p : Progress)
-    (h : progress r a n p = .recovered) : p = .candidate ∨ p = .recovered := by grind [AcWorker.progress]
+    (h : progress r a n p = .recovered) : p = .candidate ∨ p = .recovered := by
+  cases r <;> cases p <;> simp [progress] at h ⊢ <;> split at h <;> simp_all
 
 /-- A sample changes the record only when it is newer; a change dates progress at the sample. -/
 def sampled (stored advanced time : Nat) (changed : Bool) : Option Nat :=
@@ -127,7 +138,9 @@ theorem a_late_sample_changes_nothing (s a t : Nat) (c : Bool) (h : t ≤ s) :
     sampled s a t c = none := by simp [sampled, h]
 
 theorem progress_time_never_goes_back (s a t x : Nat) (c : Bool) (h : a ≤ s)
-    (r : sampled s a t c = some x) : a ≤ x ∧ x ≤ t := by grind [AcWorker.sampled]
+    (r : sampled s a t c = some x) : a ≤ x ∧ x ≤ t := by
+  unfold sampled at r
+  split at r <;> simp_all <;> cases c <;> simp_all <;> omega
 
 /-- The stall bound stops a turn only when all of its evidence stayed the same for the bound
 (30 minutes in the installed wake) and none of its own processes is alive besides the agent;
@@ -137,7 +150,8 @@ def turnStop (advanced now bound : Nat) (alive : Bool) : Bool :=
 
 theorem a_stopped_turn_was_a_quiet_stall_candidate (a n b : Nat) (alive : Bool) (p : Progress)
     (bound : 1200000 ≤ b) (h : turnStop a n b alive = true) :
-    alive = false ∧ progress true a n p = .candidate := by simp_all [AcWorker.progress, AcWorker.turnStop]; omega
+    alive = false ∧ progress true a n p = .candidate := by
+  cases alive <;> simp [turnStop] at h; simp [progress]; omega
 
 theorem a_live_process_is_never_stopped_by_the_stall_bound (a n b : Nat) :
     turnStop a n b true = false := by simp [turnStop]
@@ -152,14 +166,17 @@ def observation (s : Standing) (active quota old quiet moved alerted : Bool) : I
 
 theorem alert_iff (s : Standing) (a b active quota old quiet moved alerted : Bool) :
     (observable s a b = true ∧ observation s active quota old quiet moved alerted = .alert) ↔
-      s = .stalled ∧ a ∧ b ∧ quota = false ∧ (alerted = true → moved = false) ∧ old ∧ quiet := by grind [AcWorker.observable, AcWorker.observation]
+      s = .stalled ∧ a ∧ b ∧ quota = false ∧ (alerted = true → moved = false) ∧ old ∧ quiet := by
+  cases s <;> cases quiet <;> cases moved <;> cases alerted <;>
+    simp [observable, observation, and_assoc] <;> split <;> simp_all
 
 theorem slot_progress_closes_a_sent_alert (s : Standing) (active quota old quiet : Bool) :
     observation s active quota old quiet true true = .closed := by simp [observation]
 
 theorem missing_slot_evidence_neither_alerts_nor_closes (active quota old alerted : Bool) :
     observation .stalled active quota old false false alerted ≠ .alert ∧
-      (quota = false → observation .stalled active quota old false false alerted ≠ .closed) := by grind [AcWorker.observation]
+      (quota = false → observation .stalled active quota old false false alerted ≠ .closed) := by
+  cases quota <;> cases alerted <;> simp [observation]
 
 /-- A confirmed sample can alert at any eligible age while its completion is open and the slot is quiet. -/
 theorem confirmed_alert_iff (s : Standing) (a b active quota quiet moved alerted : Bool) (t p f n : Nat) (prev : Idle) :
@@ -167,10 +184,20 @@ theorem confirmed_alert_iff (s : Standing) (a b active quota quiet moved alerted
       firstStage p f (observation s active quota (idleTime t f n .alert) quiet moved alerted) false = .alert ∧
       advance p f prev .alert = true) ↔
       p = f ∧ prev = .observed ∧ s = .stalled ∧ a ∧ b ∧ quota = false ∧ (alerted = true → moved = false) ∧
-        (t ≤ f ∧ f + 1200000 ≤ n) ∧ quiet := by grind [AcWorker.advance, AcWorker.firstStage, AcWorker.idleTime, AcWorker.observable, AcWorker.observation, AcWorker.alert_after_observation, AcWorker.alert_iff, AcWorker.idle_time_iff]
+        (t ≤ f ∧ f + 1200000 ≤ n) ∧ quiet := by
+  rw [alert_after_observation]
+  by_cases h : p = f
+  · subst p
+    simp [firstStage]
+    rw [← and_assoc, alert_iff, idle_time_iff]
+    constructor
+    · rintro ⟨⟨h1, h2, h3, h4, h5, h6, h8⟩, h7⟩; exact ⟨h7, h1, h2, h3, h4, h5, h6, h8⟩
+    · rintro ⟨h7, h1, h2, h3, h4, h5, h6, h8⟩; exact ⟨⟨h1, h2, h3, h4, h5, h6, h8⟩, h7⟩
+  · simp [h]
 
 theorem monotone (p f : Nat) (a b : Idle) (h : advance p f a b = true) :
-    p ≤ f ∧ (p = f → a ≠ b) := by grind [AcWorker.advance]
+    p ≤ f ∧ (p = f → a ≠ b) := by
+  cases a <;> cases b <;> simp [advance] at h ⊢ <;> omega
 
 /-- Only the exact running assignment can attribute a terminal limit to this worker. -/
 def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
@@ -181,7 +208,8 @@ def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
 
 theorem limit_alert_iff (s : Standing) (a b : Bool) (k : String) (t f i : Nat) :
     limitAlert s a b k t f i = true ↔
-      s = .stalled ∧ a ∧ b ∧ (k = "go_limit" ∨ k = "free_limit") ∧ t ≤ f ∧ f ≤ i := by simp [limitAlert, and_assoc]
+      s = .stalled ∧ a ∧ b ∧ (k = "go_limit" ∨ k = "free_limit") ∧ t ≤ f ∧ f ≤ i := by
+  simp [limitAlert, and_assoc]
 
 /-- The controller checks the worker, assignment and episode identity together.
 The existing wait authority must already have been checked. -/
