@@ -133,12 +133,7 @@ fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
     assert_eq!(asked["reason"], "its terminal has a question open");
     assert!(asked["stopped"].is_null() && asked["dated_by"] == "sortie");
     stand.set(vec![]);
-    until("the closed pane", || {
-        row(&w)["reason"]
-            .as_str()?
-            .contains("pane closed")
-            .then_some(())
-    });
+    until("the closed pane", || row(&w).is_null().then_some(()));
     let waiting = w.show()["delivery"]["pending"].clone();
     for pending in waiting.as_array().unwrap() {
         for message in pending["messages"].as_array().unwrap() {
@@ -153,7 +148,10 @@ fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
     }
     let receivers = w.show()["delivery"]["receivers"].to_string();
     assert!(receivers.contains("unmatched"), "{receivers}");
-    assert!(row(&w).is_null(), "nothing refreshes that old reading");
+    assert!(
+        row(&w).is_null(),
+        "a missing pane does not say the work stopped"
+    );
 }
 
 #[test]

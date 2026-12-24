@@ -85,7 +85,8 @@
   --sr: env(safe-area-inset-right, 0px);
   /* The stack overlord gives a page that has not loaded its font: overlord's Inconsolata is loaded by its URL (web/src/fonts.ts),
      and a device without it, or when overlord cannot be reached, shows the device's own monospace face. */
-  --mono: 'Inconsolata Nerd Font Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: 'Inconsolata Nerd Font Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: var(--font-mono);
   --sans: system-ui, -apple-system, 'Segoe UI', sans-serif; /* .markdown, the face of prose */
   --off: 0.35; /* button:disabled */
   --fs-tag: 10px; /* .tree-label, .swatch-role */
@@ -125,7 +126,7 @@
   --space-dock: calc(var(--g3) + var(--sb));
   --width-fold: 30px;
   --width-capacity-label: 116px;
-  --width-percent: 4ch;
+  --width-percent: 3ch;
   --width-sidebar: 340px;
   --width-rail: 46px;
   --width-collapsed: 52px;
@@ -217,3 +218,4 @@ p.board-alert { margin: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: any
   .board-row > summary > span { grid-column: 1; }
 }
 .settings-backdrop .settings-dialog.settings-dialog { --mono: var(--sans); font-family: var(--sans); }
+.settings-backdrop .settings-dialog.settings-dialog code { --mono: var(--font-mono); }

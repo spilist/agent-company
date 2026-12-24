@@ -328,13 +328,6 @@ pub fn tick(
         (waiting, marked) = (selected.waiting, selected.marked);
         nudging = primary && selected.nudging;
         waiting.retain(|id, _| belongs(id));
-        for id in waiting.keys().cloned().collect::<Vec<_>>() {
-            let session = store::load_session(&db, &id)?;
-            let scheduled = session.provider_session == session.id;
-            if scheduled {
-                waiting.remove(&id);
-            }
-        }
         if waiting.is_empty() && open.is_empty() && !nudging {
             return Ok(Some(selected.recheck));
         }

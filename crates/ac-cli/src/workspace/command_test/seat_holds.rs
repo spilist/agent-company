@@ -52,15 +52,10 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
         json!({"operation":"comment","thread":task,"body":"How far is it?"}),
     );
     super::delivery::until("the closed pane", || {
-        (!blocked(&w, task).is_null()).then_some(())
+        let seen = w.show()["delivery"]["receivers"].to_string();
+        seen.contains("unmatched").then_some(())
     });
-    let lost = blocked(&w, task);
-    assert_eq!(lost["state"], "stopped");
-    assert_eq!(lost["who"], "worker-a");
-    assert!(
-        lost["reason"].as_str().unwrap().contains("pane closed"),
-        "{lost}"
-    );
+    assert!(blocked(&w, task).is_null(), "a missing pane is no stop");
     w.read_message("worker-a", "progress", "How far is it?");
     w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Report summary differs","resume_when":"main releases the slot","uncertain":false}));
     let waiting = blocked(&w, task);

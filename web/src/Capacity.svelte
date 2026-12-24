@@ -214,8 +214,8 @@
   .machine[open] summary::after { content: '▾'; }
   @media (hover: hover) and (pointer: fine) { summary:hover { background: var(--surface); } }
   @media (any-pointer: coarse) { summary { min-height: var(--tap); } }
-  .capacity :global(.line) { display: grid; grid-template-columns: var(--width-capacity-label) repeat(2, minmax(0, 84px)) minmax(72px, 1fr); column-gap: var(--g1); align-items: center; min-height: var(--g9); }
-  .monthly :global(.line) { grid-template-columns: var(--width-capacity-label) repeat(3, minmax(0, 84px)) minmax(0, 1fr); }
+  .capacity :global(.line) { display: grid; grid-template-columns: var(--width-capacity-label) repeat(2, minmax(0, 88px)) minmax(72px, 1fr); column-gap: var(--g1); align-items: center; min-height: var(--g9); }
+  .monthly :global(.line) { grid-template-columns: 106px repeat(3, minmax(0, 1fr)); column-gap: var(--g0); }
   .monthly .note:not(:empty) { grid-column: 2 / -1; }
   .heads { color: var(--dim); }
   .window { display: flex; align-items: center; gap: var(--g1); white-space: nowrap; }
@@ -226,7 +226,7 @@
   .note { grid-column: -2; }
   .other { grid-column: 2 / -1; }
   .credit { grid-column: 2 / 4; }
-  .monthly .credit { grid-column: 2 / 5; }
+  .monthly .credit { grid-column: 2 / -1; }
   .verdict { padding-block: var(--g0) var(--g2); color: var(--fg); }
   .rest { flex-basis: 100%; }
   .other { display: flex; gap: var(--g3); }
@@ -249,6 +249,8 @@
   @container (min-width: 900px) {
     .columns { grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: 0 var(--g9); grid-template-rows: auto 1fr; }
     .inventory { grid-area: 1 / 2 / span 2; }
+    .monthly :global(.line) { grid-template-columns: var(--width-capacity-label) repeat(3, minmax(0, 92px)) minmax(0, 1fr); column-gap: var(--g1); }
+    .monthly .credit { grid-column: 2 / 5; }
     .monthly .note:not(:empty) { grid-column: -2; }
   }
   @container (min-width: 1320px) {

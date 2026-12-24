@@ -2,6 +2,7 @@ Delivery sends a conversation's unread input once to the pane that runs the assi
 For an idle OpenCode session whose pane advertises `delivery: "prompt"`, Overlord posts the same text as an idempotent queued prompt to that session's private server without typing.
 A readable non-standalone process is `none`; failed or incomplete discovery is `unknown`.
 All other delivery uses guarded tmux typing.
+Scheduled sessions that run without a pane (registered with `provider_session` equal to `id`) are skipped by pane delivery and excluded from receiver stop reporting.
 
 It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation.
 Acknowledgements identify the actual recipient, and reading an answer as a worker leaves the main route independent.
