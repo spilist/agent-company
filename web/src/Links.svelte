@@ -182,9 +182,10 @@
       </section>
     {/if}
     <p class="muted">State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
-    {#if clocked.missed}<Notice id="links-stats-stale">Statistics could not be read again{stats ? ' · showing the last ones' : ''}</Notice>{/if}
+    {#if clocked.missed}<Notice id="links-stats-stale">{stats ? 'Statistics could not be read again · showing the last ones' : 'Worker and wait statistics could not be read. Trying again.'}</Notice>
+    {:else if !stats}<p class="muted" data-stats-wait>Loading worker and wait statistics…</p>{/if}
+    <h3>Workers per task</h3>
     {#if stats}
-      <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
       {#each stats.tasks as task (task.task)}
         <details class="task">
@@ -194,7 +195,9 @@
           {/each}
         </details>
       {/each}
-      <h3>Waits, last 7 days</h3>
+    {/if}
+    <h3>Waits, last 7 days</h3>
+    {#if stats}
       {#if week}
         <p class="totals">{week.resumed.count} resumed · {fmt(week.resumed.seconds)} · {week.open.count} still open{week.open.count ? ` · at least ${fmt(week.open.seconds)}` : ''} · {week.ended.count} ended without a worker · {fmt(week.ended.seconds)}</p>
         <p class="totals">On the commander {fmt(week.held.commander)} · on main {fmt(week.held.main)} · released, awaiting the next start {fmt(week.held.released)} · no record says who {fmt(week.held.unattributed)}</p>
@@ -211,9 +214,9 @@
       {:else}
         <Notice id="links-storage-unavailable" class="muted">The observation time could not be read, so no weekly wait is shown.</Notice>
       {/if}
-      <h3>Tokens</h3>
-      <p class="muted">The journal has no token record per worker session.</p>
     {/if}
+    <h3>Tokens</h3>
+    <p class="muted">The journal has no token record per worker session.</p>
     <h3>Code growth</h3>
     <p class="muted">Weekly handwritten additions from git, {SNAPSHOT.date} snapshot.</p>
     {#each SNAPSHOT.growth.weeks as week (week.week)}
