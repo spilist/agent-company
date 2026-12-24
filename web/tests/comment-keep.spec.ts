@@ -392,7 +392,7 @@ test('the conversation header keeps only Close, also when its receiver has a ter
       const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
       const state = await response.json();
       const panes = { [thread]: { host: 'fixture', pane: '%1' } };
-      const seat = { enabled: false, skip: [], version: 0, reason: null, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };
+      const seat = { enabled: false, skip: [], version: 0, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };
       await route.fulfill({ response, json: { ...state, overlord: 'https://overlord.test', seat, panes } });
     });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));

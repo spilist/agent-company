@@ -140,10 +140,10 @@ pub(super) struct Selected {
     fallback: bool,
 }
 
-pub(super) fn select(store: &Path, base: &str, automatic: bool) -> Result<Selected> {
+pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     select_with(store, base, &|| {
-        super::admission::selection(seat_settings::settings(&db), automatic)
+        super::admission::selection(seat_settings::settings(&db))
     })
 }
 

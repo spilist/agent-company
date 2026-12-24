@@ -4,9 +4,6 @@ use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
 pub(in crate::workspace) mod admission;
-mod start_failure;
-pub(super) use start_failure::{Failing, StartFailure};
-
 mod commands;
 mod cron;
 mod cron_limit;
@@ -28,7 +25,6 @@ mod limit_peer;
 mod limit_recovery;
 #[cfg(test)]
 mod loop_rows_tests;
-mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
 pub(crate) mod next;
@@ -49,8 +45,6 @@ pub(super) mod resume;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
-mod seat_backoff;
-mod seat_idle;
 pub(crate) mod seat_policy;
 pub(in crate::workspace) mod seat_settings;
 pub(crate) mod selection;
@@ -62,15 +56,10 @@ use window::{prompt_tail, window};
 mod help;
 use help::HELP;
 
-fn start(
-    store: &Path,
-    endpoint: &str,
-    names: [&str; 5],
-    automatic: bool,
-) -> std::result::Result<Value, StartFailure> {
+fn start(store: &Path, endpoint: &str, names: [&str; 5]) -> Result<Value> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
-    let _launch_lock = resume::launch_lock(store, task, automatic)?;
+    let _launch_lock = resume::launch_lock(store, task)?;
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
@@ -85,47 +74,13 @@ fn start(
     if named(&view["sessions"], "id", &json!(name)).is_some() {
         return Err(format!("Worker name {name} is already registered; choose a new name").into());
     }
-    if automatic {
-        let main = crate::storage::read_database(&store.join("journal.sqlite3"))
-            .map_err(|e| -> Box<dyn std::error::Error> { e.to_string().into() })
-            .and_then(|db| crate::workspace::lifecycle::main_session(&db))
-            .map_err(|error| {
-                StartFailure::pre(format!(
-                    "Task {task} was not rechecked because the store could not be read ({error}); nothing was started, try again"
-                ))
-            })?;
-        if let Some(main) = main {
-            let thread = view["threads"].as_array().and_then(|threads| {
-                threads
-                    .iter()
-                    .find(|t| t["target"] == json!({"kind":"task","id":task}))
-            });
-            let routed = match thread.and_then(|t| t["session"].as_str()) {
-                None => thread.is_some(),
-                Some(session) => {
-                    session == main
-                        || view["sessions"]
-                            .as_array()
-                            .is_some_and(|sessions| !sessions.iter().any(|s| s["id"] == session))
-                }
-            };
-            if !routed {
-                return Err(StartFailure::pre(format!(
-                    "Task {task} is routed to a live session; the seat loop will not start it"
-                )));
-            }
-        }
-    }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
     let (requested, explicit) = requested
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
-        (
-            Some(rotation::select(&store, &base, automatic).map_err(StartFailure::every_task)?),
-            None,
-        )
+        (Some(rotation::select(&store, &base)?), None)
     } else {
         let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
         let model = launch::model(worker, explicit)?;
@@ -160,7 +115,7 @@ fn start(
                 base: Some(&base),
                 quotas: &snap,
                 credits: credits.as_ref(),
-                automatic,
+                automatic: false,
             };
             facts.admit(agent, named.as_ref(), false)?
         }
@@ -195,10 +150,7 @@ fn start(
                 .map_or("AC_REPOSITORIES".into(), |f| f.display().to_string())
         )
     })?;
-    if automatic {
-        seat::record_start(&store, name, task)?;
-    }
-    let mut record = json!({"task":task,"agent":agent,"seat_start":automatic});
+    let mut record = json!({"task":task,"agent":agent,"seat_start":false});
     if let Some(selected) = &selected {
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);
@@ -210,7 +162,6 @@ fn start(
         record["model"] = json!(model);
     }
     let tail = prompt_tail(&view, task, &slug);
-    let seat = automatic.then_some(store.as_path());
     let key = store.join(format!("credentials/{name}.key"));
     let window::Window::Started(mut record, files) = window(
         window::WindowStart {
@@ -222,7 +173,6 @@ fn start(
             checkout: &checkout,
             key: &key,
             tail: &tail,
-            seat,
             store: Some(&store),
         },
         record,
@@ -384,9 +334,6 @@ fn enter(name: &str) -> Result<()> {
             if let Some(config) = &entry_config {
                 command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
             }
-        }
-        if record["agent"] == "agy" {
-            command.env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
         }
         Ok((command, pi_credential))
     })();

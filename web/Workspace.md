@@ -161,7 +161,7 @@ The next higher reading starts a new baseline without a charge; an equal one doe
 Weekly percentages cover whole accounts, including use outside the workspace.
 Each local account number stays fixed across periods.
 The change in percentage points starts at the first sample in the selected period with the current reset time.
-Samples come from the enabled seat timer and on-demand reads and expire after seven days.
+Samples come from on-demand reads and expire after seven days.
 
 Expand the acceptance line to follow a task to its evidence.
 The period uses the consumer acceptance date.
@@ -211,8 +211,8 @@ For queued reports the goal table on the phone and full board names the final ju
 Waiting lists only waits whose goal is not in the table above it; the head of the table has a jump to it and to the replies while either exists.
 The phone home's blocked rows show the reason (`why`, else `standing`) that [one calculation](../crates/ac-cli/src/workspace/board/stops.rs#stops) records once for every list.
 The phone home and the company board draw the same [alerts](src/WorkSummary.svelte) between the decisions and the goals: only what is stopped for everyone, with one thing to do. Nothing is drawn while new work starts normally.
-The first screen counts ready tasks once, in the table. A failure shows the recorded reason and the time of the next try where one is recorded, and its heading says whether it tries again on its own or waits until someone acts. An unknown reason stands as it was written. The server records what the failure stopped (`seat.failing`): only some tasks, every task until its own next try, or every task until someone acts, and only the last is red. When Settings skips every CLI on the machine of the seat loop, the line says so and opens Settings; what other machines report never changes it. A deliberate setting is not red. A slot whose last preparation failed is named whatever else holds new work, until it is prepared again.
-While new work does not start normally, the recorded reason of the last check and the machines are one open away. On a healthy board Settings holds the last check and the Machines panel the machines. Standing checks names the first check that needs attention in at most one line, two on a phone, and its whole record one open away.
+The first screen counts ready tasks once, in the table.
+Standing checks names the first check that needs attention in at most one line, two on a phone, and its whole record one open away.
 A Waiting row shows the reason it waits.
 Board speed appears only while a reading is not healthy: near or over its limit, not measured enough, failed, or older than three poll intervals. Only the first view, which a phone reads, has limits; the full board is recorded without one. A failed or old reading also names the verdict before it.
 An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.
@@ -533,7 +533,6 @@ After five identity asks in a row get no answer, the page also offers **Enter an
 The [identity reader](src/identity.ts#identityReader) keeps one ask at a time until the board read it leads to ends, so a credential that read rejects is asked again on the next wake, and it drops an answer that a Disconnect has overtaken.
 A change that got no confirmed receipt says so on the screen being used, Settings included, with Retry.
 [Settings](src/CompanySettings.svelte) opens on whatever the page has read, and a value not read yet says so in its own row.
-Under **Automatic starts** it says when they were last checked and what came of it.
 Each control saves by itself, and an entry removed there keeps its place until Settings closes, so no row moves under a finger.
 A row shows either the value last read or the tapped value marked **Saving…**, and no other control works until a read made after the save has arrived.
 **Every machine** turns a CLI off wherever automatic starts run, machines added later included.

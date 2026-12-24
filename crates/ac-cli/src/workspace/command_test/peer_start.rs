@@ -396,7 +396,6 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == name).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("codex"), json!("native-peer")));
     let registered = routes::machine(&w, "codex");
-    assert_eq!(registered["pickup"], "unobserved");
     assert!(registered["last"].is_null());
     let working = peer.step(&w);
     assert_eq!((working["workers"][0]["act"].clone(), working["reserve"]["act"].clone()), (json!("wait"), json!("busy")), "an unreported worker occupies its host: {working}");
@@ -484,7 +483,6 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let third = peer.step(&w)["reserve"].clone();
     assert_eq!((third["task"].clone(), third["agent"].clone()), (json!(THIRD), json!("codex")), "{third}");
     switch(&w, "off", false, &[], 3);
-    assert_eq!(routes::machine(&w, "codex")["pickup"], "off", "the switch overrides recorded evidence");
     fs::write(files.join("agent"), "125").unwrap();
     peer.stand.set(vec![pane("%5", "codex", "native-third", "running", json!({"pid":125,"started":9,"cwd":peer.slot(),"task":{"finished_at":null}}))]);
     let refusal = peer.follow(&w);

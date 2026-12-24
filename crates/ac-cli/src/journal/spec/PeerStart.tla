@@ -1,7 +1,7 @@
 ---- MODULE PeerStart ----
 EXTENDS FiniteSets, Naturals
-\* One ready task. Two peers and the controller's own starters (seat loop,
-\* resume, hand start, acting as one) may each reserve it under the controller
+\* One ready task. Two peers and the controller's own starters (resume,
+\* hand start, acting as one) may each reserve it under the controller
 \* seat lock, open windows, register one and later finish.
 \* A window without a registration holds no key and does no work; a runner is
 \* a registered window. Replies can be lost; asking again replays them.

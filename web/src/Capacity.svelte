@@ -71,7 +71,6 @@
   };
   const origin = (work: MachineWork) => work.seat_start ? 'Automatic' : work.seat_start == null ? 'Start unknown' : '';
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task) ?? data.labels?.threads.find(t => t.task === task) ?? data.labels?.tasks.find(t => t.open && t.id === task);
-  const pickup = { off: '', unobserved: 'automatic start unconfirmed: its timer is not observed here, which is not a failure', test_only: 'automatic start tested', in_use: 'automatic start in use' };
   const moves = { portable: 'Can move', fixed: 'Stays in place', unknown: 'Mobility unknown' };
   function about(m: Machine): string {
     const f = m.facts;
@@ -177,7 +176,6 @@
               {@const [reason, why] = judge(m, a)}
               <div class="cell" data-cli={a.name}><AgentLabel agent={a.name} title={a.label} /><p><strong>{reason || 'can start'}</strong> · {why}
                 {#if a.route}Profile {a.route.profile}, provider {a.route.provider}.{/if}
-                {pickup[a.pickup]}
                 {#if evidence(m, a)}<span>{evidence(m, a)}</span>{/if}
                 {#each [['Last report', a.last], ['Test', a.test]] as const as [label, work]}{#if work}<span>{label} · <time datetime={work.reported_at}>{new Date(work.reported_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' })}</time>{origin(work) ? ' · ' + origin(work) : ''} · {@render task(work.task)} · {work.report}</span>{/if}{/each}</p></div>
             {/each}

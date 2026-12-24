@@ -30,6 +30,8 @@ For anything larger than an obvious repair, compare the smallest design with two
 
 ## Work
 
+First read in [Landing](../../../docs/Landing.md) where this task's result goes. Wiki drafts, the commander's words and private observations stay in the workspace and never enter a commit: for them follow [Workspace delivery](../../../docs/Landing.md#workspace-delivery) and skip every branch, commit, verification and push step below.
+
 - Read the task again after every long step. Main and the commander correct tasks while you work. `acknowledge` each message you have read; the report is refused without it.
 - Ask before an act that cannot be undone, such as deleting outside your checkout, rewriting pushed history, publishing or paying. Post it as a `comment` that names the act and another way, and go on with the rest.
 - Run the affected checks while you work and `cargo xtask verify` once at the end. Stop a check only through the handle that started it. Other members run the same commands on this machine.

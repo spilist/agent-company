@@ -225,7 +225,6 @@ fn project(
         true => goal_proposals(tx, session)?,
         false => Vec::new(),
     };
-    let delays = worker::holdings::blockers(root, &journal);
     let only = match &narrowed {
         Some(narrowed) => {
             let named = [
@@ -242,7 +241,7 @@ fn project(
                 )?,
                 serde_json::to_value(if first { &questions[..] } else { &[] })?,
             ];
-            let moving = reach::moving(&journal, &delays);
+            let moving = reach::moving(&journal);
             Some(narrowed.threads(tx, &every, &goal_of, (&frames, &asked_ids), &moving, &named)?)
         }
         None => None,
@@ -321,7 +320,7 @@ fn project(
     }
     let delivery = own.as_ref().unwrap_or(whole);
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
-    board::stops(tx, works, &every, &journal, all_asked, delivery, delays)?;
+    board::stops(tx, works, &every, &journal, all_asked, delivery)?;
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);

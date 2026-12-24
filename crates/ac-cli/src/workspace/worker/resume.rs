@@ -1,5 +1,5 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, StartFailure, client, generated, holdings, pass, sweep};
+use super::{Result, client, generated, holdings, pass, sweep};
 use crate::{
     journal::prerequisites,
     slots, storage,
@@ -67,9 +67,9 @@ pub(crate) fn holder<'a>(
         .map(|(owner, _)| owner.as_str())
 }
 
-pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
+pub(super) fn launch_lock(store: &Path, task: &str) -> Result<fs::File> {
     let lock = serialize_launches(store)?;
-    if already_held(&held_all(store)?, task, automatic) {
+    if already_held(&held_all(store)?, task, false) {
         return Err(format!("A worker already holds a slot for task {task}").into());
     }
     Ok(lock)
@@ -85,7 +85,7 @@ pub(crate) fn repair_key(task: &str, report: &str) -> String {
 pub(super) fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS start_waits(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,cause TEXT NOT NULL) STRICT; DROP TABLE IF EXISTS retry_after;")?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; DROP TABLE IF EXISTS retry_after;")?;
     Ok(db)
 }
 
@@ -117,31 +117,6 @@ pub(super) fn next_attempt(
     Ok(Some((last, if same { count + 1 } else { 1 })))
 }
 
-pub(super) const EVERY_TASK: [&str; 3] = ["every task", "", "machine"];
-const RETRY_SECONDS: i64 = 30;
-
-pub(super) fn waiting(
-    db: &rusqlite::Connection,
-    start: [&str; 3],
-) -> Result<Option<(i64, String)>> {
-    if !db.table_exists(None, "start_waits")? {
-        return Ok(None);
-    }
-    let row: Option<(i64, i64, String)> = db.query_row("SELECT deadline,unixepoch('now'),cause FROM start_waits WHERE task=?1 AND report=?2 AND trigger=?3", start, |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
-    match row {
-        Some((deadline, now, cause))
-            if !generated::retry_due(now.try_into()?, deadline.try_into()?) =>
-        {
-            let until = until_text(deadline);
-            Ok(Some((
-                deadline,
-                format!("backoff until {until} UTC · {} after: {cause}", start[0]),
-            )))
-        }
-        _ => Ok(None),
-    }
-}
-
 pub(crate) fn until_text(deadline: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp(deadline)
         .map(|t| {
@@ -149,30 +124,6 @@ pub(crate) fn until_text(deadline: i64) -> String {
             format!("{} {h:02}:{m:02}:{s:02}", t.date())
         })
         .unwrap_or_else(|_| deadline.to_string())
-}
-
-/// Only a definite failure with no held slot can refund the reservation. Record a bounded
-/// backoff atomically with that refund; the monotonically increasing name is never reused.
-pub(crate) fn failed_before_window(
-    store: &Path,
-    start: [&str; 3],
-    name: &str,
-    error: &StartFailure,
-) -> Result<()> {
-    let mut db = attempts_db(store)?;
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let suffix = name
-        .strip_prefix(&prefix(start[0]))
-        .ok_or("Invalid attempt name")?;
-    if tx.execute("UPDATE attempts SET count=count-1 WHERE task=?1 AND report=?2 AND trigger=?3 AND last=?4 AND count>0", params![start[0],start[1],start[2],suffix])? != 1 {
-        return Err("Restart reservation changed before failure was recorded".into());
-    }
-    let [task, report, trigger] = if error.every_task { EVERY_TASK } else { start };
-    let line = error.message.lines().next().unwrap_or_default();
-    let cause: String = line.chars().take(200).collect();
-    tx.execute("INSERT OR REPLACE INTO start_waits(task,report,trigger,deadline,cause) VALUES(?1,?2,?3,unixepoch('now')+?4,?5)", params![task,report,trigger,RETRY_SECONDS,cause])?;
-    tx.commit()?;
-    Ok(())
 }
 
 /// Reserve a monotonically numbered name before making any external request. The store keeps one
@@ -345,35 +296,5 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(name, format!("{prefix}12"));
-        let db = attempts_db(dir.path()).unwrap();
-        let wait = |start| waiting(&db, start).unwrap().map(|(_, reason)| reason);
-        let start = [task, "report", "new-message"];
-        let own = StartFailure::pre("Slot 1 could not be prepared\nSlot 2".into());
-        failed_before_window(dir.path(), start, &name, &own).unwrap();
-        let reason = wait(start).unwrap();
-        assert!(
-            reason.ends_with(" · sample-task after: Slot 1 could not be prepared"),
-            "{reason}"
-        );
-        let others = [
-            [task, "report", "message"],
-            [task, "new-report", "new-message"],
-            ["other", "", "seat"],
-            EVERY_TASK,
-        ];
-        assert_eq!(
-            others.map(wait),
-            [None, None, None, None],
-            "only that start waits"
-        );
-
-        let start = ["other", "", "seat"];
-        let name = reserve(dir.path(), "other", "", "seat", 1, &sessions)
-            .unwrap()
-            .unwrap();
-        let shared = StartFailure::every_task("No CLI");
-        failed_before_window(dir.path(), start, &name, &shared).unwrap();
-        assert_eq!((wait(start), wait(EVERY_TASK).is_some()), (None, true));
-        assert_eq!(until_text(0), "1970-01-01 00:00:00");
     }
 }

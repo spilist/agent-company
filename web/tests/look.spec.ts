@@ -1,9 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { pickup, rowsOf, tallyOf } from '../src/goals.ts';
-import { carry } from '../src/boardScope.ts';
-import { clock } from '../src/workspace.ts';
-import type { First, HomeBlock, Workspace } from '../src/workspace.ts';
+import { rowsOf, tallyOf } from '../src/goals.ts';
+import type { HomeBlock, Workspace } from '../src/workspace.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, readlink, symlink, stat } from 'node:fs/promises';
@@ -149,64 +147,7 @@ test('stopped work comes first, with its reason whole after one tap', async ({ b
   } finally { await setup.close(); await f.close(); }
 });
 
-test('a failing pickup says so and why without a tap, and the phone keeps the summary after it opens goals', async ({ browser }) => {
-  test.setTimeout(120000);
-  const f = new Fixture();
-  const setup = await browser.newContext({ viewport: DESK });
-  try {
-    await f.start();
-    const mission = await goal(f, await setup.newPage());
-    const seat = { enabled: true, skip: [], version: 1, reason: 'authenticate main: invalid seat key (at 2026-12-22 07:00:00 UTC)', failing: 'act' as const };
-    const change = (state: Workspace) => { stop(state, rows(mission, 5), 3); state.seat = { ...state.seat, ...seat }; };
-    for (const viewport of [PHONE, DESK]) {
-      const { page, close } = await patched(browser, f, viewport, change);
-      const summary = page.locator('main [data-workers] summary');
-      await expect(summary).toHaveText(/^New work is not starting until someone acts\s*authenticate main: invalid seat key, last checked .*\d/);
-      await expect(summary).toBeInViewport();
-      const counts = page.locator('main [data-count]'), read = viewport === PHONE ? ['1stopped', '3in progress', '3ready', '3waiting'] : ['1', '0', '3', '3', '3'];
-      await expect(counts.filter({ visible: true })).toHaveText(viewport === PHONE ? read : read.map(n => new RegExp(`^${n}`)));
-      if (viewport === PHONE) {
-        await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
-        await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-        await expect(counts.filter({ visible: true })).toHaveText(read);
-        await expect(summary).toContainText('New work is not starting');
-        await expect(summary).toBeVisible();
-        await expect(page.locator('main [data-turn][data-state="stopped"]').first()).toContainText('restart limit reached');
-        await expect(page.locator('main [data-turn][data-state="stopped"]').first()).toBeVisible();
-      }
-      await close();
-    }
-  } finally { await setup.close(); await f.close(); }
-});
-
 const UNBROKEN = `https://example.test/${'artifact'.repeat(40)}`, NAME = `ar-${'0123456789abcdef'.repeat(4)}`;
-const SLOT = 'Slot 1 failed its last preparation';
-
-test('the start line keeps every recorded failure and is red only when someone must act', () => {
-  const plain = 'No enabled worker CLI has both a usable quota and a matching login: 1 exhausted, 0 unknown (at 2026-12-22 07:00:00 UTC)', choice = `backoff until 2026-12-22 07:04:00 UTC · every task after: ${plain}`, key = 'key_mismatch: mint a key';
-  const skip = 'Every worker CLI is skipped on this machine in Settings', full = 'slots_full (at 2026-12-22 07:00:00 UTC)';
-  const next = `Next try ${clock('2026-12-22T07:04:00Z')}: `, tried = plain.replace(/ \(at .*\)/, `, last checked ${clock('2026-12-22T07:00:00Z')}`), strange = 'peer_held ws-one-task: ar-1 on elsewhere (at 2026-12-22 07:00:00 UTC)';
-  const routed = 'ws-one-task: Task ws-one-task is routed to a live session; the seat loop will not start it';
-  const table: [string | null, 'act' | 'retry' | 'task' | undefined, string | null, boolean?][] = [
-    ['ready_blocked: 1 ready, none startable here (at 2026-12-22 07:00:00 UTC)', undefined, 'a question, a hold, its owner or its goal keeps each ready task from starting.'],
-    [`${strange}. ${SLOT}`, undefined, SLOT],
-    ['starting ws-one-task (at 2026-12-22 07:00:00 UTC)', undefined, null],
-    [choice, 'retry', `${next}${tried}`],
-    [`start_failed: ${routed}`, 'task', routed],
-    [key, 'act', key, true],
-    [`${skip} (at 2026-12-22 07:00:00 UTC)`, undefined, skip],
-    [full, undefined, 'every worker slot is in use.'],
-    ['no_work (at 2026-12-22 07:00:00 UTC)', undefined, null],
-    [null, 'act', 'No reason was recorded.', true],
-  ];
-  for (const [reason, failing, said, act = false] of table) {
-    const line = pickup({ enabled: true, skip: [], version: 1, reason, failing }, 1);
-    expect(line && [`${line.why}${line.settings === undefined ? '' : ' Settings'}`, line.act], reason ?? '').toEqual(said && [said, act]);
-    if (failing) expect(line!.said).toBe({ task: 'Some ready work did not start', retry: 'New work is not starting, it tries again on its own', act: 'New work is not starting until someone acts' }[failing]);
-  }
-  expect(pickup({ enabled: false, skip: [], version: 1, reason: SLOT }, 0)).toMatchObject({ act: false, settings: SLOT });
-  expect(pickup({ enabled: true, skip: [], version: 1, reason: full }, 0)).toBeNull();
-});
 
 test('a waiting row on the board gives the reason it waits', async ({ browser }) => {
   const f = new Fixture();
@@ -220,13 +161,6 @@ test('a waiting row on the board gives the reason it waits', async ({ browser })
     await expect(page.getByRole('region', { name: 'Waiting', exact: true }).locator('[data-kind="work"]')).toContainText('main releases the slot');
     await close();
   } finally { await setup.close(); await f.close(); }
-});
-
-test('a phone that read one board shows the pickup state of that read on its home', () => {
-  const seat = (failing: boolean) => ({ enabled: true, skip: [], version: 1, reason: 'needs AC_SEAT_KEY', failing });
-  const empty = { actor: 'commander', boards: { list: [] }, questions: [], threads: [], goals: [], sessions: [], frames: [], comments: [], journal: { tasks: [], missions: [] }, wiki: { publications: [] } };
-  const first = { ...empty, view: 'first', written: 0, seat: seat(false) } as unknown as First;
-  expect(carry(first, { ...empty, scope: 'other', seat: seat(true) } as unknown as Workspace, '').seat?.failing).toBe(true);
 });
 
 test('each task gets one state, reason and holder from the records the server sent', () => {
@@ -245,7 +179,6 @@ test('each task gets one state, reason and holder from the records the server se
     [{ phase: 'running', block: 'unknown' }, 'progress Unknown', 'why'],
     [{ phase: 'running' }, 'progress Taken main', ''],
     [{ phase: 'waiting', member: true, why: 'Prerequisites accepted' }, 'ready Ready Any member', 'Prerequisites accepted'],
-    [{ phase: 'ready', block: 'paused' }, 'ready Ready', 'New work is not starting'],
     [{ phase: 'ready', block: 'unread' }, 'ready Ready', 'why'],
   ];
   const each = <T>(make: (r: Records, task: string) => T | null) => table.flatMap(([r], n) => make(r, `t${n}`) ?? []);
@@ -265,12 +198,12 @@ test('each task gets one state, reason and holder from the records the server se
   const said = (change: Partial<Workspace>, repo?: string) => rowsOf({ ...shared, ...change } as Workspace, card, repo).find(r => r.task === asks)!.reason;
   expect([said({}, 'ac'), said({ decisions: [] }), said({ actor: 'worker' })]).toEqual(['Waits for your answer', 'Waits for your answer', 'Waits for an answer']);
   expect(rows[8]).toMatchObject({ holder: 'judge', former: true });
-  const counts = { accepted: 2, left: 14, stopped: 3, undecided: 2, waiting: 4, progress: 2, ready: 3 }, first = { mission: 'm', repository: 'ac' } as unknown as Workspace['goals'][number];
+  const counts = { accepted: 2, left: 13, stopped: 3, undecided: 2, waiting: 4, progress: 2, ready: 2 }, first = { mission: 'm', repository: 'ac' } as unknown as Workspace['goals'][number];
   expect(tallyOf(shared, card)).toEqual(counts);
-  expect(tallyOf(shared, first)).toEqual(counts);
+  expect(tallyOf(shared, first)).toEqual({ ...counts, progress: 1, ready: 3 });
   const old = structuredClone(shared), before = old.home!.goals[0]!;
   delete before.undecided; before.ready = 14;
-  expect(tallyOf(old, first)).toEqual({ ...counts, undecided: 0, progress: 0, ready: 7 });
+  expect(tallyOf(old, first)).toEqual({ ...counts, undecided: 0, progress: 0, ready: 6 });
 });
 
 test('the longest stopped come first by when each stop began, and any other time says what it is', async ({ browser }) => {

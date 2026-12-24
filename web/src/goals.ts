@@ -1,16 +1,15 @@
 import { oneLine } from './messageText.ts';
-import { holderName, isSettled, parentTitle, clock, type Goal, type HomeBlock, type Listing, type Pulse, type Workspace } from './workspace.ts';
+import { holderName, isSettled, type Goal, type HomeBlock, type Listing, type Pulse } from './workspace.ts';
 
 export type State = 'stopped' | 'undecided' | 'waiting' | 'progress' | 'ready';
 export type Card = Listing['goals'][number] & Partial<Pick<Goal, 'work' | 'met' | 'dropped'>>;
 export type Tally = Record<State | 'accepted' | 'left', number>;
 export interface Row { task: string; title: string; repository: string; thread: string | null; state: State; word: string; reason: string; who: string; holder: string | null; former: boolean; since: string | null; dated: string }
 
-const DAY = 86_400_000, NOT_STARTING = 'New work is not starting', SKIPPED = 'Every worker CLI is skipped on this machine in';
-const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped', 'Stopped'], verify_failed: ['stopped', 'Not verified'], queue_blocked: ['stopped', 'Not landing'], unknown: ['progress', 'Unknown'], waiting: ['waiting', 'Waiting'], on_hold: ['waiting', 'On hold'], queued: ['waiting', 'In queue'], paused: ['ready', 'Ready'], unread: ['ready', 'Ready'] };
+const DAY = 86_400_000;
+const BLOCKS: Record<HomeBlock['state'], [State, string]> = { stopped: ['stopped', 'Stopped'], verify_failed: ['stopped', 'Not verified'], queue_blocked: ['stopped', 'Not landing'], unknown: ['progress', 'Unknown'], waiting: ['waiting', 'Waiting'], on_hold: ['waiting', 'On hold'], queued: ['waiting', 'In queue'], unread: ['ready', 'Ready'] };
 export const STATES: [State, string][] = [['stopped', 'Stopped'], ['undecided', 'Undecided'], ['progress', 'In progress'], ['ready', 'Ready'], ['waiting', 'Waiting']];
 const ORDER: State[] = ['stopped', 'undecided', 'waiting', 'progress', 'ready'];
-const HOLDS: Record<string, string> = { landing: 'finished reports land first', slots_full: 'every worker slot is in use', overloaded: 'this machine is overloaded', ready_blocked: 'a question, a hold, its owner or its goal keeps each ready task from starting', ready_held: 'each ready task is taken, on hold or has no conversation' };
 const DATED: Record<string, [string, string[]]> = { report: ['reported ', ['Waiting', 'In queue', 'Not verified']], sortie: ['taken ', ['Taken']], reopened: ['ready ', ['Ready']] };
 
 export const homeOf = (data: Listing, goal: Card) => data.home?.goals.find(g => g.mission === goal.mission);
@@ -21,11 +20,6 @@ export function cardsOf(data: Listing, repo: string): Card[] {
   return data.goals.filter((goal: Card) => (!repo || goal.repository === repo) && (goal.work ? !isSettled(goal as Goal) || !known.has(goal.repository) : goal.pulse))
     .toSorted((a, b) => place(a) - place(b));
 }
-
-export const named = (data: Listing, reason: string) => oneLine(reason.replace(/\bws-[a-z0-9-]*[a-z0-9]/g, id => {
-  const title = parentTitle(data, { kind: 'task', id });
-  return title === id ? id : `“${title.length > 24 ? `${title.slice(0, 24).trimEnd()}…` : title}”`;
-}));
 
 type Work = Goal['work'][number];
 export function stateOf(block?: HomeBlock, work?: Pick<Work, 'undecided' | 'phase'>, turn?: Pick<Pulse['turns'][number], 'next'>): [State, string] {
@@ -51,7 +45,7 @@ export function rowsOf(data: Listing, goal: Card, repo = ''): Row[] {
     return {
       task, state, word, title: oneLine((work ?? turn ?? block)!.title), repository: work?.repository ?? turn?.repository ?? goal.repository,
       thread: asked?.thread ?? turn?.thread ?? block?.thread ?? (data.threads.some(t => t.id === task) ? task : null),
-      reason: block?.state === 'paused' ? NOT_STARTING : state === 'undecided' ? listed ? 'Asked under Decisions' : work?.why ?? (yours ? 'Waits for your answer' : 'Waits for an answer') : named(data, whole ?? turn?.step ?? (open ? work?.why : state === 'waiting' ? work?.standing : '') ?? ''),
+      reason: state === 'undecided' ? listed ? 'Asked under Decisions' : work?.why ?? (yours ? 'Waits for your answer' : 'Waits for an answer') : whole ?? turn?.step ?? (open ? work?.why : state === 'waiting' ? work?.standing : '') ?? '',
       who: any ? 'Any member' : holder?.who ? holderName(data, holder) : '', holder: holder?.who ?? null, former: !!holder?.former,
       since: block?.stopped ?? from?.since ?? turn?.since ?? block?.since ?? work?.since ?? null, dated: block?.stopped || natural.includes(word) ? '' : dated,
     };
@@ -73,24 +67,4 @@ export function week(goal: Card, now: number): number[] {
     if (back >= 0 && back < 7) days[6 - back]!++;
   }
   return days;
-}
-
-const causeOf = (reason: string) => reason.replace(/^start_failed: (every task after: )?/, '').replace(/backoff until (\S+) (\S+) UTC · (every task after: )?/g, (_, day, at) => `Next try ${clock(`${day}T${at}Z`)}: `);
-const OUTCOMES: Record<string, string> = { ...HOLDS, no_work: 'no task was ready', already_held: 'nothing new to start', tick_busy: 'the check before it was still running', no_main: 'no company lead was connected' };
-export function lastChecked(seat: NonNullable<Workspace['seat']>): string {
-  const reason = seat.reason ?? '', [, said, day, at, slots] = /^(.*) \(at (\d{4}-\S+) (\S+) UTC\)(.*)$/s.exec(reason) ?? [];
-  if (said === undefined) return reason.startsWith('needs ') ? `Cannot check: ${reason}` : `No check is recorded. ${reason}`.trim();
-  return `Last checked ${clock(`${day}T${at}Z`)}: ${OUTCOMES[said.replace(/: .*$/s, '')] ?? causeOf(said).replace(/^starting \S+$/, 'a worker start was requested')}${slots}`;
-}
-export interface Pickup { act: boolean; said: string; why: string; settings?: string }
-export function pickup(seat: Workspace['seat'], ready: number): Pickup | null {
-  const reason = seat?.reason ?? '', slots = reason.match(/Slot \d+ failed its last preparation/g)?.join('. ') ?? '';
-  if (!seat || (!ready && !seat.failing && !slots)) return null;
-  if (!seat.enabled) return { act: false, said: 'New work does not start on its own', why: 'Automatic start is off in', settings: slots };
-  if (reason.startsWith(SKIPPED)) return { act: false, said: NOT_STARTING, why: SKIPPED, settings: slots };
-  const cause = causeOf(reason).replace(/ \(at (\S+) (\S+) UTC\)/, (_, day, at) => `, last checked ${clock(`${day}T${at}Z`)}`);
-  if (seat.failing === 'task') return { act: false, said: 'Some ready work did not start', why: cause };
-  if (seat.failing) return { act: seat.failing === 'act', said: `${NOT_STARTING}${seat.failing === 'act' ? ' until someone acts' : ', it tries again on its own'}`, why: cause.replace(/^ws-\S+: /, '') || 'No reason was recorded.' };
-  const code = reason.replace(/(^Slot | \(at |\. Slot ).*$/, ''), hold = HOLDS[code.replace(/: .*$/, '')];
-  return hold ? { act: false, said: 'New work is paused', why: `${hold}. ${slots}`.trim() } : slots ? { act: false, said: 'A worker slot is not ready', why: slots } : !ready || !code || /^(no_work|tick_busy|starting ws-\S+)$/.test(code) ? null : { act: false, said: 'Ready work is not starting', why: reason };
 }

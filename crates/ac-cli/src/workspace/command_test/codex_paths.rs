@@ -123,8 +123,13 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
     stand.set(vec![pane("%5", "shell", "", "running", shell)]);
     let child = match start {
         Start::Rotation => {
-            seat_loop::enable(&w);
-            None
+            let mut start = starter(&root, setting, &["worker", "start"]);
+            start
+                .arg(&w.store)
+                .arg(&w.endpoint)
+                .arg(w.credential(STARTER))
+                .args(["probe", TASK, "%1"]);
+            Some(start.spawn().unwrap())
         }
         Start::Peer => {
             let mut peer = starter(&root, setting, &["worker", "peer"]);

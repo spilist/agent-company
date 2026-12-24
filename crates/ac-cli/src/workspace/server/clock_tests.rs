@@ -75,20 +75,14 @@ fn a_rest_ends_when_anything_the_resume_tick_reads_beside_the_store_changes() {
         let write = |sql: &str| {
             ledger.execute_batch(sql).unwrap();
         };
-        write("INSERT INTO seat_state VALUES('reason','looked again')");
-        let quiet = runs.recv_timeout(Duration::from_secs(3));
-        assert!(quiet.is_err(), "the seat loop's own note is no news");
         let record = std::cell::RefCell::new(std::path::PathBuf::new());
-        let changes: [(&str, &dyn Fn()); 6] = [
+        let changes: [(&str, &dyn Fn()); 5] = [
             ("a slot is held", &|| *record.borrow_mut() = hold("ar-1")),
             ("its worker record names the task", &|| {
                 std::fs::write(&*record.borrow(), json!({"task":"t"}).to_string()).unwrap();
             }),
             ("a start is counted", &|| {
                 write("INSERT INTO attempts VALUES('t','r','m','1',1)")
-            }),
-            ("a retry is set", &|| {
-                write("INSERT INTO start_waits VALUES('t','r','m',9,'')")
             }),
             ("a peer reserves", &|| {
                 write("INSERT INTO peer_starts VALUES('n','t','h',1,'reserved')")

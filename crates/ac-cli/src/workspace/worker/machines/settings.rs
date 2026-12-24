@@ -51,7 +51,7 @@ pub(crate) fn seat(
     journal: &crate::journal::Journal,
     sessions: &[super::Session],
 ) -> crate::workspace::types::SeatStatus {
-    let status = super::super::seat::status(root, tx);
+    let status = super::super::seat::status(tx);
     crate::workspace::types::SeatStatus {
         automatic_queue: crate::workspace::landing::serial::enabled(),
         machines: super::project(root, journal, sessions, &status),
@@ -59,8 +59,6 @@ pub(crate) fn seat(
         skip: status.seat.entries().to_vec(),
         unknown_skip: unknown_skip(root, &status.seat),
         version: status.version,
-        reason: status.reason,
-        failing: status.failing,
     }
 }
 

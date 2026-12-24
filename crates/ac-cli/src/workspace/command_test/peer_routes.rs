@@ -93,7 +93,6 @@ pub(super) fn check_delivery(w: &Workspace, task: &str) {
         fs::write(&path, json!({"fixture": survey}).to_string()).unwrap();
         let row = machine(w, "codex");
         assert_eq!(row["availability"], availability);
-        assert_eq!(row["pickup"], "unobserved");
         assert_eq!(row["last"]["task"], task);
         assert_eq!(row["last"]["seat_start"], true);
     }

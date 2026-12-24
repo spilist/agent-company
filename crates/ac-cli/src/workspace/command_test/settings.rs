@@ -73,8 +73,8 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     // Changing only the tailnet input makes every derived value stale; --check
     // must name each one with where it is written and the exact fix.
     let changed = written.replace("TAILNET=tailaaa.ts.net", "TAILNET=tailbbb.ts.net");
-    let seat = "\nAC_SEAT_KEY=seat1\nAC_SEAT_TARGET=%1\n";
-    std::fs::write(&file, changed + seat).unwrap();
+    let extra = "\nEXTRA_ONE=one\nEXTRA_TWO=two\n";
+    std::fs::write(&file, changed + extra).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(!ok, "drift fails the check: {stdout}");
     for key in ["AC_ORIGIN", "ENDPOINT"] {
@@ -92,7 +92,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     let (ok, stdout) = run(&["workspace", "init", &file]);
     assert!(ok, "init repairs the file: {stdout}");
     let repaired = std::fs::read_to_string(&file).unwrap();
-    assert!(repaired.contains(seat));
+    assert!(repaired.contains(extra));
     assert!(repaired.contains("ENDPOINT=https://main.tailbbb.ts.net/agent-company"));
     assert!(repaired.contains("AC_ORIGIN=https://vinc.tailbbb.ts.net"));
 
@@ -102,7 +102,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     let installed = directory.path().join("workspace.env");
     let installed = installed.to_str().unwrap().to_owned();
     let original = "# keep me\nAC_STORE=/home/operator/.local/share/agent-company\nAC_BIND=127.0.0.1:4817\nAC_ORIGIN=https://host1.tail1234.ts.net\nAC_COMMANDER_LOGIN=operator@example.com\nAC_OVERLORD=http://127.0.0.1:7378\nAC_OVERLORD_PAGE=https://host1.tail1234.ts.net:7377\nAC_REPOSITORY=/home/operator/codes/agent-company\nAC_SEAT_KEY=seat1\nAC_ASSETS=/custom/assets\n";
-    let original = &original.replace("AC_SEAT_KEY=seat1\n", seat)[..];
+    let original = &original.replace("AC_SEAT_KEY=seat1\n", extra)[..];
     std::fs::write(&installed, original).unwrap();
     std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o600)).unwrap();
     let (ok, stdout) = run(&[
@@ -121,11 +121,11 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     assert!(ok, "init keeps unknown lines: {stdout}");
     let kept = std::fs::read_to_string(&installed).unwrap();
     assert!(kept.contains("AC_REPOSITORY=/home/operator/codes/agent-company"));
-    assert!(kept.contains(seat));
+    assert!(kept.contains(extra));
     assert!(kept.contains("AC_ASSETS=/custom/assets"));
     assert!(kept.contains("\nASSETS=/custom/assets\n"));
     assert!(kept.starts_with("# keep me\n"));
-    assert!(kept.find("AC_REPOSITORY").unwrap() < kept.find("AC_SEAT_KEY").unwrap());
+    assert!(kept.find("AC_REPOSITORY").unwrap() < kept.find("EXTRA_ONE").unwrap());
     let backup_path = format!("{installed}.bak");
     let backup = std::fs::read_to_string(&backup_path).unwrap();
     assert_eq!(backup, original);
@@ -158,7 +158,7 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
 }
 
 #[test]
-fn init_check_ignores_a_machine_without_the_seat_loop() {
+fn init_check_ignores_a_machine_without_the_resume_tick() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("workspace.env");
     let file = file.to_str().unwrap().to_owned();
@@ -186,14 +186,19 @@ fn init_check_ignores_a_machine_without_the_seat_loop() {
     assert!(ok, "init writes the file: {stdout}");
     let (_, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(
-        !stdout.contains("seat loop") && !stdout.contains("AC_SEAT"),
-        "a machine that does not want the loop passes: {stdout}"
+        !stdout.contains("resume tick") && !stdout.contains("AC_WORKER_RESUME_KEY"),
+        "a machine that does not run the resume tick passes: {stdout}"
     );
     let written = std::fs::read_to_string(&file).unwrap();
-    std::fs::write(&file, format!("{written}AC_SEAT_KEY=/tmp/nomodifier\n")).unwrap();
+    std::fs::write(
+        &file,
+        format!("{written}AC_WORKER_RESUME_KEY=/tmp/nomodifier\n"),
+    )
+    .unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
-    assert!(!ok, "partial seat values fail: {stdout}");
-    for key in ["AC_SEAT_TARGET", "AC_WORKER_RESUME_KEY"] {
-        assert!(stdout.contains(key), "check names {key}: {stdout}");
-    }
+    assert!(!ok, "resume key is checked: {stdout}");
+    assert!(
+        stdout.contains("AC_WORKER_RESUME_KEY"),
+        "check names the key: {stdout}"
+    );
 }
