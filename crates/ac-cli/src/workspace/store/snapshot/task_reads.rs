@@ -1,30 +1,8 @@
 use super::{Observation, Selection, SnapshotKind, project, tag};
 use crate::storage;
-use crate::workspace::{Result, delivery, store::schema, threads, types::*};
+use crate::workspace::{Result, delivery, store::schema, types::*};
 use rusqlite::Connection;
 use std::{collections::HashSet, path::Path};
-
-pub(in crate::workspace) struct TaskReads {
-    db: Connection,
-    revision: Option<i64>,
-    common: Common,
-}
-
-pub(super) enum Reads<'a> {
-    Alone,
-    Beside(Option<Connection>),
-    Common(&'a Common),
-}
-
-impl<'a> Reads<'a> {
-    pub fn split(self) -> (Option<&'a Common>, Option<Connection>) {
-        match self {
-            Reads::Alone => (None, None),
-            Reads::Beside(db) => (None, db),
-            Reads::Common(common) => (Some(common), None),
-        }
-    }
-}
 
 type Deliver = Box<dyn FnOnce(&Connection) -> Result<delivery::Projection>>;
 
@@ -53,46 +31,6 @@ pub(super) fn deliver(
     })
 }
 
-pub(in crate::workspace) struct Common {
-    pub every: Vec<Thread>,
-}
-
-impl TaskReads {
-    pub fn open(root: &Path, revision: Option<i64>) -> Result<Self> {
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        db.execute_batch("BEGIN")?;
-        schema(&db)?;
-        let every = threads::all(&db)?;
-        let common = Common { every };
-        Ok(Self {
-            db,
-            revision,
-            common,
-        })
-    }
-
-    pub fn read(
-        &self,
-        root: &Path,
-        selection: Selection<'_>,
-        view: &str,
-    ) -> Result<(String, Option<View>)> {
-        if selection.task.is_none() || selection.session.is_none() || selection.detail {
-            return Err("Only a session's task read shares this transaction".into());
-        }
-        let common = Reads::Common(&self.common);
-        tagged(
-            &self.db,
-            root,
-            selection,
-            view,
-            self.revision,
-            common,
-            |_| false,
-        )
-    }
-}
-
 pub(in crate::workspace) fn conditional_snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -111,29 +49,14 @@ pub(in crate::workspace) fn conditional_snapshot(
         }
     };
     schema(&db)?;
-    let beside = Reads::Beside(beside);
-    tagged(&db, root, selection, view, revision, beside, matches)
-}
-
-fn tagged(
-    tx: &Connection,
-    root: &Path,
-    selection: Selection<'_>,
-    view: &str,
-    revision: Option<i64>,
-    reads: Reads<'_>,
-    matches: impl FnOnce(&str) -> bool,
-) -> Result<(String, Option<View>)> {
-    let observed = Observation::read(tx, root)?;
+    let observed = Observation::read(&db, root)?;
     let tag = format!(
         "\"{}\"",
-        tag(tx, root, view, revision, &observed, &selection)?
+        tag(&db, root, view, revision, &observed, &selection)?
     );
-    let body = if matches(&tag) {
-        None
-    } else {
-        let selected = (selection, reads);
-        Some(project(tx, root, selected, observed, &mut |_| {})?)
-    };
-    Ok((tag, body))
+    if matches(&tag) {
+        return Ok((tag, None));
+    }
+    let made = project(&db, root, (selection, beside), observed, &mut |_| {})?;
+    Ok((tag, Some(made)))
 }

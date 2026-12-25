@@ -41,9 +41,7 @@ pub(super) use session_list::schema;
 pub(super) use session_list::sessions;
 #[cfg(test)]
 pub(super) use snapshot::WHOLE;
-pub(super) use snapshot::{
-    Screen, Selection, SnapshotKind, TaskReads, conditional_snapshot, snapshot,
-};
+pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;

@@ -83,7 +83,6 @@ pub(super) const VARY: &str =
 pub(super) enum Under<'a> {
     Alone,
     Turn(#[allow(dead_code)] &'a views::Turn),
-    Tasks(&'a store::TaskReads),
 }
 
 pub(super) fn build(
@@ -160,13 +159,9 @@ pub(super) fn build(
             amended_after,
         }),
     };
-    let (tag, shown) = match under {
-        Under::Tasks(tasks) => tasks.read(&app.root, selected_view, &view)?,
-        _ => {
-            let same = |tag: &str| known.is_some_and(|known| known == "*" || known.contains(tag));
-            store::conditional_snapshot(&app.root, selected_view, &view, app.revision(), same)?
-        }
-    };
+    let same = |tag: &str| known.is_some_and(|known| known == "*" || known.contains(tag));
+    let (tag, shown) =
+        store::conditional_snapshot(&app.root, selected_view, &view, app.revision(), same)?;
     let Some(mut shown) = shown else {
         return Ok((tag, None));
     };

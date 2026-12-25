@@ -6,7 +6,7 @@ use super::{
 };
 use crate::workspace::{
     lifecycle,
-    store::{self, TaskReads, WakeReads, WorkerRows},
+    store::{self, WakeReads, WorkerRows},
 };
 use std::{
     collections::HashMap,
@@ -74,7 +74,6 @@ pub(super) struct Share {
     members: Arc<Semaphore>,
     views: Views,
     answers: Turns<Answer>,
-    tasks: Turns<Shared<TaskReads>>,
     wakes: Turns<Shared<WakeReads>>,
     loops: Mutex<HashMap<String, (i64, Instant, Answer)>>,
 }
@@ -90,7 +89,6 @@ impl Share {
             members: Arc::new(Semaphore::new(members)),
             views,
             answers: Turns(Mutex::default()),
-            tasks: Turns(Mutex::default()),
             wakes: Turns(Mutex::default()),
             loops: Mutex::default(),
         }
@@ -272,29 +270,22 @@ pub(super) async fn read(
         let head = [("etag", tag), ("vary", VARY.into())];
         return Ok((StatusCode::NOT_MODIFIED, head).into_response());
     }
-    let task = selection.task.is_some();
     let source = app.clone();
-    let make = move |under: Under<'_>| {
-        build(&source, &actor, &selection, kind, None, &screen, under)
-            .and_then(|(tag, view)| Ready::new(tag, &view.ok_or("Missing view")?))
-            .map(Arc::new)
-            .map_err(|e| failure(e.as_ref()))
+    let make = move || {
+        build(
+            &source,
+            &actor,
+            &selection,
+            kind,
+            None,
+            &screen,
+            Under::Alone,
+        )
+        .and_then(|(tag, view)| Ready::new(tag, &view.ok_or("Missing view")?))
+        .map(Arc::new)
+        .map_err(|e| failure(e.as_ref()))
     };
-    let answer = if task {
-        let opened = app.clone();
-        let open = move || {
-            TaskReads::open(&opened.root, opened.revision()).map_err(|e| failure(e.as_ref()))
-        };
-        let make = move |tasks: &TaskReads| make(Under::Tasks(tasks));
-        let asked = (key.as_str(), lead, arrived);
-        app.share
-            .read_over(&app.share.tasks, asked, open, make)
-            .await
-    } else {
-        app.share
-            .read(&key, lead, arrived, move || make(Under::Alone))
-            .await
-    };
+    let answer = app.share.read(&key, lead, arrived, make).await;
     respond(answer.map_err(refuse)?, None, headers)
         .await
         .map_err(refuse)

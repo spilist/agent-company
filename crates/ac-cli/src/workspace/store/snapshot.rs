@@ -20,8 +20,7 @@ use narrow::{Narrow, goal_proposals, keep_session};
 use observation::Observation;
 pub(in crate::workspace) use selection::{Screen, Selection, SnapshotKind};
 use tag::tag;
-use task_reads::Reads;
-pub(in crate::workspace) use task_reads::{TaskReads, conditional_snapshot};
+pub(in crate::workspace) use task_reads::conditional_snapshot;
 
 pub(in crate::workspace) fn snapshot(
     root: &Path,
@@ -32,7 +31,7 @@ pub(in crate::workspace) fn snapshot(
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
         measured(Phase::Inputs);
-        project(tx, root, (selection, Reads::Alone), observed, measured)
+        project(tx, root, (selection, None), observed, measured)
     })
 }
 
@@ -55,8 +54,8 @@ fn project(
             screen,
             detail,
         },
-        reads,
-    ): (Selection<'_>, Reads<'_>),
+        beside,
+    ): (Selection<'_>, Option<Connection>),
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
@@ -72,11 +71,7 @@ fn project(
     )?;
     let reach = narrow::reach(kind, screen.as_ref()).filter(|_| task.is_none());
     let first = kind == SnapshotKind::First;
-    let (common, beside) = reads.split();
-    let outline = match common {
-        Some(common) => common.every.clone(),
-        None => threads::outline(tx)?,
-    };
+    let outline = threads::outline(tx)?;
     let placements = repositories::placement::current(tx)?;
     let narrowed = match &reach {
         Some(reach) => Some(Narrow::read(
@@ -98,7 +93,7 @@ fn project(
         history::journal(tx, root)?
     };
     let mut every = outline.clone();
-    if narrowed.is_none() && common.is_none() {
+    if narrowed.is_none() {
         threads::fill(tx, &journal, &mut every)?;
     }
     measured(Phase::Journal);
@@ -435,7 +430,10 @@ fn project(
         }
     }
     if let Some(task) = task {
-        goals.retain(|goal| goal.work.iter().any(|work| work.task == task));
+        for goal in &mut goals {
+            goal.work.retain(|work| work.task == task);
+        }
+        goals.retain(|goal| !goal.work.is_empty());
         let named: std::collections::HashSet<&str> =
             (visible.iter().filter_map(|t| t.session.as_deref()))
                 .chain(comments.iter().map(|c| c.actor.as_str()))
