@@ -4,9 +4,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const PROVIDER: &str = "opengateway";
-pub const MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
 pub const CREDITS_URL: &str = "https://apis.opengateway.ai/v1/credits";
-const BASE_URL: &str = "https://apis.opengateway.ai/v1";
 const KEY: &str = "OPENGATEWAY_API_KEY";
 
 fn bounded_json(path: &Path) -> Result<Option<Value>> {
@@ -36,43 +34,6 @@ pub(super) fn identity(
     let dir = config
         .map(Path::to_owned)
         .unwrap_or_else(|| home.join(".pi/agent"));
-    let models = bounded_json(&dir.join("models.json"))?
-        .ok_or("Pi models.json is missing; run `ac worker install-pi`")?;
-    let providers = models
-        .get("providers")
-        .and_then(Value::as_object)
-        .ok_or("Pi models.json must contain one provider")?;
-    if providers.len() != 1 || !providers.contains_key(PROVIDER) {
-        return Err(format!("Pi models.json must contain only the {PROVIDER} provider").into());
-    }
-    let provider = providers
-        .get(PROVIDER)
-        .and_then(Value::as_object)
-        .ok_or("Pi has no opengateway provider")?;
-    if provider.get("api").and_then(Value::as_str) != Some("openai-completions")
-        || provider.get("baseUrl").and_then(Value::as_str) != Some(BASE_URL)
-        || provider.get("apiKey").and_then(Value::as_str) != Some("$OPENGATEWAY_API_KEY")
-    {
-        return Err("Pi opengateway must use openai-completions, the documented endpoint and $OPENGATEWAY_API_KEY".into());
-    }
-    let models = provider
-        .get("models")
-        .and_then(Value::as_array)
-        .ok_or("Pi opengateway has no model list")?;
-    if models.len() != 1 || models[0].get("id").and_then(Value::as_str) != Some(MODEL) {
-        return Err(format!("Pi opengateway must contain only {MODEL}").into());
-    }
-    if models[0]
-        .get("api")
-        .and_then(Value::as_str)
-        .is_some_and(|api| api != "openai-completions")
-        || models[0]
-            .get("baseUrl")
-            .and_then(Value::as_str)
-            .is_some_and(|url| url != BASE_URL)
-    {
-        return Err("Pi model overrides must not change the reviewed API or endpoint".into());
-    }
     if let Some(auth) = bounded_json(&dir.join("auth.json"))? {
         if !auth.is_object() {
             return Err("Pi auth.json must be a JSON object".into());
@@ -94,24 +55,12 @@ pub(super) fn identity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
-    fn reads_only_the_reviewed_provider_and_returns_the_codex_vault_key() {
+    fn returns_the_codex_vault_key_and_refuses_a_stored_override() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("pi");
         std::fs::create_dir(&config).unwrap();
-        std::fs::write(
-            config.join("models.json"),
-            json!({"providers":{"opengateway":{
-                "api":"openai-completions",
-                "baseUrl":"https://apis.opengateway.ai/v1",
-                "apiKey":"$OPENGATEWAY_API_KEY",
-                "models":[{"id":"deepseek/deepseek-v4.1-flash-eco"}]
-            }}})
-            .to_string(),
-        )
-        .unwrap();
         let canary = |_: &Path, agent: &str, key: &str| {
             (agent == "codex" && key == "OPENGATEWAY_API_KEY").then(|| "private-canary".into())
         };
@@ -123,10 +72,9 @@ mod tests {
             Some(("OPENGATEWAY_API_KEY".into(), "private-canary".into()))
         );
         assert!(!read.account.contains("private-canary"));
-
         std::fs::write(
             config.join("auth.json"),
-            json!({"opengateway":{"key":"stored"}}).to_string(),
+            r#"{"opengateway":{"key":"stored"}}"#,
         )
         .unwrap();
         let called = std::cell::Cell::new(false);

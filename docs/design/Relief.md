@@ -15,7 +15,7 @@ We retain one holder, replacement of the previous holder's authority and an expl
 
 First use adds three independent checks.
 An unregistered session needs a verified identity before revocation.
-A running landing queue can temporarily fence revocation and its configured credential may still name the outgoing holder after binding.
+A running landing queue can temporarily fence revocation.
 An approximate receiver match leaves delivery pending even when authority has transferred.
 
 ## Comparison
@@ -53,7 +53,7 @@ Keep `.agents/skills/relieve/SKILL.md` shared through the `.claude/skills/reliev
 Prepare the incoming identity, verified credential, preserved source, exact requests and landing handoff before vacating the post.
 The commander credential authorizes registration, revocation and commission.
 The incoming session binds and sets any missing hold under its own name.
-The [landing supervisor](../../crates/ac-cli/src/workspace/landing/supervisor.rs) can temporarily fence main even during a queue observation and checks its configured credential against the current holder on each tick.
+The [landing supervisor](../../crates/ac-cli/src/workspace/landing/supervisor.rs) can temporarily fence main even during a queue observation.
 
 During a vacancy main-following conversations have no receiver until bind reroutes them.
 Delivery has its [own evidence](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>), including pending input, uncertain pane identity and provider observation of sent text.
@@ -67,7 +67,6 @@ After binding check the sole active holder, unchanged scope and capabilities, ev
 Replay uncertain requests and repeat the invocation as the holder without replacing the commission again.
 
 On an enabled queue, a temporary fence must leave authority intact until the controller releases it.
-Verify the successor credential after the service reload.
 With an approximate receiver, report the pending messages and explain how to restore delivery while preserving new input and corrections; `delivery.pending[].messages` and `main_brief.waiting_delivery` name each pending ID with its latest text and digest, `delivery.receivers[].action` and `home.stalled.main_receiver` state the reason and needed action, and manual `acknowledge` of the latest digest verifies recovery without typing into the approximate pane or bulk-acknowledging history.
 
 ## Coordinate an existing session
@@ -112,7 +111,7 @@ A live trial joined two checkouts after independent releases had replaced one an
 Isolated HTTP trials with synthetic Codex and Claude Code logs exercised the skill's request templates against the same controller code as the checkout.
 Both preserved two main routes, one fixed route and the incoming source across a restart before bind.
 One set a 600-second hold and the other kept a 315-second hold.
-A fixture fence refused revocation without changing the holder, and the landing supervisor rejected the old key after binding and accepted the new one on restart.
+A fixture fence refused revocation without changing the holder.
 An approximate pane from a stand-in Overlord received no typing.
 While reading by hand, acknowledging an earlier text left its correction and a new message pending.
 The trials used a simulated fence and restarted disposable controllers directly, leaving natural queue release and the installed service manager outside their coverage.

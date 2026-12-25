@@ -54,7 +54,7 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
         let fields: Vec<_> = footer.split_whitespace().collect();
         let model = fields
             .iter()
-            .position(|field| *field == "deepseek/deepseek-v4.1-flash-eco");
+            .rposition(|field| field.contains('/') && field.ends_with(char::is_alphanumeric));
         let context = fields
             .iter()
             .position(|field| field.contains("%/1.0M"));
@@ -160,6 +160,8 @@ mod tests {
         let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
         let rows = [RULE, "", RULE, directory, footer];
         assert_eq!(input_clear(Agent::Pi, &screen(&rows, 0, 1)), Some(true));
+        let santa = footer.replace("-eco", "-santa");
+        assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, &santa], 0, 1)), Some(true));
         let used = "↑1.2k ↓300 2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
         assert_eq!(input_clear(Agent::Pi, &screen(&[RULE, "", RULE, directory, used], 0, 1)), Some(true));
         let provider = "2.1%/1.0M (auto) (other-provider) deepseek/deepseek-v4.1-flash-eco";

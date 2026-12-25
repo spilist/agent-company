@@ -86,8 +86,6 @@ fn a_model_check_refusal_does_not_blame_go_credit_when_go_is_positive() {
         &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
     )
     .env("HOME", &root)
-    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
     .output()
     .unwrap();
     assert!(!out.status.success());
@@ -110,7 +108,7 @@ fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
     seat_loop::ready_task(&w);
     let store = w.store.to_str().unwrap().to_owned();
     let key = w.credential(STARTER).to_str().unwrap().to_owned();
-    let attempt = |models: bool, config: Option<Value>| {
+    let attempt = |config: Option<Value>| {
         let path = root.join(".config/agent-company/worker-agents.json");
         if let Some(config) = config {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -123,26 +121,18 @@ fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
             "",
             &["start", &store, &w.endpoint, &key, "w5", TASK, "%1"],
         );
-        command.env("HOME", &root).env_remove("AC_WORKER_MODEL_OPENCODE");
-        command.env_remove("AC_WORKER_FREE_MODEL_OPENCODE");
-        if models {
-            command
-                .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-                .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
-        }
         let output = command.output().unwrap();
         assert!(!output.status.success());
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
-    let missing = attempt(false, None);
-    assert!(
-        missing.contains("OpenCode is unavailable") && missing.contains("OpenCode"),
-        "{missing}"
+    w.apply(
+        "no-pair",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":[],"models":{"opencode":[]},"reason":"No pair","expected":0}),
     );
-    let mismatched = attempt(
-        true,
-        Some(json!([{"agent":"opencode","account":"go:another","enabled":true}])),
-    );
+    let missing = attempt(None);
+    assert!(missing.contains("OpenCode is unavailable"), "{missing}");
+    let mismatched = attempt(Some(json!([{"agent":"opencode","account":"go:another","enabled":true}])));
     assert!(
         mismatched.contains("disabled or its login does not match"),
         "{mismatched}"
@@ -151,9 +141,9 @@ fn selection_refusal_names_skip_disabled_and_missing_pair_blockers() {
     w.apply(
         "skip",
         "commander",
-        json!({"operation":"seat_loop","enabled":false,"skip":["opencode"],"reason":"Fixture skip","expected":0}),
+        json!({"operation":"seat_loop","enabled":false,"skip":["opencode"],"reason":"Fixture skip","expected":1}),
     );
-    let skipped = attempt(true, None);
+    let skipped = attempt(None);
     assert!(skipped.contains("OpenCode is skipped"), "{skipped}");
     assert!(stand.posts(201).is_empty());
 }
@@ -263,8 +253,6 @@ fn a_legacy_stale_record_enters_with_the_free_model_argument() {
         &["start", &store, &w.endpoint, &key, name, TASK, "%1"],
     )
     .env("HOME", &root)
-    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
     .output()
     .unwrap();
     assert!(
@@ -336,8 +324,6 @@ fn a_failed_entry_fallback_record_uses_terminal_cleanup() {
         &["start", &store, &w.endpoint, &key, name, TASK, "%1"],
     )
     .env("HOME", &root)
-    .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-    .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
     .output()
     .unwrap();
     assert!(

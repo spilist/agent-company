@@ -103,7 +103,7 @@ fn a_report_named_by_premortem_while_queued_is_told_once_more_when_installed() {
     let stand = Overlord::start(&w, main_pane("idle", json!({})));
     sample(&mut w, 1);
     seen_once(&stand, &w, PREMORTEM);
-    install(&mut w, &task, REPORT, Some("queue-handoff"));
+    install(&mut w, &task, REPORT);
     seen_once(&stand, &w, TOLD);
     // Resample after both acknowledgements to catch a repeat across restart.
     sample(&mut w, 2);
@@ -119,7 +119,7 @@ fn a_premortem_not_yet_typed_gives_way_to_the_installed_report_notice() {
     let stand = Overlord::start(&w, main_pane("working", json!({})));
     assert!(sample(&mut w, 1)["reports"][REPORT]["notice"].is_string());
     assert_eq!(main_pending(&w), 1);
-    install(&mut w, &task, REPORT, Some("queue-handoff"));
+    install(&mut w, &task, REPORT);
     until("the installed report noticed", || {
         let show = w.show();
         let comments = show["comments"].as_array()?.clone();

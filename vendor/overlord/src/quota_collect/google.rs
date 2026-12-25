@@ -32,26 +32,26 @@ fn google_bucket_window(item: &Value, label: &str) -> Option<Value> {
     window(label, Some(100.0 * (1.0 - remaining)), reset)
 }
 
-fn gemini_group(groups: &Value) -> Option<&Value> {
+fn named_groups<'a>(groups: &'a Value, wanted: &str) -> Vec<&'a Value> {
     let all = groups
         .as_array()
         .map_or_else(|| std::slice::from_ref(groups), Vec::as_slice);
-    let mut matches = all.iter().filter(|g| {
+    let named = |g: &&Value| {
         g["name"]
             .as_str()
-            .is_some_and(|name| name.trim().eq_ignore_ascii_case("Gemini Models"))
-    });
-    let group = matches.next()?;
-    matches.next().is_none().then_some(group)
+            .is_some_and(|name| name.trim().eq_ignore_ascii_case(wanted))
+    };
+    all.iter().filter(named).collect()
 }
 
-fn gemini_windows(group: &Value) -> Option<Vec<Value>> {
+fn group_windows(group: &Value) -> Option<Vec<Value>> {
     let mut windows = Vec::new();
     let mut labels = std::collections::HashSet::new();
     for item in group["buckets"].as_array()? {
         let label = bucket_label(group, item);
         let window = google_bucket_window(item, label)?;
-        if !labels.insert(label) || window["resets_at"].as_u64().is_none_or(|t| t == 0) {
+        let dated = window["resets_at"].as_u64().is_some_and(|t| t > 0);
+        if !labels.insert(label) || !dated && window["remaining"] != 0.0 {
             return None;
         }
         windows.push(window);
@@ -60,8 +60,14 @@ fn gemini_windows(group: &Value) -> Option<Vec<Value>> {
 }
 
 pub(super) fn parse_google_payload(out: &mut Value, value: &Value) {
-    if let Some(windows) = gemini_group(&value["command"]["data"]["groups"]).and_then(gemini_windows) {
-        out["windows"] = Value::Array(windows);
+    let windows = |name| match named_groups(&value["command"]["data"]["groups"], name)[..] {
+        [] => None,
+        [group] => Some(group_windows(group).unwrap_or_default()),
+        _ => Some(Vec::new()),
+    };
+    if let Some(gemini) = windows("Gemini Models").filter(|w| !w.is_empty()) {
+        out["windows"] = Value::Array(gemini);
+        out["other_windows"] = json!(windows("Claude and GPT models"));
     } else {
         out["windows"] = json!([]);
         out["error"] = json!("usage unavailable");

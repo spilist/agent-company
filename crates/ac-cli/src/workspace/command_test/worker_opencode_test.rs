@@ -75,7 +75,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     stand.extensions(vec![
         json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
     ]);
-    let started = begin(&w, "w5", "opencode:example/custom", "%1")
+    let started = begin(&w, "w5", "opencode", "%1")
         .output()
         .unwrap();
     assert!(
@@ -242,7 +242,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     let seen = std::fs::read_to_string(format!("{tree}/seen")).unwrap();
     assert!(
         seen.starts_with(&format!("{tree}\n"))
-            && seen.contains("--model\nexample/custom\n--auto\n--prompt\n"),
+            && seen.contains("--model\nopencode/custom-free\n--auto\n--prompt\n"),
         "{seen}"
     );
     std::fs::remove_file(format!("{tree}/seen")).unwrap();

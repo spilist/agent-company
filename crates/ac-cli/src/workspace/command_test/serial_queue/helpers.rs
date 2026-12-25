@@ -51,10 +51,6 @@ pub(super) fn handoff_while_waiting(
     };
     wait(root, "unanswered question", held);
     w.apply("handoff", "worker-a", json!({"operation":"bind","commission":"builtin-commission","generation":1,"session":"worker-a","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}));
-    w.stop();
-    fs::remove_file(&log).unwrap();
-    fs::write(root.join("queue-handoff"), "").unwrap();
-    w.start();
     wait(root, "successor main", || {
         w.show()["main_brief"]["main_session"] == "worker-a"
     });

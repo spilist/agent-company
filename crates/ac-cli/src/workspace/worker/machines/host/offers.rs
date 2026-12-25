@@ -1,10 +1,13 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
 use super::super::now;
 use super::{
-    Connection, Controller, Reservation, Result, Survey, Value, json, ledger, lifecycle, named,
-    named_row, on_roster, open, params, resume, rules, seat, seat_settings,
+    Connection, Controller, Reservation, Result, Survey, Value, json, ledger, named, named_row,
+    on_roster, open, params, resume, rules, seat, seat_settings,
 };
-use crate::workspace::worker::{generated, outcome, prompt_tail, repository};
+use crate::workspace::{
+    lifecycle,
+    worker::{generated, outcome, prompt_tail, repository},
+};
 
 const TRIGGER: &str = "peer";
 
@@ -22,7 +25,7 @@ impl Controller<'_> {
         }
         Ok(
             json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug)}),
+            "skip":skip,"models":self.settings.models,"tail":prompt_tail(&self.view, &row.task, &slug)}),
         )
     }
 
@@ -156,10 +159,10 @@ impl Controller<'_> {
             let checked = survey.checked_at;
             let current =
                 rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-            let fit = survey
-                .agents
-                .iter()
-                .any(|(agent, reading)| reading.fit(agent, skipped.contains(agent), current, time));
+            let fit = survey.agents.iter().any(|(agent, reading)| {
+                let models = self.settings.models_for(agent);
+                reading.fit(agent, models, skipped.contains(agent), current, time)
+            });
             if generated::seat_act(self.settings.enabled, landing, free > 0, true)
                 != generated::SeatAct::Start
                 || !rules::peer_start(

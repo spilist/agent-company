@@ -58,7 +58,7 @@ fn as_wake(body: &[u8]) -> Vec<u8> {
     view["own"] = json!({"tasks": view["journal"]["tasks"], "threads": view["threads"]});
     view["view"] = json!("wake");
     if view["starts"].is_null() {
-        view["starts"] = json!({"enabled": true, "skip": [], "version": 0});
+        view["starts"] = json!({"enabled": true, "skip": [], "models": {}, "version": 0});
     }
     view.to_string().into_bytes()
 }

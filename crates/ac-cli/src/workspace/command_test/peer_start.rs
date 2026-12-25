@@ -86,7 +86,6 @@ fn host_command(w: &Workspace, host: &str) -> Vec<String> {
         "pull".into(),
         w.store.display().to_string(),
         w.endpoint.clone(),
-        w.credential(MAIN).display().to_string(),
         "--host".into(),
         host.into(),
     ]
@@ -111,14 +110,11 @@ fn answer(w: &Workspace, name: &str, request: Value) -> Value {
     success(host(w, name, &request).wait_with_output().unwrap())
 }
 
-fn refused(w: &Workspace, name: &str, request: Value) -> String {
-    let out = host(w, name, &request).wait_with_output().unwrap();
-    assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
-    String::from_utf8_lossy(&out.stderr).into_owned()
-}
-
+#[path = "peer_keys.rs"]
+mod keys;
 #[path = "peer_offers.rs"]
 mod offers;
+use keys::refused;
 use offers::{discover, ledger, nominate, thread};
 
 #[test]
@@ -150,13 +146,13 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");
     // A lost reply is recovered by asking again: the same reservation comes back.
     assert_eq!(answer(&w, winner, discover(winner))["name"], name);
-    // Nothing on the controller can start the reserved task.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "start"])
         .arg(&w.store)
         .arg(&w.endpoint)
         .arg(w.credential(MAIN))
         .args(["by-hand", TASK, "codex", "%1"])
+        .env("HOME", w.directory.path())
         .env("AC_SLOTS", w.directory.path().join("slots"))
         .output()
         .unwrap();
@@ -305,14 +301,23 @@ impl Peer {
     }
 
     fn spawn(&self, w: &Workspace) -> Child {
-        let path = std::env::var("PATH").unwrap();
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "peer"])
+        self.worker(w)
+            .arg("peer")
             .arg(&self.store)
             .arg(&w.endpoint)
             .arg("%1")
             .arg("--")
             .args(network::command(self, w))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    fn worker(&self, w: &Workspace) -> Command {
+        let path = std::env::var("PATH").unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command.arg("worker")
             .envs(network::trace(self))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
@@ -322,13 +327,8 @@ impl Peer {
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")
-            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
-            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
-            .env("PATH", format!("{}:{path}", self.root.join("bin").display()))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap()
+            .env("PATH", format!("{}:{path}", self.root.join("bin").display()));
+        command
     }
 
     fn step(&self, w: &Workspace) -> Value {
