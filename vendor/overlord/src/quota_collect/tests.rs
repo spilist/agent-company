@@ -108,6 +108,16 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
     ]));
     assert_eq!(spent.as_array().unwrap().len(), 2);
     assert_eq!(other(json!([empty("Weekly Limit Remaining")])), json!([]));
+    let groups = payload["command"]["data"]["groups"].as_array().unwrap();
+    for (listed, expected) in [
+        (vec![&groups[0]], Value::Null),
+        (vec![&groups[0], &groups[1], &groups[1]], json!([])),
+    ] {
+        let mut payload = payload.clone();
+        payload["command"]["data"]["groups"] = json!(listed);
+        parse_google_payload(&mut out, &payload);
+        assert_eq!(out["other_windows"], expected);
+    }
 }
 
 #[test]

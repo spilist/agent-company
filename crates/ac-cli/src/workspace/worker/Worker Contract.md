@@ -93,7 +93,7 @@ Machine readiness and a peer reservation [read the same allowance](admission.rs)
 Immediately before spawning, the pane entry judges the switch and the allowance again and stops if they no longer allow the recorded model; a peer keeps the switch and list of its reservation.
 The arrival review and scheduled turns take the model from the same admission.
 For `agy`, a model whose name holds `gemini` spends the Gemini Models allowance and every other model the Claude and GPT one; Neon and Carbon are refused.
-Until Overlord reports the Claude and GPT windows, those models follow the Gemini reading; if Overlord reports non-empty expired or unreadable Claude and GPT windows, those models read unreadable instead of falling back.
+Until Overlord reports the Claude and GPT windows, those models follow the Gemini reading; if Overlord reports them expired, or lists none because the group could not be read, those models read unreadable instead of falling back.
 A peer reads live Pi credits during survey, keeps them for its launch selection and reads them again at entry.
 A CLI without a list uses its own default and gets no `--model` argument, except Pi, whose list cannot be empty, and automatic OpenCode, which needs its [model pair](#automatic-opencode-model-pair).
 Availability of a specific model within a subscription remains the CLI's decision.
@@ -104,7 +104,7 @@ Availability of a specific model within a subscription remains the CLI's decisio
 | claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
 | muse | Default local profile and both allowance windows from `muse usage --json` |
 | opencode | OpenCode Go login matching the go account in Overlord and the [model pair](#automatic-opencode-model-pair); only a positive Go reading opens the paid [Go model](https://opencode.ai/docs/console/go/) |
-| agy | Signed-in email from `agy login --status` (Antigravity CLI 1.6.0) matching Overlord's google account; status and `agy usage --json` run with HOME, the bound PATH and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, and the named Gemini Models and Claude and GPT models groups' unique weekly/5-hour windows with non-zero resets are read, marked `gemini: true` only after the post-usage status check agrees. |
+| agy | Signed-in email from `agy login --status` (Antigravity CLI 1.6.0) matching Overlord's google account; status and `agy usage --json` run with HOME, the bound PATH and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, and the named Gemini Models and Claude and GPT models groups' unique weekly/5-hour windows are read, each needing a reset time unless nothing remains, marked `gemini: true` only after the post-usage status check agrees. |
 
 The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs) reports Pi and OpenCode separately when they use different Go logins.
 Updating ac alone leaves the running daemon unchanged.
