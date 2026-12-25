@@ -17,8 +17,19 @@ pub(super) fn decision_view(root: &Path, actor: &str) -> Result<Value> {
     in_transaction(&tx, root, actor)
 }
 
+fn main_state(db: &Connection) -> Result<(u64, Value)> {
+    let (age, decisions): (i64, String) = db.query_row(
+        "SELECT (SELECT unixepoch('now')-COALESCE(unixepoch((SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests r WHERE ((json_extract(r.request,'$.actor')=?1 AND COALESCE(json_extract(r.receipt,'$.origin'),'')<>'landing') OR (json_extract(r.request,'$.acting')=?1 AND COALESCE(json_extract(r.receipt,'$.origin'),'')<>'landing') OR (json_extract(r.request,'$.command.operation')='bind' AND json_extract(r.request,'$.command.session')=?1)) ORDER BY unixepoch(json_extract(r.receipt,'$.recorded_at')) DESC, r.rowid DESC LIMIT 1)),unixepoch('now'))), COALESCE((SELECT json_group_array(json_array(c.thread,c.report)) FROM workspace_comments c WHERE json_extract(c.source,'$.kind')='landing_review' AND json_extract(c.source,'$.record.main')=1 AND NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.receipt,'$.origin')='landing')),'[]')",
+        [&lifecycle::main_session(db)?],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let quiet = u64::try_from(age.max(0))?.saturating_mul(1000);
+    Ok((quiet, serde_json::from_str(&decisions)?))
+}
+
 pub(super) fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Result<Value> {
     store::schema(db)?;
+    let (main_quiet_ms, main_decisions) = main_state(db)?;
     let mut threads = threads::all(db)?;
     // A question in another conversation can still hold this report. Answers,
     // later commander comments and review records are read on the task itself.
@@ -41,5 +52,7 @@ pub(super) fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Resul
         "journal": {"tasks": journal.tasks, "missions": journal.missions},
         "threads": threads, "questions": questions,
         "comments": store::read_comments(db, &reported)?,
+        "main_quiet_ms": main_quiet_ms,
+        "main_decisions": main_decisions,
     }))
 }

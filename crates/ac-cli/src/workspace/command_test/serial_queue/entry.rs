@@ -303,3 +303,174 @@ fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
     assert_eq!(of(&view["home"]["blocked"])["who"], "commander");
     w.stop();
 }
+
+fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool) {
+    let (mut w, reports) = super::review_wait::setup_with(&["manual", "first"], false, "none");
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    let git = |args: &[&str]| run(&repo, args);
+    let base = git(&["rev-parse", "main"]);
+    let store = w.store.clone();
+    let db = || rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
+    let save = |name: &str, data: Value| {
+        let tmp = root.join("tmp");
+        fs::write(&tmp, data.to_string()).unwrap();
+        fs::rename(tmp, root.join(name)).unwrap();
+    };
+    w.stop();
+    db()
+        .execute(
+            "UPDATE workspace_requests SET receipt=json_set(receipt,'$.recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-21 minutes')) WHERE json_extract(receipt,'$.actor')='worker-b' OR (json_extract(request,'$.command.operation')='bind' AND json_extract(request,'$.command.session')='worker-b')",
+            [],
+        )
+        .unwrap();
+    w.start();
+    helpers::green(save, &base);
+    wait(&root, "published", || {
+        fs::read(root.join("created"))
+            .ok()
+            .is_some_and(|b| !b.is_empty())
+    });
+    let posts: Vec<Value> =
+        serde_json::Deserializer::from_slice(&fs::read(root.join("created")).unwrap())
+            .into_iter::<Value>()
+            .collect::<Result<_, _>>()
+            .unwrap();
+    w.stop();
+    let branch = posts[0]["head"].as_str().unwrap().to_owned();
+    let head = git(&["rev-parse", &format!("origin/{branch}")]);
+    assert_eq!(
+        git(&["show", "-s", "--format=%P", &head]),
+        format!("{base} {}", reports[0])
+    );
+    let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
+    let merged = git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &base,
+        "-p",
+        &head,
+        "-m",
+        "merge",
+    ]);
+    let owner = json!({"full_name":"spilist/agent-company"});
+    let pr = json!({"number":7,"node_id":"pr","state":"open","mergeable":true,"draft":false,
+        "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
+        "changed_files":1,"user":{"login":"worker"}});
+    save("pr", pr.clone());
+    save("files", json!([{"filename":"first","status":"added"}]));
+    let mut body =
+        format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.");
+    if let Some(v) = verdict {
+        body.push_str(&format!("\nVerdict: {v}"));
+    }
+    save(
+        "comments",
+        json!([{"id":12,"user":{"login":"spilist"},"body":body}]),
+    );
+    helpers::running(save, &head, &pr, "in_progress");
+    save(&branch, pr.clone());
+    w.start();
+    if question {
+        let basis = w.show()["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "ws-first-task")
+            .unwrap()["basis"]
+            .clone();
+        w.apply(
+            "pending-question",
+            "commander",
+            json!({"operation":"question","thread":"ws-first-task","basis":basis,"body":"Wait","options":[],"respondent":"commander","affects":[],"supersedes":null}),
+        );
+    }
+    if verdict != Some("changes") {
+        wait(&root, "CI in flight", || helpers::pending(&root, &head) > 0);
+    }
+    if awake {
+        w.apply(
+            "main-awake",
+            "worker-b",
+            json!({"operation":"comment","thread":"ws-first-task","body":"Watching."}),
+        );
+    }
+    save(
+        "jobs",
+        json!({"total_count":2,"jobs":[
+        {"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
+         "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"status":"completed","conclusion":"success"},
+                  {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
+        {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
+    );
+    save(
+        "ci",
+        json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
+        "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+    );
+    save(
+        "commit",
+        json!({"sha":merged,"tree":{"sha":tree},"parents":[{"sha":base},{"sha":head}]}),
+    );
+    let mut closed = pr.clone();
+    closed["merged"] = json!(true);
+    closed["merge_commit_sha"] = json!(merged);
+    save("merged", closed);
+
+    let sent = root.join("sent");
+    let d = db();
+    let repair = || {
+        d.query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE report='ws-first-report' AND status='retry')
+             AND EXISTS(SELECT 1 FROM workspace_comments WHERE thread='ws-first-task' AND id GLOB 'repair-*'
+                        AND instr(body,'External review concluded Verdict: changes')>0)",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    };
+    match verdict {
+        Some("merge") if !awake && !question => {
+            wait(&root, "stand-in merge requested", || sent.exists());
+            git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
+            helpers::green(save, &merged);
+            wait(&root, "stand-in install", || {
+                !repo.join(".git/ac-landing-pending").exists()
+                    && fs::read_to_string(w.store.join("runtime/current/revision"))
+                        .ok()
+                        .as_deref()
+                        == Some(merged.as_str())
+            });
+            assert_eq!(git(&["rev-parse", "main"]), merged);
+        }
+        Some("changes") if !awake => {
+            wait(&root, "changes returned", repair);
+            assert!(!sent.exists());
+        }
+        _ => {
+            helpers::wait(&root, "review wait saved", || {
+                d.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1)",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )
+                .unwrap_or(false)
+            });
+            let _ = helpers::review(&w, "ws-first-task", &head, None);
+            assert!(!sent.exists());
+        }
+    }
+    w.stop();
+}
+
+#[test]
+fn external_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
+    external_verdict_scenario(Some("merge"), false, false);
+    external_verdict_scenario(Some("changes"), false, false);
+    external_verdict_scenario(Some("merge"), true, false);
+    external_verdict_scenario(Some("merge"), false, true);
+    external_verdict_scenario(None, false, false);
+    external_verdict_scenario(Some("merge\nVerdict: changes"), false, false);
+    external_verdict_scenario(Some("block"), false, false);
+}

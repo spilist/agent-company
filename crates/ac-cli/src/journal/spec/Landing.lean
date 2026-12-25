@@ -298,6 +298,8 @@ rust_module rules where
   emit_fn reviewAllowed
   emit_fn continueSilence
   emit_fn alternativeReview
+  emit_type ExternalVerdict
+  emit_fn externalVerdict
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn rerunAsked
   emit_fn rerunWaits
