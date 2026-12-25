@@ -316,6 +316,16 @@ pub(super) fn install() -> Result<serde_json::Value> {
     }))
 }
 
+pub(in crate::workspace) fn refresh() {
+    if !root().is_ok_and(|root| root.join(MANIFEST).exists()) {
+        return;
+    }
+    match install() {
+        Ok(done) => println!("Pi files refreshed: {done}"),
+        Err(error) => eprintln!("Pi files not refreshed: {error}"),
+    }
+}
+
 fn require_version(executable: &Path) -> Result<()> {
     let version = Command::new(executable)
         .arg("--version")
