@@ -580,4 +580,7 @@
     onspace={pressSpace} {onmenu} onarcchange={(open) => { arcOpen = open; }} onenter={pressEnter} onbackspace={pressBackspace}
     onemojitab={(pi) => symbolRef?.jumpEmojiPage(pi)} ondismiss={dismissKeyboard} onpopchange={handlePopChange}
   />
+  <button type="button" class="vkb-hide" aria-label="Hide keyboard" onclick={dismissKeyboard}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="11" rx="2" /><path d="M7 7h.01M11 7h.01M15 7h.01M8 10.5h8M9 18l3 3 3-3" /></svg>
+  </button>
 </div>
