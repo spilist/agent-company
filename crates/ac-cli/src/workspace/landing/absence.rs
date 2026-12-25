@@ -53,14 +53,8 @@ pub(super) fn collect(
     // Remove before I/O. A failed read or interrupted survey cannot age a previous sample.
     let previous = take(&path)?;
     let items = gh.issue_comments(number)?;
-    let receipt = (!items.is_empty())
-        .then(|| external::snapshot(gh.repository, number, head, base, &items))
-        .transpose()?;
-    if receipt
-        .as_ref()
-        .is_some_and(|r| !r.evidence.to_string().contains("Verdict: "))
-    {
-        return Ok(receipt.unwrap());
+    if !items.is_empty() {
+        return external::snapshot(gh.repository, number, head, base, &items, Some(gh));
     }
     let mut empty = true;
     for channel in ["reviews", "comments"] {
@@ -76,13 +70,6 @@ pub(super) fn collect(
         if !empty {
             break;
         }
-    }
-    if let Some(mut receipt) = receipt {
-        if !empty {
-            let s = receipt.evidence["observation"].as_str().unwrap();
-            receipt.evidence["observation"] = json!(s.split(", Verdict: ").next().unwrap());
-        }
-        return Ok(receipt);
     }
     let boot = boot_id()?;
     if boot.trim().is_empty() {

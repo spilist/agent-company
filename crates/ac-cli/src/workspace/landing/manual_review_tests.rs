@@ -13,7 +13,7 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
     let run = |v: &Value| attempt(&gh, &hold, "task", 7, false, || Ok(v.clone()));
     let mut view = workspace();
     let review = json!({"id":12,"user":{"login":"spilist"},"body":format!("Head: `{HEAD}`\nBase: `{BASE}`\n\nTwo blockers in the implementation.")});
-    let snapshot = |items: &[Value]| external::snapshot(REPO, 7, HEAD, BASE, items);
+    let snapshot = |items: &[Value]| external::snapshot(REPO, 7, HEAD, BASE, items, None);
     let old = json!({"id":11,"user":{"login":"spilist"},"body":ready_review("Earlier review")});
     snapshot(std::slice::from_ref(&old)).unwrap();
     let body = review["body"].as_str().unwrap();

@@ -19,7 +19,7 @@ pub(super) struct Receipt {
 
 pub(super) fn collect(gh: &GitHub, number: u64, head: &str, base: &str) -> Result<Receipt> {
     let items = gh.issue_comments(number)?;
-    snapshot(gh.repository, number, head, base, &items)
+    snapshot(gh.repository, number, head, base, &items, Some(gh))
 }
 
 // The reviewer sometimes renders both commit IDs as Markdown code spans.
@@ -43,6 +43,7 @@ pub(super) fn snapshot(
     head: &str,
     base: &str,
     items: &[Value],
+    gate: Option<&GitHub<'_>>,
 ) -> Result<Receipt> {
     let missing = "Incomplete independent review record";
     let mut records = Vec::new();
@@ -84,12 +85,25 @@ pub(super) fn snapshot(
     }
     let (id, review, chosen) = selected.ok_or(ReviewPending)?;
     let discussion = digest(&serde_json::to_vec(&records)?);
-    let tail = (records.len() == 1)
-        .then_some(chosen)
+    let mut tail = (records.len() == 1)
+        .then(|| chosen.and_then(verdict_line))
         .flatten()
-        .and_then(verdict_line)
-        .map(|v| format!(", Verdict: {v}"))
-        .unwrap_or_default();
+        .map(|v| format!(", Verdict: {v}"));
+    if let (Some(_), Some(gh)) = (&tail, gate) {
+        for channel in ["reviews", "comments"] {
+            let endpoint = format!(
+                "repos/{}/pulls/{number}/{channel}?per_page=1",
+                gh.repository
+            );
+            let rows = gh.projected(&endpoint, "map({id})", super::bounded::OUTPUT_LIMIT)?;
+            let rows = rows.as_array().ok_or("Incomplete pull discussion")?;
+            if !rows.is_empty() {
+                tail = None;
+                break;
+            }
+        }
+    }
+    let tail = tail.unwrap_or_default();
     Ok(Receipt {
         evidence: json!({
             "reference":format!("https://github.com/{repo}/pull/{number}#issuecomment-{id}"),
