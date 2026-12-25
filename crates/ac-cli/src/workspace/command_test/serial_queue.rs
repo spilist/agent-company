@@ -301,6 +301,11 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
+        if index == 2 {
+            let tree = format!("{merged}^{{tree}}");
+            let overtaking = git(&["commit-tree", &tree, "-p", &merged, "-m", "By hand"]);
+            git(&["push", "origin", &format!("{overtaking}:refs/heads/main")]);
+        }
         if index == 1 {
             screen::assert_record(&hold, &merged, capture_failure);
         }

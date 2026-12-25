@@ -83,6 +83,11 @@ pub(super) fn fetch(repo: &Path) -> Result<String> {
     line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
 
+fn on_main(repo: &Path, sha: &str) -> Result<bool> {
+    let tip = fetch(repo)?;
+    Ok(line(repo, &["merge-base", "--is-ancestor", sha, &tip]).is_ok())
+}
+
 pub(in crate::workspace) fn integrate(
     repo: &Path,
     base: &str,
@@ -299,8 +304,8 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     if fenced == work.commit {
         return Ok(json!({"merged_commit":sha}));
     }
-    if fenced != sha || fetch(repo)? != sha {
-        return Err("Queue needs the reserved merge at the tip of main".into());
+    if fenced != sha || !on_main(repo, sha)? {
+        return Err("Queue needs the reserved merge on main".into());
     }
     let reservation = root.join("landing-install.json");
     if reservation.try_exists()? {
