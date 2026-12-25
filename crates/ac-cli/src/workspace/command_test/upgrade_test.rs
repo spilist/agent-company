@@ -129,7 +129,6 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let shared = root.join("shared-ac");
     crate::fixture::executable::script(&shared, "old ac");
     std::os::unix::fs::symlink(&shared, &old_ac).unwrap();
-    fixture_link(&bin.join("pi"));
     let home = root.join("home");
     let path = std::env::join_paths([
         bin.as_path(),
@@ -338,6 +337,17 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         converged_current.join("workspace").display()
     )));
     std::fs::remove_file(&edited).unwrap();
+    let held = std::fs::File::create(pi.join(".ac-pi-install.lock")).unwrap();
+    held.lock().unwrap();
+    let busy = upgrade("ccddeeff00112233");
+    assert!(
+        busy.status.success(),
+        "{}",
+        String::from_utf8_lossy(&busy.stderr)
+    );
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("install lock is not free"));
+    assert!(!edited.exists());
+    drop(held);
     let refreshed = upgrade("bbccddeeff001122");
     assert!(
         refreshed.status.success(),
@@ -345,7 +355,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         String::from_utf8_lossy(&refreshed.stderr)
     );
     assert!(String::from_utf8_lossy(&refreshed.stdout).contains("Pi files refreshed"));
-    assert_ne!(std::fs::read(&edited).unwrap(), b"mine");
+    assert!(edited.is_file());
 }
 
 #[path = "upgrade_build.rs"]

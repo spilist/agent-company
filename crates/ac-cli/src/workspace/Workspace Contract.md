@@ -686,8 +686,8 @@ It stops the active `agent-company-*` user units before touching the store.
 It copies every store entry except `backups`, `runtime`, `evidence` and `sources` to a new backup with the previous release and settings file.
 It rewrites `ASSETS` and `AC_ASSETS`, replaces `runtime/current` by rename and starts the same units.
 Where [`ac worker install-pi`](<worker/Worker Contract.md#pi-and-opengateway>) has left its ownership manifest, the restarted upgrade also refreshes those Pi files, in the same Pi directory that command would use; elsewhere it does nothing.
-It runs after the units start again, so a `pi` that hangs cannot keep the service down.
-A locally edited file is kept, and none of the others changes either.
+It runs no `pi`, whose version is checked when a Pi worker starts, and it refuses a held Pi install lock instead of waiting for it.
+A locally edited file is kept, and one found before writing starts leaves the others unchanged too.
 Any refusal is printed to the install log without failing the upgrade.
 A unit that is not active after the waiting period fails the command with the backup and previous release named, and nothing is removed.
 
