@@ -20,8 +20,7 @@ def counterexamplesCovered (required observed : List String) : Bool :=
 
 theorem each_counterexample_is_addressed (required observed : List String)
     (covered : counterexamplesCovered required observed = true) :
-    observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by
-  simpa [counterexamplesCovered, addressed, List.all_eq_true] using covered
+    observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by grind [AcJournal.addressed, AcJournal.counterexamplesCovered]
 
 /-- A wait names the tasks it depends on. It is released exactly when it names at least one and each
 named task is accepted now with the requirements, consumer and mission revision it had when named: a
@@ -30,23 +29,7 @@ def prerequisitesMet (accepted : List Bool) : Bool :=
   !accepted.isEmpty && !accepted.contains false
 
 theorem prerequisites_met_iff (accepted : List Bool) :
-    prerequisitesMet accepted = true ↔ accepted ≠ [] ∧ ∀ a ∈ accepted, a = true := by
-  cases accepted with
-  | nil => simp [prerequisitesMet]
-  | cons head tail =>
-    simp only [prerequisitesMet, List.isEmpty_cons, ne_eq, reduceCtorEq, not_false_eq_true,
-      true_and, Bool.not_eq_true', Bool.not_false, Bool.true_and]
-    constructor
-    · intro h a ha
-      cases a
-      · simp_all
-      · rfl
-    · intro h
-      cases hc : (head :: tail).contains false
-      · rfl
-      · exfalso
-        simp at hc
-        simp_all
+    prerequisitesMet accepted = true ↔ accepted ≠ [] ∧ ∀ a ∈ accepted, a = true := by simp [AcJournal.prerequisitesMet]
 
 structure Rule where
   action : Action
@@ -134,33 +117,22 @@ theorem a_command_is_refused_exactly_when_it_takes_no_step (s : State) (i : Inpu
     exact ⟨_, List.mem_of_find?_eq_some found, by simpa using List.find?_some found⟩
 
 theorem successful_step_has_current_tokens (s next : State) (i : Input)
-    (h : step s i = some next) : s.revision = i.revision ∧ s.generation = i.generation := by
-  by_cases permitted : allowed s i = true
-  · simp only [allowed, tokensMatch, Bool.and_eq_true_iff, beq_iff_eq] at permitted
-    exact ⟨permitted.1.1.1, permitted.1.1.2⟩
-  · simp [step, permitted] at h
+    (h : step s i = some next) : s.revision = i.revision ∧ s.generation = i.generation := by grind [AcJournal.advance, AcJournal.allowed, AcJournal.limit, AcJournal.step, AcJournal.tokensMatch]
 
 theorem successful_step_checks_every_guard (s next : State) (i : Input)
     (h : step s i = some next) (g : Guard) (required : g ∈ (Action.rule i.action).guards) :
-    i.facts g = true := by
-  by_cases permitted : allowed s i = true
-  · have checks := (Bool.and_eq_true_iff.mp permitted).2
-    exact List.all_eq_true.mp checks g required
-  · simp [step, permitted] at h
+    i.facts g = true := by simp_all [AcJournal.advance, AcJournal.allowed, AcJournal.step, AcJournal.tokensMatch]
 
 theorem cancelled_cannot_accept (revision generation : Nat) (facts : Guard → Bool) :
-    step ⟨.cancelled, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ = none := by
-  simp [step, allowed, Action.rule]
+    step ⟨.cancelled, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ = none := by simp [step, allowed, Action.rule]
 
 theorem waiting_cannot_accept (revision generation : Nat) (facts : Guard → Bool) :
-    step ⟨.waiting, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ = none := by
-  simp [step, allowed, Action.rule]
+    step ⟨.waiting, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ = none := by simp [step, allowed, Action.rule]
 
 theorem claim_progress (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (room : generation < limit) :
     step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩ =
-      some ⟨.running, revision, generation + 1⟩ := by
-  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, room]
+      some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, room]
 
 theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (room : generation < limit) :
@@ -170,13 +142,11 @@ theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts 
   simp [step, allowed, tokensMatch]
 
 theorem a_held_wait_cannot_report (s : State) (facts : Guard → Bool) (held : facts .unheld = false) :
-    step s ⟨.report, s.revision, s.generation, facts⟩ = none := by
-  simp [step, allowed, Action.rule, held]
+    step s ⟨.report, s.revision, s.generation, facts⟩ = none := by simp [step, allowed, Action.rule, held]
 
 theorem resume_needs_release (revision generation : Nat) (facts : Guard → Bool)
     (unreleased : facts .released = false) :
-    step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ = none := by
-  simp [step, allowed, Action.rule, unreleased]
+    step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ = none := by simp [step, allowed, Action.rule, unreleased]
 
 theorem only_waiting_work_resumes (s : State) (facts : Guard → Bool) (h : s.phase ≠ .waiting) :
     step s ⟨.resume, s.revision, s.generation, facts⟩ = none := by
@@ -186,8 +156,7 @@ theorem only_waiting_work_resumes (s : State) (facts : Guard → Bool) (h : s.ph
 theorem resume_progress (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
     step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ =
-      some ⟨.running, revision, generation + 1⟩ := by
-  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, released, room]
+      some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, released, room]
 
 theorem two_resumes_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
@@ -206,17 +175,13 @@ theorem revision_reopens (s : State) (facts : Guard → Bool) (mission : facts .
 
 /-- A number at the limit is never advanced past it: it has no next, so the command is refused. -/
 theorem an_advanced_number_stays_within_the_limit (n next : Nat) (h : bump n true = some next) :
-    next ≤ limit := by
-  simp only [bump, ite_true] at h
-  split at h <;> simp_all
-  omega
+    next ≤ limit := by grind [AcJournal.bump, AcJournal.limit]
 
 theorem acceptance_progress (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (consumer : facts .consumer = true)
     (report : facts .report = true) (evidence : facts .evidence = true)
     (counterexample : facts .counterexample = true) :
     step ⟨.reported, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ =
-      some ⟨.accepted, revision, generation⟩ := by
-  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, consumer, report, evidence, counterexample]
+      some ⟨.accepted, revision, generation⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, consumer, report, evidence, counterexample]
 
 end AcJournal

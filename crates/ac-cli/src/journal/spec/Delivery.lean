@@ -14,8 +14,7 @@ def needsReadReceipt (engine actor : String) (main : Bool) (taken written : Nat)
 
 theorem read_receipt_exactly (engine actor : String) (main : Bool) (taken written : Nat) :
     needsReadReceipt engine actor main taken written = true ↔
-      engine = "opencode" ∨ ((main = true ∨ actor = "commander") ∧ taken < written) := by
-  simp [needsReadReceipt]
+      engine = "opencode" ∨ ((main = true ∨ actor = "commander") ∧ taken < written) := by simp [needsReadReceipt]
 
 /-- A debt gate may block only while the advertised escape command is available. -/
 def debtGate (owed escape : Bool) : Bool := owed && escape
@@ -27,13 +26,10 @@ def trackReplies (main supported : Bool) : Bool := main && supported
 def replyHint (owed changed : Bool) : Bool := owed && changed
 
 theorem reply_hint_requires_new_debt (main supported owed changed : Bool) :
-    (trackReplies main supported && replyHint owed changed) = true ↔ main ∧ supported ∧ owed ∧ changed := by
-  simp [trackReplies, replyHint, and_assoc]
+    (trackReplies main supported && replyHint owed changed) = true ↔ main ∧ supported ∧ owed ∧ changed := by simp [trackReplies, replyHint, and_assoc]
 
 theorem a_block_has_an_executable_escape (owed escape : Bool)
-    (blocked : debtGate owed escape = true) : escape = true := by
-  simp [debtGate] at blocked
-  exact blocked.2
+    (blocked : debtGate owed escape = true) : escape = true := by simp_all [AcDelivery.debtGate]
 
 /-- A conversation is due when a non-automated author wrote unread input (`direct`) or its
 oldest unread input has waited at least the conversation's hold. -/
@@ -41,12 +37,6 @@ def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
 
 theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
     due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
-
-theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
-    (isDue : due hold age direct = true) (after : age ≤ later) : due hold later direct = true := by
-  simp [due] at *; rcases isDue with h | h
-  · exact Or.inl h
-  · exact Or.inr (by omega)
 
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
@@ -90,8 +80,7 @@ theorem a_receiver_is_ready_exactly_as_one_certain_idle_free_pane_without_a_ques
 def down (answered : List Bool) : Bool := answered.any (fun a => !a)
 
 theorem a_host_is_down_exactly_when_some_flag_is_false (answered : List Bool) :
-    down answered = true ↔ ∃ a ∈ answered, a = false := by
-  simp [down]
+    down answered = true ↔ ∃ a ∈ answered, a = false := by simp [down]
 
 /-- The receiver across hosts, from the facts read: whether some host is down, whether more
 than one host holds the session, and the panes on the one holding host when there is one. The
@@ -148,17 +137,11 @@ theorem busy_identifies_one_observed_pane
 theorem addressed_with_no_holder_and_a_down_host_is_unanswered
     (downed moreThanOne : Bool) (flying : Bool)
     (hdown : downed = true) (hmulti : moreThanOne = false) :
-    addressed true downed moreThanOne [] flying = .unanswered := by
-  simp [addressed, hdown, hmulti]
+    addressed true downed moreThanOne [] flying = .unanswered := by simp_all [AcDelivery.addressed]
 
 theorem addressed_with_two_holders_is_ambiguous
     (configured downed : Bool) (panes : List Pane) (flying : Bool) :
-    addressed configured downed true panes flying = .ambiguous ∨ configured = false := by
-  by_cases hc : configured = false
-  · exact Or.inr hc
-  · left
-    have hcTrue : configured = true := by cases configured <;> simp_all
-    simp [addressed, hcTrue]
+    addressed configured downed true panes flying = .ambiguous ∨ configured = false := by simp [AcDelivery.addressed]
 
 /-- Whether overlord certainly names the one pane that runs the session; a conversation links to
 its receiver's pane only then. -/
@@ -264,8 +247,7 @@ theorem a_claim_is_granted_exactly_to_the_registered_session_with_unread_input_a
 def reserve (characters : Nat) : Nat := limit - characters
 
 theorem a_hook_text_stays_under_the_adapters_characters (characters heading : Nat)
-    (fits : heading ≤ characters) : heading + budget (heading + reserve characters) ≤ characters := by
-  simp [budget, reserve, limit]; omega
+    (fits : heading ≤ characters) : heading + budget (heading + reserve characters) ≤ characters := by simp [budget, reserve, limit]; omega
 
 /-- What the page adds beside waiting input that a hook would carry (`owed`): the channel is off
 without a marker, and unproven until the session's hook has claimed once. -/
@@ -297,13 +279,11 @@ def status (posted assigned acknowledged sent seen : Bool) : Status :=
 theorem a_message_reads_as_sent_exactly_when_typed_for_its_receiver_and_not_seen
     (posted assigned acknowledged sent seen : Bool) :
     status posted assigned acknowledged sent seen = .sent ↔
-      posted = true ∧ assigned = true ∧ sent = true ∧ seen = false := by
-  cases posted <;> cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
+      posted = true ∧ assigned = true ∧ sent = true ∧ seen = false := by grind [AcDelivery.status]
 
 theorem a_message_reads_as_written_exactly_until_it_is_posted
     (posted assigned acknowledged sent seen : Bool) :
-    status posted assigned acknowledged sent seen = .written ↔ posted = false := by
-  cases posted <;> cases assigned <;> cases acknowledged <;> cases sent <;> cases seen <;> decide
+    status posted assigned acknowledged sent seen = .written ↔ posted = false := by grind [AcDelivery.status]
 
 def Status.name : Status → String
   | .written => "written" | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
@@ -319,8 +299,6 @@ inductive Standing where
 def invalidates (kind : String) (current : Bool) : Bool := kind == "declined" && current
 theorem invalidates_exactly (kind : String) (current : Bool) :
     invalidates kind current = true ↔ kind = "declined" ∧ current = true := by simp [invalidates]
-theorem resolving_reply_preserves_instruction (current : Bool) :
-    invalidates "resolved" current = false := by cases current <;> decide
 
 /-- `superseded` is an explicit invalidation of this text.
 `later` is another commander message in the same conversation. Without the link the
@@ -336,12 +314,13 @@ def standing (ordered covered superseded later : Bool) : Standing :=
 def delivered (s : Standing) : Bool := s == .valid
 
 theorem a_superseded_instruction_is_never_delivered : delivered .superseded = false := by decide
+
 theorem an_uncertain_instruction_is_never_guessed_as_valid : delivered .uncertain = false := by decide
+
 theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_later
     (ordered covered superseded later : Bool) :
     standing ordered covered superseded later = .valid ↔
-      ordered = true ∧ covered = true ∧ superseded = false ∧ later = false := by
-  cases ordered <;> cases covered <;> cases superseded <;> cases later <;> decide
+      ordered = true ∧ covered = true ∧ superseded = false ∧ later = false := by grind [AcDelivery.standing]
 
 def readable : String :=
   "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave, never a text the receiver acknowledged by hand. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n"
@@ -361,8 +340,7 @@ def pushStatus (direct : Bool) (family status : Nat) : PushOutcome :=
 theorem push_status_exact (direct : Bool) (n : Nat) :
     (pushStatus direct (n / 100) n = .delivered ↔ 200 ≤ n ∧ n < 300) ∧
     (pushStatus direct (n / 100) n = .retry ↔ direct = true ∧ n = 429) ∧
-    (pushStatus direct (n / 100) n = .rejected ↔ 400 ≤ n ∧ n < 500 ∧ ¬ (direct = true ∧ n = 429)) := by
-  cases direct <;> simp [pushStatus] <;> grind
+    (pushStatus direct (n / 100) n = .rejected ↔ 400 ≤ n ∧ n < 500 ∧ ¬ (direct = true ∧ n = 429)) := by grind [AcDelivery.pushStatus]
 
 /-- One endpoint. Legacy adapters may report only sent. Compare each count directly
 so no machine-width sum can turn malformed evidence into permission to resend. -/

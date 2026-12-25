@@ -31,8 +31,7 @@ def receiptEvidence (followsMain : Bool) (rows : List StoredReceipt) : Bool :=
 
 theorem receipt_evidence_iff (followsMain : Bool) (rows : List StoredReceipt) :
     receiptEvidence followsMain rows = true ↔
-      ∃ row ∈ rows, received followsMain (row.evidence followsMain) = true := by
-  simp [receiptEvidence, List.any_eq_true]
+      ∃ row ∈ rows, received followsMain (row.evidence followsMain) = true := by simp [receiptEvidence, List.any_eq_true]
 
 instance : Translate.Sample StoredReceipt where
   values _ := pure [.ignoredDigest, .ignoredIdentity, .ignoredTenure, .receiverAck,
