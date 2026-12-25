@@ -203,6 +203,15 @@ Statements in sessions on other machines or of the legacy runtime stay unknown u
 The Claude Code import filter drops meta, compaction summary, sidechain, unmarked command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification.
 `citable` in the adapter crate and this sender rule are two definitions of a person's message.
 
+## Replies to statements
+
+The workspace's Recent view pairs each terminal statement with [replies](reader.rs#replies).
+The reply is the first text after the statement, in archive order, that the adapter says `closes` its turn, and the search stops at the next archived user message.
+Archive order is used because a prompt queued during a turn is stamped before the agent reads it.
+Automatic notifications are not archived, so a statement that `joins` a running turn gets no reply when the turn before it had already closed.
+Three limits remain: after an interrupted or failed turn, the reply to a following notification can be paired with the statement, and a turn that a Stop hook continues keeps its first closing text.
+A statement queued during such a continuation gets no reply, because the archive cannot tell it from a turn a notification opened.
+
 ## Views and limits
 
 The [reader](reader.rs) presents every archived event from one SQLite read transaction.

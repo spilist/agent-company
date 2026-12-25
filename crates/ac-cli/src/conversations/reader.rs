@@ -1,6 +1,6 @@
 use super::{Conversation, Entry, Event, Result, Source};
-use rusqlite::Connection;
-use std::path::Path;
+use rusqlite::{Connection, Rows};
+use std::{collections::HashMap, path::Path};
 
 pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
     time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()
@@ -67,6 +67,57 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
             Ok((event, of))
         })
         .collect()
+}
+
+pub(crate) fn replies(
+    root: &Path,
+    session: &str,
+    asked: &[&str],
+) -> Result<HashMap<String, String>> {
+    let db = open(root)?;
+    supported(&db)?;
+    let mut own =
+        db.prepare("SELECT event_json FROM events WHERE session_id = ?1 AND event_id = ?2")?;
+    let around = |side: &str, order: &str| {
+        db.prepare(&format!(
+            "SELECT e.event_json FROM events s CROSS JOIN events e NOT INDEXED ON e.sequence {side} s.sequence
+             WHERE s.session_id = ?1 AND s.event_id = ?2 AND e.session_id = ?1 ORDER BY e.sequence {order}"
+        ))
+    };
+    let (mut before, mut after) = (around("<", "DESC")?, around(">", "ASC")?);
+    let mut replies = HashMap::new();
+    for &id in asked {
+        let event: String = own.query_row([session, id], |row| row.get(0))?;
+        if ac_agents::joins(&serde_json::from_str(&event)?)
+            && closing(before.query([session, id])?, true)?.is_some()
+        {
+            continue;
+        }
+        if let Some(text) = closing(after.query([session, id])?, false)? {
+            replies.insert(id.to_owned(), text);
+        }
+    }
+    Ok(replies)
+}
+
+fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<String>> {
+    while let Some(row) = rows.next()? {
+        let event: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        if event.kind != "message" {
+            continue;
+        }
+        if event.role == "user" {
+            if past_joined && ac_agents::joins(&event) {
+                continue;
+            }
+            break;
+        }
+        let text = super::statements::text(&event);
+        if ac_agents::closes(None, &event) && !text.trim().is_empty() {
+            return Ok(Some(text));
+        }
+    }
+    Ok(None)
 }
 
 fn read_view(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {

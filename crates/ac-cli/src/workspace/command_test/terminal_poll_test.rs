@@ -373,3 +373,99 @@ fn a_complete_marked_row_does_not_hide_a_later_hook_observation_as_zero() {
     );
     assert_eq!(snapshots(), before, "{shown}");
 }
+
+fn said(uuid: &str, second: u8, stop: &str, text: &str) -> Value {
+    json!({
+        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false, "type": "assistant",
+        "message": {"role": "assistant", "stop_reason": stop, "content": [{"type": "text", "text": text}]},
+        "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"), "sessionId": A
+    })
+}
+
+#[test]
+fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn() {
+    let (w, home) = setup();
+    let path = home.join("a.jsonl");
+    let mut rows = vec![
+        typed(A, "first", 1, "First question."),
+        said("note", 2, "tool_use", "Looking."),
+    ];
+    log(&path, &rows);
+    import(&w, &path);
+    hook(&home, &[(A, &path, at(1))]);
+    let answers = || -> Vec<Value> {
+        let terminal = super::recent(&w);
+        let words = terminal["words"].as_array().unwrap();
+        words.iter().rev().map(|w| w["answer"].clone()).collect()
+    };
+    assert_eq!(answers(), [Value::Null], "a note on the way is no answer");
+
+    let mut notice = typed(A, "notice", 4, "A task finished.");
+    notice["origin"] = json!({"kind": "task-notification"});
+    notice["promptSource"] = json!("system");
+    rows.extend([
+        said("reply", 3, "end_turn", "The first answer."),
+        notice,
+        said("noticed", 5, "end_turn", "About the notification."),
+    ]);
+    log(&path, &rows);
+    let until = Instant::now() + Duration::from_secs(30);
+    while answers() != [json!("The first answer.")] {
+        assert!(Instant::now() < until, "{:?}", answers());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    rows.extend([
+        typed(A, "second", 6, "Second question."),
+        typed(A, "third", 7, "Third question."),
+        said("both", 8, "end_turn", "The third answer."),
+        typed(A, "fourth", 7, "Fourth question."),
+    ]);
+    log(&path, &rows);
+    import(&w, &path);
+    assert_eq!(
+        answers(),
+        [
+            json!("The first answer."),
+            Value::Null,
+            json!("The third answer."),
+            Value::Null
+        ]
+    );
+
+    let queued = |uuid: &str, second: u8| {
+        json!({
+            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false, "type": "attachment",
+            "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": "Meanwhile.", "origin": {"kind": "human"}},
+            "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"), "sessionId": A
+        })
+    };
+    rows.extend([
+        said("fourth-reply", 9, "end_turn", "The fourth answer."),
+        queued("in-notice-turn", 10),
+        queued("in-notice-turn-too", 11),
+        said(
+            "about-notice",
+            12,
+            "end_turn",
+            "About another notification.",
+        ),
+        typed(A, "fifth", 13, "Fifth question."),
+        queued("in-fifth-turn", 14),
+        said("together", 15, "end_turn", "The joined answer."),
+    ]);
+    log(&path, &rows);
+    import(&w, &path);
+    assert_eq!(
+        answers()[3..],
+        [
+            json!("The fourth answer."),
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            json!("The joined answer.")
+        ]
+    );
+    let shown = w.show()["terminal"]["statements"].to_string();
+    assert!(!shown.contains("The first answer."), "{shown}");
+}
