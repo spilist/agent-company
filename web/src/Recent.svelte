@@ -41,6 +41,7 @@
 {/snippet}
 {#snippet spoken(word: NonNullable<typeof terminal>['words'][number])}
   <span class="said">{line(word.text)}</span><time datetime={word.at} title={clock(word.at)}>{stamp(word.at)}</time>
+  {#if word.answer}<span class="answer">{line(word.answer)}</span>{/if}
 {/snippet}
 
 <section aria-label="Recent conversations">
@@ -54,7 +55,7 @@
   {/each}
   {#if done.length}<details class="done"><summary>{done.length} accepted</summary>{#each done as row (row.id)}{@render card(row)}{/each}</details>{/if}
   {#if data.recent}<p class="muted">{empty ? 'No messages from you yet.' : 'Up to 50 of your newest messages are shown, and up to 50 relayed ones. Search above for older ones.'}
-    {terminal?.words.length ? `Terminal words shown up to ${clock(terminal.words[0]!.at)}, the newest ${terminal.words.length}. Their answers are in the terminal.` : ''} {terminal?.complete === false ? 'Some terminal messages may be missing.' : ''}</p>
+    {terminal?.words.length ? `Terminal words shown up to ${clock(terminal.words[0]!.at)}, the newest ${terminal.words.length}.` : ''} {terminal?.complete === false ? 'Some terminal messages may be missing.' : ''}</p>
   {:else if failed}<Notice id="recent-unavailable" class="muted">Your messages could not be loaded. Trying again…</Notice>
   {:else}<p class="muted">Loading your messages…</p>{/if}
 </section>
@@ -74,7 +75,6 @@
   details.terminal > summary::before { content: none; }
   .terminal > summary .about::after { content: ' ▸'; }
   .terminal[open] > summary .about::after { content: ' ▾'; }
-  .terminal .said { color: var(--fg-muted); font-weight: 400; }
   .done > summary { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--g4); }
   .muted { margin: 0; padding: var(--g3) var(--g4); }
 </style>

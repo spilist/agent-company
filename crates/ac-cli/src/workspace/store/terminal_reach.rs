@@ -177,7 +177,7 @@ fn pending_for(
         None => (None, true),
         Some(tail) if tail.partial => {
             let known = tail.person.max(fallback.count.unwrap_or(0));
-            ((known > 0).then_some(known), tail.person > 0)
+            ((known > 0).then_some(known), tail.stale())
         }
         Some(tail) => {
             let unaccounted = fallback.count.unwrap_or(0) > tail.person
@@ -186,9 +186,9 @@ fn pending_for(
                     _ => true,
                 };
             if unaccounted {
-                (None, tail.person > 0)
+                (None, tail.stale())
             } else {
-                (Some(tail.person), tail.person > 0)
+                (Some(tail.person), tail.stale())
             }
         }
     }
@@ -198,6 +198,13 @@ struct Tail {
     person: u64,
     partial: bool,
     latest_at: Option<i64>,
+    closed: bool,
+}
+
+impl Tail {
+    fn stale(&self) -> bool {
+        self.person > 0 || self.closed
+    }
 }
 
 struct TailRead<'a> {
@@ -263,12 +270,14 @@ fn tail_events(tail: &TailRead, archived: u64, current: u64, budget: &mut Budget
             person: 0,
             partial,
             latest_at: None,
+            closed: false,
         });
     };
     let adapter = ac_agents::agent(tail.agent)?;
     let mut events = Vec::new();
     let mut texts = Vec::new();
     let mut latest_at = None;
+    let mut closed = false;
     for line in bytes[..=last].split_inclusive(|byte| *byte == b'\n') {
         let record: serde_json::Value = serde_json::from_slice(line).ok()?;
         let Some(event) = adapter
@@ -278,6 +287,7 @@ fn tail_events(tail: &TailRead, archived: u64, current: u64, budget: &mut Budget
         else {
             continue;
         };
+        closed |= event.role == "assistant" && ac_agents::closes(Some(tail.agent), &event);
         if event.role != "user" || event.kind != "message" {
             continue;
         }
@@ -327,6 +337,7 @@ fn tail_events(tail: &TailRead, archived: u64, current: u64, budget: &mut Budget
             .count() as u64,
         partial,
         latest_at,
+        closed,
     })
 }
 
