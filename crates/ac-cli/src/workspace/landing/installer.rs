@@ -145,6 +145,16 @@ fn reservation(store: &Path) -> Result<(serde_json::Value, String, String)> {
     Ok((reservation, unit, commit))
 }
 
+/// Whether the running build holds `sha`, also when a newer one was installed over it.
+pub(super) fn holds(store: &Path, repo: &Path, sha: &str) -> bool {
+    !store
+        .join("runtime/upgrade-pending")
+        .try_exists()
+        .unwrap_or(true)
+        && std::fs::read_to_string(store.join("runtime/current/revision"))
+            .is_ok_and(|running| super::retire::ancestor(repo, sha, running.trim()) == Some(true))
+}
+
 /// A missing or reset unit is unknown, never evidence that a launch did not run.
 pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let (_, unit, commit) = reservation(store)?;

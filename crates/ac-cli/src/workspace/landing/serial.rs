@@ -83,11 +83,6 @@ pub(super) fn fetch(repo: &Path) -> Result<String> {
     line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
 
-fn on_main(repo: &Path, sha: &str) -> Result<bool> {
-    let tip = fetch(repo)?;
-    Ok(line(repo, &["merge-base", "--is-ancestor", sha, &tip]).is_ok())
-}
-
 pub(in crate::workspace) fn integrate(
     repo: &Path,
     base: &str,
@@ -304,7 +299,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     if fenced == work.commit {
         return Ok(json!({"merged_commit":sha}));
     }
-    if fenced != sha || !on_main(repo, sha)? {
+    if fenced != sha || super::retire::ancestor(repo, sha, &fetch(repo)?) != Some(true) {
         return Err("Queue needs the reserved merge on main".into());
     }
     let reservation = root.join("landing-install.json");
@@ -360,7 +355,10 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     )? {
         return Err("Installation decision no longer clear".into());
     }
-    Ok(json!({"merged_commit":sha,"fenced":true,"receipt":receipt.evidence}))
+    Ok(
+        json!({"merged_commit":sha,"fenced":true,"installed":installer::holds(root, repo, sha),
+        "hold":hold,"receipt":receipt.evidence}),
+    )
 }
 
 fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) -> Result<()> {
@@ -484,7 +482,9 @@ pub(super) fn advance(
 }
 
 pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
-    for path in [root.join("landing-install.json"), checkout()?.join(PENDING)] {
+    let launched = root.join("landing-install.json");
+    let launched = launched.try_exists()?.then_some(launched);
+    for path in launched.into_iter().chain([checkout()?.join(PENDING)]) {
         if read(&path)?["report"] != work.report {
             return Err("Unexpected landing hold after completion".into());
         }

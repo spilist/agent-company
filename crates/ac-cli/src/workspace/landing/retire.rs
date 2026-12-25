@@ -59,7 +59,7 @@ fn open(gh: &GitHub) -> Result<(Vec<Value>, bool)> {
     Ok((all, false))
 }
 
-fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
+pub(super) fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
     let status = Command::new("git")
         .current_dir(repo)
         .args(["merge-base", "--is-ancestor", commit, main])
