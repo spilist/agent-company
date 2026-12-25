@@ -111,7 +111,6 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
             "SQLite commit outcome is unknown ({error}); inspect the store or retry the same inputs"
         )
     })?;
-    let _ = reclaim(&connection);
     Ok(receipts)
 }
 
@@ -121,44 +120,8 @@ fn prepare(db: &Connection) -> Result<()> {
             include_str!("schema.sql"),
             include_str!("containers.sql")
         ))?,
-        2 => {
-            db.execute_batch(concat!(
-                "ALTER TABLE occurrences RENAME TO listed_occurrences;",
-                include_str!("containers.sql"),
-                "INSERT INTO event_lines (event_sequence, container, line, since)
-                 SELECT o.event_sequence, l.container, o.line, s.records
-                 FROM snapshots s
-                 CROSS JOIN stored_snapshots l ON l.digest = s.digest
-                 CROSS JOIN listed_occurrences o ON o.snapshot = s.digest
-                 WHERE true
-                 ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since;"
-            ))?;
-            let same = "SELECT NOT EXISTS (
-                SELECT 1 FROM snapshots s
-                LEFT JOIN stored_snapshots l ON l.digest = s.digest
-                WHERE l.digest IS NULL
-            ) AND NOT EXISTS (
-                SELECT 1 FROM listed_occurrences o
-                LEFT JOIN snapshots s ON s.digest = o.snapshot
-                LEFT JOIN stored_snapshots l ON l.digest = o.snapshot
-                WHERE s.digest IS NULL OR l.digest IS NULL
-            ) AND (SELECT count(*) FROM occurrences) = (SELECT count(*) FROM listed_occurrences)";
-            if !db.query_row(same, [], |row| row.get(0))? {
-                return Err("The recorded snapshots do not follow from their containers; the conversation store is unchanged".into());
-            }
-            db.execute_batch("DROP TABLE listed_occurrences")?;
-        }
         3 => (),
         version => return Err(format!("Unsupported conversation schema version {version}").into()),
-    }
-    Ok(())
-}
-
-fn reclaim(db: &Connection) -> rusqlite::Result<()> {
-    let mostly_free =
-        "SELECT freelist_count * 2 > page_count FROM pragma_freelist_count, pragma_page_count";
-    if db.query_row(mostly_free, [], |row| row.get(0))? {
-        db.execute_batch("VACUUM")?;
     }
     Ok(())
 }

@@ -18,7 +18,7 @@ fn open(root: &Path) -> Result<Connection> {
 
 fn supported(db: &Connection) -> Result<()> {
     let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !matches!(version, 2 | 3) {
+    if version != 3 {
         return Err(format!("unsupported conversation schema version {version}").into());
     }
     Ok(())
