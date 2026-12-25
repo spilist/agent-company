@@ -1,6 +1,7 @@
 //! Demand-only HTTP/2 SSE (through Tailscale Serve) backed by tmux control mode.
 //! No screen polling or persistent observer when nobody is watching. One bounded
-//! worker/control client per viewer; only changed snapshots, at most 20 fps.
+//! worker/control client per viewer; only changed snapshots, at most 20 fps, or as few
+//! as the viewer asks for while nobody types.
 
 mod control;
 
@@ -17,12 +18,23 @@ use control::{Control, Kind, Parser, dirty_event};
 pub use control::{close, invalidate};
 
 const FRAME: Duration = Duration::from_millis(50);
+const SLOWEST_FRAME: Duration = Duration::from_secs(1);
+/// After input the screen follows at full speed for this long, whatever the viewer's pace.
+const ANSWERING: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_millis(8);
 const MAX_SETTLE: Duration = Duration::from_millis(32);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_VIEWERS: usize = 8;
 static VIEWERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The least time between two screens while the pane keeps changing by itself, from a
+/// request in milliseconds. A phone asks for fewer screens than a desktop.
+pub fn pace(asked: Option<&str>) -> Duration {
+    asked
+        .and_then(|ms| ms.parse().ok())
+        .map_or(FRAME, |ms| Duration::from_millis(ms).clamp(FRAME, SLOWEST_FRAME))
+}
 
 #[derive(Clone)]
 pub struct Target {
@@ -134,7 +146,7 @@ impl Sse {
     }
 }
 
-pub fn serve(req: Request, origin: Option<String>, target: Target, _slot: Slot) {
+pub fn serve(req: Request, origin: Option<String>, target: Target, pace: Duration, _slot: Slot) {
     let Ok(mut out) = Sse::open(req, origin) else { return };
     let Ok(viewer) = crate::viewport::Viewer::new(&target) else {
         return;
@@ -152,7 +164,7 @@ pub fn serve(req: Request, origin: Option<String>, target: Target, _slot: Slot) 
     if out.event("viewer", &json!({"viewer": viewer.0})).is_err() {
         return;
     }
-    if let Err(e) = watch(control, &target, &mut out) {
+    if let Err(e) = watch(control, &target, pace, &mut out) {
         // Named fault (not EventSource's transport error), so the browser can
         // fall back instead of reconnecting in a hot loop to a missing pane.
         let _ = out.event("fault", &json!({"error": e.to_string()}));
@@ -270,13 +282,17 @@ struct WatchSchedule {
     dirty_first: Option<Instant>,
     dirty_last: Instant,
     last_request: Instant,
+    pace: Duration,
+    answering_until: Instant,
     deadline: Instant,
     ping: Instant,
 }
 
 impl WatchSchedule {
-    fn new(start: Instant) -> Self {
+    fn new(start: Instant, pace: Duration) -> Self {
         Self {
+            pace,
+            answering_until: start,
             dirty_first: Some(start - MAX_SETTLE),
             dirty_last: start - SETTLE,
             last_request: start - FRAME,
@@ -288,8 +304,23 @@ impl WatchSchedule {
     fn capture_at(&self) -> Option<Instant> {
         self.dirty_first.map(|first| {
             let settled = (self.dirty_last + SETTLE).min(first + MAX_SETTLE);
-            (self.last_request + FRAME).max(settled)
+            let input_frame = (self.last_request + FRAME).max(settled);
+            if input_frame < self.answering_until {
+                input_frame
+            } else {
+                (self.last_request + self.pace).max(settled)
+            }
         })
+    }
+
+    /// The pane changed at `now`, or `asked` says that its viewer has just sent it input.
+    fn changed(&mut self, now: Instant, asked: bool) {
+        self.dirty_first.get_or_insert(now);
+        // User input / scroll invalidation skips the settle window for snappier echo.
+        self.dirty_last = if asked { now - SETTLE } else { now };
+        if asked {
+            self.answering_until = now + ANSWERING;
+        }
     }
 
     fn step(&mut self, c: &mut Control, state: &mut FrameState, target: &Target, out: &mut Sse) -> io::Result<Instant> {
@@ -323,17 +354,14 @@ impl WatchSchedule {
     }
 }
 
-fn watch(mut c: Control, target: &Target, out: &mut Sse) -> io::Result<()> {
+fn watch(mut c: Control, target: &Target, pace: Duration, out: &mut Sse) -> io::Result<()> {
     let mut state = FrameState::new();
-    let mut sched = WatchSchedule::new(Instant::now());
+    let mut sched = WatchSchedule::new(Instant::now(), pace);
     loop {
         let until = sched.step(&mut c, &mut state, target, out)?;
         let (lines, invalidated) = c.read_lines(until.saturating_duration_since(Instant::now()))?;
         if state.process_lines(&mut c, target, out, lines)? || invalidated {
-            let t = Instant::now();
-            sched.dirty_first.get_or_insert(t);
-            // User input / scroll invalidation skips the settle window for snappier echo.
-            sched.dirty_last = if invalidated { t - SETTLE } else { t };
+            sched.changed(Instant::now(), invalidated);
         }
     }
 }
@@ -430,6 +458,41 @@ mod tests {
         let (_, body) = p.line("%end 123 1 0").unwrap().unwrap();
         assert_eq!(body, "%output %0 not a notification\n%end 123 99 0");
         assert!(p.pending.is_empty());
+    }
+
+    #[test]
+    fn a_phone_gets_fewer_screens_except_while_it_types() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let mut sched = WatchSchedule::new(start, pace(Some("150")));
+        sched.dirty_first = None;
+        sched.last_request = start;
+        sched.changed(start + ms(10), false);
+        assert_eq!(sched.capture_at(), Some(start + ms(150)), "output that goes on");
+        sched.changed(start + ms(20), true);
+        assert_eq!(sched.capture_at(), Some(start + FRAME), "an echo");
+        sched.last_request = start + ms(2000);
+        assert_eq!(sched.capture_at(), Some(start + ms(2150)), "long after the input");
+        sched.dirty_first = None;
+        sched.changed(start + ms(9000), false);
+        assert_eq!(
+            sched.capture_at(),
+            Some(start + ms(9000) + SETTLE),
+            "output after a rest"
+        );
+    }
+
+    #[test]
+    fn a_pace_stays_within_reason() {
+        for (asked, ms) in [
+            (None, 50),
+            (Some("x"), 50),
+            (Some("0"), 50),
+            (Some("150"), 150),
+            (Some("99999"), 1000),
+        ] {
+            assert_eq!(pace(asked), Duration::from_millis(ms), "{asked:?}");
+        }
     }
 
     #[test]

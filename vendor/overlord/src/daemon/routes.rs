@@ -214,10 +214,11 @@ impl Http {
     fn start_live(&self, req: Request, origin: Option<String>) {
         match prepare_live(req.url()) {
             Ok((target, slot)) => {
+                let pace = live::pace(query(req.url()).get("pace").map(String::as_str));
                 // Long-lived responses must never occupy the regular API worker.
                 if let Err(e) = std::thread::Builder::new()
                     .name("screen-live".into())
-                    .spawn(move || live::serve(req, origin, target, slot))
+                    .spawn(move || live::serve(req, origin, target, pace, slot))
                 {
                     eprintln!("overlord: live worker: {e}");
                 }
