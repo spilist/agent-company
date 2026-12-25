@@ -355,8 +355,9 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     )? {
         return Err("Installation decision no longer clear".into());
     }
+    let running = installer::holding(root, repo, sha);
     Ok(
-        json!({"merged_commit":sha,"fenced":true,"installed":installer::holds(root, repo, sha),
+        json!({"merged_commit":sha,"fenced":true,"installed":running.is_some(),"running":running,
         "hold":hold,"receipt":receipt.evidence}),
     )
 }
@@ -473,7 +474,7 @@ pub(super) fn advance(
                 let receipt = &facts["receipt"];
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. {}",receipt["reference"],receipt["observation"],super::screens::summary(&hold["screens"])),
+                    "review_detail":format!("{}. {} {}. {}",installer::outcome(sha, facts["running"].as_str()),receipt["reference"],receipt["observation"],super::screens::summary(&hold["screens"])),
                     "install_notices":facts["install_notices"]}),
                 );
             }

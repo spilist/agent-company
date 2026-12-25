@@ -22,7 +22,13 @@ fn a_merge_that_main_has_moved_past_is_installed_once_unless_a_newer_build_holds
             !q.repo.join(".git/ac-landing-pending").exists()
         });
         let running = fs::read_to_string(current.join("revision")).unwrap();
+        let said = match newer_runs {
+            true => format!("Already installed {newer}, which contains {merge}"),
+            false => format!("Installed {merge}"),
+        };
         assert_eq!(running, if newer_runs { newer } else { merge });
+        let receipt = format!("SELECT 1 FROM workspace_comments WHERE instr(body,'{said}')");
+        q.wait("receipt", || q.exists(&receipt));
         assert_eq!(q.root.join("launches").exists(), !newer_runs);
     }
 }
