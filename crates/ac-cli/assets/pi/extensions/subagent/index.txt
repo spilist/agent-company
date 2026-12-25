@@ -770,7 +770,20 @@ export default function (pi: ExtensionAPI) {
 		].join(" "),
 		parameters: SubagentParams,
 
-		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+		async execute(_toolCallId, params, signal, showUpdate, ctx) {
+			const onUpdate: OnUpdateCallback | undefined =
+				showUpdate && !ctx.hasUI
+					? ({ details }) =>
+							showUpdate({
+								content: [
+									{
+										type: "text",
+										text: `${details.results.reduce((count, result) => count + result.messages.length, 0)} messages so far`,
+									},
+								],
+								details: { ...details, results: [] },
+							})
+					: showUpdate;
 			const agentScope: AgentScope = params.agentScope ?? "user";
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
