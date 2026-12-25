@@ -71,7 +71,14 @@ pub(super) fn snapshot(
                     .map(revision)
                     == Some(base)
                 && lines.any(|s| !s.trim().is_empty()))
-            .then(|| (id, digest(body.as_bytes()), body));
+            .then(|| {
+                // Workers share the reviewer's login. Only GitHub marks an app's own post,
+                // and an edit could be anyone's, so only such a post may conclude.
+                let posted = item["performed_via_github_app"]["id"] == 1_144_995
+                    && item["created_at"].is_string()
+                    && item["created_at"] == item["updated_at"];
+                (id, digest(body.as_bytes()), posted.then_some(body))
+            });
             records.clear();
         }
         // Include edits and every subsequent comment, without interpreting reply text.
@@ -81,6 +88,7 @@ pub(super) fn snapshot(
     let discussion = digest(&serde_json::to_vec(&records)?);
     let tail = (records.len() == 1)
         .then_some(chosen)
+        .flatten()
         .and_then(verdict_line)
         .map(|v| format!(", Verdict: {v}"))
         .unwrap_or_default();

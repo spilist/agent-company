@@ -304,7 +304,7 @@ fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
     w.stop();
 }
 
-fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool) {
+fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool, comment: &str) {
     let (mut w, reports) = super::review_wait::setup_with(&["manual", "first"], false, "none");
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -357,7 +357,7 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool)
     let owner = json!({"full_name":"spilist/agent-company"});
     let pr = json!({"number":7,"node_id":"pr","state":"open","mergeable":true,"draft":false,
         "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
-        "changed_files":1,"user":{"login":"worker"}});
+        "changed_files":1,"user":{"login":"spilist"}});
     save("pr", pr.clone());
     save("files", json!([{"filename":"first","status":"added"}]));
     let mut body =
@@ -365,10 +365,15 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool)
     if let Some(v) = verdict {
         body.push_str(&format!("\nVerdict: {v}"));
     }
-    save(
-        "comments",
-        json!([{"id":12,"user":{"login":"spilist"},"body":body}]),
-    );
+    let at = "2026-01-01T00:00:00Z";
+    let mut review = json!({"id":12,"user":{"login":"spilist"},"body":body,
+        "performed_via_github_app":{"id":1_144_995},"created_at":at,"updated_at":at});
+    match comment {
+        "by hand" => review["performed_via_github_app"] = Value::Null,
+        "edited" => review["updated_at"] = json!("2026-01-01T00:01:00Z"),
+        _ => {}
+    }
+    save("comments", json!([review]));
     helpers::running(save, &head, &pr, "in_progress");
     save(&branch, pr.clone());
     w.start();
@@ -431,7 +436,7 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool)
         .unwrap_or(false)
     };
     match verdict {
-        Some("merge") if !awake && !question => {
+        Some("merge") if !awake && !question && comment == "app" => {
             wait(&root, "stand-in merge requested", || sent.exists());
             git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
             helpers::green(save, &merged);
@@ -466,11 +471,13 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool)
 
 #[test]
 fn external_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
-    external_verdict_scenario(Some("merge"), false, false);
-    external_verdict_scenario(Some("changes"), false, false);
-    external_verdict_scenario(Some("merge"), true, false);
-    external_verdict_scenario(Some("merge"), false, true);
-    external_verdict_scenario(None, false, false);
-    external_verdict_scenario(Some("merge\nVerdict: changes"), false, false);
-    external_verdict_scenario(Some("block"), false, false);
+    external_verdict_scenario(Some("merge"), false, false, "app");
+    external_verdict_scenario(Some("changes"), false, false, "app");
+    external_verdict_scenario(Some("merge"), true, false, "app");
+    external_verdict_scenario(Some("merge"), false, true, "app");
+    external_verdict_scenario(None, false, false, "app");
+    external_verdict_scenario(Some("merge\nVerdict: changes"), false, false, "app");
+    external_verdict_scenario(Some("block"), false, false, "app");
+    external_verdict_scenario(Some("merge"), false, false, "by hand");
+    external_verdict_scenario(Some("merge"), false, false, "edited");
 }
