@@ -145,7 +145,6 @@ fn reservation(store: &Path) -> Result<(serde_json::Value, String, String)> {
     Ok((reservation, unit, commit))
 }
 
-/// Whether the running build holds `sha`, also when a newer one was installed over it.
 pub(super) fn holds(store: &Path, repo: &Path, sha: &str) -> bool {
     !store
         .join("runtime/upgrade-pending")
