@@ -33,6 +33,8 @@ fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .env("AC_SYSTEMCTL", &fake)
             .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root)
+            .env_remove("PI_CODING_AGENT_DIR")
             .args(["workspace", "upgrade"])
             .args([&store, &settings, &assets])
             .arg(rev)
@@ -127,6 +129,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let shared = root.join("shared-ac");
     crate::fixture::executable::script(&shared, "old ac");
     std::os::unix::fs::symlink(&shared, &old_ac).unwrap();
+    fixture_link(&bin.join("pi"));
+    let home = root.join("home");
     let path = std::env::join_paths([
         bin.as_path(),
         std::path::Path::new("/usr/bin"),
@@ -138,6 +142,8 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
             .env("AC_SYSTEMCTL", &fake)
             .env("OVERLORD_CONFIG_DIR", root.join("overlord"))
             .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("PI_CODING_AGENT_DIR")
             .env("AC_UPGRADE_WAIT_SECONDS", "4")
             .args(["workspace", "upgrade"])
             .args([&store, &settings, &assets])
@@ -158,6 +164,10 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         done.status.success(),
         "{}",
         String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(
+        !home.exists(),
+        "a machine without managed Pi files is left alone"
     );
     assert_eq!(names("runtime/releases"), ["0123456789abcdef", "old-b"]);
     let current = std::fs::read_link(store.join("runtime/current")).unwrap();
@@ -303,12 +313,19 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         &format!("AC_ASSETS={first_assets}\n"),
     );
     std::fs::write(&settings, &diverged).unwrap();
+    let pi = home.join(".pi/agent");
+    let edited = pi.join("extensions/ac-policy.ts");
+    std::fs::create_dir_all(edited.parent().unwrap()).unwrap();
+    std::fs::write(pi.join(".ac-pi-manifest.json"), "{}").unwrap();
+    std::fs::write(&edited, "mine").unwrap();
     let converged = upgrade("aabbccddeeff0011");
     assert!(
         converged.status.success(),
         "{}",
         String::from_utf8_lossy(&converged.stderr)
     );
+    assert!(String::from_utf8_lossy(&converged.stderr).contains("Refused modified Pi file"));
+    assert_eq!(std::fs::read(&edited).unwrap(), b"mine");
     let converged_current = std::fs::read_link(store.join("runtime/current")).unwrap();
     assert!(!store.join("runtime/upgrade-units").exists());
     let healed = std::fs::read_to_string(&settings).unwrap();
@@ -320,6 +337,15 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         "AC_ASSETS={}",
         converged_current.join("workspace").display()
     )));
+    std::fs::remove_file(&edited).unwrap();
+    let refreshed = upgrade("bbccddeeff001122");
+    assert!(
+        refreshed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&refreshed.stderr)
+    );
+    assert!(String::from_utf8_lossy(&refreshed.stdout).contains("Pi files refreshed"));
+    assert_ne!(std::fs::read(&edited).unwrap(), b"mine");
 }
 
 #[path = "upgrade_build.rs"]

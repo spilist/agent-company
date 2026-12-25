@@ -308,6 +308,7 @@ fn main() {
         }
         "arrival" => landing_cases::arrival(&args),
         "claude" => {}
+        "pi" => println!("1.10.0"),
         "store-user" => landing_screen::store_user(&args),
         program @ ("cargo" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some()

@@ -17,6 +17,8 @@ upgrade installs the running executable and ASSETS_DIR as release REVISION for t
 STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS.
+Where `ac worker install-pi` has installed Pi files, it also refreshes them; a refusal is printed and never fails
+the install.
 It then takes the median of five full workspace snapshot times, alternates the previous and current executables over the
 same read several times, and appends the confirmation with `{rev, at, ms, build?, local_ms?, ci?}`
 to `evidence/perf-series.jsonl` (30 days, 500 lines, flock). An absent or failed comparison cannot
@@ -287,6 +289,7 @@ pub fn run(args: &[&str]) -> Result<()> {
         return Err("The user units could not be started; a restart will be retried".into());
     }
     restart.0.clear();
+    super::worker::pi_setup::refresh();
     // A reporter that starts before the controller listens exits and is restarted by its unit,
     // so each unit gets that one cycle before it is judged.
     let wait = std::env::var("AC_UPGRADE_WAIT_SECONDS")
