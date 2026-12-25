@@ -133,6 +133,9 @@ pub(super) fn window(
         s.name, s.task, s.endpoint, s.target, s.base, s.checkout, s.key, s.tail, s.store,
     );
     record["agent"] = json!(admitted.cli());
+    if let Some(model) = admitted.model() {
+        record["model"] = json!(model);
+    }
     if let Some(store) = store {
         record["store"] = json!(store);
     }

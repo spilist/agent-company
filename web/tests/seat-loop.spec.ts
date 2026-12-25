@@ -290,6 +290,7 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     const route = { profile: 'og', provider: 'gate', readable: false, listed: true };
     const server = { host: 'server', checked_at, agents: { codex: { ...codex, quota: null, route }, claude: { ...codex, quota: null, route }, opencode: missing, muse: { ...missing, profile: 'auth' } } };
     write('worker-peers.json', { laptop, server });
+    await f.apply('commander', { operation: 'seat_loop', enabled: false, skip: [], models: { opencode: ['opencode/custom-free', 'opencode-go/custom'] }, reason: 'Free pair', expected: 0 });
     await page.clock.install();
     await f.connect(page);
     await f.say(page);
@@ -421,7 +422,7 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await nextPoll(page);
     await expect(row('laptop')).toContainText('not found by Overlord');
     await expect(cell('local', 'agy')).toContainText('not installed');
-    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 1 });
     await nextPoll(page);
     write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
     await nextPoll(page);
@@ -645,5 +646,38 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     expect(denied.status()).toBe(403);
     await panel.getByRole('link', { name: 'Search the guide' }).click();
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('one field per CLI saves its ordered models and shows a refusal', async ({ browser }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: Date.now(), reset_at: null } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'local', checked_at: Date.now(), agents: Object.fromEntries(['pi', 'codex', 'claude', 'muse', 'opencode', 'agy'].map(name => [name, ready])) }, []]));
+    for (const [width, height, touch] of [[1280, 800, false], [390, 844, true]] as const) {
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+      const page = await context.newPage();
+      try {
+        await f.openAuthenticated(page);
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const modal = dialog(page), field = modal.getByRole('textbox', { name: 'Models for agy' });
+        await modal.locator('summary').filter({ hasText: 'Every machine' }).click();
+        await expect(field).toHaveValue('claude-sonnet-5-5-high, gemini-helium-high');
+        await shot(page, info, `models-${width}`);
+        if (!touch) continue;
+        const sent = commands(page);
+        await field.fill('gemini-neon');
+        await field.press('Enter');
+        await expect(modal.getByText('agy cannot use Neon or Carbon models', { exact: false })).toBeVisible();
+        await shot(page, info, `models-refused-${width}`);
+        await field.fill('gemini-helium-high,claude-sonnet-5-5-high');
+        await field.press('Enter');
+        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']);
+        expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet-5-5-high'] } });
+        expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        expect(await field.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
+      } finally { await context.close(); }
+    }
   } finally { await f.close(); }
 });

@@ -1,6 +1,6 @@
 use super::now;
 use crate::workspace::worker::rotation_generated as rules;
-use ac_agents::account::{CREDITS_URL, MODEL};
+use ac_agents::account::CREDITS_URL;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
@@ -19,6 +19,8 @@ pub(in crate::workspace::worker) enum Error {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::workspace::worker) struct ModelCredit {
+    #[serde(default)]
+    pub models: Vec<String>,
     pub remaining_micros: i64,
     pub expires_at: u64,
 }
@@ -89,7 +91,11 @@ impl Reading {
         rules::reading_fresh(self.observed_at, now, None)
     }
 
-    pub(in crate::workspace::worker) fn has_balance(&self, now: u64) -> Option<bool> {
+    pub(in crate::workspace::worker) fn has_balance(
+        &self,
+        model: Option<&str>,
+        now: u64,
+    ) -> Option<bool> {
         if self.error.is_some() || !self.fresh(now) {
             return None;
         }
@@ -108,10 +114,11 @@ impl Reading {
         }
         Some(
             snapshot.available_balance_micros > 0
-                || snapshot
-                    .model_credits
-                    .iter()
-                    .any(|c| c.remaining_micros > 0 && c.expires_at > now),
+                || snapshot.model_credits.iter().any(|c| {
+                    c.remaining_micros > 0
+                        && c.expires_at > now
+                        && model.is_some_and(|m| c.models.iter().any(|p| applies(p, m)))
+                }),
         )
     }
 
@@ -214,17 +221,14 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
         if patterns.len() > 16 {
             return None;
         }
-        let mut applicable = false;
+        let mut models = Vec::new();
         for pattern in patterns {
             match pattern.as_str() {
                 Some(pattern) if !pattern.is_empty() && pattern.len() <= 128 => {
-                    applicable |= applies(pattern, MODEL);
+                    models.push(pattern.to_owned());
                 }
                 _ => return None,
             }
-        }
-        if !applicable {
-            continue;
         }
         let remaining_micros = micros(credit.get("remaining")?)?;
         if remaining_micros < 0 {
@@ -232,6 +236,7 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
         }
         let expires_at = iso_ms(credit.get("expires_at")?.as_str()?)?;
         model_credits.push(ModelCredit {
+            models,
             remaining_micros,
             expires_at,
         });

@@ -153,7 +153,7 @@ fn assess_notices(w: &Workspace) -> usize {
 }
 
 /// Record an installation while stopped, then start the real queue on a disposable checkout.
-pub(crate) fn install(w: &mut Workspace, task: &str, report: &str, extra: Option<&str>) {
+pub(crate) fn install(w: &mut Workspace, task: &str, report: &str) {
     w.stop();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -162,9 +162,7 @@ pub(crate) fn install(w: &mut Workspace, task: &str, report: &str, extra: Option
     assert!(init.unwrap().success());
     let repositories = json!({"ac":repo}).to_string();
     std::fs::write(root.join("repositories.json"), repositories).unwrap();
-    for file in ["builtin-landing"].into_iter().chain(extra) {
-        std::fs::write(root.join(file), "").unwrap();
-    }
+    std::fs::write(root.join("builtin-landing"), "").unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;").unwrap();
     db.execute("INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'done')", [task, report]).unwrap();
@@ -198,7 +196,7 @@ fn queued_after(
     w.apply("own-report","worker-a",json!({"operation":"report","task":OWN,"expected":w.basis_for(OWN),"sortie":"ws-own-take","summary":"Done","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verified"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
     assert!(seen_by_main(&stand, &w, 0).contains(&format!("Report task:{OWN}")));
     before(&w, &stand);
-    install(&mut w, OWN, "ws-own-report", None);
+    install(&mut w, OWN, "ws-own-report");
     queue_pass(&w);
     (w, stand)
 }

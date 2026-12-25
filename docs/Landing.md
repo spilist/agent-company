@@ -365,7 +365,7 @@ Keep the same main, so that resuming reconciles held effects.
 ```sh
 sed -i '/^AC_LANDING_/d' "$AC_SETTINGS"
 unset AC_LANDING_PROVIDER AC_LANDING_GITHUB_REPO AC_LANDING_GITHUB_SLUG \
-  AC_LANDING_GITHUB_CHECKOUT AC_LANDING_MANAGED_INSTALL AC_LANDING_KEY
+  AC_LANDING_GITHUB_CHECKOUT AC_LANDING_MANAGED_INSTALL
 systemctl --user restart agent-company-workspace.service
 ```
 

@@ -7,11 +7,7 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{fs, path::Path, time::Duration};
 
 mod asked;
 pub(crate) use asked::valid_trigger;
@@ -167,18 +163,18 @@ const TICK: Duration = Duration::from_secs(2);
 const REST: Duration = Duration::from_secs(60);
 
 /// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
-pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Duration>> {
+pub(super) fn tick(
+    store: &Path,
+    endpoint: &str,
+    main: &str,
+    key: &Path,
+) -> Result<Option<Duration>> {
     let lock = fs::File::create(store.join("worker-resume.lock"))?;
     if lock.try_lock().is_err() {
         return Ok(Some(TICK));
     }
     let db = storage::read_database(&store.join("journal.sqlite3"))?;
-    let Some(main) = super::super::lifecycle::main_session(&db)? else {
-        return Ok(Some(TICK));
-    };
-    let key = super::seat::seat_credential(store, key, &main)
-        .ok_or("Worker resume credential must belong to the currently bound main; mint it with ac workspace key STORE and run it again")?;
-    let view = client::json_call(endpoint, &key, client::RESUME, None)?;
+    let view = client::json_call(endpoint, key, client::RESUME, None)?;
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
     let active = held()?;
     let mut problems = Vec::new();
@@ -190,7 +186,7 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
         if is_auto || waiting_owner(tasks, owner, task) {
             if !attempted_pass {
                 // Make room for a first warning even when all fifty subjects were occupied.
-                sweep::from_view(endpoint, &key, store, &view, std::time::Instant::now());
+                sweep::from_view(endpoint, key, store, &view, std::time::Instant::now());
                 attempted_pass = true;
             }
             let outcome = pass(
@@ -214,13 +210,13 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
     let mut rest = REST;
     // A hand-released last worker can leave a row even with no holders.
     if attempted_pass || sweep::may_have_worker_rows(&view) || sweep::has_retained(store) {
-        sweep::sweep_ended(endpoint, &key, store);
+        sweep::sweep_ended(endpoint, key, store);
         rest = TICK;
     }
     let _launch = serialize_launches(store)?;
     let decoded = prerequisites::decoded(tasks);
     for task in tasks {
-        let (Some(id), Some(work)) = (task["id"].as_str(), asked(&db, task, &decoded, &main)?)
+        let (Some(id), Some(work)) = (task["id"].as_str(), asked(&db, task, &decoded, main)?)
         else {
             continue;
         };
@@ -233,7 +229,7 @@ pub(super) fn tick(store: &Path, endpoint: &str, key: &Path) -> Result<Option<Du
         let active = held_all(store)?;
         let any_held = already_held(&active, id, true) || active.iter().any(|(o, _)| o == owner);
         if generated::resume(true, true, any_held, false)
-            && let Err(error) = return_answered(&db, endpoint, &key, id, &work)
+            && let Err(error) = return_answered(&db, endpoint, key, id, &work)
         {
             problems.push(format!("{id}: {error}"));
         }
@@ -263,10 +259,10 @@ fn return_answered(
 }
 
 pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
-    let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
+    let Some((main, key)) = crate::workspace::credentials::main_key(store)? else {
         return Ok(Some(Duration::MAX));
     };
-    tick(store, endpoint, &key)
+    tick(store, endpoint, &main, &key)
 }
 
 #[cfg(test)]

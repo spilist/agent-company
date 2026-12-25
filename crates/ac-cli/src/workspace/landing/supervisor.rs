@@ -6,11 +6,7 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{fs, path::Path, time::Duration};
 
 /// Only progress for the current report counts. A repair retires that report too.
 pub(in crate::workspace) fn pending(status: Option<&str>) -> bool {
@@ -140,13 +136,12 @@ struct ArrivalCheck<'a> {
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
     root: &Path,
-    key: &Path,
+    token: &str,
     hold: &mut Option<String>,
     checked: Option<&ArrivalCheck<'_>>,
 ) -> Result<Option<Duration>> {
-    let token = fs::read_to_string(key)?;
-    let actor = credentials::authenticate(root, token.trim())?
-        .ok_or("Invalid landing supervisor credential")?;
+    let actor =
+        credentials::authenticate(root, token)?.ok_or("Invalid landing supervisor credential")?;
     let handoff = if checked.is_none() {
         super::handoff::pass(root, &actor, &|| {
             crate::workspace::worker::resume::held_saved(root)
@@ -390,7 +385,7 @@ fn tick(
                 checkout: &checkout,
                 main: super::arrival::remote_main(&checkout),
             };
-            return tick(root, key, hold, Some(&check));
+            return tick(root, token, hold, Some(&check));
         };
         if let Some(why) = arrival_block_reason(&check.main, &block) {
             pass.reasons.push(format!(
@@ -405,7 +400,7 @@ fn tick(
     tx.commit()?;
     checks::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
     for (_, work) in candidates {
-        if let Err(error) = step(root, key, &actor, &work, &mut pass) {
+        if let Err(error) = step(root, token, &actor, &work, &mut pass) {
             pass.reasons
                 .push(format!("Queue report {} held. {error}", work.report));
         }
@@ -431,13 +426,15 @@ pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<
     if !serial::enabled() {
         return Err("Landing serves only the ac queue: set AC_LANDING_PROVIDER, AC_LANDING_GITHUB_REPO, AC_LANDING_GITHUB_SLUG and AC_LANDING_MANAGED_INSTALL as Provider.md lists them".into());
     }
-    let key = std::env::var_os("AC_LANDING_KEY")
-        .map(PathBuf::from)
-        .ok_or("Set AC_LANDING_KEY to the current main credential")?;
+    let Some((_, key)) = crate::workspace::credentials::main_key(root)? else {
+        return Ok(Some(Duration::MAX));
+    };
+    let token = fs::read_to_string(key)?;
+    let token = token.trim();
     // Cover selection through cleanup, including the gap between SQLite and the Git hold.
     let _lock = super::lock(root)?;
     let mut hold = None;
-    let result = tick(root, &key, &mut hold, None);
+    let result = tick(root, token, &mut hold, None);
     if hold != *last_hold {
         if let Some(reason) = &hold {
             eprintln!("{reason}");

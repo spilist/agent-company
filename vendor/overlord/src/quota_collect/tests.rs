@@ -77,8 +77,8 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
                 {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.5, "reset_time": "2026-12-19T02:42:00Z"}
             ]},
             {"name": "Claude and GPT models", "buckets": [
-                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.1},
-                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.2}
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.1, "reset_time": "2026-12-25T21:42:00Z"},
+                {"name": "Five Hour Limit Remaining", "remaining_fraction": 0.2, "reset_time": "2026-12-19T02:42:00Z"}
             ]}
         ]}}
     });
@@ -89,8 +89,35 @@ fn google_uses_the_gemini_group_once_for_the_one_point_six_payload() {
     assert_eq!(windows[0]["remaining"].as_f64().unwrap().round(), 98.0);
     assert_eq!(windows[1]["label"], "5h");
     assert_eq!(windows[1]["remaining"].as_f64().unwrap().round(), 50.0);
+    assert_eq!(
+        out["other_windows"][0]["remaining"].as_f64().unwrap().round(),
+        10.0
+    );
     assert_eq!(out["error"], Value::Null);
     assert!(!out.to_string().contains("account-private"));
+    let mut other = |buckets: Value| {
+        let mut payload = payload.clone();
+        payload["command"]["data"]["groups"][1]["buckets"] = buckets;
+        parse_google_payload(&mut out, &payload);
+        out["other_windows"].clone()
+    };
+    let empty = |name: &str| json!({"name": name, "remaining_fraction": 0, "reset_time": null});
+    let spent = other(json!([
+        empty("Weekly Limit Remaining"),
+        empty("Five Hour Limit Remaining")
+    ]));
+    assert_eq!(spent.as_array().unwrap().len(), 2);
+    assert_eq!(other(json!([empty("Weekly Limit Remaining")])), json!([]));
+    let groups = payload["command"]["data"]["groups"].as_array().unwrap();
+    for (listed, expected) in [
+        (vec![&groups[0]], Value::Null),
+        (vec![&groups[0], &groups[1], &groups[1]], json!([])),
+    ] {
+        let mut payload = payload.clone();
+        payload["command"]["data"]["groups"] = json!(listed);
+        parse_google_payload(&mut out, &payload);
+        assert_eq!(out["other_windows"], expected);
+    }
 }
 
 #[test]

@@ -82,17 +82,3 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     .unwrap();
     assert!(!landing_full(&db).unwrap());
 }
-
-#[test]
-fn an_ac_store_only_file_does_not_name_a_missing_store() {
-    let root = tempfile::tempdir().unwrap();
-    let key = root.path().join("absent.key").display().to_string();
-    for name in ["AC_STORE", "STORE"] {
-        let file = std::collections::BTreeMap::from([
-            ("AC_WORKER_RESUME_KEY".to_owned(), key.clone()),
-            (name.to_owned(), root.path().display().to_string()),
-        ]);
-        let problems = seat_settings::init_problems_with(&file, || Ok(()));
-        assert!(!problems.iter().any(|p| p.contains("MISSING STORE")));
-    }
-}

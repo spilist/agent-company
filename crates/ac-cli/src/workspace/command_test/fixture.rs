@@ -19,6 +19,7 @@ impl Workspace {
             store,
             endpoint: String::new(),
             server: None,
+            no_resume: None,
             http: ureq::Agent::config_builder()
                 .max_redirects(0)
                 .http_status_as_error(false)

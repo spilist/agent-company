@@ -412,6 +412,7 @@ rust_module rules where
   emit_type Allowance "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type CliVerdict "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn admitCli
+  emit_fn firstModel
   emit_fn goFallback
   emit_fn routeReady
   emit_fn freeLimitFallback
