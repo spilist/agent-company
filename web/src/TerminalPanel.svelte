@@ -43,7 +43,7 @@
   {:else if phase === 'missing'}<Notice id="terminal-missing" class="terminal-panel-line">This window is not open on {at.host} now. Choose it again from Terminals.</Notice>
   {:else if phase === 'unreachable'}<Notice id="terminal-unreachable" class="terminal-panel-line">{at.host} is not answering{reason ? `: ${reason}` : ''}.</Notice>
   {:else if phase === 'silent'}<Notice id="terminal-silent" class="terminal-panel-line">The terminal did not open here. Overlord on this machine is not answering, is older than AC, or is not configured with this board's address. <button type="button" onclick={() => attempt++}>Retry</button> <a href={overlordAddress(page, at, here)}>Open in Overlord</a></Notice>{/if}
-  {#key identity}<iframe bind:this={frame} title={`Terminal ${target.host} ${target.pane}`} src={address} inert={phase === 'missing'} allow="clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>{/key}
+  {#key identity}<iframe bind:this={frame} title={`Terminal ${at.host} ${at.label || at.pane}`} src={address} inert={phase === 'missing'} allow="clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>{/key}
 </section>
 <style>
   /* Absolute inside its grid area, so the conversation pane keeps its own cell under it. */
