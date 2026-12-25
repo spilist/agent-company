@@ -43,7 +43,7 @@ The design page's sample agents live in `web/src/design-agents.ts`, so the works
 
 ## Daily exchange
 
-Reviewed upstream `6a6b33e22f164b19d336afc031a23121ec0769ef` on 2026-12-25 for compressed answers, three page faults and the installed daemon's name.
+Reviewed upstream `6e572b33f37a40bb33798dab41feff0711460bc7` on 2026-12-25 for phone terminal pacing and one lasting tmux control client.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -52,6 +52,19 @@ Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
 After an import, run the package, terminal authorization and phone keyboard checks, and keep the prior revision for rollback.
+
+### Changes since 6a6b33e
+
+The review covers 4 commits.
+
+| Upstream | Result |
+| --- | --- |
+| 6e20b20 | Take the phone terminal pace: a coarse-pointer terminal asks for a screen at most every 150 ms, keeps 50 ms for one second after input, and desktop stays at 50 ms. Left out the live session feed, dashboard session stream, touch metrics interval and off-screen ring pause: the ac board draws its own list and stats, and the embedded terminal uses none of those screens. |
+| 3e2f14e | Take the lasting tmux control client for pane listing in `src/tmux/link.rs`, including its attach guard, idle lease and isolated tests. Left out the feed state schedule, file watchers and tracker changes, the Codex app server, the state accuracy script and other state-display work: this task measures the terminal server's tmux processes and CPU, ac runs no Codex app server, and the removed dashboard has no state screens. |
+| b560714 | Take the frequent reads and writes through the same client (`display-message`, `capture-pane`, `send-keys`, `paste-buffer`), keeping an uncertain write from being sent twice. Left out the returning allocator, log buffer capacity and macOS shared argv buffer: memory savings were not measured for this task and the macOS path was not measured on this host. |
+| 6e572b3 | Take the new-pane directory settle in the link test. It changes tests only. |
+
+None of these four commits was already present in this tree. Nothing from this review is offered back upstream.
 
 ### Changes since 2fa0178e
 
