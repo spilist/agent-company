@@ -59,7 +59,7 @@ pub fn hash_stream(
 }
 
 pub struct Stored {
-    file: File,
+    pub(super) file: File,
     path: PathBuf,
     digest: String,
     pub length: u64,

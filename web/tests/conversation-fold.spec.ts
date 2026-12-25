@@ -252,7 +252,7 @@ test('Recent shows what I said to main in the terminal beside web posts, without
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await expect(page.getByText(/Some terminal messages may be missing\.$/)).toBeVisible(); await expect(nothing).toHaveCount(0);
     await page.unrouteAll({ behavior: 'wait' });
-    const reply = JSON.stringify({ type: 'assistant', isSidechain: false, uuid: 'r1', sessionId: 'test-fixture-codex', timestamp: new Date(Date.UTC(2026, 11, 8) + 1500).toISOString(),
+    const reply = JSON.stringify({ type: 'assistant', isSidechain: false, uuid: 'r1', parentUuid: 't1', sessionId: 'test-fixture-codex', timestamp: new Date(Date.UTC(2026, 11, 8) + 1500).toISOString(),
       message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done. The list now opens on the newest item.' }] } });
     writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), reply, row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);

@@ -77,7 +77,7 @@ A lost reply does not undo a commit; retrying the same source identities recover
 Each source log is stored once, as a container file `sources/N.container` that imports only append to.
 A snapshot is a row naming a container and a length, and its identity stays the SHA-256 of those first bytes, so every digest recorded before containers existed still names the same bytes.
 `open_snapshot` in [sources.rs](sources.rs) is the one reader: it streams exactly that length through a fixed buffer and fails unless the bytes have the digest.
-The `--check` report and the [journal](<../journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action touches files under `sources`.
+The `--check` report and the [journal](<../journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only [replies](#replies-to-statements) and the store action touch files under `sources`.
 
 The store action is decided by `storeAction` in [Containers.lean](spec/Containers.lean) from six facts, and the generated function is the only place that decides it.
 A digest that is already recorded stores nothing.
@@ -205,12 +205,14 @@ The Claude Code import filter drops meta, compaction summary, sidechain, unmarke
 
 ## Replies to statements
 
-The workspace's Recent view pairs each terminal statement with [replies](reader.rs#replies).
-The reply is the first text after the statement, in archive order, that the adapter says `closes` its turn, and the search stops at the next archived user message.
-Archive order is used because a prompt queued during a turn is stamped before the agent reads it.
-Automatic notifications are not archived, so a statement that `joins` a running turn gets no reply when the turn before it had already closed.
-Three limits remain: after an interrupted or failed turn, the reply to a following notification can be paired with the statement, and a turn that a Stop hook continues keeps its first closing text.
-A statement queued during such a continuation gets no reply, because the archive cannot tell it from a turn a notification opened.
+The workspace's Recent view pairs each terminal statement with [replies](reader.rs#replies), asked of the adapter that recorded the session's stored source.
+The reader reads the end of that container without the digest check of a whole snapshot, and keeps in the process each answer that a growing log cannot change.
+A reply belongs to a statement only by the provider's own links: the [Claude Code adapter](../../../ac-agents/src/claude/replies.rs) follows a closing text's parent rows up to the nearest archived prompt, and stops without one at a notification or at a parent that is missing.
+Archive order proves nothing, because every rewound branch is preserved beside the others.
+A prompt that joined a running turn gets the reply only if a person's prompt opened that turn.
+A statement superseded by a later one in the same turn has none, and neither has one that only a later notification turn reported on.
+A turn that a Stop hook continues keeps its first closing text.
+The Codex adapter records no such link yet, so its statements show no reply.
 
 ## Views and limits
 

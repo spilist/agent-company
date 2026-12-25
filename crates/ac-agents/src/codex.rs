@@ -69,10 +69,6 @@ impl Agent for Codex {
             && required(row, "id").is_ok()
     }
 
-    fn closes(&self, row: &Value) -> bool {
-        row["phase"] == "final_answer"
-    }
-
     /// Mixed provenance records both a person and automation.
     fn marks(&self, row: &Value) -> Marks {
         let origin = origin(row);

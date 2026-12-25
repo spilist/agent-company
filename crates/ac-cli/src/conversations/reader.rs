@@ -1,6 +1,10 @@
-use super::{Conversation, Entry, Event, Result, Source};
-use rusqlite::{Connection, Rows};
-use std::{collections::HashMap, path::Path};
+use super::{Conversation, Entry, Event, Result, Source, sources};
+use rusqlite::Connection;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
+};
 
 pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
     time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()
@@ -69,55 +73,62 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
         .collect()
 }
 
+type Prompt = (PathBuf, String, String);
+/// Replies that cannot change while the process lives: a log only grows, so a prompt keeps its
+/// first reply, and one older than an answered prompt has had its turn.
+static SETTLED: LazyLock<Mutex<HashMap<Prompt, Option<String>>>> = LazyLock::new(Default::default);
+
+/// `asked` is ordered newest first.
 pub(crate) fn replies(
     root: &Path,
     session: &str,
     asked: &[&str],
 ) -> Result<HashMap<String, String>> {
+    let prompt = |id: &str| (root.to_owned(), session.to_owned(), id.to_owned());
+    let mut replies = HashMap::new();
+    let mut open_ids = Vec::new();
+    {
+        let settled = SETTLED.lock().map_err(|_| "The reply cache failed")?;
+        for &id in asked {
+            match settled.get(&prompt(id)) {
+                Some(reply) => replies.extend(reply.clone().map(|text| (id.to_owned(), text))),
+                None => open_ids.push(id),
+            }
+        }
+    }
+    if open_ids.is_empty() {
+        return Ok(replies);
+    }
     let db = open(root)?;
     supported(&db)?;
-    let mut own =
-        db.prepare("SELECT event_json FROM events WHERE session_id = ?1 AND event_id = ?2")?;
-    let around = |side: &str, order: &str| {
-        db.prepare(&format!(
-            "SELECT e.event_json FROM events s CROSS JOIN events e NOT INDEXED ON e.sequence {side} s.sequence
-             WHERE s.session_id = ?1 AND s.event_id = ?2 AND e.session_id = ?1 ORDER BY e.sequence {order}"
-        ))
-    };
-    let (mut before, mut after) = (around("<", "DESC")?, around(">", "ASC")?);
-    let mut replies = HashMap::new();
-    for &id in asked {
-        let event: String = own.query_row([session, id], |row| row.get(0))?;
-        if ac_agents::joins(&serde_json::from_str(&event)?)
-            && closing(before.query([session, id])?, true)?.is_some()
-        {
+    let logs = db
+        .prepare(
+            "SELECT s.agent, s.digest FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot
+             WHERE s.session_id = ?1 AND s.agent IS NOT NULL ORDER BY s.rowid DESC",
+        )?
+        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    for (agent, digest) in logs {
+        let rest: Vec<&str> = open_ids
+            .iter()
+            .copied()
+            .filter(|id| !replies.contains_key(*id))
+            .collect();
+        let Some(agent) = ac_agents::agent(&agent).filter(|_| !rest.is_empty()) else {
             continue;
-        }
-        if let Some(text) = closing(after.query([session, id])?, false)? {
-            replies.insert(id.to_owned(), text);
+        };
+        let log = sources::open_in(&db, &root.join("sources"), &digest)?;
+        replies.extend(agent.replies(&log.file, log.length, &rest)?);
+    }
+    let mut settled = SETTLED.lock().map_err(|_| "The reply cache failed")?;
+    let newer_answered = asked.iter().position(|id| replies.contains_key(*id));
+    for (at, &id) in asked.iter().enumerate() {
+        let reply = replies.get(id);
+        if reply.is_some() || newer_answered.is_some_and(|newer| at > newer) {
+            settled.insert(prompt(id), reply.cloned());
         }
     }
     Ok(replies)
-}
-
-fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<String>> {
-    while let Some(row) = rows.next()? {
-        let event: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
-        if event.kind != "message" {
-            continue;
-        }
-        if event.role == "user" {
-            if past_joined && ac_agents::joins(&event) {
-                continue;
-            }
-            break;
-        }
-        let text = super::statements::text(&event);
-        if ac_agents::closes(None, &event) && !text.trim().is_empty() {
-            return Ok(Some(text));
-        }
-    }
-    Ok(None)
 }
 
 fn read_view(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {

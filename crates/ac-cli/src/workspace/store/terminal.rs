@@ -48,18 +48,41 @@ pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session
         let mut budget = reach::Budget::default();
         let load = |(session, provider): (String, String)| {
             let (found, reach) = reach::load(&root, &provider, &mut budget);
-            let newest = found
-                .iter()
-                .flat_map(|f| f.statements.iter().rev().take(50));
-            let asked: Vec<&str> = newest.map(|s| s.event.as_str()).collect();
-            let replies = replies(&root, &provider, &asked).unwrap_or_else(|error| {
+            (session, provider, found, reach)
+        };
+        answer(&root, held.into_iter().map(load).collect())
+    })
+}
+
+/// Reads replies for the newest statements of all sessions, as many as Recent shows.
+fn answer(root: &Path, loaded: Vec<(String, String, Option<Found>, Reach)>) -> Vec<Heard> {
+    let mut newest: Vec<(_, &str, &str)> = loaded
+        .iter()
+        .flat_map(|(_, provider, found, _)| {
+            let statements = found.iter().flat_map(|f| &f.statements);
+            statements.map(|s| (timestamp(&s.time), provider.as_str(), s.event.as_str()))
+        })
+        .collect();
+    newest.sort_by(|a, b| b.0.cmp(&a.0));
+    newest.truncate(crate::workspace::store::recent::SPOKEN);
+    let mut replied: Vec<HashMap<String, String>> = loaded
+        .iter()
+        .map(|(_, provider, ..)| {
+            let asked = newest.iter().filter(|(_, of, _)| of == provider);
+            let asked: Vec<&str> = asked.map(|(_, _, event)| *event).collect();
+            if asked.is_empty() {
+                return HashMap::new();
+            }
+            replies(root, provider, &asked).unwrap_or_else(|error| {
                 let _ = writeln!(std::io::stderr(), "ac terminal replies unread: {error}");
                 HashMap::new()
-            });
-            (session, found, reach, replies)
-        };
-        held.into_iter().map(load).collect()
-    })
+            })
+        })
+        .collect();
+    let heard = loaded.into_iter().zip(replied.drain(..));
+    heard
+        .map(|((session, _, found, reach), replies)| (session, found, reach, replies))
+        .collect()
 }
 
 pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
