@@ -68,11 +68,7 @@ fn remove(profile: &Path, checkout: &Path, since: SystemTime) -> bool {
     {
         return false;
     }
-    let mut removed = true;
-    for path in present() {
-        removed &= fs::remove_dir_all(path).is_ok();
-    }
-    removed
+    present().all(|path| fs::remove_dir_all(path).is_ok())
 }
 
 pub(super) fn reclaim(repository: &Path, root: &Path, shared_directory: &Path) -> usize {
