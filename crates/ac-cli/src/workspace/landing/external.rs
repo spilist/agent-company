@@ -72,14 +72,10 @@ pub(super) fn snapshot(
                     == Some(base)
                 && lines.any(|s| !s.trim().is_empty()))
             .then(|| {
-                let unedited_app_post = item["performed_via_github_app"]["id"] == 1_144_995
+                let posted = item["performed_via_github_app"]["id"] == 1_144_995
                     && item["created_at"].is_string()
                     && item["created_at"] == item["updated_at"];
-                (
-                    id,
-                    digest(body.as_bytes()),
-                    unedited_app_post.then_some(body),
-                )
+                (id, digest(body.as_bytes()), posted.then_some(body))
             });
             records.clear();
         }

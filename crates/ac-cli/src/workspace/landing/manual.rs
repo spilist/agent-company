@@ -347,12 +347,11 @@ pub(super) fn submit(
             current == original
         );
         if integration.is_some() && allowed(true) {
-            let id = field(current, "id")?;
-            if !external::main_decided(&view, task, id)
+            if !external::main_decided(&view, task, field(current, "id")?)
                 && let Some(last) = &refreshed
             {
                 return Ok(
-                    json!({"review_wait":true,"review":last.evidence,"head":head,"base":base,"screens":screens,"review_request":last.request(task,id,None)}),
+                    json!({"review_wait":true,"review":last.evidence,"head":head,"base":base,"screens":screens,"review_request":last.request(task,field(current,"id")?,None)}),
                 );
             }
             return Ok(

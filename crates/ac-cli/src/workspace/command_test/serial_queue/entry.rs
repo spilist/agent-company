@@ -374,6 +374,14 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool,
         _ => {}
     }
     save("comments", json!([review]));
+    save("reviews", json!([]));
+    save("inline", json!([]));
+    if comment == "review" {
+        save("reviews", json!([{"id":77}]));
+    }
+    if comment == "inline" {
+        save("inline", json!([{"id":78}]));
+    }
     helpers::running(save, &head, &pr, "in_progress");
     save(&branch, pr.clone());
     w.start();
@@ -480,4 +488,6 @@ fn external_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
     external_verdict_scenario(Some("block"), false, false, "app");
     external_verdict_scenario(Some("merge"), false, false, "by hand");
     external_verdict_scenario(Some("merge"), false, false, "edited");
+    external_verdict_scenario(Some("merge"), false, false, "review");
+    external_verdict_scenario(Some("merge"), false, false, "inline");
 }
