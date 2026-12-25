@@ -8,7 +8,7 @@ pub(super) struct ReviewPending;
 
 impl std::fmt::Display for ReviewPending {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("No complete Independent review · Ready for this head and base yet")
+        f.write_str("No complete Independent review for this head and base yet")
     }
 }
 impl std::error::Error for ReviewPending {}
@@ -48,15 +48,17 @@ pub(super) fn snapshot(
             .filter(|s| !s.is_empty())
             .ok_or(missing)?;
         let id = item["id"].as_u64().filter(|id| *id > 0).ok_or(missing)?;
-        let mut lines = body.lines();
-        if lines.next() == Some("Independent review · Ready")
-            && lines
-                .next()
-                .and_then(|s| {
-                    s.strip_prefix("Reviewed head:")
-                        .or_else(|| s.strip_prefix("Head:"))
-                })
-                .is_some_and(|h| revision(h).eq_ignore_ascii_case(head))
+        let mut lines = body
+            .strip_prefix("Independent review · Ready\n")
+            .unwrap_or(body)
+            .lines();
+        if lines
+            .next()
+            .and_then(|s| {
+                s.strip_prefix("Reviewed head:")
+                    .or_else(|| s.strip_prefix("Head:"))
+            })
+            .is_some_and(|h| revision(h).eq_ignore_ascii_case(head))
         {
             selected = (author == "spilist"
                 && lines
