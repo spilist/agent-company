@@ -163,6 +163,7 @@ To opt in, set absolute paths to trusted, noninteractive review executables in a
 ### When a review does not pass
 
 [Arrival](arrival.rs) reviews two reports at a time and gives each route five minutes before trying the next.
+Each route is admitted on a quota reading taken after the earlier routes end.
 
 - A block takes the ordinary repair path before any branch or PR exists.
 - When every route fails or defers, the report is held on that base without another call. Read the attempts in the store's `arrival-*.json`, correct the cause and approve another attempt. Then stop the supervisor, move only that defer receipt to a private archive and resume it.

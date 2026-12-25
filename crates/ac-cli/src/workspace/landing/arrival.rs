@@ -309,7 +309,6 @@ fn review(
                 crate::workspace::worker::seat_settings::settings(&db).map_err(|e| e.to_string())
             });
         let credits = crate::workspace::worker::admission::read_credits(Some(store), provider);
-        // An earlier route may have run long enough to age a reading taken before the loop.
         let snapshot = crate::workspace::worker::admission::quotas(overlord.as_deref());
         let facts = crate::workspace::worker::admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
