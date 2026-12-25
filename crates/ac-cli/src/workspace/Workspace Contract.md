@@ -645,7 +645,8 @@ Ended occurrences older than 35 days or beyond 2,000 newest are removed.
 Summaries lose Unicode format characters and line/paragraph separators at reporter and controller, and subjects containing them are refused.
 
 For a condition occurrence the controller tells nobody.
-The `observe` receipt lists open occurrences with key and told state, plus sessions, main, main's conversation and each session's earliest conversation for untold or missing-listener ones.
+The `observe` receipt lists open occurrences with key and told state.
+For untold or missing-listener ones it adds main, main's conversation and, only for sessions with their own conversation, their IDs and earliest one.
 `ac workspace watch` uses that and its checks file.
 `owner` counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it.
 A session without one is treated as gone, because the workspace records no end of a session.
