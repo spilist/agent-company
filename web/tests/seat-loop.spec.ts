@@ -673,7 +673,7 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
         await page.route('**/api/commands', async route => { await new Promise(done => setTimeout(done, 1500)); await route.continue(); }, { times: 1 });
         await field.press('Enter');
         await expect(field.locator('..').getByText('Saving…')).toBeVisible();
-        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']);
+        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']); await expect(field.locator('..').getByText('Saving…')).toHaveCount(0);
         expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet-5-5-high'] } });
         expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         expect(await field.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
