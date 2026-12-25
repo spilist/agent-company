@@ -37,6 +37,31 @@ theorem alternative_review_requires_empty_wait (sameRevision allEmpty : Bool) (e
 theorem alternative_review_opens_at_twenty_minutes :
     alternativeReview true true 1200000 = true := by decide
 
+/-- A silent main lets the external review's own conclusion count for a routine report
+only when main recorded no verdict. Missing or unknown conclusions stay with main. -/
+inductive ExternalVerdict where
+  | leave | merge | changes
+  deriving Repr, DecidableEq
+
+def externalVerdict (elapsedMillis : Nat) (routine decided known merge : Bool) : ExternalVerdict :=
+  if !(routine && !decided && known && elapsedMillis >= 1200000) then .leave
+  else if merge then .merge else .changes
+
+theorem external_verdict_requires_silence_and_no_main_decision
+    (elapsedMillis : Nat) (routine decided known merge : Bool)
+    (h : externalVerdict elapsedMillis routine decided known merge = .merge) :
+    elapsedMillis >= 1200000 ∧ routine = true ∧ decided = false ∧ known = true ∧ merge = true := by
+  unfold externalVerdict at h
+  split at h
+  · simp at h
+  · split at h <;> simp_all
+
+theorem changes_conclusion_is_never_merge
+    (elapsedMillis : Nat) (routine decided : Bool) :
+    externalVerdict elapsedMillis routine decided true false ≠ .merge := by
+  unfold externalVerdict
+  split <;> simp_all
+
 /-- A new check, screen receipt, installation fence or completed cleanup can unblock work.
     The next pass must still select and authorize its own report. -/
 def serialRescan (checkChanged captured fenceChanged cleaned : Bool) : Bool :=

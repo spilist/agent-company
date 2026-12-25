@@ -391,6 +391,27 @@ pub fn alternative_review(same_revision: bool, all_empty: bool, elapsed_millis: 
     (same_revision && all_empty) && (elapsed_millis >= 1200000)
 }
 
+/// A silent main lets the external review's own conclusion count for a routine report
+/// only when main recorded no verdict. Missing or unknown conclusions stay with main.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalVerdict {
+    Leave,
+    Merge,
+    Changes,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn external_verdict(elapsed_millis: u64, routine: bool, decided: bool, known: bool, merge: bool) -> ExternalVerdict {
+    if !(((routine && !decided) && known) && (elapsed_millis >= 1200000)) {
+        ExternalVerdict::Leave
+    } else if merge {
+        ExternalVerdict::Merge
+    } else {
+        ExternalVerdict::Changes
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -569,6 +590,26 @@ impl crate::test_lean::Case for Retirement {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for ExternalVerdict {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Leave" => Self::Leave,
+            "Merge" => Self::Merge,
+            "Changes" => Self::Changes,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Leave => serde_json::json!(["Leave"]),
+            Self::Merge => serde_json::json!(["Merge"]),
+            Self::Changes => serde_json::json!(["Changes"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Action {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -667,6 +708,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
         "continue_silence" => continue_silence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "external_verdict" => external_verdict(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "rerun_asked" => rerun_asked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "rerun_waits" => rerun_waits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "failure" => failure(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

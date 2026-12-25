@@ -54,7 +54,7 @@ pub(super) fn collect(
     let previous = take(&path)?;
     let items = gh.issue_comments(number)?;
     if !items.is_empty() {
-        return external::snapshot(gh.repository, number, head, base, &items);
+        return external::snapshot(gh.repository, number, head, base, &items, Some(gh));
     }
     let mut empty = true;
     for channel in ["reviews", "comments"] {

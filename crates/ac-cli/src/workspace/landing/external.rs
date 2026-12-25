@@ -19,7 +19,7 @@ pub(super) struct Receipt {
 
 pub(super) fn collect(gh: &GitHub, number: u64, head: &str, base: &str) -> Result<Receipt> {
     let items = gh.issue_comments(number)?;
-    snapshot(gh.repository, number, head, base, &items)
+    snapshot(gh.repository, number, head, base, &items, Some(gh))
 }
 
 // The reviewer sometimes renders both commit IDs as Markdown code spans.
@@ -31,12 +31,19 @@ fn revision(value: &str) -> &str {
         .unwrap_or(value)
 }
 
+fn verdict_line(body: &str) -> Option<&str> {
+    let mut v = body.lines().filter(|l| l.trim().starts_with("Verdict:"));
+    let value = v.next()?.trim().strip_prefix("Verdict:")?.trim();
+    (v.next().is_none() && matches!(value, "merge" | "changes")).then_some(value)
+}
+
 pub(super) fn snapshot(
     repo: &str,
     number: u64,
     head: &str,
     base: &str,
     items: &[Value],
+    gate: Option<&GitHub<'_>>,
 ) -> Result<Receipt> {
     let missing = "Incomplete independent review record";
     let mut records = Vec::new();
@@ -65,18 +72,42 @@ pub(super) fn snapshot(
                     .map(revision)
                     == Some(base)
                 && lines.any(|s| !s.trim().is_empty()))
-            .then(|| (id, digest(body.as_bytes())));
+            .then(|| {
+                let posted = item["performed_via_github_app"]["id"] == 1_144_995
+                    && item["created_at"].is_string()
+                    && item["created_at"] == item["updated_at"];
+                (id, digest(body.as_bytes()), posted.then_some(body))
+            });
             records.clear();
         }
         // Include edits and every subsequent comment, without interpreting reply text.
         records.push(json!([id, author, item["updated_at"], body]));
     }
-    let (id, review) = selected.ok_or(ReviewPending)?;
+    let (id, review, chosen) = selected.ok_or(ReviewPending)?;
     let discussion = digest(&serde_json::to_vec(&records)?);
+    let mut tail = (records.len() == 1)
+        .then(|| chosen.and_then(verdict_line))
+        .flatten()
+        .map(|v| format!(", Verdict: {v}"));
+    if let (Some(_), Some(gh)) = (&tail, gate) {
+        for channel in ["reviews", "comments"] {
+            let endpoint = format!(
+                "repos/{}/pulls/{number}/{channel}?per_page=1",
+                gh.repository
+            );
+            let rows = gh.projected(&endpoint, "map({id})", super::bounded::OUTPUT_LIMIT)?;
+            let rows = rows.as_array().ok_or("Incomplete pull discussion")?;
+            if !rows.is_empty() {
+                tail = None;
+                break;
+            }
+        }
+    }
+    let tail = tail.unwrap_or_default();
     Ok(Receipt {
         evidence: json!({
             "reference":format!("https://github.com/{repo}/pull/{number}#issuecomment-{id}"),
-            "observation":format!("Reviewed head: {head}, Base: {base}, review SHA256 {review}, discussion SHA256 {discussion}")
+            "observation":format!("Reviewed head: {head}, Base: {base}, review SHA256 {review}, discussion SHA256 {discussion}{tail}")
         }),
     })
 }
@@ -120,6 +151,22 @@ pub(super) fn judged(view: &Value, task: &str, report: &str) -> bool {
     latest(view, task, report).is_some()
 }
 
+pub(super) fn main_decided(view: &Value, task: &str, report: &str) -> bool {
+    view["main_decisions"].as_array().map_or_else(
+        || latest(view, task, report).is_some(),
+        |rows| rows.iter().any(|r| r[0] == task && r[1] == report),
+    )
+}
+
+fn facts(view: &Value, task: &str, report: &str) -> (bool, bool) {
+    let routine = view["journal"]["tasks"]
+        .as_array()
+        .and_then(|ts| ts.iter().find(|t| t["id"] == task))
+        .and_then(|t| t["reports"].as_array()?.iter().find(|r| r["id"] == report))
+        .is_some_and(|r| super::serial::mode(r).as_deref() == Some("routine"));
+    (routine, main_decided(view, task, report))
+}
+
 impl Receipt {
     pub(super) fn internal(&self) -> bool {
         self.evidence["observation"]
@@ -149,6 +196,7 @@ impl Receipt {
             && self.evidence["observation"]
                 .as_str()
                 .and_then(|s| s.strip_prefix(&prefix))
+                .and_then(|s| s.split(", Verdict: ").next())
                 .and_then(|s| s.split_once(", discussion SHA256 "))
                 .is_some_and(|(review, discussion)| digest(review) && digest(discussion))
     }
@@ -178,6 +226,26 @@ impl Receipt {
                 format!("Main passed report {report} on {evidence}"),
             )
         } else {
+            let conclusion = self.evidence["observation"]
+                .as_str()
+                .and_then(|s| s.rsplit_once(", Verdict: "))
+                .map(|(_, tail)| tail)
+                .filter(|t| matches!(*t, "merge" | "changes"));
+            if let (Some(conclusion), Some(quiet)) = (conclusion, view["main_quiet_ms"].as_u64()) {
+                let (r, d) = facts(view, task, report);
+                let outcome = generated::external_verdict(quiet, r, d, true, conclusion == "merge");
+                if outcome != generated::ExternalVerdict::Leave {
+                    let changes = outcome == generated::ExternalVerdict::Changes;
+                    let verdict = if changes { "blocker" } else { "pass" };
+                    let label = if changes { "changes" } else { "merge" };
+                    return (
+                        verdict.into(),
+                        format!(
+                            "External review concluded Verdict: {label} for report {report} on {evidence}"
+                        ),
+                    );
+                }
+            }
             // The notice key hashes this detail. A restored discussion needs a new
             // notice after an intervening decision, but repeated polls replay it.
             let since = latest.and_then(|c| c["sequence"].as_u64());
@@ -185,7 +253,7 @@ impl Receipt {
         }
     }
 
-    fn request(&self, task: &str, report: &str, since: Option<u64>) -> String {
+    pub(super) fn request(&self, task: &str, report: &str, since: Option<u64>) -> String {
         let instruction = if self.internal() {
             "Read two independent internal reviews of this integration. For pass include their distinct references as internal_passes per docs/Landing.md for"
         } else {

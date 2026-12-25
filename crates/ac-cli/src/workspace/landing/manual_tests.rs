@@ -18,6 +18,7 @@ fn workspace() -> Value {
         HEAD,
         BASE,
         &[json!({"id":12,"user":{"login":"spilist"},"body":ready_review("No blockers.")})],
+        None,
     )
     .unwrap()
     .evidence;
