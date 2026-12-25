@@ -3,17 +3,17 @@ use super::*;
 #[test]
 fn repeat_is_unchanged_and_local_drift_is_preserved() {
     let root = tempfile::tempdir().unwrap();
-    let (first, backups) = install_at(root.path()).unwrap();
+    let (first, backups) = install_at(root.path(), true).unwrap();
     assert_eq!(first.len(), FILES.len());
     assert!(backups.is_empty());
-    let (second, backups) = install_at(root.path()).unwrap();
+    let (second, backups) = install_at(root.path(), true).unwrap();
     assert!(second.is_empty());
     assert!(backups.is_empty());
-    let (third, backups) = install_at(root.path()).unwrap();
+    let (third, backups) = install_at(root.path(), true).unwrap();
     assert!(third.is_empty() && backups.is_empty());
     let agents = root.path().join("extensions/subagent/agents.ts");
     fs::write(&agents, "my local change").unwrap();
-    let error = install_at(root.path()).err().unwrap().to_string();
+    let error = install_at(root.path(), true).err().unwrap().to_string();
     assert!(error.contains("Refused modified Pi file"));
     assert_eq!(fs::read_to_string(&agents).unwrap(), "my local change");
 }
@@ -23,7 +23,7 @@ fn foreign_file_is_preserved() {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("agents")).unwrap();
     fs::write(root.path().join("agents/worker.md"), "mine").unwrap();
-    let error = install_at(root.path()).err().unwrap().to_string();
+    let error = install_at(root.path(), true).err().unwrap().to_string();
     assert!(error.contains("Refused modified Pi file"));
     assert_eq!(
         fs::read_to_string(root.path().join("agents/worker.md")).unwrap(),
@@ -85,8 +85,8 @@ fn concurrent_installers_serialize_publication() {
     let root = tempfile::tempdir().unwrap();
     let first = root.path().to_owned();
     let second = root.path().to_owned();
-    let left = std::thread::spawn(move || install_at(&first).unwrap().0);
-    let right = std::thread::spawn(move || install_at(&second).unwrap().0);
+    let left = std::thread::spawn(move || install_at(&first, true).unwrap().0);
+    let right = std::thread::spawn(move || install_at(&second, true).unwrap().0);
     let changed = left.join().unwrap().len() + right.join().unwrap().len();
     assert_eq!(changed, FILES.len());
 }
@@ -105,7 +105,7 @@ fn pi_session_directory_is_before_the_prompt() {
 #[test]
 fn verification_uses_the_bound_executable() {
     let root = tempfile::tempdir().unwrap();
-    install_at(root.path()).unwrap();
+    install_at(root.path(), true).unwrap();
     let executable = root.path().join("bound-pi");
     let prebuilt_because_a_freshly_written_one_can_be_busy = "unit-replay-pi";
     crate::process_support::fixture(

@@ -44,6 +44,8 @@ fn install_confirmation(
         .env("AC_SYSTEMCTL", root.join("systemctl"))
         .env("AC_REPOSITORIES", root.join("repositories.json"))
         .env("PATH", "/usr/bin:/bin")
+        .env("HOME", root)
+        .env_remove("PI_CODING_AGENT_DIR")
         .env(
             "AC_PERF_CONFIRM_CURRENT_MS",
             (100 + current_confirmation_ms).to_string(),
