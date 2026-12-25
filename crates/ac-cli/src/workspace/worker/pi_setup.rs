@@ -195,7 +195,10 @@ fn publish_replacement(temp: &Path, path: &Path, expected: &str) -> Result<PathB
     }
 }
 
-fn install_at(root: &Path) -> Result<(BTreeMap<&'static str, &'static str>, Vec<PathBuf>)> {
+fn install_at(
+    root: &Path,
+    wait: bool,
+) -> Result<(BTreeMap<&'static str, &'static str>, Vec<PathBuf>)> {
     fs::create_dir_all(root)?;
     let lock = fs::OpenOptions::new()
         .read(true)
@@ -203,7 +206,12 @@ fn install_at(root: &Path) -> Result<(BTreeMap<&'static str, &'static str>, Vec<
         .create(true)
         .truncate(false)
         .open(root.join(LOCK))?;
-    lock.lock()?;
+    if wait {
+        lock.lock()?;
+    } else {
+        lock.try_lock()
+            .map_err(|_| "The Pi install lock is not free")?;
+    }
     let manifest_path = root.join(MANIFEST);
     let (owned, manifest_expected): (Owned, Option<String>) = match fs::read(&manifest_path) {
         Ok(bytes) => (
@@ -306,7 +314,7 @@ fn install_at(root: &Path) -> Result<(BTreeMap<&'static str, &'static str>, Vec<
 pub(super) fn install() -> Result<serde_json::Value> {
     require_version(Path::new("pi"))?;
     let root = root()?;
-    let (changed, backups) = install_at(&root)?;
+    let (changed, backups) = install_at(&root, true)?;
     Ok(serde_json::json!({
         "root": root,
         "version": "1.10.0",
@@ -314,6 +322,22 @@ pub(super) fn install() -> Result<serde_json::Value> {
         "backups": backups,
         "files": FILES.len(),
     }))
+}
+
+pub(in crate::workspace) fn refresh() {
+    let Ok(root) = root() else {
+        return;
+    };
+    if !root.join(MANIFEST).exists() {
+        return;
+    }
+    match install_at(&root, false) {
+        Ok((changed, backups)) => println!(
+            "Pi files refreshed: {}",
+            serde_json::json!({ "root": root, "changed": changed, "backups": backups })
+        ),
+        Err(error) => eprintln!("Pi files not refreshed: {error}"),
+    }
 }
 
 fn require_version(executable: &Path) -> Result<()> {
