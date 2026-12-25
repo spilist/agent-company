@@ -1,4 +1,4 @@
-Read the [core operating principles](<docs/Core Operating Principles.md>) before starting work.
+Read the [core operating principles](<docs/Core Operating Principles.md>) before starting work. Use the [design meta-patterns](<docs/Design Meta-Patterns.md>) when changing design or removing work.
 
 - [Documentation](docs/Documentation.md): write, move, and garden documents using shared ownership, structure, and link rules.
 - [Development](docs/Development.md): install tools, use ac, and verify changes before submitting work.
