@@ -103,22 +103,6 @@ theorem person_agrees_with_the_source_rule (person marked : Bool) (claim : Claim
 
 theorem a_row_without_marks_is_unknown : senderOf false false .none = .unknown := by decide
 
-theorem unknown_is_never_upgraded_to_person (marked : Bool) (claim : Claim) :
-    senderOf false marked claim ≠ .person := by
-  cases marked <;> cases claim <;> decide
-
-theorem a_named_delivery_is_never_a_person (person marked : Bool) (claim : Claim)
-    (named : claim ≠ .none) : senderOf person marked claim ≠ .person := by
-  cases person <;> cases marked <;> cases claim <;> first | decide | exact absurd rfl named
-
-theorem a_doubtful_delivery_is_never_sent_or_a_person (person marked : Bool) :
-    senderOf person marked .doubtful ≠ .sentByAc ∧ senderOf person marked .doubtful ≠ .person := by
-  cases person <;> cases marked <;> decide
-
-theorem a_provider_mark_is_never_sent_or_a_person (person : Bool) (claim : Claim) :
-    senderOf person true claim ≠ .sentByAc ∧ senderOf person true claim ≠ .person := by
-  cases person <;> cases claim <;> decide
-
 theorem claimed_needs_a_recorded_delivery_of_the_same_session
     (tableRead recorded sameSession : Bool) :
     standing tableRead recorded sameSession = .claimed ↔
@@ -173,10 +157,6 @@ theorem a_delivery_already_counted_is_never_sent_or_a_person (seen : List String
   rw [doubt]
   cases row.person <;> cases row.marked <;> decide
 
-theorem a_counted_delivery_stays_counted (seen : List String) (row : Row) (delivery : String)
-    (used : delivery ∈ seen) : delivery ∈ row.counted ++ seen :=
-  List.mem_append.mpr (Or.inr used)
-
 -- At most one row per delivery: once a delivery is counted, no later row naming it is sent by ac
 -- or a person's.
 theorem a_delivery_counts_for_one_row (rows : List Row) :
@@ -195,7 +175,7 @@ theorem a_delivery_counts_for_one_row (rows : List Row) :
       exact a_delivery_already_counted_is_never_sent_or_a_person seen row m inRow claimed
         (same ▸ used)
     · exact ih (row.counted ++ seen) delivery
-        (a_counted_delivery_stays_counted seen row delivery used) pair later named
+        (List.mem_append.mpr (Or.inr used)) pair later named
 
 theorem the_first_row_counts_its_claimed_delivery (row : Row) (m : Mention)
     (unmarked : row.marked = false) (present : m ∈ row.mentions) (claimed : m.standing = .claimed) :

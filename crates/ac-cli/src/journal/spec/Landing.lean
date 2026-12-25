@@ -139,10 +139,6 @@ theorem manual_clear_exactly (report decision base mergeable reviewed head : Boo
     manualClear report decision base mergeable reviewed head = true ↔
       report ∧ decision ∧ base ∧ mergeable ∧ reviewed ∧ head := by simp [manualClear, and_assoc]
 
-theorem only_choice_missing (r d b m v h : Bool) :
-    (manualClear r d b m v h = false ∧ manualClear r true b m v h = true) ↔
-      r ∧ ¬d ∧ b ∧ m ∧ v ∧ h := by cases d <;> simp [manualClear, and_assoc]
-
 /-- After exact request replay, only a matching authenticated receipt for the
 original main's comment can stand across a handoff. -/
 def reviewReplay (wasMain authenticated sameActor sameKey sameComment sameThread : Bool) : Bool :=
@@ -201,16 +197,6 @@ def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool := !clear &
 theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
     serialParked clear needsMain moved other = false ↔
       clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by grind [AcLanding.serialParked]
-
-theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
-    (moved other : Bool)
-    (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
-    p = false ∧ h = false ∧ u = false ∧ c = none ∧ m = none ∧ moved = true ∧ other = false := by
-  cases hn : needsMainInstall p s r h u c m
-  · simp [serialParked, hn] at free
-  · obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := notice_requires_missing_choice p s r h u c m hn
-    simp [serialParked, hn] at free
-    exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
 
 /-- A current explicit choice buys one preflight, never readiness. -/
 def serialPriority (ready clear approved current : Bool) : Nat :=

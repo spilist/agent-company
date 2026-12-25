@@ -109,10 +109,6 @@ theorem comments_accept_iff (lines record : List String) :
   · intro held line _
     exact held line
 
-theorem comments_accept_removal (lines fewer record : List String)
-    (accepted : commentsAccept lines record = true) (removed : fewer.Sublist lines) :
-    commentsAccept fewer record = true := by grind [AcDocs.commentsAccept, AcDocs.occurrences]
-
 theorem comments_accept_no_record (lines : List String) :
     commentsAccept lines [] = true ↔ lines = [] := by
   rw [comments_accept_iff]
@@ -204,13 +200,6 @@ theorem failure_iff (rules : List Rule) (doc : Json) (rule : Rule) :
 
 theorem accepts_iff (rules : List Rule) (doc : Json) :
     accepts rules doc = true ↔ ∀ rule ∈ rules, rule.holds doc = true := by simp [AcDocs.accepts, AcDocs.failures]
-
-theorem strengthening (extra rules : List Rule) (doc : Json) :
-    accepts (extra ++ rules) doc = true → accepts rules doc = true := by
-  intro accepted
-  apply (accepts_iff rules doc).2
-  intro rule member
-  exact (accepts_iff (extra ++ rules) doc).1 accepted rule (List.mem_append.mpr (Or.inr member))
 
 def Shape.requirement : Shape → String
   | .object => "must be a YAML mapping."

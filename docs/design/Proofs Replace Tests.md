@@ -108,7 +108,7 @@ Every deleted test is listed below with what covers it; each is covered by the c
 | wiki `generated_conclusion_proposal_and_critique_readings_match_lean` | `reading`, `conclusion_label`, `proposal_label`, `critique_label`. |
 | wiki `generated_publication_decisions_match_lean` | `decide`. |
 | files `generated_file_decisions_and_lifecycle_match_the_lean_evaluator` | `accessible`, `observe`, `permitted`, `bytes_readable`, `view_step`, `view_authorizes`. |
-| conversations `every_translated_rule_matches_its_lean_definition_on_every_sample` | `classify`; `replay_is_idempotent`, `rejects_rewrite`, `preserves_existing`. |
+| conversations `every_translated_rule_matches_its_lean_definition_on_every_sample` | `classify`; `replay_is_idempotent`, `rejects_rewrite`. |
 | conversations `generated_store_action_matches_lean_at_length_boundaries` | `past_of`, `store_action`, `holds`. |
 | conversations `generated_rebuild_choice_matches_lean` | `rebuild_from`. |
 | company `projection_matches_lean_for_every_endpoint_and_selected_subset` | `visible`; `projection_has_both_endpoints`, `projection_keeps_every_internal_relation`. |

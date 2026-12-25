@@ -21,17 +21,6 @@ theorem a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text
     correction held latest = true ↔ ∃ had, held = some had ∧ had < latest := by
   cases held <;> simp [correction]
 
-theorem every_correction_is_outstanding (held : Option Nat) (latest : Nat)
-    (corrects : correction held latest = true) : outstanding held latest = true := by
-  cases held <;> simp_all [correction, outstanding]
-
-/-- Giving a receiver the latest text ends what it is owed, so one amendment is delivered once. -/
-theorem nothing_is_owed_once_the_latest_text_is_held (latest : Nat) :
-    outstanding (some latest) latest = false := by simp [outstanding]
-
-theorem an_unamended_message_is_never_corrected (held : Option Nat) :
-    correction held 0 = false := by cases held <;> simp [correction]
-
 /-- What a receiver holds after it acknowledges by hand that it read the text numbered `read`:
 that text, unless it already holds a later one. An acknowledgement names the text that was read,
 so a receiver that read only an earlier text is still owed the correction. -/

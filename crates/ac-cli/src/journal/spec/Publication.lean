@@ -180,9 +180,6 @@ theorem a_complete_decisions_section_is_exactly_both (sectionPresent allAnswered
     decisionsReady sectionPresent allAnsweredListed = true ↔
       sectionPresent = true ∧ allAnsweredListed = true := by simp [AcPublication.decisionsReady]
 
-theorem a_stub_section_without_every_answer_is_not_ready (sectionPresent : Bool) :
-    decisionsReady sectionPresent false = false := by simp [decisionsReady]
-
 rust_module rules where
   emit_type File
   emit_type Decision

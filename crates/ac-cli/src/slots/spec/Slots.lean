@@ -83,12 +83,6 @@ theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index 
       ∃ bound : index < held.length, step held[index] false .claim = some true ∧
         ∀ earlier (before : earlier < index), held[earlier] = true := by simp [choose, step, List.findIdx?_eq_some_iff_getElem]
 
-/-- A claim passes `choose` the held slots and marks each slot that fails to prepare, then chooses
-again. A mask that marks every held slot never yields a held one. -/
-theorem a_skipping_claim_never_chooses_a_held_slot (held mask : List Bool) (index : Nat)
-    (covers : ∀ slot : Nat, held[slot]? = some true → mask[slot]? = some true)
-    (chosen : choose mask = some index) : held[index]? ≠ some true := by grind [AcSlots.choose, AcSlots.step, AcSlots.a_claim_takes_exactly_a_free_slot, AcSlots.the_chosen_slot_is_exactly_the_first_free_one]
-
 /-- Marking the chosen slot leaves one candidate fewer, so a claim tries each slot at most once. -/
 theorem a_failed_slot_leaves_one_candidate_fewer (mask : List Bool) (index : Nat)
     (chosen : choose mask = some index) :

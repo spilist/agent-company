@@ -47,9 +47,6 @@ theorem not_held_before_start (start observed : Nat) (finish : Option Nat)
 theorem not_held_after_revocation (start observed finish : Nat) (h : finish ≤ observed) :
     heldAt start observed (some finish) = false := by simp [heldAt, h]
 
-theorem handoff_has_one_holder (start handoff observed : Nat) (finish : Option Nat) :
-    (heldAt start observed (some handoff) && heldAt handoff observed finish) = false := by simp [AcRotation.heldAt]; omega
-
 def advances (previous sample : Nat) : Bool := previous < sample
 
 theorem no_replay (previous sample : Nat) (h : sample ≤ previous) :

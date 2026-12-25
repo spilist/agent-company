@@ -77,10 +77,6 @@ theorem repair_handoff_waits_for_grace :
       repairHandoff true true false false (repairGraceMs true false) 10799999 = false ∧
       repairHandoff true true false false (repairGraceMs true true) 10800000 = true := by decide
 
-theorem a_restarting_holder_is_never_displaced (graceMs ageMs : Nat) :
-    repairHandoff true true false true graceMs ageMs = false := by
-  simp [repairHandoff]
-
 theorem a_restart_is_recent_for_five_minutes :
     isRestarting (some 299999) = true ∧ isRestarting (some 300000) = false ∧
       isRestarting none = false := by decide

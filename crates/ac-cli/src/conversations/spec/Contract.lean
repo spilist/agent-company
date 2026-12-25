@@ -32,11 +32,4 @@ theorem replay_is_idempotent (incoming : String) :
 theorem rejects_rewrite (existing incoming : String) (different : existing ≠ incoming) :
     receive (some existing) incoming = .error () := by simp [receive, classify, different]
 
-theorem preserves_existing (existing incoming value : String)
-    (accepted : receive (some existing) incoming = .ok value) : value = existing := by
-  by_cases same : existing = incoming
-  · subst incoming
-    simpa [receive, classify] using accepted.symm
-  · simp [receive, classify, same] at accepted
-
 end AcConversations

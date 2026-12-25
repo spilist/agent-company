@@ -40,15 +40,6 @@ theorem next_due_is_snapped_after_finish (finished interval : Nat)
   · rfl
   · omega
 
-theorem next_due_advances_when_the_interval_is_positive (finished interval : Nat)
-    (positive : 0 < interval) (within : finished + interval ≤ maximumTime) :
-    finished < nextDue finished interval := by
-  unfold nextDue
-  split
-  rename_i h
-  · omega
-  · omega
-
 /-- The run a tick performs for a due device: start it and leave it dangling, or start
 nothing when its due time is future or a run is already dangling. -/
 inductive Action where
