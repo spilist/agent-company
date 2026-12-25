@@ -27,6 +27,16 @@ theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finish
     goalClosed outcome work = true ↔
       outcome.isSome = true ∧ ∀ phase ∈ work, finished phase = true := by
   cases outcome <;> simp [goalClosed, workFinished]
+
+theorem finished_work_without_an_outcome_never_closes (work : List Phase) :
+    goalClosed none work = false := by simp [goalClosed]
+
+example : goalClosed none [] = false := by decide
+example : goalClosed none [.accepted] = false := by decide
+example : goalClosed none [.cancelled] = false := by decide
+example : goalClosed none [.accepted, .cancelled] = false := by decide
+example : goalClosed (some .stopped) [] = true := by decide
+example : goalClosed (some .achieved) [.accepted, .cancelled] = true := by decide
 /-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
 below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
 def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
@@ -266,6 +276,9 @@ theorem the_four_overview_counts_cover_each_task_once (work : List Phase) :
 /-- A goal leaves the goal overview only when it is closed and none of its work is undecided: a
 question settles apart from the phase, so a closed goal with undecided work still awaits a decision. -/
 def settled (closed asked : Bool) : Bool := closed && !asked
+
+theorem a_goal_with_undecided_work_is_never_settled (closed : Bool) : settled closed true = false := by
+  cases closed <;> decide
 
 theorem a_goal_is_settled_exactly_when_closed_with_nothing_undecided (closed asked : Bool) :
     settled closed asked = true ↔ closed = true ∧ asked = false := by simp [AcBoard.settled]

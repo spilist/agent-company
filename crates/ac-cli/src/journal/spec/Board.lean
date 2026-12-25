@@ -45,6 +45,19 @@ theorem an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_
   cases frame <;>
     simp [frameCurrent, List.all_eq_true, an_entry_is_earlier_exactly_when_its_time_is_read_and_precedes]
 
+theorem an_unreadable_time_never_establishes_currency (basis : Bool) (frame : Option Nat)
+    (entries : List (Option Nat)) :
+    frameCurrent basis none entries = false ∧
+      (none ∈ entries → frameCurrent basis frame entries = false) := by
+  refine ⟨by simp [frameCurrent], fun unread => ?_⟩
+  cases stands : frameCurrent basis frame entries
+  · rfl
+  · obtain ⟨_, _, _, all⟩ :=
+      (an_interpretation_stands_exactly_on_its_basis_with_every_entry_read_and_earlier
+        basis frame entries).mp stands
+    obtain ⟨_, read, _⟩ := all none unread
+    cases read
+
 /-- A journal task and the mission it belongs to, by id. -/
 structure Work where
   task : String
@@ -201,6 +214,8 @@ def wikiOutstanding (completed published : Bool) : Bool := completed && !publish
 def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
 theorem an_outstanding_wiki_is_cleared_by_publication (completed : Bool) : wikiOutstanding completed true = false := by simp [wikiOutstanding]
 theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by simp [AcBoard.needsNewProposal]
+
+theorem a_current_proposal_hides_the_action_but_keeps_the_obligation (outstanding : Bool) : needsNewProposal outstanding true = false := by cases outstanding <;> simp [needsNewProposal]
 
 def assessing (consumer questionOpen held queued : Bool) (phase : Phase) : Bool :=
   consumer && turnNext held queued (pulseTurn false questionOpen phase) phase == .assess

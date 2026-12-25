@@ -85,11 +85,26 @@ def change (active : Bool) (seen : Seen) (lasted settled : Bool) : Change :=
   | true, .absent => .finish
   | _, _ => .none
 
+theorem attention_begins_an_occurrence (lasted settled : Bool) :
+    change false .attention lasted settled = .begin .attention := by cases lasted <;> cases settled <;> rfl
+
 theorem lasting_unknown_begins_an_occurrence (settled : Bool) :
     change false .unknown true settled = .begin .unknown := by cases settled <;> rfl
 
 theorem brief_unknown_begins_nothing (settled : Bool) : change false .unknown false settled = .none := by
   cases settled <;> rfl
+
+theorem a_passage_through_unknown_does_not_end_an_occurrence (lasted settled : Bool) :
+    change true .unknown lasted settled = .none := by cases lasted <;> cases settled <;> rfl
+
+theorem attention_again_is_the_same_occurrence (lasted settled : Bool) :
+    change true .attention lasted settled = .none := by cases lasted <;> cases settled <;> rfl
+
+theorem a_settled_fine_report_ends_an_occurrence (lasted : Bool) :
+    change true .ok lasted true = .finish := by cases lasted <;> rfl
+
+theorem a_fine_report_within_the_settle_time_ends_nothing (lasted : Bool) :
+    change true .ok lasted false = .none := by cases lasted <;> rfl
 
 theorem absence_ends_an_occurrence (lasted settled : Bool) :
     change true .absent lasted settled = .finish := by cases lasted <;> cases settled <;> rfl
@@ -102,12 +117,18 @@ theorem only_settled_fine_or_absence_ends_an_occurrence (active : Bool) (seen : 
     active = true ∧ ((seen = .ok ∧ settled = true) ∨ seen = .absent) := by
   cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [change]
 
+theorem a_fine_condition_without_an_occurrence_changes_nothing (lasted settled : Bool) :
+    change false .ok lasted settled = .none := by cases lasted <;> cases settled <;> rfl
+
 /-- An outage belongs to the reporter. It begins after lasting silence and ends once the
 reporter has been back for the settle time. -/
 def outage (active silent lasted settled : Bool) : Change :=
   change active (if silent then .unknown else .ok) lasted settled
 
 theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted settled = .none := by rfl
+
+theorem a_reporting_reporter_has_no_outage (lasted settled : Bool) : outage false false lasted settled = .none := by
+  cases lasted <;> cases settled <;> rfl
 
 theorem an_outage_begins_once_lasting_and_ends_once_settled (lasted settled : Bool) :
     outage false true lasted settled = (if lasted then .begin .unknown else .none) ∧
@@ -126,6 +147,11 @@ theorem a_gone_session_owns_no_occurrence (named known main : Bool) :
 theorem an_unknown_session_owns_no_occurrence (named gone main : Bool) :
     owner named false gone main = false := by simp [owner]
 
+theorem an_unnamed_owner_is_none (known gone main : Bool) : owner false known gone main = false := by
+  simp [owner]
+
+theorem a_present_named_session_owns : owner true true false false = true := by rfl
+
 /-- Tell an eligible owner first. Only a check with an explicit fallback can reach main. -/
 def tell (active told owned fallback : Bool) : Telling :=
   if !active || told then .nothing else if owned then .owner else if fallback then .main else .nothing
@@ -133,9 +159,21 @@ def tell (active told owned fallback : Bool) : Telling :=
 theorem a_told_occurrence_is_not_told_again (active owned fallback : Bool) :
     tell active true owned fallback = .nothing := by cases active <;> rfl
 
+theorem an_ended_occurrence_is_not_told (told owned fallback : Bool) :
+    tell false told owned fallback = .nothing := by cases told <;> rfl
+
+theorem an_ownerless_occurrence_waits : tell true false false false = .nothing := by rfl
+
+theorem an_ownerless_occurrence_with_fallback_reaches_main : tell true false false true = .main := by rfl
+
+theorem an_owned_occurrence_reaches_its_owner (fallback : Bool) :
+    tell true false true fallback = .owner := by rfl
+
 /-- The controller tells main once about an open reporter outage. -/
 def tellOutage (active told : Bool) : Telling :=
   if !active || told then .nothing else .main
+
+theorem an_open_untold_outage_reaches_main : tellOutage true false = .main := by rfl
 
 /-- Outage.tla can use the generated Tell table, including the rule against telling twice. -/
 theorem outage_telling_uses_the_ownerless_fallback (active told : Bool) :

@@ -51,6 +51,9 @@ theorem an_unlisted_board_key_is_an_old_address (board : Bool) (unlisted : board
 the same area. The colon keeps it from being a slug. -/
 def areaKey (repository area : String) : String := "area:" ++ repository ++ ":" ++ area
 
+theorem an_area_key_starts_with_its_kind (repository area : String) :
+    areaKey repository area = "area:" ++ repository ++ ":" ++ area := rfl
+
 def Segment.name : Segment → String
   | .repository => "repository" | .board => "board" | .missing => "missing"
 

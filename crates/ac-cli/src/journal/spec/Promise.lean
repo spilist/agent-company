@@ -32,6 +32,9 @@ def replyKind (kind : String) : Bool :=
 def promiseResolution (isOpen owner evidence reason : Bool) : Bool :=
   isOpen && owner && ((evidence && !reason) || (!evidence && reason))
 
+theorem promise_cannot_resolve_twice (owner evidence reason : Bool) :
+    promiseResolution false owner evidence reason = false := by simp [promiseResolution]
+
 theorem promise_requires_one_outcome (isOpen owner : Bool) :
     promiseResolution isOpen owner false false = false ∧ promiseResolution isOpen owner true true = false := by simp [promiseResolution]
 

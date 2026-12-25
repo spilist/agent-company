@@ -24,6 +24,8 @@ replaces one. The commander's and main's decisions are folded separately. -/
 def latestDecision (earlier : Option Bool) (sameReport superseded eligible installOption approved : Bool) : Option Bool :=
   if sameReport && !superseded && eligible && installOption then some approved else earlier
 
+theorem later_decision_replaces_earlier (e : Option Bool) (a : Bool) : latestDecision e true false true true a = some a := by rfl
+
 theorem ineligible_question_keeps_earlier (earlier : Option Bool)
     (same superseded eligible option approved : Bool)
     (h : same = false ∨ superseded = true ∨ eligible = false ∨ option = false) :
@@ -110,6 +112,8 @@ theorem latest_screen_answer (prior main : Option Bool) (pending req held openQ 
       (latestDecision prior true false true true (illustrated (some true) attached && chose)) main =
     (!pending && (attached && chose)) := by rfl
 
+theorem routine_without_records_is_clear : installClear false false false false false none none = true := by rfl
+
 /-- A hold is itself a choice. Only an outstanding installation choice without
 a pending question or a commander reservation belongs to main. -/
 def needsMainInstall (pending screen requested held unsettled : Bool)
@@ -134,6 +138,10 @@ theorem screen_needs_approval (pending requested : Bool) :
 theorem manual_clear_exactly (report decision base mergeable reviewed head : Bool) :
     manualClear report decision base mergeable reviewed head = true ↔
       report ∧ decision ∧ base ∧ mergeable ∧ reviewed ∧ head := by simp [manualClear, and_assoc]
+
+theorem only_choice_missing (r d b m v h : Bool) :
+    (manualClear r d b m v h = false ∧ manualClear r true b m v h = true) ↔
+      r ∧ ¬d ∧ b ∧ m ∧ v ∧ h := by cases d <;> simp [manualClear, and_assoc]
 
 /-- After exact request replay, only a matching authenticated receipt for the
 original main's comment can stand across a handoff. -/
@@ -220,6 +228,14 @@ theorem parked_never_selected (empty earlier : Bool) (p q : Nat) : serialPrefer 
 
 theorem higher_priority_wins_both_orders (a b : Bool) (p q : Nat) (h : q < p) :
     serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by simp [AcLanding.serialPrefer]; omega
+
+theorem ready_then_answer_then_fresh (a b : Bool) :
+    let ready := serialPriority true false false false
+    let answer := serialPriority false true true true
+    let fresh := serialPriority false false false false
+    serialPrefer false false ready answer a && serialPrefer false false answer fresh b &&
+    !serialPrefer false false answer ready b && !serialPrefer false false fresh answer a := by
+  simp [serialPriority, serialPrefer]
 
 theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)
     (hs : s ≤ high) (ht : t ≤ last) (hn : high < next) :

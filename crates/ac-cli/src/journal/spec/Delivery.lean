@@ -38,6 +38,12 @@ def due (hold age : Nat) (direct : Bool) : Bool := direct || hold ≤ age
 theorem input_is_due_exactly_when_direct_or_held_long_enough (hold age : Nat) (direct : Bool) :
     due hold age direct = true ↔ direct = true ∨ hold ≤ age := by simp [due]
 
+theorem waiting_never_postpones_due_input (hold age later : Nat) (direct : Bool)
+    (isDue : due hold age direct = true) (after : age ≤ later) : due hold later direct = true := by
+  simp [due] at *; rcases isDue with h | h
+  · exact Or.inl h
+  · exact Or.inr (by omega)
+
 /-- Whether a pane overlord lists runs a registered session: its session is the registered
 provider session. -/
 def runs (provider session : String) : Bool := session == provider
@@ -300,6 +306,9 @@ def invalidates (kind : String) (current : Bool) : Bool := kind == "declined" &&
 theorem invalidates_exactly (kind : String) (current : Bool) :
     invalidates kind current = true ↔ kind = "declined" ∧ current = true := by simp [invalidates]
 
+theorem resolving_reply_preserves_instruction (current : Bool) :
+    invalidates "resolved" current = false := by cases current <;> decide
+
 /-- `superseded` is an explicit invalidation of this text.
 `later` is another commander message in the same conversation. Without the link the
 earlier instruction is uncertain, not valid. An answered outcome responds without
@@ -312,6 +321,10 @@ def standing (ordered covered superseded later : Bool) : Standing :=
 
 /-- Only a valid instruction is delivered as current. -/
 def delivered (s : Standing) : Bool := s == .valid
+
+theorem a_superseded_instruction_is_never_delivered : delivered .superseded = false := by decide
+
+theorem an_uncertain_instruction_is_never_guessed_as_valid : delivered .uncertain = false := by decide
 
 theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_later
     (ordered covered superseded later : Bool) :

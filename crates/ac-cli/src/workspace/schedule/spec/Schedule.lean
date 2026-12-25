@@ -20,6 +20,10 @@ theorem a_run_starts_exactly_when_due_and_none_is_dangling (isDue dangling : Boo
 /-- A started-but-unfinished run is uncertain. -/
 def uncertain (dangling : Bool) : Bool := dangling
 
+theorem a_dangling_run_is_uncertain : uncertain true = true := by rfl
+
+theorem a_finished_run_is_not_uncertain : uncertain false = false := by rfl
+
 def maximumTime : Nat := 18446744073709551615
 
 /-- The next due after a finished run is the finish time plus the stored interval,
@@ -55,6 +59,9 @@ def act (isDue dangling : Bool) : Action :=
   if shouldStart isDue dangling then .start else .wait
 
 theorem a_due_run_starts (dangling : Bool) : act true dangling = if dangling then .wait else .start := by
+  cases dangling <;> rfl
+
+theorem an_undue_run_waits (dangling : Bool) : act false dangling = .wait := by
   cases dangling <;> rfl
 
 /-- The record of one device: whether a run is dangling, how many runs started and

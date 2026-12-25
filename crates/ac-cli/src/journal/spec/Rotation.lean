@@ -72,6 +72,8 @@ def observeAfter (m : Mobility) : Nat :=
   | .portable => 60
   | _ => 300
 
+theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable = 60 := rfl
+
 theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
     refreshDue (observeAfter m) = true := by
   cases m <;> simp_all [observeAfter, refreshDue]
@@ -115,6 +117,9 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
       first := if candidate.enabled && candidate.available && state.first == none then some candidate.id else state.first
       after := if state.passed && candidate.enabled && candidate.available && state.after == none then some candidate.id else state.after })
     { passed := false, first := none, after := none })
+
+theorem no_candidates_yields_no_selection (last : Option String) : choose last [] = none := by
+  simp [choose, finish]
 
 theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
     (unavailable : c.available = false) (offCursor : some c.id ≠ last) :
@@ -241,6 +246,9 @@ theorem a_nomination_never_replays (reserved occupied : Bool) :
 theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
     peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by grind [AcRotation.peerReserve]
 
+theorem retiring_workers_never_block_a_fresh_reservation :
+    peerReserve false (peerOccupies false true false) true = .fresh := rfl
+
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
 def peerPhase (reported taken reserved confirmed : Bool) : String :=
   if reported then "reported"
@@ -313,6 +321,9 @@ theorem off_or_skipped_never_registers (registered enabled skipped basisSame : B
 def peerFinish (owned gone : Bool) : Bool := owned && gone
 
 theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = false := by simp [peerFinish]
+
+theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
+  simp [peerFinish]
 
 /-- Each automatic start boundary takes a new reading. Portable peers and macOS require positive clearance. -/
 inductive PeerNetwork where
