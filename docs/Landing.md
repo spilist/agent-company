@@ -572,14 +572,14 @@ Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace 
 ### The merge is uncertain
 
 1. Leave the hold in place and record the stop and evidence on the workspace task.
-2. Run `"$AC" worker merged`. It never sends a merge; it rechecks the PR, the merge's parents and tree, and the latest Verify push. Repeat it until it confirms that exact commit.
+2. Run `"$AC" worker merged`. It never sends a merge; it rechecks the PR, the merge's parents and tree, and that commit's Verify push. Repeat it until it confirms that exact commit.
 3. If the merge was conclusively rejected, reconcile with GitHub and remove the hold only after confirming no merge is outstanding.
 
 A merge whose parents or tree differ from the hold stays held for main to reconcile. Another writer to main during the request can cause this.
 
 ### Main is red
 
-When land, `worker merged` or the queue sees that the latest Verify push to main failed, it creates `.git/ac-landing-pending.red`.
+When land, `worker merged` or the queue sees that the merge's Verify push failed, it creates `.git/ac-landing-pending.red`.
 
 1. Open a broken-main task under [Open work](#open-work) and notify the commander.
 2. Retain the hold until human clearance, even if a rerun goes green.

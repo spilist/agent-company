@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "overtaken.rs"]
+mod overtaken;
 #[path = "stops.rs"]
 mod stops;
 
@@ -264,11 +266,13 @@ impl Queue {
     }
 
     fn merged(&mut self, lane: &Lane) {
+        self.merge_overtaken(lane, None);
+    }
+
+    fn merge_overtaken(&mut self, lane: &Lane, newer: Option<&str>) {
         let (merge, tree) = self.merge_of(lane);
-        run(
-            &self.repo,
-            &["push", "-q", "origin", &format!("{merge}:refs/heads/main")],
-        );
+        let tip = format!("{}:refs/heads/main", newer.unwrap_or(&merge));
+        run(&self.repo, &["push", "-q", "origin", &tip]);
         self.save(
             "commit",
             &json!({"sha":merge,"tree":{"sha":tree},

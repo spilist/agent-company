@@ -145,6 +145,21 @@ fn reservation(store: &Path) -> Result<(serde_json::Value, String, String)> {
     Ok((reservation, unit, commit))
 }
 
+pub(super) fn holding(store: &Path, repo: &Path, sha: &str) -> Option<String> {
+    let pending = store.join("runtime/upgrade-pending").try_exists();
+    let running = std::fs::read_to_string(store.join("runtime/current/revision")).ok()?;
+    let running = running.trim();
+    (!pending.unwrap_or(true) && super::retire::ancestor(repo, sha, running) == Some(true))
+        .then(|| running.to_owned())
+}
+
+pub(super) fn outcome(sha: &str, running: Option<&str>) -> String {
+    match running.filter(|now| *now != sha) {
+        Some(now) => format!("Already installed {now}, which contains {sha}"),
+        None => format!("Installed {sha}"),
+    }
+}
+
 /// A missing or reset unit is unknown, never evidence that a launch did not run.
 pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let (_, unit, commit) = reservation(store)?;

@@ -278,14 +278,9 @@ pub(super) fn verify(
     red: &Path,
 ) -> Result<Option<Trial>> {
     let event = if pr.is_some() { "pull_request" } else { "push" };
-    let query = if pr.is_some() {
-        format!("head_sha={sha}")
-    } else {
-        "branch=main".into()
-    };
     let runs = get(
         gh,
-        &format!("actions/workflows/verify.yml/runs?event={event}&{query}&per_page=1"),
+        &format!("actions/workflows/verify.yml/runs?event={event}&head_sha={sha}&per_page=1"),
     )?;
     let Some(run) = rows(&runs, "workflow_runs")?.first() else {
         return Err(CiHold::pending(format!("No Verify {event} run found for {sha}")).into());

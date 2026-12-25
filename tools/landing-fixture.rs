@@ -158,7 +158,9 @@ fn github(dir: &Path, args: &[&str]) {
             "actions/workflows/verify.yml/runs?event=pull_request&head_sha=1111111111111111111111111111111111111111&per_page=1",
             [],
         ) => "ci",
-        ("GET", "actions/workflows/verify.yml/runs?event=push&branch=main&per_page=1", []) => {
+        ("GET", query, [])
+            if query.starts_with("actions/workflows/verify.yml/runs?event=push&head_sha=") =>
+        {
             if dir.join("count-polls").exists() {
                 writeln!(append(&dir.join("polls")), "poll").unwrap();
             }
