@@ -100,17 +100,23 @@ pub(crate) fn replies(
     supported(&db)?;
     let logs = db
         .prepare(
-            "SELECT s.agent, s.digest FROM source_heads h JOIN snapshots s ON s.digest = h.snapshot
+            "SELECT s.agent, s.digest, l.container FROM source_heads h
+             JOIN snapshots s ON s.digest = h.snapshot JOIN stored_snapshots l ON l.digest = s.digest
              WHERE s.session_id = ?1 AND s.agent IS NOT NULL ORDER BY s.rowid DESC",
         )?
-        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
-    for (agent, digest) in logs {
-        let rest: Vec<&str> = open_ids
-            .iter()
-            .copied()
-            .filter(|id| !replies.contains_key(*id))
-            .collect();
+        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String, i64)>>>()?;
+    let mut holds = db.prepare(
+        "SELECT 1 FROM events v JOIN event_lines e ON e.event_sequence = v.sequence
+         WHERE v.session_id = ?1 AND v.event_id = ?2 AND e.container = ?3",
+    )?;
+    for (agent, digest, container) in logs {
+        let mut rest = Vec::new();
+        for &id in open_ids.iter().filter(|id| !replies.contains_key(**id)) {
+            if holds.exists((session, id, container))? {
+                rest.push(id);
+            }
+        }
         let Some(agent) = ac_agents::agent(&agent).filter(|_| !rest.is_empty()) else {
             continue;
         };

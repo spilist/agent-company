@@ -56,7 +56,7 @@ pub(super) fn read(
         if present >= asked.len() || start == 0 || window >= LAST_WINDOW {
             return Ok(pair(&rows, &asked));
         }
-        window *= 8;
+        window = (window * 8).min(LAST_WINDOW);
     }
 }
 
@@ -78,12 +78,24 @@ fn pair(rows: &[(&str, Link)], asked: &HashSet<&str>) -> HashMap<String, String>
             continue;
         };
         let mut above = ancestors(rows, &by_id, link);
-        while let Some(row) = above.next() {
+        let mut owed: Vec<String> = Vec::new();
+        while let Some((line, link)) = above.next() {
+            if link.kind.as_deref() == Some("assistant") {
+                owed.retain(|call| !line.contains(call.as_str()));
+                continue;
+            }
+            let Some(row) = prompt_row(line, link) else {
+                continue;
+            };
             if archived(&row) {
                 let id = row["uuid"].as_str().filter(|id| asked.contains(id));
                 let typed = row["type"] != "attachment"
-                    || above.find(opens).is_some_and(|opener| archived(&opener));
-                if let Some(id) = id.filter(|_| typed) {
+                    || above
+                        .by_ref()
+                        .filter_map(|(line, link)| prompt_row(line, link))
+                        .find(opens)
+                        .is_some_and(|opener| archived(&opener));
+                if let Some(id) = id.filter(|_| typed && owed.is_empty()) {
                     replies.entry(id.to_owned()).or_insert(text);
                 }
                 break;
@@ -91,27 +103,45 @@ fn pair(rows: &[(&str, Link)], asked: &HashSet<&str>) -> HashMap<String, String>
             if opens(&row) {
                 break;
             }
+            if row["attachment"]["type"] == "queued_command" {
+                let Some(call) = started_by(&row) else {
+                    break;
+                };
+                owed.push(call);
+            }
         }
     }
     replies
 }
 
 fn ancestors<'a>(
-    rows: &'a [(&str, Link)],
+    rows: &'a [(&'a str, Link<'a>)],
     by_id: &'a HashMap<&str, usize>,
-    link: &'a Link,
-) -> impl Iterator<Item = Value> + 'a {
-    let parent = |link: &'a Link| {
+    link: &'a Link<'a>,
+) -> impl Iterator<Item = (&'a str, &'a Link<'a>)> {
+    let parent = |link: &'a Link<'a>| {
         let id = link.parent.as_deref().or(link.before_compaction.as_deref());
-        id.and_then(|id| by_id.get(id)).map(|index| &rows[*index])
+        id.and_then(|id| by_id.get(id))
+            .map(|index| (rows[*index].0, &rows[*index].1))
     };
-    std::iter::successors(parent(link), move |(_, link)| parent(link))
-        .take(rows.len())
-        .filter(|(_, link)| {
-            matches!(link.kind.as_deref(), Some("user" | "attachment"))
-                && link.tool_result.is_none()
-        })
-        .filter_map(|(line, _)| serde_json::from_str(line).ok())
+    std::iter::successors(parent(link), move |(_, link)| parent(link)).take(rows.len())
+}
+
+fn prompt_row(line: &str, link: &Link) -> Option<Value> {
+    let kind = link.kind.as_deref();
+    (matches!(kind, Some("user" | "attachment")) && link.tool_result.is_none())
+        .then(|| serde_json::from_str(line).ok())
+        .flatten()
+}
+
+fn started_by(row: &Value) -> Option<String> {
+    let attachment = &row["attachment"];
+    let notice = attachment["prompt"]
+        .as_str()
+        .filter(|_| attachment["commandMode"] == "task-notification")?;
+    let (_, rest) = notice.split_once("<tool-use-id>")?;
+    let (call, _) = rest.split_once("</tool-use-id>")?;
+    (!call.is_empty()).then(|| format!(r#""id":"{call}""#))
 }
 
 fn closing(line: &str) -> Option<String> {

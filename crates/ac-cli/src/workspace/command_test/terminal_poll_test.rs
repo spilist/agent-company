@@ -402,6 +402,13 @@ fn queued(uuid: &str, parent: &str, second: u8) -> Value {
     })
 }
 
+fn finished(uuid: &str, parent: &str, second: u8, call: &str) -> Value {
+    let mut row = queued(uuid, parent, second);
+    row["attachment"] = json!({"type": "queued_command", "commandMode": "task-notification",
+        "prompt": format!("<task-notification><tool-use-id>{call}</tool-use-id></task-notification>")});
+    row
+}
+
 #[test]
 fn recent_answers_each_terminal_message_with_only_the_reply_on_its_own_branch() {
     let (w, home) = setup();
@@ -460,6 +467,24 @@ fn recent_answers_each_terminal_message_with_only_the_reply_on_its_own_branch() 
             "About it.",
         ),
     ]);
+    let mut launch = said("launch", "asks-own", 15, "tool_use", "Starting.");
+    launch["message"]["content"] =
+        json!([{"type": "tool_use", "id": "toolu_own", "name": "Bash", "input": {}}]);
+    rows.extend([
+        under("about-notice", typed(A, "asks-own", 14, "Run it.")),
+        launch,
+        finished("own-done", "launch", 16, "toolu_own"),
+        said("own-reply", "own-done", 17, "end_turn", "It ran."),
+        under("own-reply", typed(A, "asks-other", 18, "Another question.")),
+        finished("other-done", "asks-other", 19, "toolu_own"),
+        said(
+            "other-reply",
+            "other-done",
+            20,
+            "end_turn",
+            "That earlier run ended.",
+        ),
+    ]);
     log(&path, &rows);
     import(&w, &path);
     assert_eq!(
@@ -469,6 +494,8 @@ fn recent_answers_each_terminal_message_with_only_the_reply_on_its_own_branch() 
             Value::Null,
             Value::Null,
             json!("The joined answer."),
+            Value::Null,
+            json!("It ran."),
             Value::Null
         ]
     );
