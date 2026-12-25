@@ -62,7 +62,7 @@ fn answer(root: &Path, loaded: Vec<(String, String, Option<Found>, Reach)>) -> V
             statements.map(|s| (timestamp(&s.time), provider.as_str(), s.event.as_str()))
         })
         .collect();
-    newest.sort_by(|a, b| b.0.cmp(&a.0));
+    newest.sort_by_key(|a| std::cmp::Reverse(a.0));
     newest.truncate(crate::workspace::store::recent::SPOKEN);
     let mut replied: Vec<HashMap<String, String>> = loaded
         .iter()
