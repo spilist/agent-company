@@ -1,17 +1,17 @@
-CREATE TABLE IF NOT EXISTS containers (
+CREATE TABLE containers (
     id INTEGER PRIMARY KEY,
     length INTEGER NOT NULL CHECK (length >= 0),
     digest TEXT NOT NULL,
     apart_from INTEGER REFERENCES containers(id)
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS stored_snapshots (
+CREATE TABLE stored_snapshots (
     digest TEXT PRIMARY KEY,
     container INTEGER NOT NULL REFERENCES containers(id),
     length INTEGER NOT NULL CHECK (length >= 0)
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS container_snapshots ON stored_snapshots (container, length);
+CREATE INDEX container_snapshots ON stored_snapshots (container, length);
 
 CREATE TABLE event_lines (
     event_sequence INTEGER NOT NULL REFERENCES events(sequence),

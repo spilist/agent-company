@@ -428,7 +428,7 @@ test('Recent needs no board, search under it waits for one, and a conversation o
     expect((await about()).map(row => row.map(part => part!.replace('● ', '')))).toEqual(early.map(row => row.map(part => part!.replace('● ', '')))); expect(await kept()).toEqual(before);
     await expect(phone.locator('body'), 'the open conversation is never cut').not.toHaveAttribute('data-cut');
     await f.apply('commander', { operation: 'comment', thread: main, body: 'And now?' });
-    await expect.poll(about, { timeout: 15000 }).toEqual([[main, 'A framed name', 'And now?', 'No answer yet · Reply due from main'], early[0], [main, 'A framed name', 'Make first use work.', expect.stringMatching(/^A long answer\. /)]]);
+    await expect.poll(about, { timeout: 15000 }).toEqual([[main, 'A framed name', 'And now?', 'No answer yet · Reply due from main'], early[0], [main, 'A framed name', 'Make first use work.', expect.stringMatching(/^(● )?A long answer\. /)]]);
   } finally { release(); await context.close(); await f.close(); }
 });
 

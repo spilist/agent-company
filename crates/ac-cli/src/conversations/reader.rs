@@ -18,7 +18,7 @@ fn open(root: &Path) -> Result<Connection> {
 
 fn supported(db: &Connection) -> Result<()> {
     let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !matches!(version, 2 | 3) {
+    if version != 3 {
         return Err(format!("unsupported conversation schema version {version}").into());
     }
     Ok(())
@@ -48,25 +48,25 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
         return Ok(Vec::new());
     }
     said.sort_by_cached_key(|(_, event)| instant(&event.timestamp));
-    let logs = db
-        .prepare("SELECT DISTINCT agent, original_path FROM snapshots WHERE session_id = ?1")?
-        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<Vec<Log>>>()?;
-    let mut holds = db.prepare(
-        "SELECT 1 FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot
-         WHERE o.event_sequence = ?1 AND s.agent IS ?2 AND s.original_path IS ?3",
+    let mut holds: HashMap<i64, Vec<Log>> = HashMap::new();
+    let mut held = db.prepare(
+        "WITH held AS MATERIALIZED (
+             SELECT l.container, s.agent, s.original_path, max(s.records) AS records
+             FROM snapshots s JOIN stored_snapshots l ON l.digest = s.digest
+             WHERE s.session_id = ?1 GROUP BY l.container, s.agent, s.original_path
+         )
+         SELECT DISTINCT e.event_sequence, h.agent, h.original_path
+         FROM held h JOIN event_lines e ON e.container = h.container AND e.since <= h.records",
     )?;
-    said.into_iter()
-        .map(|(sequence, event)| {
-            let mut of = Vec::new();
-            for (agent, path) in &logs {
-                if holds.exists((sequence, agent, path))? {
-                    of.push((agent.clone(), path.clone()));
-                }
-            }
-            Ok((event, of))
-        })
-        .collect()
+    let mut rows = held.query([session])?;
+    while let Some(row) = rows.next()? {
+        let log = (row.get(1)?, row.get(2)?);
+        holds.entry(row.get(0)?).or_default().push(log);
+    }
+    Ok(said
+        .into_iter()
+        .map(|(sequence, event)| (event, holds.remove(&sequence).unwrap_or_default()))
+        .collect())
 }
 
 pub(crate) fn replies(
