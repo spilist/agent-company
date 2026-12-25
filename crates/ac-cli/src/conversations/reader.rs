@@ -74,11 +74,8 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
 }
 
 type Prompt = (PathBuf, String, String);
-/// Replies that cannot change while the process lives: a log only grows, so a prompt keeps its
-/// first reply, and one older than an answered prompt has had its turn.
 static SETTLED: LazyLock<Mutex<HashMap<Prompt, Option<String>>>> = LazyLock::new(Default::default);
 
-/// `asked` is ordered newest first.
 pub(crate) fn replies(
     root: &Path,
     session: &str,

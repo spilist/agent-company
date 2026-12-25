@@ -137,12 +137,9 @@ pub trait Agent: Sync {
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
-    /// Whether a row ends its turn, after which [`Agent::replies`] may have something new.
     fn closes(&self, _row: &Value) -> bool {
         false
     }
-    /// The closing text that answered each asked prompt in the first `length` bytes of a log.
-    /// A prompt whose reply the log cannot tie to it has none.
     fn replies(
         &self,
         _log: &std::fs::File,

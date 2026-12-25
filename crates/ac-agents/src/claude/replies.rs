@@ -1,5 +1,3 @@
-//! Which prompt a reply answered, read from the parent links of a transcript.
-
 use super::message;
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::Value;
@@ -11,7 +9,6 @@ use std::{
 };
 
 const FIRST_WINDOW: u64 = 4 << 20;
-/// Prompts further back than this from the end of a transcript get no reply.
 const LAST_WINDOW: u64 = 64 << 20;
 
 #[derive(Deserialize)]
@@ -24,7 +21,6 @@ struct Link<'a> {
     before_compaction: Option<Cow<'a, str>>,
     #[serde(borrow, rename = "type")]
     kind: Option<Cow<'a, str>>,
-    /// Only the result of a tool call carries it; such a row is never a prompt.
     #[serde(rename = "sourceToolAssistantUUID")]
     tool_result: Option<IgnoredAny>,
 }
@@ -64,7 +60,6 @@ pub(super) fn read(
     }
 }
 
-/// Gives each asked prompt the first closing text whose nearest archived prompt it is.
 fn pair(rows: &[(&str, Link)], asked: &HashSet<&str>) -> HashMap<String, String> {
     let by_id: HashMap<&str, usize> = rows
         .iter()
@@ -86,7 +81,6 @@ fn pair(rows: &[(&str, Link)], asked: &HashSet<&str>) -> HashMap<String, String>
         while let Some(row) = above.next() {
             if archived(&row) {
                 let id = row["uuid"].as_str().filter(|id| asked.contains(id));
-                // A prompt that joined a running turn is answered only if a person opened it.
                 let typed = row["type"] != "attachment"
                     || above.find(opens).is_some_and(|opener| archived(&opener));
                 if let Some(id) = id.filter(|_| typed) {
@@ -102,8 +96,6 @@ fn pair(rows: &[(&str, Link)], asked: &HashSet<&str>) -> HashMap<String, String>
     replies
 }
 
-/// The user and attachment rows above `link`, nearest first; no other row can open or join a turn.
-/// The walk ends where a parent is not among the rows.
 fn ancestors<'a>(
     rows: &'a [(&str, Link)],
     by_id: &'a HashMap<&str, usize>,
@@ -132,12 +124,10 @@ fn closing(line: &str) -> Option<String> {
     (kind == "message" && !text.trim().is_empty()).then_some(text)
 }
 
-/// A prompt the archive keeps as a user message.
 fn archived(row: &Value) -> bool {
     matches!(message(row), Ok(Some(("message", false, ..))))
 }
 
-/// Whether a row starts a turn: a prompt, or a notification the CLI submitted by itself.
 fn opens(row: &Value) -> bool {
     let tool_result = row["message"]["content"]
         .as_array()

@@ -215,7 +215,6 @@ fn work(
     Ok(rows)
 }
 
-/// How many terminal statements Recent shows.
 pub(super) const SPOKEN: usize = 50;
 
 fn clipped(text: &str) -> String {

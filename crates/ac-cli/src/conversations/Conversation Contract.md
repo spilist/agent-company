@@ -206,12 +206,13 @@ The Claude Code import filter drops meta, compaction summary, sidechain, unmarke
 ## Replies to statements
 
 The workspace's Recent view pairs each terminal statement with [replies](reader.rs#replies), asked of the adapter that recorded the session's stored source.
-The reader reads the end of that container without the digest check of a whole snapshot, and keeps in the process each answer that a growing log cannot change.
+The reader reads the end of that container without the digest check of a whole snapshot, and takes the statements newest first and keeps in the process each answer that a growing log cannot change.
 A reply belongs to a statement only by the provider's own links: the [Claude Code adapter](../../../ac-agents/src/claude/replies.rs) follows a closing text's parent rows up to the nearest archived prompt, and stops without one at a notification or at a parent that is missing.
 Archive order proves nothing, because every rewound branch is preserved beside the others.
 A prompt that joined a running turn gets the reply only if a person's prompt opened that turn.
 A statement superseded by a later one in the same turn has none, and neither has one that only a later notification turn reported on.
 A turn that a Stop hook continues keeps its first closing text.
+A statement more than 64 MiB before the end of its transcript has none.
 The Codex adapter records no such link yet, so its statements show no reply.
 
 ## Views and limits

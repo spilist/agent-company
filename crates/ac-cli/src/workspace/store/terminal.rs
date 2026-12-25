@@ -54,7 +54,6 @@ pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session
     })
 }
 
-/// Reads replies for the newest statements of all sessions, as many as Recent shows.
 fn answer(root: &Path, loaded: Vec<(String, String, Option<Found>, Reach)>) -> Vec<Heard> {
     let mut newest: Vec<(_, &str, &str)> = loaded
         .iter()

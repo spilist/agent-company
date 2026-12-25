@@ -444,7 +444,6 @@ fn recent_answers_each_terminal_message_with_only_the_reply_on_its_own_branch() 
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    // "lost" is interrupted, then a rewind gives "first" another reply on a second branch.
     rows.extend([
         under("noticed", typed(A, "lost", 6, "Second question.")),
         said("again", "tool", 7, "end_turn", "Another first answer."),
