@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod builds;
 mod cache;
 pub mod generated;
 pub(crate) mod git;
@@ -40,6 +41,9 @@ release refuses to drop uncommitted changes or commits that no branch reaches un
 given; --discard also releases a slot whose worktree is damaged. A token stops working once its
 slot is released. release leaves the worktree detached, so a branch that was checked out in the
 slot can be deleted or checked out elsewhere.
+
+claim also removes the Cargo caches of ac builds not rebuilt for 24 hours outside the main
+checkout and slot trees, and counts them as idle_builds_removed. A locked or running build stays.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
 three by default. Release trims ignored files only when the visible size in whole MiB
@@ -232,7 +236,7 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
     }
     let root = root()?;
     let count = count()?;
-    locked(&root, |state| {
+    let mut claimed = locked(&root, |state| {
         // The flags show what this claim observes; an untried slot's older failure is not shown.
         for slot in &mut state.slots {
             slot.prepare_failed = false;
@@ -274,7 +278,12 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
             "No work slot is free: {}. Ask a holder to release; `ac slot list` shows each token, and a clean tree does not show that its holder has stopped, so confirm with the holder or its delegator before releasing another's claim.",
             holders.join("; ")
         ).into())
-    })
+    })?;
+    if !cfg!(test) {
+        claimed["idle_builds_removed"] =
+            builds::reclaim(&root, Path::new(&shared_directory)).into();
+    }
+    Ok(claimed)
 }
 
 pub(crate) fn parse_token(token: &str) -> Option<(usize, u64)> {

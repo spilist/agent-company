@@ -95,6 +95,8 @@ impl Fixture {
     }
 }
 
+#[path = "command_test/builds.rs"]
+mod builds;
 #[path = "command_test/trust.rs"]
 mod trust;
 
