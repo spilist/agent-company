@@ -209,7 +209,8 @@ The workspace's Recent view pairs each terminal statement with [replies](reader.
 The reply is the first text after the statement, in archive order, that the adapter says `closes` its turn, and the search stops at the next archived user message.
 Archive order is used because a prompt queued during a turn is stamped before the agent reads it.
 Automatic notifications are not archived, so a statement that `joins` a running turn gets no reply when the turn before it had already closed.
-Two limits remain: after an interrupted or failed turn, the reply to a following notification can be paired with the statement, and a turn that a Stop hook continues keeps its first closing text.
+Three limits remain: after an interrupted or failed turn, the reply to a following notification can be paired with the statement, and a turn that a Stop hook continues keeps its first closing text.
+A statement queued during such a continuation gets no reply, because the archive cannot tell it from a turn a notification opened.
 
 ## Views and limits
 
