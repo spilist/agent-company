@@ -407,6 +407,7 @@ Both rows are always refused, while a failed gate with `ac:queue` stays accepted
 The client reads snapshots up to 256 MiB and other responses up to 16 MiB after decoding.
 Larger snapshots are refused, while an oversized write receipt leaves its outcome unknown.
 `task` narrows the same transaction to one task and its cited conversations, carries `task`, has its own tag and never mixes transactions.
+Its goal row lists only that task's work, its grants and sessions are those its conversations name, and the journal request log is left out; pending delivery and what main has left still count every earlier main.
 
 `select` omits comment bodies.
 The client checks selection and owned records before acting, and a malformed wake record makes the selection unreadable.

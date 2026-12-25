@@ -238,6 +238,23 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
     let rows = left(&w);
     assert!(rows.iter().all(|r| r.0 != "seat-open"), "{rows:?}");
     assert!(rows.iter().any(|r| r.0 == "seat-second"), "{rows:?}");
+    let opened = w.apply(
+        "seat-task",
+        "commander",
+        json!({"operation":"open","title":"Seat","body":"Work","requirements":"Do it","session":"worker-b","consumer":"commander"}),
+    );
+    let focused = crate::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "task", &w.endpoint])
+            .arg(w.credential("commander"))
+            .arg(opened["result"]["object"].as_str().unwrap())
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        focused["main_brief"]["officer"]["left"],
+        officer(&w)["left"]
+    );
     w.apply(
         "seat-amend-2",
         "commander",

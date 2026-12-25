@@ -242,8 +242,8 @@ fn project(
         None => None,
     };
     let reached = match task {
-        Some(_) => Some(visible.iter().map(|t| t.id.clone()).collect()),
-        None => only.clone(),
+        Some(_) => Some((visible.iter().map(|t| t.id.clone()).collect(), true)),
+        None => only.clone().map(|only| (only, false)),
     };
     let owners = reach::owners(&journal);
     let delivering = task_reads::deliver(beside, outline.clone(), reached, owners, detail);
@@ -434,12 +434,7 @@ fn project(
             goal.work.retain(|work| work.task == task);
         }
         goals.retain(|goal| !goal.work.is_empty());
-        let named: std::collections::HashSet<&str> =
-            (visible.iter().filter_map(|t| t.session.as_deref()))
-                .chain(comments.iter().map(|c| c.actor.as_str()))
-                .chain(interpretations.iter().filter_map(|i| i["actor"].as_str()))
-                .chain(session)
-                .collect();
+        let named = task_reads::named(session, &visible, &comments, &interpretations);
         grants.retain(|grant| named.contains(grant.grant.session.as_str()));
         sessions.retain(|row| named.contains(row.id.as_str()));
     }
