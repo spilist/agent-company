@@ -87,6 +87,8 @@ pub struct Words {
     pub id: String,
     pub at: String,
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
 }
 
 pub(super) fn read(
@@ -230,6 +232,7 @@ fn spoken(terminal: Terminal) -> Spoken {
                 id: format!("{}:{}", statement.session, statement.event),
                 at: statement.recorded_at,
                 text: clipped(&statement.text),
+                answer: statement.reply.as_deref().map(clipped),
             })
             .collect(),
     }
