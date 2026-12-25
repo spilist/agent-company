@@ -48,10 +48,8 @@ pub(super) fn snapshot(
             .filter(|s| !s.is_empty())
             .ok_or(missing)?;
         let id = item["id"].as_u64().filter(|id| *id > 0).ok_or(missing)?;
-        let mut lines = body
-            .strip_prefix("Independent review · Ready\n")
-            .unwrap_or(body)
-            .lines();
+        let mut lines = body.lines().peekable();
+        lines.next_if_eq(&"Independent review · Ready");
         if lines
             .next()
             .and_then(|s| {
