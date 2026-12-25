@@ -130,6 +130,8 @@ theorem an_outage_begins_once (lasted settled : Bool) : outage true true lasted 
 theorem a_reporting_reporter_has_no_outage (lasted settled : Bool) : outage false false lasted settled = .none := by
   cases lasted <;> cases settled <;> rfl
 
+/-- A reporter back for less than the settle time keeps its outage open, so going down again is the
+same outage and gets no second post. -/
 theorem an_outage_begins_once_lasting_and_ends_once_settled (lasted settled : Bool) :
     outage false true lasted settled = (if lasted then .begin .unknown else .none) ∧
     outage true false lasted settled = (if settled then .finish else .none) := by
