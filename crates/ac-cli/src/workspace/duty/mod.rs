@@ -323,9 +323,6 @@ fn rest(db: &Connection) -> Result<Duration> {
     }))
 }
 
-/// What a reporter needs after a report: its conditions' open occurrences, and while one is
-/// untold, which sessions exist, which is main, main's conversation and each session's own
-/// earliest one.
 pub fn reported(db: &Connection, source: &str) -> Result<Value> {
     let open: Vec<Value> = db
         .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key,instr(COALESCE(c.body,''),'No local listener. Check the service address and startup log, then retry the read.') > 0,COALESCE((SELECT json_group_array(f.id) FROM workspace_comments f WHERE f.id GLOB 'watch-followup-'||o.id||'-*' AND f.actor=o.source),'[]') {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
@@ -339,10 +336,6 @@ pub fn reported(db: &Connection, source: &str) -> Result<Value> {
     {
         return Ok(json!({"open":open}));
     }
-    let sessions: Vec<String> = db
-        .prepare("SELECT id FROM workspace_sessions ORDER BY id")?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
     let mut conversations = serde_json::Map::new();
     for (session, thread) in db
         .prepare("SELECT session,id FROM workspace_threads WHERE session IS NOT NULL AND target_key='session:'||session ORDER BY rowid DESC")?
@@ -351,6 +344,7 @@ pub fn reported(db: &Connection, source: &str) -> Result<Value> {
     {
         conversations.insert(session, json!(thread));
     }
+    let sessions: Vec<&String> = conversations.keys().collect();
     Ok(
         json!({"open":open,"sessions":sessions,"main":super::lifecycle::main_session(db)?,"main_conversation":ensure_main_conversation(db)?,"conversations":conversations}),
     )
