@@ -6,7 +6,7 @@ use std::{
 };
 
 const IDLE: Duration = Duration::from_secs(24 * 60 * 60);
-const CACHES: [&str; 4] = ["build", "deps", "incremental", ".fingerprint"];
+const CACHES: [&str; 4] = ["deps", "incremental", ".fingerprint", "build"];
 const LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
 
 fn busy() -> Option<Vec<PathBuf>> {
@@ -45,7 +45,7 @@ fn ours(profile: &Path) -> bool {
     })
 }
 
-fn remove(profile: &Path, checkout: &Path, busy: &[PathBuf], since: SystemTime) -> bool {
+fn remove(profile: &Path, checkout: &Path, since: SystemTime) -> bool {
     if !ours(profile) || !profile.join(LOCKS[0]).is_file() {
         return false;
     }
@@ -59,10 +59,12 @@ fn remove(profile: &Path, checkout: &Path, busy: &[PathBuf], since: SystemTime) 
     }
     let caches = CACHES.map(|name| profile.join(name));
     let present = || caches.iter().filter(|path| path.symlink_metadata().is_ok());
-    if busy
-        .iter()
-        .any(|path| path.starts_with(profile) || path.starts_with(checkout))
-        || present().any(|path| changed_since(path, since))
+    if present().any(|path| changed_since(path, since))
+        || busy().is_none_or(|paths| {
+            paths
+                .iter()
+                .any(|path| path.starts_with(profile) || path.starts_with(checkout))
+        })
     {
         return false;
     }
@@ -73,11 +75,13 @@ fn remove(profile: &Path, checkout: &Path, busy: &[PathBuf], since: SystemTime) 
     removed
 }
 
-pub(super) fn reclaim(root: &Path, shared_directory: &Path) -> usize {
+pub(super) fn reclaim(repository: &Path, root: &Path, shared_directory: &Path) -> usize {
+    if !repository.join("crates/ac-cli/build.rs").is_file() {
+        return 0;
+    }
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return 0;
     };
-    let Some(busy) = busy() else { return 0 };
     let Some(since) = SystemTime::now().checked_sub(IDLE) else {
         return 0;
     };
@@ -119,7 +123,7 @@ pub(super) fn reclaim(root: &Path, shared_directory: &Path) -> usize {
         if keep.iter().any(|kept| profile.starts_with(kept)) {
             continue;
         }
-        if remove(&profile, &checkout, &busy, since) {
+        if remove(&profile, &checkout, since) {
             removed += 1;
             let _ = fs::remove_file(record.path());
         }

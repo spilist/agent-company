@@ -24,10 +24,10 @@ A holder that keeps writing after its claim was released can still disturb the n
 
 A copy made outside the slots keeps its own build output, so the number of slots bounds nothing there.
 The [build script](../../build.rs) of this package records each build folder it is built in, under `~/.cache/agent-company/builds`: one file for each folder, naming the folder and its checkout.
-After a claim succeeds and the slot lock is free, [reclaim](builds.rs#reclaim) reads only those records and removes Cargo's caches (`build`, `deps`, `incremental` and `.fingerprint`) from each folder that holds this package's build and was not rebuilt for 24 hours.
+Before a claim of a checkout that has this build script takes the slot lock, [reclaim](builds.rs#reclaim) reads only those records, so an interrupted cleanup leaves no slot held. A claim of any other repository removes nothing. It removes Cargo's caches (`build`, `deps`, `incremental` and `.fingerprint`) from each folder that holds this package's build and was not rebuilt for 24 hours.
 Sources, uncommitted files and the executables at the top of the folder are outside those caches.
-It keeps the main checkout and the slot trees, which release bounds; a folder whose Cargo lock is held; and a folder or checkout that holds a running process's executable or working directory.
-Where `/proc` is unavailable, as on macOS, it removes nothing.
+It keeps the claimed repository's main checkout and the slot trees, which release bounds; a folder whose Cargo lock is held; and a folder or checkout that holds a running process's executable or working directory.
+Processes are read again for each folder, after its locks are held. Where `/proc` is unavailable, as on macOS, it removes nothing.
 Time since the last rebuild stands for time unused: running an already built program leaves no mark, and the cost of a wrong removal is one rebuild.
 Builds of other packages alone, such as `target/xtask`, and builds made before their checkout had the build script are not recorded.
 
