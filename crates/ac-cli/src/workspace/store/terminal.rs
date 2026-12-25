@@ -6,6 +6,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::{
     collections::HashMap,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -19,7 +20,6 @@ pub struct TerminalStatement {
     pub event: String,
     pub recorded_at: String,
     pub text: String,
-    /// Only Recent carries this, so it stays behind the commander's view.
     #[serde(skip)]
     pub reply: Option<String>,
 }
@@ -52,7 +52,10 @@ pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session
                 .iter()
                 .flat_map(|f| f.statements.iter().rev().take(50));
             let asked: Vec<&str> = newest.map(|s| s.event.as_str()).collect();
-            let replies = replies(&root, &provider, &asked).unwrap_or_default();
+            let replies = replies(&root, &provider, &asked).unwrap_or_else(|error| {
+                let _ = writeln!(std::io::stderr(), "ac terminal replies unread: {error}");
+                HashMap::new()
+            });
             (session, found, reach, replies)
         };
         held.into_iter().map(load).collect()

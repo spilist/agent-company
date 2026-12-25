@@ -137,8 +137,10 @@ pub trait Agent: Sync {
     fn decode(&self, record: &Value) -> Result<Decoded>;
     fn owns(&self, row: &Value) -> bool;
     fn marks(&self, row: &Value) -> Marks;
-    /// Whether this assistant row is the reply that ends its turn, not a note along the way.
     fn closes(&self, row: &Value) -> bool;
+    fn joins(&self, _row: &Value) -> bool {
+        false
+    }
     fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Located;
     fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>);
     fn unarchived_receipt_rows(&self, _log: &[u8]) -> Vec<ReceiptRow> {
@@ -228,6 +230,10 @@ pub fn marks(recorded: Option<&str>, event: &Event) -> Marks {
 
 pub fn closes(recorded: Option<&str>, event: &Event) -> bool {
     owner(recorded, event).is_some_and(|(_, agent)| agent.closes(&event.record["payload"]))
+}
+
+pub fn joins(event: &Event) -> bool {
+    owner(None, event).is_some_and(|(_, agent)| agent.joins(&event.record["payload"]))
 }
 
 /// Whether journal admission may cite the event as a person's source. Codex events keep the

@@ -202,7 +202,6 @@ struct Tail {
 }
 
 impl Tail {
-    /// Words or the reply that answers them wait outside the archive.
     fn stale(&self) -> bool {
         self.person > 0 || self.closed
     }

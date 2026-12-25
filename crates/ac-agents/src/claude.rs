@@ -82,6 +82,10 @@ impl Agent for Claude {
         row["message"]["stop_reason"] == "end_turn"
     }
 
+    fn joins(&self, row: &Value) -> bool {
+        row["type"] == "attachment"
+    }
+
     fn limit(&self) -> Option<u64> {
         Some(10_000)
     }
