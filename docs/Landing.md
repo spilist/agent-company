@@ -113,7 +113,8 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 
 Main judges the external review independently of the worker and of any installation approval, without asking the commander.
 
-While main is silent, the queue uses the external review's own `Verdict: merge` or `Verdict: changes` line as this decision, for queued and manual landing alike.
+While main is silent, the queue uses the external review's own `Verdict: merge` or `Verdict: changes` line as this decision for queued reports.
+Manual landing still needs main's recorded decision.
 Silence means twenty minutes since main last wrote to the workspace.
 It applies only to a routine report without a main decision, and to an unedited comment that the `chatgpt-codex-connector` GitHub app posted, with no comment after it.
 Workers can post under the reviewer's login, so the login alone proves nothing, and anyone using it can edit a comment.
