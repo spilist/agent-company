@@ -78,7 +78,7 @@ fn the_review_comment_listing_is_read_whole_or_refused() {
             Err(error) => assert!(!read && error.to_string().contains("incomplete"), "{error}"),
         }
         let sent = fs::read_to_string(dir.path().join("args")).unwrap();
-        let kept = "--jq map({id, body, updated_at, html_url, user: {login: .user.login}})";
+        let kept = "--jq map({id, body, created_at, updated_at, html_url, performed_via_github_app: {id: .performed_via_github_app.id}, user: {login: .user.login}})";
         assert!(sent.ends_with(kept), "{sent}");
     }
 }

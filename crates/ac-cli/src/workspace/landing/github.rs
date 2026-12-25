@@ -3,7 +3,7 @@ use super::Result;
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
-const COMMENT_FIELDS: &str = "map({id, body, updated_at, html_url, user: {login: .user.login}})";
+const COMMENT_FIELDS: &str = "map({id, body, created_at, updated_at, html_url, performed_via_github_app: {id: .performed_via_github_app.id}, user: {login: .user.login}})";
 const MAX_COMMENT_CHARACTERS: usize = 65536;
 const MAX_JSON_BYTES_PER_CHARACTER: usize = 6;
 const COMMENT_FIELD_BYTES: usize = 1024;
