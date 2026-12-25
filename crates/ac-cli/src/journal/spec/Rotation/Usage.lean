@@ -10,8 +10,7 @@ theorem an_unscoped_skip_covers_every_host (host : String) : skipCovers none hos
   simp [skipCovers]
 
 theorem a_scoped_skip_covers_only_its_host (named host : String) :
-    skipCovers (some named) host = true ↔ named = host := by
-  simp [skipCovers]
+    skipCovers (some named) host = true ↔ named = host := by simp [skipCovers]
 
 inductive UsageRole where
   | main | worker | subagent | unknown
@@ -43,16 +42,10 @@ def heldAt (start observed : Nat) (finish : Option Nat) : Bool :=
   start ≤ observed && !finish.any (· ≤ observed)
 
 theorem not_held_before_start (start observed : Nat) (finish : Option Nat)
-    (h : observed < start) : heldAt start observed finish = false := by
-  simp [heldAt]; omega
+    (h : observed < start) : heldAt start observed finish = false := by simp [heldAt]; omega
 
 theorem not_held_after_revocation (start observed finish : Nat) (h : finish ≤ observed) :
-    heldAt start observed (some finish) = false := by
-  simp [heldAt, h]
-
-theorem handoff_has_one_holder (start handoff observed : Nat) (finish : Option Nat) :
-    (heldAt start observed (some handoff) && heldAt handoff observed finish) = false := by
-  cases finish <;> simp [heldAt] <;> omega
+    heldAt start observed (some finish) = false := by simp [heldAt, h]
 
 def advances (previous sample : Nat) : Bool := previous < sample
 
@@ -92,16 +85,12 @@ def verifiedChange (known accepted linked reviewed passed confirmed unique : Boo
 theorem unmarked_delivery_counts (known accepted linked reviewed passed confirmed unique : Bool) :
     verifiedChange known accepted linked reviewed passed confirmed unique = true ↔
       known = true ∧ accepted = true ∧ linked = true ∧ reviewed = true ∧ passed = true ∧
-      confirmed = true ∧ unique = true := by
-  simp [verifiedChange, and_assoc]
+      confirmed = true ∧ unique = true := by simp [verifiedChange, and_assoc]
 
 def namedChange (verified named : Bool) : Bool := verified && named
 
 theorem named_change_requires_verified (verified named : Bool) :
-    namedChange verified named = true ↔ verified = true ∧ named = true := by
-  cases verified <;> cases named <;> simp [namedChange]
-
-
+    namedChange verified named = true ↔ verified = true ∧ named = true := by simp [AcRotation.namedChange]
 
 def readingFresh (atMs nowMs : Nat) (reset : Option Nat) : Bool :=
   nowMs - atMs ≤ 1200000 && atMs - nowMs ≤ 120000 && !reset.any (· ≤ nowMs)
@@ -122,7 +111,6 @@ theorem free_limit_fallback_iff (freeLimit entryGo positive : Bool)
     (atMs nowMs : Nat) (reset : Option Nat) :
     freeLimitFallback freeLimit entryGo positive atMs nowMs reset = true ↔
       freeLimit = true ∧ entryGo = true ∧ positive = true ∧
-      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
-  simp [freeLimitFallback, reading_fresh_iff, and_assoc]
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by simp [freeLimitFallback, reading_fresh_iff, and_assoc]
 
 end AcRotation

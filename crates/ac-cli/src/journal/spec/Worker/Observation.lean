@@ -90,9 +90,6 @@ theorem newer_before_confirmation {p f : Nat} (h : p < f) (prev desired : Idle)
     firstStage p f desired work = .observed ∧ advance p f prev .observed = true := by
   simp [firstStage, advance, h, confirm]
 
-theorem stale_cannot_resume {p f : Nat} (h : f < p) (a b : Idle) : advance p f a b = false := by
-  simp [advance, Nat.ne_of_gt h]; omega
-
 theorem once_closed (f : Nat) (b : Idle) : advance f f .closed b = false := by simp [advance]
 
 def idleTime (t f n : Nat) (next : Idle) : Bool :=

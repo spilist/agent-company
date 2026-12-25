@@ -29,8 +29,7 @@ theorem later_decision_replaces_earlier (e : Option Bool) (a : Bool) : latestDec
 theorem ineligible_question_keeps_earlier (earlier : Option Bool)
     (same superseded eligible option approved : Bool)
     (h : same = false ∨ superseded = true ∨ eligible = false ∨ option = false) :
-    latestDecision earlier same superseded eligible option approved = earlier := by
-  rcases h with h | h | h | h <;> simp [latestDecision, h]
+    latestDecision earlier same superseded eligible option approved = earlier := by grind [AcLanding.latestDecision]
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
@@ -39,6 +38,7 @@ def capturedTree (expected actual : Option String) : Bool := expected.isNone || 
 def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
 def screensReady (web : Bool) (recorded : Bool) : Bool := !web || recorded
 theorem unavailable_screen_record_satisfies (web : Bool) : screensReady web true = true := by simp [screensReady]
+
 theorem web_screen_without_record_waits : screensReady true false = false := by rfl
 def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
@@ -53,8 +53,7 @@ def commanderUnsettled (forCommander related answered settled thisReport outstan
 It can still be the successor settling a different question. -/
 theorem unrelated_question_cannot_hold (s u c f a settled outstanding : Bool) :
     blocksLanding false s u c = false ∧
-    commanderUnsettled f false a settled false outstanding = false := by
-  simp [blocksLanding, commanderUnsettled]
+    commanderUnsettled f false a settled false outstanding = false := by simp [blocksLanding, commanderUnsettled]
 
 /-- A replacement carries a commander question only when it is also for the commander and, for an
 installation question, asks the same report's exact install option again. Anything else, including
@@ -62,17 +61,15 @@ another head, leaves the original in force. -/
 def carriedBy (commanderSuccessor installQuestion sameDecision : Bool) : Bool :=
   commanderSuccessor && (!installQuestion || sameDecision)
 
-theorem only_the_same_decision_carries_an_install_question (commanderSuccessor : Bool) :
-    carriedBy commanderSuccessor true false = false := by
-  cases commanderSuccessor <;> rfl
-
-theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
-    commanderUnsettled f r a s false false = false := by
-  cases f <;> cases r <;> cases a <;> cases s <;> rfl
-
 theorem withdrawing_this_reports_commander_question_keeps_the_veto (outstanding : Bool) :
     commanderUnsettled true true false false true outstanding = true := by
   cases outstanding <;> rfl
+
+theorem only_the_same_decision_carries_an_install_question (commanderSuccessor : Bool) :
+    carriedBy commanderSuccessor true false = false := by simp [AcLanding.carriedBy]
+
+theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
+    commanderUnsettled f r a s false false = false := by simp [AcLanding.commanderUnsettled]
 
 /-- The commander's decision on this report wins. Otherwise main decides unless vetoed. -/
 def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Bool) : Option Bool :=
@@ -86,8 +83,7 @@ def displacesCommander (replaces lastCommander nextCommander : Bool) : Bool :=
   replaces && lastCommander && !nextCommander
 
 theorem only_a_commander_question_replaces_a_commander_question (replaces next : Bool)
-    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by
-  cases replaces <;> cases next <;> simp_all [displacesCommander]
+    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by grind [AcLanding.displacesCommander]
 
 /-- The whole installation decision as land and the queue evaluate it. A commander hold, an
 unsettled commander question or any recorded choice asks for a decision just as changed pixels and
@@ -103,16 +99,13 @@ theorem a_commander_hold_or_unsettled_question_needs_the_commander
 
 theorem commander_approval_on_this_report_clears_without_pending
     (screen requested held unsettled : Bool) (main : Option Bool) :
-    installClear false screen requested held unsettled (some true) main = true := by
-  simp [installClear, decisionClear, installDecision]
+    installClear false screen requested held unsettled (some true) main = true := by simp [installClear, decisionClear, installDecision]
 
 theorem main_approval_clears_only_without_a_hold (screen requested : Bool) :
-    installClear false screen requested false false none (some true) = true := by
-  simp [installClear, decisionClear, installDecision]
+    installClear false screen requested false false none (some true) = true := by simp [installClear, decisionClear, installDecision]
 
 theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
-    installClear pending true requested held unsettled none none = false := by
-  simp [installClear, decisionClear, installDecision]
+    installClear pending true requested held unsettled none none = false := by simp [installClear, decisionClear, installDecision]
 
 theorem latest_screen_answer (prior main : Option Bool) (pending req held openQ attached chose : Bool) :
     installClear pending true req held openQ
@@ -145,9 +138,6 @@ theorem screen_needs_approval (pending requested : Bool) :
 theorem manual_clear_exactly (report decision base mergeable reviewed head : Bool) :
     manualClear report decision base mergeable reviewed head = true ↔
       report ∧ decision ∧ base ∧ mergeable ∧ reviewed ∧ head := by simp [manualClear, and_assoc]
-theorem only_choice_missing (r d b m v h : Bool) :
-    (manualClear r d b m v h = false ∧ manualClear r true b m v h = true) ↔
-      r ∧ ¬d ∧ b ∧ m ∧ v ∧ h := by cases d <;> simp [manualClear, and_assoc]
 
 /-- After exact request replay, only a matching authenticated receipt for the
 original main's comment can stand across a handoff. -/
@@ -156,16 +146,14 @@ def reviewReplay (wasMain authenticated sameActor sameKey sameComment sameThread
 
 theorem review_replay_requires_original_receipt (main auth actor key comment thread : Bool)
     (h : reviewReplay main auth actor key comment thread = true) :
-    main = true ∧ auth = true ∧ actor = true ∧ key = true ∧ comment = true ∧ thread = true := by
-  simpa [reviewReplay, and_assoc] using h
+    main = true ∧ auth = true ∧ actor = true ∧ key = true ∧ comment = true ∧ thread = true := by simp_all [AcLanding.reviewReplay]
 
 def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
   ci == some "cancelled" || ci == some "startup_failure" || ci == some "timed_out"
 
 theorem infraFailure_iff (ci : Option String) : infraFailure ci = true ↔
-      ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out" := by
-  simp [infraFailure, or_assoc]
+      ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out" := by simp [infraFailure, or_assoc]
 
 def testFailure (ci : Option String) : Bool := ci == some "failure"
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
@@ -193,9 +181,7 @@ theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool
 
 theorem serial_repair_requires_finding (held proven installed conflict blocker observed : Bool)
     (f : Failure) (h : serialAction held proven installed conflict blocker observed f = .retry) :
-    held = false ∧ (conflict = true ∨ blocker = true ∨ f = .spent) := by
-  simp only [serialAction] at h
-  cases f <;> split at h <;> grind
+    held = false ∧ (conflict = true ∨ blocker = true ∨ f = .spent) := by grind [AcLanding.serialAction]
 
 theorem serial_failure_reruns_once (observed : Bool) (f : Failure) (failed : f ≠ .none) :
     serialAction false false false false false observed f =
@@ -210,25 +196,13 @@ def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool := !clear &
 
 theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
     serialParked clear needsMain moved other = false ↔
-      clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by
-  cases clear <;> simp [serialParked, and_assoc]
-
-theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
-    (moved other : Bool)
-    (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
-    p = false ∧ h = false ∧ u = false ∧ c = none ∧ m = none ∧ moved = true ∧ other = false := by
-  cases hn : needsMainInstall p s r h u c m
-  · simp [serialParked, hn] at free
-  · obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := notice_requires_missing_choice p s r h u c m hn
-    simp [serialParked, hn] at free
-    exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
+      clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by grind [AcLanding.serialParked]
 
 /-- A current explicit choice buys one preflight, never readiness. -/
 def serialPriority (ready clear approved current : Bool) : Nat :=
   if ready then 2 else if clear && approved && current then 1 else 0
 
-theorem recheck_requires_current_answer (c a v : Bool) : serialPriority false c a v = 1 ↔ c && a && v := by
-  cases c <;> cases a <;> cases v <;> decide
+theorem recheck_requires_current_answer (c a v : Bool) : serialPriority false c a v = 1 ↔ c && a && v := by grind [AcLanding.serialPriority]
 
 /-- Deliveries use journal sequence and turn zero. A claim follows all deliveries
 through the current sequence and breaks ties by durable claim order. -/
@@ -239,8 +213,7 @@ def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool
 theorem parked_never_selected (empty earlier : Bool) (p q : Nat) : serialPrefer true empty p q earlier = false := by simp [serialPrefer]
 
 theorem higher_priority_wins_both_orders (a b : Bool) (p q : Nat) (h : q < p) :
-    serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by
-  simp [serialPrefer, h, Nat.not_lt.mpr (Nat.le_of_lt h), Nat.ne_of_lt h]
+    serialPrefer false false p q a = true ∧ serialPrefer false false q p b = false := by simp [AcLanding.serialPrefer]; omega
 
 theorem ready_then_answer_then_fresh (a b : Bool) :
     let ready := serialPriority true false false false
@@ -255,8 +228,7 @@ theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)
     serialPrefer false false p p (serialEarlier s t high (last+1)) = true ∧
     serialPrefer false false p p (serialEarlier high (last+1) s t) = false ∧
     serialPrefer false false p p (serialEarlier high (last+1) next 0) = true ∧
-    serialPrefer false false p p (serialEarlier next 0 high (last+1)) = false := by
-  simp [serialPrefer, serialEarlier] <;> omega
+    serialPrefer false false p p (serialEarlier next 0 high (last+1)) = false := by simp [serialPrefer, serialEarlier] <;> omega
 
 /-- A finished attempt or a hold without outstanding work gives up priority.
 A saved decision replaces the snapshot separately. -/

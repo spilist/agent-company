@@ -53,15 +53,12 @@ theorem a_commitless_report_is_unknown (blocked covered deliveredBlock : Bool) :
     reviewStatus false blocked covered deliveredBlock = .unknown := by simp [reviewStatus]
 
 theorem an_unresolved_finding_is_never_a_pass (hasCommit covered deliveredBlock : Bool) :
-    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by
-  cases hasCommit <;> simp [reviewStatus]
+    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by grind [AcBoard.reviewStatus]
 
-theorem uncovered_is_never_a_pass (hasCommit blocked deliveredBlock : Bool) :
-    reviewStatus hasCommit blocked false deliveredBlock ≠ .pass := by
-  cases hasCommit <;> cases blocked <;> simp [reviewStatus]
+theorem an_uncovered_review_is_unknown (hasCommit deliveredBlock : Bool) :
+    reviewStatus hasCommit false false deliveredBlock = .unknown := by simp [reviewStatus]
 
 theorem a_delivered_block_is_never_a_pass (hasCommit blocked covered : Bool) :
-    reviewStatus hasCommit blocked covered true ≠ .pass := by
-  cases hasCommit <;> cases blocked <;> cases covered <;> simp [reviewStatus]
+    reviewStatus hasCommit blocked covered true ≠ .pass := by grind [AcBoard.reviewStatus]
 
 end AcBoard

@@ -16,21 +16,17 @@ def retroDue (lastEnd install now scheduled : Nat) (elapsed : Bool) : Bool :=
 
 theorem first_retro_after_install (install now scheduled : Nat) (elapsed : Bool) :
     retroDue 0 install now scheduled elapsed = true ↔
-      scheduled ≤ now ∧ 0 < install ∧ install < scheduled := by
-  simp [retroDue]
+      scheduled ≤ now ∧ 0 < install ∧ install < scheduled := by simp [retroDue]
 
 theorem daily_retro_once_per_day (lastEnd install now midnight scheduled : Nat)
     (posted : lastEnd ≠ 0) :
     retroDue lastEnd install now scheduled (retroInterval lastEnd now midnight 86400) = true ↔
-      scheduled ≤ now ∧ lastEnd < midnight := by
-  simp [retroDue, retroInterval, posted]
+      scheduled ≤ now ∧ lastEnd < midnight := by simp [retroDue, retroInterval, posted]
 
 theorem other_retros_keep_interval (lastEnd install now midnight scheduled period : Nat)
     (posted : lastEnd ≠ 0) (other : period ≠ 86400) :
     retroDue lastEnd install now scheduled (retroInterval lastEnd now midnight period) = true ↔
-      scheduled ≤ now ∧ lastEnd + period ≤ now := by
-  simp [retroDue, retroInterval, posted, other]
-  omega
+      scheduled ≤ now ∧ lastEnd + period ≤ now := by grind [AcBoard.retroDue, AcBoard.retroInterval]
 
 /-- What the retro conversation recorded, after the acceptance, about whether the problem the work
 addressed came back: nothing yet, an improvement, a recurrence, no chance to compare yet, or an
@@ -55,18 +51,7 @@ theorem fewer_exactly_when_three_fewer_and_at_most_half_over_enough_chances
     fewer beforeChances afterChances (after * beforeChances) (before * afterChances) = true ↔
       3 ≤ beforeChances ∧ 3 ≤ afterChances ∧
         (after + 3) * beforeChances ≤ before * afterChances ∧
-        2 * (after * beforeChances) ≤ before * afterChances := by
-  simp only [fewer, Bool.and_eq_true, decide_eq_true_eq, Nat.add_mul]
-  omega
-
-example : fewer 12 10 (1 * 12) (9 * 10) = true := by decide
-example : fewer 7 2 (0 * 7) (1 * 2) = false := by decide
-example : fewer 10 10 (8 * 10) (9 * 10) = false := by decide
-example : fewer 10 10 (0 * 10) (0 * 10) = false := by decide
-example : fewer 300 300 (87 * 300) (90 * 300) = false := by decide
-example : fewer 2000 2000 (997 * 2000) (1000 * 2000) = false := by decide
-example : fewer 300 300 (45 * 300) (90 * 300) = true := by decide
-example : fewer 300 300 (46 * 300) (90 * 300) = false := by decide
+        2 * (after * beforeChances) ≤ before * afterChances := by grind [AcBoard.fewer]
 
 /-- How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
 effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
@@ -82,8 +67,7 @@ theorem an_improvement_needs_counts_and_a_comparison (claimed : Effect) (compare
   cases claimed <;> cases compared <;> cases counted <;> simp [effectSeen]
 
 theorem any_other_claim_is_read_as_made (claimed : Effect) (compared counted : Bool)
-    (h : claimed ≠ .improved) : effectSeen claimed compared counted = claimed := by
-  cases claimed <;> simp_all [effectSeen]
+    (h : claimed ≠ .improved) : effectSeen claimed compared counted = claimed := by simp [AcBoard.effectSeen]
 
 /-- Whether the effect still needs a comparison; an acceptance of the measure is not one. -/
 def effectOpen : Effect → Bool

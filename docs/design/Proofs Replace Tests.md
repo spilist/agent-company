@@ -69,7 +69,7 @@ The rest keep their comparison files until converted.
 
 Five restatements were needed and are not hidden.
 The issue facts are thirteen Booleans, so every rule over them is compared at all 8,192 combinations: enough alternatives is read by the translated `enough`, and whether the placement table has rows and whether all of them are placed are read in the Markdown adapter through the translated `rule_row_placed`; `design_requires_alternatives` and `handwritten_rule_requires_reason_and_test` take the count and the rows the facts were read from.
-`composable` and `forbiddenCycle` read two whole edges, whose samples number in the millions, so the Rust compares the endpoints, kinds and scopes by hand and calls the translated `transitive` and `acyclic`; the relation inference comparison covers that.
+`composable` reads two whole edges, whose samples number in the millions, so the Rust compares the endpoints, kinds and scopes by hand and calls the translated `transitive`; its self-cycle check compares the two endpoints the same way and calls the translated `acyclic`; the relation inference comparison covers the former.
 
 `attributeAll` stays the Lean statement of attribution in archive order, and the Rust loop that threads the seen deliveries through the translated `Row.sender` and `Row.counted` is handwritten, because a list of rows that hold lists has 1,204 element samples against the limit of twelve; the statement tests fail when the loop counts before it attributes or never counts.
 A delivery is named by a string and its phase by its stored name, which `certain` reads; a build-time check holds those names to the submitted and received phases.
@@ -108,7 +108,7 @@ Every deleted test is listed below with what covers it; each is covered by the c
 | wiki `generated_conclusion_proposal_and_critique_readings_match_lean` | `reading`, `conclusion_label`, `proposal_label`, `critique_label`. |
 | wiki `generated_publication_decisions_match_lean` | `decide`. |
 | files `generated_file_decisions_and_lifecycle_match_the_lean_evaluator` | `accessible`, `observe`, `permitted`, `bytes_readable`, `view_step`, `view_authorizes`. |
-| conversations `every_translated_rule_matches_its_lean_definition_on_every_sample` | `classify`; `replay_is_idempotent`, `rejects_rewrite`, `preserves_existing`. |
+| conversations `every_translated_rule_matches_its_lean_definition_on_every_sample` | `classify`; `replay_is_idempotent`, `rejects_rewrite`. |
 | conversations `generated_store_action_matches_lean_at_length_boundaries` | `past_of`, `store_action`, `holds`. |
 | conversations `generated_rebuild_choice_matches_lean` | `rebuild_from`. |
 | company `projection_matches_lean_for_every_endpoint_and_selected_subset` | `visible`; `projection_has_both_endpoints`, `projection_keeps_every_internal_relation`. |

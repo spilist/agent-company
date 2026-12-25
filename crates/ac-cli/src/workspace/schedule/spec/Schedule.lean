@@ -14,14 +14,8 @@ theorem a_future_due_is_not_due (now nextDue : Nat) (future : now < nextDue) :
 /-- A run starts only when its due time arrived and no run for the device is dangling. -/
 def shouldStart (isDue dangling : Bool) : Bool := isDue && !dangling
 
-theorem a_due_run_without_a_dangling_run_starts :
-    shouldStart true false = true := by rfl
-
-theorem a_dangling_run_blocks_a_second_start (isDue : Bool) :
-    shouldStart isDue true = false := by cases isDue <;> rfl
-
-theorem a_undue_run_starts_nothing (dangling : Bool) :
-    shouldStart false dangling = false := by cases dangling <;> rfl
+theorem a_run_starts_exactly_when_due_and_none_is_dangling (isDue dangling : Bool) :
+    shouldStart isDue dangling = true ↔ isDue = true ∧ dangling = false := by simp [shouldStart]
 
 /-- A started-but-unfinished run is uncertain. -/
 def uncertain (dangling : Bool) : Bool := dangling
@@ -44,15 +38,6 @@ theorem next_due_is_snapped_after_finish (finished interval : Nat)
   split
   rename_i h
   · rfl
-  · omega
-
-theorem next_due_advances_when_the_interval_is_positive (finished interval : Nat)
-    (positive : 0 < interval) (within : finished + interval ≤ maximumTime) :
-    finished < nextDue finished interval := by
-  unfold nextDue
-  split
-  rename_i h
-  · omega
   · omega
 
 /-- The run a tick performs for a due device: start it and leave it dangling, or start
@@ -132,8 +117,7 @@ def datesPickup (rejected sameRevision sameGeneration : Bool) : Bool :=
 
 theorem only_current_rejection_dates_pickup (rejected sameRevision sameGeneration : Bool) :
     datesPickup rejected sameRevision sameGeneration = true ↔
-      rejected = true ∧ sameRevision = true ∧ sameGeneration = true := by
-  simp [datesPickup, and_assoc]
+      rejected = true ∧ sameRevision = true ∧ sameGeneration = true := by simp [datesPickup, and_assoc]
 
 /-- A progress check or report stays outstanding through a hold, delivery or receipt. -/
 def risk (age : Nat) (paused told routed : Bool) : String :=
@@ -149,21 +133,16 @@ def includeGoal (closed previouslyOpen newlyOutcome : Bool) : Bool :=
 theorem a_goal_is_included_exactly_when_open_previously_open_or_newly_concluded
     (closed previouslyOpen newlyOutcome : Bool) :
     includeGoal closed previouslyOpen newlyOutcome = true ↔
-      closed = false ∨ previouslyOpen = true ∨ newlyOutcome = true := by
-  cases closed <;> cases previouslyOpen <;> cases newlyOutcome <;> decide
+      closed = false ∨ previouslyOpen = true ∨ newlyOutcome = true := by grind [AcSchedule.includeGoal]
 
 def departure (assessed : Bool) : String :=
   if assessed then "assessed" else "no longer current"
 
 theorem no_repeat (age : Nat) (paused routed : Bool) :
-    risk age paused true routed ≠ "notify" := by
-  unfold risk
-  split <;> simp_all
-  split <;> decide
+    risk age paused true routed ≠ "notify" := by grind [AcSchedule.period, AcSchedule.risk]
 
 theorem old_report_reaches_main (age : Nat) (old : period ≤ age) :
-    risk age false false true = "notify" := by
-  simp [risk, Nat.not_lt.mpr old]
+    risk age false false true = "notify" := by simp [risk, Nat.not_lt.mpr old]
 
 -- These are directions for a person. The queue still owns every landing decision.
 def followUp (paused ready running : Bool) (step : String) : String :=

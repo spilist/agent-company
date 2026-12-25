@@ -39,8 +39,7 @@ theorem an_inherited_seat_never_judges_its_own_report :
     judges false true true true = false := by decide
 
 theorem only_the_named_consumer_or_the_live_main_judges (named held live reporter : Bool)
-    (h : judges named held live reporter = true) : named = true ∨ (held = true ∧ live = true) := by
-  cases held <;> simp_all [judges]
+    (h : judges named held live reporter = true) : named = true ∨ (held = true ∧ live = true) := by grind [AcWorkspace.judges]
 
 theorem whoever_judges_holds_the_seat (actor named : String) (held reporter : Bool)
     (live : Option String)
@@ -63,8 +62,7 @@ theorem a_view_names_the_holder_of_the_seat (named seat : String) (held : Bool)
   cases held <;> cases live <;> simp_all [judgeSeat, shownJudge]
 
 theorem a_view_never_names_a_main_for_its_own_report (named : String) (held : Bool)
-    (live : Option String) : shownJudge named held true live = named := by
-  cases held <;> simp [shownJudge]
+    (live : Option String) : shownJudge named held true live = named := by simp [AcWorkspace.shownJudge]
 
 /-- Whether a recorded assessment was made from the task's judging seat, read after the fact:
 `same`: its judge is the consumer the task names; `held`: that consumer held the main role;
@@ -73,8 +71,7 @@ def seated (same held judgeHeld : Bool) : Bool := same || (held && judgeHeld)
 
 theorem whoever_judged_was_seated (named held reporter : Bool)
     (h : judges named held true reporter = true ∨ judges named held false reporter = true) :
-    seated named held true = true := by
-  cases named <;> cases held <;> simp_all [judges, seated]
+    seated named held true = true := by grind [AcWorkspace.judges, AcWorkspace.seated]
 
 theorem a_judge_outside_the_role_is_seated_only_when_named (held : Bool) :
     seated false held false = false := by simp [seated]
