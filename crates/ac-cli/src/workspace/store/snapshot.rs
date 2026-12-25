@@ -92,7 +92,7 @@ fn project(
         near
     } else if kind == SnapshotKind::Look {
         history::look_journal(tx, root)?
-    } else if screen.is_some() {
+    } else if screen.is_some() || task.is_some() {
         history::journal_current(tx, root)?
     } else {
         history::journal(tx, root)?
@@ -102,7 +102,7 @@ fn project(
         threads::fill(tx, &journal, &mut every)?;
     }
     measured(Phase::Journal);
-    let sessions = sessions(tx)?;
+    let mut sessions = sessions(tx)?;
     if let Some(task) = task
         && !every
             .iter()
@@ -118,7 +118,7 @@ fn project(
         && (rows || screen.is_none())
         && (viewer, session, task) == (Some("commander"), None, None))
         .then(|| history::terminal::hear(root, &mains, &sessions));
-    let grants = match &narrowed {
+    let mut grants = match &narrowed {
         Some(_) => authority::standing(tx)?,
         None => authority::grants(tx)?,
     };
@@ -246,10 +246,12 @@ fn project(
         }
         None => None,
     };
-    let delivering = common.is_none().then(|| {
-        let owners = reach::owners(&journal);
-        task_reads::deliver(beside, outline.clone(), only.clone(), owners, detail)
-    });
+    let reached = match task {
+        Some(_) => Some(visible.iter().map(|t| t.id.clone()).collect()),
+        None => only.clone(),
+    };
+    let owners = reach::owners(&journal);
+    let delivering = task_reads::deliver(beside, outline.clone(), reached, owners, detail);
     let mut threads = visible.clone();
     if let Some(only) = &only {
         threads.retain(|t| only.contains(&t.id));
@@ -294,13 +296,9 @@ fn project(
         )?),
     };
     measured(Phase::History);
-    let made = delivering.map(|read| read(tx)).transpose()?;
-    let whole = made
-        .as_ref()
-        .or(common.map(|common| &common.delivery))
-        .ok_or("Missing delivery projection")?;
+    let whole = delivering(tx)?;
     let mut own = session
-        .map(|session| delivery::of_session(tx, whole, session))
+        .map(|session| delivery::of_session(tx, &whole, session))
         .transpose()?;
     let task_brief = if task.is_some() {
         Some(brief::project(
@@ -308,7 +306,7 @@ fn project(
             &journal,
             possible_answers.clone(),
             session,
-            whole,
+            &whole,
             &every,
             detail,
         )?)
@@ -318,7 +316,7 @@ fn project(
     if let (Some(own), Some(ids)) = (own.as_mut(), task_threads.as_deref()) {
         task_view::delivery(own, ids);
     }
-    let delivery = own.as_ref().unwrap_or(whole);
+    let delivery = own.as_ref().unwrap_or(&whole);
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
     board::stops(tx, works, &every, &journal, all_asked, delivery)?;
     measured(Phase::Delivery);
@@ -359,14 +357,14 @@ fn project(
     let main_brief = match task_brief {
         Some(brief) => brief,
         None if screen.is_some() || first => {
-            brief::screen(tx, possible_answers, session, whole, detail)?
+            brief::screen(tx, possible_answers, session, &whole, detail)?
         }
         None => brief::project(
             tx,
             &journal,
             possible_answers,
             session,
-            whole,
+            &whole,
             &every,
             detail,
         )?,
@@ -436,6 +434,17 @@ fn project(
             narrowed.trim(&mut journal, &mut goals, &threads);
         }
     }
+    if let Some(task) = task {
+        goals.retain(|goal| goal.work.iter().any(|work| work.task == task));
+        let named: std::collections::HashSet<&str> =
+            (visible.iter().filter_map(|t| t.session.as_deref()))
+                .chain(comments.iter().map(|c| c.actor.as_str()))
+                .chain(interpretations.iter().filter_map(|i| i["actor"].as_str()))
+                .chain(session)
+                .collect();
+        grants.retain(|grant| named.contains(grant.grant.session.as_str()));
+        sessions.retain(|row| named.contains(row.id.as_str()));
+    }
     let counts = observed
         .devices
         .as_ref()
@@ -466,7 +475,7 @@ fn project(
         threads,
         comments,
         wiki,
-        delivery: own.or(made).ok_or("Missing delivery projection")?,
+        delivery: own.unwrap_or(whole),
         drafts: drafts::all(tx, viewer)?,
         conditions,
         own_report_sequence,

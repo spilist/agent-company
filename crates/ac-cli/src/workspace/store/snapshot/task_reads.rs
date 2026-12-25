@@ -55,7 +55,6 @@ pub(super) fn deliver(
 
 pub(in crate::workspace) struct Common {
     pub every: Vec<Thread>,
-    pub delivery: delivery::Projection,
 }
 
 impl TaskReads {
@@ -64,8 +63,7 @@ impl TaskReads {
         db.execute_batch("BEGIN")?;
         schema(&db)?;
         let every = threads::all(&db)?;
-        let delivery = delivery::project(&db, None, &every, None, false)?;
-        let common = Common { every, delivery };
+        let common = Common { every };
         Ok(Self {
             db,
             revision,
