@@ -161,7 +161,9 @@ impl Pass {
             let reread = undecided
                 && super::external::decided(view, &work.task, &work.report)
                     .is_some_and(|at| check["decided"] != at);
-            let clear = (reread || matches!(verdict.as_str(), "pass" | "blocker")) && safe_choice;
+            let clear = (reread || matches!(verdict.as_str(), "pass" | "blocker"))
+                && safe_choice
+                && !(verdict == "pass" && undecided && !choice.clear);
             let needs_main = undecided && !reread && safe_choice;
             let base = if needs_main {
                 self.base(check)?

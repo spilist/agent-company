@@ -14,7 +14,7 @@ pub(super) fn renewed(row: &Value, current: &Receipt, head: &str, base: &str) ->
     else {
         return false;
     };
-    let sha256 = |s: &str| s.len() == 64 && oid(s);
+    let sha256 = |s: &str| s.split(',').next().is_some_and(|s| s.len() == 64 && oid(s));
     current.evidence["reference"] == row["reference"]
         && rest
             .split_once(", review SHA256 ")

@@ -43,18 +43,15 @@ fn pull(gh: &GitHub, number: u64, head: &str) -> Result<Value> {
 
 #[derive(Debug)]
 pub(super) struct Blocker(String);
-
 impl std::fmt::Display for Blocker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
     }
 }
 impl std::error::Error for Blocker {}
-
 #[path = "manual_receipt.rs"]
 mod receipts;
 use receipts::receipt;
-
 pub fn review(number: u64, head: &str) -> Result<Value> {
     let gh = github();
     Ok(receipt(&gh, number, head, &pull(&gh, number, head)?)?.evidence)
@@ -350,6 +347,13 @@ pub(super) fn submit(
             current == original
         );
         if integration.is_some() && allowed(true) {
+            if !external::main_decided(&view, task, field(current, "id")?)
+                && let Some(last) = &refreshed
+            {
+                return Ok(
+                    json!({"review_wait":true,"review":last.evidence,"head":head,"base":base,"screens":screens,"review_request":last.request(task,field(current,"id")?,None)}),
+                );
+            }
             return Ok(
                 json!({"ready":false,"review":first_review.evidence,"head":head,"base":base,"screens":screens,"reason":reason}),
             );

@@ -142,7 +142,7 @@ fn github(dir: &Path, args: &[&str]) {
             "issues/7/comments?per_page=100&page=1" | "issues/8/comments?per_page=100&page=1",
             [
                 "--jq",
-                "map({id, body, updated_at, html_url, user: {login: .user.login}})",
+                "map({id, body, created_at, updated_at, html_url, performed_via_github_app: {id: .performed_via_github_app.id}, user: {login: .user.login}})",
             ],
         ) => {
             if !queue {
