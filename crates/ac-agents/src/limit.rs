@@ -5,6 +5,7 @@ const SIGNS: &[&str] = &[
     "usage limit exceeded",
     "hit your usage limit",
     "usage_limit_reached",
+    "quota reached",
     "insufficient balance",
     "insufficient_balance",
 ];
@@ -41,10 +42,12 @@ mod tests {
         assert!(refused(&rejected("rejected")));
         assert!(!refused(&rejected("allowed_warning")));
         let agy = "5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 4h53m28s. (response may be truncated)";
+        let whole = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 24h0m24s. (response may be truncated)";
         for line in [
             json!({"type":"turn.failed","error":{"message":"You've hit your usage limit."}}),
             json!({"type":"error","message":"429 usage_limit_reached"}),
             json!({"event":"result","result":{"status":"ERROR","error":agy,"finished_reason":"error"}}),
+            json!({"event":"result","result":{"status":"ERROR","error":whole,"finished_reason":"error"}}),
             json!({"type":"message_end","message":{"stopReason":"error","errorMessage":"insufficient_balance"}}),
         ] {
             assert!(refused(&line.to_string()), "{line}");
