@@ -141,7 +141,7 @@ fn publish(
     repo: &Path,
     gh: &GitHub,
     actor: &str,
-    key: &Path,
+    token: &str,
     work: &Work,
     check: &Value,
 ) -> Result<Value> {
@@ -170,7 +170,7 @@ fn publish(
     if arrival && let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
         return Ok(stop);
     }
-    let confirmed = super::checks::bind_authorized(root, actor, key, work, &base, &head)?;
+    let confirmed = super::checks::bind_authorized(root, actor, token, work, &base, &head)?;
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
     let mut superseded = false;
     let published = if confirmed {
@@ -215,7 +215,7 @@ fn publish(
     let state = || {
         let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
         let tx = db.transaction()?;
-        if !super::checks::authorized(&tx, root, actor, key, work)? {
+        if !super::checks::authorized(&tx, root, actor, token, work)? {
             return Err("Lost publication authority during verification".into());
         }
         super::evidence::in_transaction(&tx, root, actor)
@@ -393,7 +393,7 @@ fn note_ci(facts: &mut Value, error: &(dyn std::error::Error + 'static)) {
 pub(super) fn advance(
     root: &Path,
     actor: &str,
-    key: &Path,
+    token: &str,
     work: &Work,
     check: &Value,
     rerun: Option<(Option<&str>, u64)>,
@@ -439,7 +439,7 @@ pub(super) fn advance(
         );
         match action {
             Action::Open => {
-                facts = observe(publish(root, &repo, &gh, actor, key, work, check));
+                facts = observe(publish(root, &repo, &gh, actor, token, work, check));
                 facts = super::rerun::owned(rerun, work, facts);
                 held = pending.try_exists()?;
             }

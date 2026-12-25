@@ -55,9 +55,9 @@ impl Survey {
     pub(super) fn unrouted(&self) -> Vec<String> {
         WORKERS
             .iter()
-            .filter(|w| match self.agents.get(w.name) {
-                Some(reading) => !reading.routable(w.name),
-                None => !rules::route_ready(routed(w.name), false),
+            .filter(|w| {
+                let free = self.agents.get(w.name).is_some_and(|r| r.free);
+                !rules::route_ready(routed(w.name), free)
             })
             .map(|w| w.name.to_owned())
             .collect()
@@ -97,6 +97,8 @@ struct Reading {
     configured: Option<bool>,
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_quota: Option<rotation::Quota>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
     /// A configured OpenCode free route, which starts without a positive Go balance.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -127,6 +129,10 @@ pub(super) fn local_credits(root: &Path, agent: &str) -> Option<credit::Reading>
     local?.agents.get(agent)?.credits.clone()
 }
 
+pub(super) fn live_credits(key: Option<&(String, String)>) -> credit::Reading {
+    credit::collect(key.map(|(_, value)| value.as_str()))
+}
+
 pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
@@ -144,8 +150,12 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
     for spec in WORKERS {
         let binding = rotation::discovered_binding(spec.name);
         let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
+        let verified = binding
+            .as_ref()
+            .ok()
+            .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok());
         let profile = match &binding {
-            Ok(b) if b.verify(rotation::PROVIDER_KEYS).is_ok() => Profile::Recognized,
+            Ok(_) if verified.is_some() => Profile::Recognized,
             Err(e) if e.is::<ac_agents::account::LoginRequired>() => Profile::LoginRequired,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
@@ -165,27 +175,17 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .map(|b| b.account());
-        let automatic = super::launch::automatic(spec);
-        let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
+        let free = spec.name == "opencode";
         let listed = matches!((&config, account), (Some(Some(entries)), Some(account))
             if rotation::names_account(entries, spec.name, account));
-        let configured = config
-            .as_ref()
-            .map(|entries| automatic.is_ok() && (entries.is_none() || listed));
+        let configured = config.as_ref().map(|entries| entries.is_none() || listed);
         let route = binding
             .as_ref()
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
-        let credits = (spec.name == "pi" && profile == Profile::Recognized).then(|| {
-            let key = binding
-                .as_ref()
-                .ok()
-                .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
-                .flatten()
-                .map(|(_, value)| value);
-            credit::collect(key.as_deref())
-        });
+        let credits = (spec.name == "pi" && profile == Profile::Recognized)
+            .then(|| live_credits(verified.flatten().as_ref()));
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
@@ -196,9 +196,9 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
         let local = account
             .or(profile_only.as_deref())
             .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
-        let quota = local
+        let [quota, other_quota] = local
             .filter(|_| profile == Profile::Recognized)
-            .and_then(|a| rotation::observed(a, checked_at));
+            .map_or([None, None], |a| rotation::model_quotas(a, checked_at));
         // A failed refresh can retain older windows and their timestamp.
         let missing_cli_at = local
             .filter(|a| a["error"] == missing)
@@ -210,6 +210,7 @@ pub(super) fn survey_with(base: &str) -> Result<(Survey, Vec<String>)> {
                 observer,
                 configured,
                 quota,
+                other_quota,
                 missing_cli_at,
                 free,
                 route,
@@ -291,7 +292,8 @@ pub(crate) fn tag(root: &Path) -> String {
                     .values()
                     .map(|r| {
                         (
-                            r.quota.as_ref().is_some_and(|q| q.fresh(time)),
+                            [&r.quota, &r.other_quota]
+                                .map(|q| q.as_ref().is_some_and(|q| q.fresh(time))),
                             r.service_missing(current, time),
                         )
                     })
@@ -368,7 +370,7 @@ pub(crate) fn project(
                         .get(&(host.clone(), name.into()))
                         .cloned()
                         .unwrap_or_default();
-                    let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
+                    let models = status.seat.models_for(name);
                     Agent {
                         running: records.running,
                         unmatched: records.unmatched,
@@ -378,7 +380,7 @@ pub(crate) fn project(
                         route: read.filter(|_| fresh).and_then(|r| r.lane(name)).cloned(),
                         configured: read.filter(|_| fresh).and_then(|r| r.configured),
                         skipped,
-                        availability: availability(name, read, skipped, fresh, time, fit),
+                        availability: availability(name, read, models, skipped, fresh, time),
                         last: records.last,
                         test: records.test,
                     }

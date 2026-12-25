@@ -152,9 +152,8 @@ test.describe('document folders on a phone', () => {
           return route.continue();
         });
         await Promise.all([page.waitForResponse('**/api/state'), page.goto(url)]);
-        await page.clock.runFor(12_000);
         const notice = page.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' });
-        await expect(notice).toBeVisible();
+        await expect.poll(async () => { await page.clock.runFor(3000); return notice.isVisible(); }).toBe(true);
         await expect(page.getByText(/Loading…|showing last observation/)).toHaveCount(0);
         down = false;
         await notice.getByRole('button', { name: 'Reconnect' }).click();

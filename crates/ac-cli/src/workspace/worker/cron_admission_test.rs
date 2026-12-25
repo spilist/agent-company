@@ -35,7 +35,7 @@ pub(super) fn serve_overlord() -> u16 {
 }
 
 fn starts_as(mut view: Value, enabled: bool, skip: &[&str]) -> Vec<u8> {
-    view["starts"] = json!({"enabled": enabled, "skip": skip, "version": 1});
+    view["starts"] = json!({"enabled": enabled, "skip": skip, "models": {}, "version": 1});
     view.to_string().into_bytes()
 }
 

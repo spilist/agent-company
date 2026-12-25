@@ -25,6 +25,7 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
             free_blocked: &|_| None,
             account: &|_| None,
             credits: &|_| None,
+            models: &Default::default(),
         },
     )
     .map(|(c, _, _)| c)
@@ -130,6 +131,12 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
         }))
         .unwrap()
     };
+    let models: std::collections::BTreeMap<String, Vec<String>> = [(
+        "pi".to_owned(),
+        vec!["deepseek/deepseek-v4.1-flash-eco".to_owned()],
+    )]
+    .into_iter()
+    .collect();
     let pick = |bound: &str, reading: Option<super::super::machines::credit::Reading>| {
         let mut available = |entry: &Entry| entry.agent == "pi" && entry.account == bound;
         let account = |agent: &str| (agent == "pi").then(|| "opengateway:listed".into());
@@ -147,6 +154,7 @@ fn pi_rotates_on_positive_balance_and_refuses_zero_or_missing_balance() {
                 free_blocked: &|_| None,
                 account: &account,
                 credits: &credits,
+                models: &models,
             },
         )
     };
@@ -183,4 +191,32 @@ fn google_usage_is_assignable_only_with_matching_account_windows() {
         assert!(observed(&partial, now).is_none());
     }
     assert!(observed(&sample(25.0), now).is_some_and(|q| q.positive));
+}
+
+#[test]
+fn an_unreadable_claude_allowance_is_never_answered_by_gemini() {
+    use rotation_generated::Allowance::{Exhausted, Left, Unreadable};
+    let now = 1_800_000_000_000;
+    let windows = |left: u64, reset: Value| json!([{"label":"7d","remaining":left,"resets_at":reset},{"label":"5h","remaining":left,"resets_at":reset}]);
+    for (other, expected) in [
+        (Value::Null, Left),
+        (json!([]), Unreadable),
+        (windows(0, Value::Null), Exhausted),
+        (windows(50, Value::Null), Unreadable),
+        (windows(50, json!(1_800_000_600)), Left),
+    ] {
+        let account = json!({"provider":"google","gemini":true,"error":null,"updated_at":now,"windows":windows(90, json!(1_800_000_600)),"other_windows":other});
+        let [quota, second] = model_quotas(&account, now);
+        let evidence = super::super::admission::Evidence {
+            uncounted: false,
+            quota: quota.as_ref(),
+            other: second.as_ref(),
+            credits: None,
+        };
+        assert_eq!(
+            evidence.allowances("agy", &["claude-sonnet-5-5-high".into()], now),
+            [expected],
+            "{account}"
+        );
+    }
 }

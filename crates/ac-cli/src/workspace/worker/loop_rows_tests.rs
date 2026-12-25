@@ -372,7 +372,7 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         std::fs::write(&key, "main-a:secret").unwrap();
         let tick = || {
             asked.lock().unwrap().clear();
-            let rest = resume::tick(root, &endpoint, &key).unwrap();
+            let rest = resume::tick(root, &endpoint, "main-a", &key).unwrap();
             (rest.unwrap(), asked.lock().unwrap().clone())
         };
         let (rest, reads) = tick();
@@ -438,7 +438,7 @@ fn a_turn_that_starts_while_an_answered_task_is_returned_keeps_the_next_one() {
                     .unwrap();
                 }
             });
-            resume::tick(root, &endpoint, &key).unwrap();
+            resume::tick(root, &endpoint, "main-a", &key).unwrap();
             let asked = asked.lock().unwrap();
             asked
                 .iter()

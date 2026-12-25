@@ -53,6 +53,33 @@
 .vkb.vkb-arc-mode .vkb-key:not(.vkb-cube-key) {
   opacity: 0.2;
 }
+.vkb-hide {
+  display: none;
+}
+@media (max-width: 739px) {
+  .vkb-dock .vkb-hide {
+    display: flex;
+    justify-content: center;
+    position: absolute;
+    right: var(--sr);
+    bottom: 0;
+    width: 64px;
+    height: max(34px, calc(var(--sb) + 24px));
+    padding: 3px 0 0;
+    border: 0;
+    background: none;
+    color: var(--dim);
+  }
+}
+.vkb-hide svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 @media (min-width: 740px) {
   .vkb {
     padding-bottom: 0;

@@ -342,8 +342,8 @@ Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md
 
 ## Start workers automatically
 
-The workspace server's resume tick follows open workers and returns answered waits while `AC_WORKER_RESUME_KEY` holds the current main's credential path. It opens no window.
-The commander controls automatic starts and per-machine skips in **Settings → Automatic starts**, which scheduled turns and peer starts obey.
+The workspace server's resume tick follows open workers and returns answered waits with the current main's credential. It opens no window.
+The commander controls automatic starts, per-machine skips and each CLI's models in **Settings → Automatic starts**, which scheduled turns and peer starts obey.
 
 To wake standing members on a timer, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`.
 Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, remove the old single `agent-company-member.timer` when switching, and then reload systemd.

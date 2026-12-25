@@ -259,13 +259,14 @@ fn run_adapter(
         .arg(prompt)
         .arg(head)
         .arg(admitted.cli())
+        .arg(admitted.model().unwrap_or_default())
         .env_clear();
     for name in ["HOME", "PATH", "LANG"] {
         if let Some(v) = env::var_os(name) {
             command.env(name, v);
         }
     }
-    bounded_for(command, &[], Duration::from_secs(90))
+    bounded_for(command, &[], Duration::from_secs(300))
 }
 
 fn review(
@@ -298,7 +299,6 @@ fn review(
     let prompt = dir.path().join("request");
     let mut attempts = Vec::new();
     let overlord = crate::workspace::worker::base().ok();
-    let snapshot = crate::workspace::worker::admission::quotas(overlord.as_deref());
     for provider in routes(author, u8::from_str_radix(&head[..2], 16)?) {
         let Some(cmd) = adapter(provider) else {
             continue;
@@ -309,6 +309,7 @@ fn review(
                 crate::workspace::worker::seat_settings::settings(&db).map_err(|e| e.to_string())
             });
         let credits = crate::workspace::worker::admission::read_credits(Some(store), provider);
+        let snapshot = crate::workspace::worker::admission::quotas(overlord.as_deref());
         let facts = crate::workspace::worker::admission::Facts {
             settings: settings.as_ref().map_err(String::as_str),
             base: overlord.as_deref(),
@@ -316,7 +317,7 @@ fn review(
             credits: credits.as_ref(),
             automatic: false,
         };
-        let admitted = match facts.admit(provider, None, false) {
+        let admitted = match facts.admit(provider, None) {
             Ok(admitted) => admitted,
             Err(refusal) => {
                 attempts.push(json!({"provider":provider,"route":cmd,"result":"refused","reason":refusal.reason}));
@@ -336,9 +337,10 @@ Merged diff:
             .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
             .unwrap_or_default();
         let accepted = row["provider"] == provider && valid(&row, head, author);
-        attempts.push(json!({"provider":provider,"route":cmd,"elapsed_ms":start.elapsed().as_millis(),
+        attempts.push(json!({"provider":provider,"route":cmd,"model":admitted.model(),"elapsed_ms":start.elapsed().as_millis(),
             "result":if accepted {row["verdict"].as_str().unwrap()} else if result.is_err() {"unavailable"} else {"defer or invalid"}}));
         if accepted {
+            row["model"] = json!(admitted.model());
             row["attempts"] = json!(attempts);
             return Ok(row);
         }

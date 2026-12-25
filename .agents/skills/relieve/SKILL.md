@@ -37,8 +37,6 @@ Use credential paths only and never print their contents.
    For an interrupted handoff follow **Recovery** below.
    Without a predecessor or a proven recovery, get the missing authority from the commander.
 5. Inspect the [landing queue and holds](../../../docs/Landing.md#hold-or-disable) before switching.
-   If the enabled queue pins `AC_LANDING_KEY` to the outgoing credential, check that the active settings can be updated and the workspace service restarted.
-   Preserve every other setting.
    Resolve outstanding merge or installation effects with the current holder in place.
    Reconcile [open publications](../../../docs/Landing.md#superseded-integrations) with live reports and check who received unresolved alerts before resuming the queue.
 
@@ -95,11 +93,7 @@ Preserve an existing positive hold and verify the result.
   Verify the replacement carries the saved source, scope and capabilities.
   Leave fixed routes alone.
   On any mismatch stop and report the observed state without claiming main.
-- For an [enabled automatic queue](../../../docs/Landing.md#automatic-queue-handoff) still pinned to the predecessor, switch only `AC_LANDING_KEY` in the active settings to the absolute `KEY` path.
-  If interrupted after editing the settings, check whether the running service has picked up the new path.
-  For the standard service run `systemctl --user restart agent-company-workspace.service`, reload the settings, verify service health and repeat the authenticated board and routing checks.
-  Inspect the service journal after a queue tick for credential errors.
-  Report any unresolved queue problem separately and keep manual landings paused.
+- For an [enabled automatic queue](../../../docs/Landing.md#automatic-queue-handoff), report any unresolved queue problem separately and keep manual landings paused.
 - Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`, and `main_brief.main_receiver` and `main_brief.waiting_delivery`.
   Report receiver readiness separately from authority and distinguish sent from seen; `delivery.receivers[].action` names the action now needed and `main_brief.waiting_delivery[].messages` carries main's pending IDs, latest text, latest digest and amendment time at handoff.
   A missing observation is unknown and `approximate` cannot receive typed input.

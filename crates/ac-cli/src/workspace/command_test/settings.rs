@@ -73,7 +73,8 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     // Changing only the tailnet input makes every derived value stale; --check
     // must name each one with where it is written and the exact fix.
     let changed = written.replace("TAILNET=tailaaa.ts.net", "TAILNET=tailbbb.ts.net");
-    let extra = "\nEXTRA_ONE=one\nEXTRA_TWO=two\n";
+    let extra =
+        "\nEXTRA_ONE=one\nEXTRA_TWO=two\nAC_WORKER_RESUME_KEY=/tmp/old\nAC_LANDING_KEY=/tmp/old\n";
     std::fs::write(&file, changed + extra).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(!ok, "drift fails the check: {stdout}");
@@ -86,6 +87,10 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     assert!(
         stdout.contains("Fix: run `ac workspace init"),
         "check names the fix: {stdout}"
+    );
+    assert!(
+        !stdout.contains("AC_WORKER_RESUME_KEY") && !stdout.contains("AC_LANDING_KEY"),
+        "old main settings are ignored: {stdout}"
     );
 
     // Re-running init repairs every derived value from the one input.
@@ -154,51 +159,5 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     assert!(
         stdout.contains("MISSING FILE"),
         "check names the missing file: {stdout}"
-    );
-}
-
-#[test]
-fn init_check_ignores_a_machine_without_the_resume_tick() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("workspace.env");
-    let file = file.to_str().unwrap().to_owned();
-    let (ok, stdout) = run(&[
-        "workspace",
-        "init",
-        &file,
-        "--machine",
-        "vinc",
-        "--tailnet",
-        "tailaaa.ts.net",
-        "--login",
-        "a@x",
-        "--main",
-        "main",
-        "--store",
-        directory.path().join("store").to_str().unwrap(),
-        "--assets",
-        directory.path().join("assets").to_str().unwrap(),
-        "--bind",
-        "127.0.0.1:4817",
-        "--overlord",
-        "http://127.0.0.1:9",
-    ]);
-    assert!(ok, "init writes the file: {stdout}");
-    let (_, stdout) = run(&["workspace", "init", &file, "--check"]);
-    assert!(
-        !stdout.contains("resume tick") && !stdout.contains("AC_WORKER_RESUME_KEY"),
-        "a machine that does not run the resume tick passes: {stdout}"
-    );
-    let written = std::fs::read_to_string(&file).unwrap();
-    std::fs::write(
-        &file,
-        format!("{written}AC_WORKER_RESUME_KEY=/tmp/nomodifier\n"),
-    )
-    .unwrap();
-    let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
-    assert!(!ok, "resume key is checked: {stdout}");
-    assert!(
-        stdout.contains("AC_WORKER_RESUME_KEY"),
-        "check names the key: {stdout}"
     );
 }

@@ -119,8 +119,10 @@ fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
 fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
     use super::rotation_generated::{Allowance, Switch};
     for turn in ac_agents::worker::TURNS {
-        let admitted = super::admission::admit(turn.name, Switch::On, Allowance::Left).unwrap();
-        let argv = argv(&admitted, Some("m"), "LINE").unwrap();
+        let admitted =
+            super::admission::admit(turn.name, Switch::On, &["m".into()], &[Allowance::Left])
+                .unwrap();
+        let argv = argv(&admitted, "LINE").unwrap();
         assert_eq!(argv[0], turn.name);
         match turn.prompt_flag {
             Some(flag) => assert_eq!(&argv[1..3], [flag, "LINE"]),
@@ -128,8 +130,10 @@ fn a_turn_is_one_process_with_the_line_at_its_configured_place() {
         }
         assert!(argv.windows(2).any(|pair| pair == ["--model", "m"]));
     }
-    let unsupported = super::admission::admit("unsupported", Switch::On, Allowance::Left).unwrap();
-    assert!(super::argv(&unsupported, None, "LINE").is_none());
+    let unsupported =
+        super::admission::admit("unsupported", Switch::On, &["m".into()], &[Allowance::Left])
+            .unwrap();
+    assert!(super::argv(&unsupported, "LINE").is_none());
 }
 
 #[test]
@@ -344,4 +348,61 @@ fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn agy_cron_limit_pauses_only_the_refused_allowance_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("turn.log");
+    let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
+    fs::write(&log, format!("{refused}\n")).unwrap();
+    let until =
+        super::super::cron_limit::record(dir.path(), "agy", Some("claude-sonnet-5-5-high"), &log)
+            .unwrap();
+    let now = until - 1;
+    assert!(super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("claude-opus-5-5-high"),
+        now
+    ));
+    assert!(!super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("gemini-helium-high"),
+        now
+    ));
+    assert!(!super::super::cron_limit::limited(
+        dir.path(),
+        "agy",
+        Some("claude-sonnet-5-5-high"),
+        until
+    ));
+    let claude =
+        super::super::cron_limit::record(dir.path(), "claude", Some("sonnet"), &log).unwrap();
+    assert!(super::super::cron_limit::limited(
+        dir.path(),
+        "claude",
+        Some("opus"),
+        claude - 1
+    ));
+    let paused =
+        |model: Option<&str>| super::super::cron_limit::limited(dir.path(), "agy", model, now);
+    let mut allowances = vec![
+        super::rotation_generated::Allowance::Left,
+        super::rotation_generated::Allowance::Left,
+    ];
+    let models = vec![
+        "claude-sonnet-5-5-high".to_owned(),
+        "gemini-helium-high".to_owned(),
+    ];
+    super::super::admission::apply_pauses(&models, &mut allowances, paused);
+    let admitted = super::super::admission::admit(
+        "agy",
+        super::rotation_generated::Switch::On,
+        &models,
+        &allowances,
+    )
+    .unwrap();
+    assert_eq!(admitted.model(), Some("gemini-helium-high"));
 }

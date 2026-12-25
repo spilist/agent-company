@@ -12,7 +12,7 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::path::Path;
 
 pub(super) fn merging(root: &Path) -> bool {
     let pending = match serial::checkout() {
@@ -32,7 +32,7 @@ pub(super) fn merging(root: &Path) -> bool {
 
 pub(super) fn step(
     root: &Path,
-    key: &Path,
+    token: &str,
     actor: &str,
     work: &Work,
     pass: &mut checks::Pass,
@@ -82,8 +82,7 @@ pub(super) fn step(
         return Ok(());
     }
     let reserved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status='active')", params![work.task, work.report], |r| r.get(0))?;
-    let authenticated =
-        credentials::authenticate(root, fs::read_to_string(key)?.trim())?.as_deref() == Some(actor);
+    let authenticated = credentials::authenticate(root, token)?.as_deref() == Some(actor);
     let authority = super::super::authority::find(
         &tx,
         actor,
@@ -133,7 +132,7 @@ pub(super) fn step(
     let observed = match serial::advance(
         root,
         actor,
-        key,
+        token,
         work,
         &check,
         recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
@@ -157,7 +156,7 @@ pub(super) fn step(
     }
     let tx = journal::store::begin(&mut db)?;
     // Preflight has no fence. Discard observations if the report or main changed.
-    if !checks::authorized(&tx, root, actor, key, work)? {
+    if !checks::authorized(&tx, root, actor, token, work)? {
         checks::yield_if_unstarted(&tx, work)?;
         tx.commit()?;
         return Ok(());
