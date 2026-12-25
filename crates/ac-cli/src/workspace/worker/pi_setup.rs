@@ -210,7 +210,7 @@ fn install_at(
         lock.lock()?;
     } else {
         lock.try_lock()
-            .map_err(|error| format!("The Pi install lock is not free: {error}"))?;
+            .map_err(|_| "The Pi install lock is not free")?;
     }
     let manifest_path = root.join(MANIFEST);
     let (owned, manifest_expected): (Owned, Option<String>) = match fs::read(&manifest_path) {
