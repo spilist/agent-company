@@ -656,8 +656,7 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
     const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: Date.now(), reset_at: null } };
     writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'local', checked_at: Date.now(), agents: Object.fromEntries(['pi', 'codex', 'claude', 'muse', 'opencode', 'agy'].map(name => [name, ready])) }, []]));
     for (const [width, height, touch] of [[1280, 800, false], [390, 844, true]] as const) {
-      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
-      const page = await context.newPage();
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch }), page = await context.newPage();
       try {
         await f.openAuthenticated(page);
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -666,14 +665,15 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
         await expect(field).toHaveValue('claude-sonnet-5-5-high, gemini-helium-high');
         await shot(page, info, `models-${width}`);
         if (!touch) continue;
-        const sent = commands(page);
-        await field.fill('gemini-neon');
+        const sent = commands(page); await field.fill('gemini-neon');
         await field.press('Enter');
         await expect(modal.getByText('agy cannot use Neon or Carbon models', { exact: false })).toBeVisible();
         await shot(page, info, `models-refused-${width}`);
         await field.fill('gemini-helium-high,claude-sonnet-5-5-high');
+        await page.route('**/api/commands', async route => { await new Promise(done => setTimeout(done, 1500)); await route.continue(); }, { times: 1 });
         await field.press('Enter');
-        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']);
+        await expect(field.locator('..').getByText('Saving…')).toBeVisible();
+        await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']); await expect(field.locator('..').getByText('Saving…')).toHaveCount(0);
         expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet-5-5-high'] } });
         expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         expect(await field.evaluate(el => getComputedStyle(el).fontSize)).toBe('16px');
