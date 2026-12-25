@@ -15,13 +15,14 @@ Then read the exact passable subject: for code, the combined base and head plus 
 
 ## Find a concrete failure
 
-Check the outcomes that can change the verdict:
+Ask what the old path accepted, checked, followed and waited on, and whether the change still does. Then check that:
 
-- the original outcome or later correction still fails;
-- a caller, sibling path, retry, early return, login change, renamed top-level file or remote endpoint breaks;
-- it works alone but fails when combined with the target branch;
-- a check covers a different case, or another check already covers it;
-- cost, secrets, external effects or decision authority cross an unstated boundary.
+- the original outcome and later corrections hold;
+- the change works combined with the target branch;
+- each check covers the claimed case and repeats no other;
+- cost, secrets, external effects and decision authority stay inside stated boundaries.
+
+Block only when a person or company has met the trigger in real records, ordinary use reaches it, or the harm cannot be undone, such as lost data, a disclosure or an approval nobody gave. Record anything else as a known limitation, and ask for no repair or test of it.
 
 At design, compare the smaller reuse or simpler design. At shipment, name the observed result that rules out the wrong outcome and the unread or unrun scope. For an observed failure, the reviewer stays read-only and reports the smallest check the parent should run; reading alone is not a pass. The parent runs stimuli in a claimed slot with a temporary `HOME`, never the reviewer. Reuse [adversarial-evidence-review](references/adversarial-evidence-review.md) when reproduced and unproven evidence decide the verdict.
 
