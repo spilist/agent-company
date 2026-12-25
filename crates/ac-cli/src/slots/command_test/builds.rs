@@ -34,7 +34,6 @@ fn a_claim_removes_only_idle_unused_builds_outside_the_slots() {
     let foreign = build("foreign", "other");
     let fresh = build("fresh", "ac-cli");
     fs::write(fresh.join("build/ac-cli/output"), "rebuilt").unwrap();
-    // The main checkout with CARGO_TARGET_DIR outside it.
     let external = build("external", "ac-cli");
     let record = format!("{}\n{}\n", external.display(), project.display());
     fs::write(registry.join("external"), record).unwrap();

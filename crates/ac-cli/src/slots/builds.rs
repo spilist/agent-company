@@ -112,7 +112,6 @@ pub(super) fn reclaim(repository: &Path, root: &Path, shared_directory: &Path) -
             }
         };
         let checkout = checkout.canonicalize().unwrap_or(checkout);
-        // A folder outside its checkout may be another checkout's build folder too.
         if !profile.starts_with(&checkout) || keep.iter().any(|kept| profile.starts_with(kept)) {
             continue;
         }
