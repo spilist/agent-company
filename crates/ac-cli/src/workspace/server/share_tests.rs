@@ -226,10 +226,10 @@ fn different_tasks_that_wait_together_share_one_common_part_and_a_later_one_does
             tokio::spawn(async move {
                 let open = move || {
                     opened.fetch_add(1, SeqCst);
-                    Ok(TaskReads::open(&root, None).unwrap())
+                    Ok(WakeReads::open(&root).unwrap())
                 };
-                let build = move |_: &TaskReads| answer(task);
-                let read = share.read_over(&share.tasks, (task, false, arrived), open, build);
+                let build = move |_: &WakeReads| answer(task);
+                let read = share.read_over(&share.wakes, (task, false, arrived), open, build);
                 read.await.unwrap().tag.clone()
             })
         };
@@ -246,7 +246,7 @@ fn different_tasks_that_wait_together_share_one_common_part_and_a_later_one_does
         assert_eq!(opened.load(SeqCst), 1);
         assert_eq!(read("three", Instant::now()).await.unwrap(), "three");
         assert_eq!(opened.load(SeqCst), 2);
-        assert_eq!(share.tasks.owners("members"), 0);
+        assert_eq!(share.wakes.owners("members"), 0);
     });
 }
 
@@ -264,19 +264,19 @@ fn a_shared_transaction_ends_with_its_build_when_the_only_reader_has_hung_up() {
                 let open = move || {
                     began.send(()).unwrap();
                     wait.recv().unwrap();
-                    Ok(TaskReads::open(&root, None).unwrap())
+                    Ok(WakeReads::open(&root).unwrap())
                 };
-                let build = |_: &TaskReads| answer("t");
+                let build = |_: &WakeReads| answer("t");
                 let asked = ("t", false, Instant::now());
-                share.read_over(&share.tasks, asked, open, build).await
+                share.read_over(&share.wakes, asked, open, build).await
             }
         });
         begun.await.unwrap();
         reader.abort();
         assert!(reader.await.unwrap_err().is_cancelled());
-        assert_eq!(share.tasks.owners("members"), 1, "the build still runs");
+        assert_eq!(share.wakes.owners("members"), 1, "the build still runs");
         go.send(()).unwrap();
-        while share.tasks.owners("members") > 0 {
+        while share.wakes.owners("members") > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         let db = rusqlite::Connection::open(root.path().join("journal.sqlite3")).unwrap();
@@ -289,7 +289,7 @@ fn a_shared_transaction_ends_with_its_build_when_the_only_reader_has_hung_up() {
                 .unwrap()
         };
         assert_eq!(held(), 0, "a read transaction still holds the log");
-        let open = TaskReads::open(root.path(), None).unwrap();
+        let open = WakeReads::open(root.path()).unwrap();
         assert_eq!(held(), 1, "this check would not notice an open transaction");
         drop(open);
         assert_eq!(held(), 0);

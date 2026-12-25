@@ -7,6 +7,7 @@ use std::collections::HashSet;
 pub struct Only<'a> {
     pub threads: &'a HashSet<String>,
     pub owners: &'a HashSet<String>,
+    pub history: bool,
 }
 
 impl Only<'_> {

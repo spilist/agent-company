@@ -20,8 +20,7 @@ use narrow::{Narrow, goal_proposals, keep_session};
 use observation::Observation;
 pub(in crate::workspace) use selection::{Screen, Selection, SnapshotKind};
 use tag::tag;
-use task_reads::Reads;
-pub(in crate::workspace) use task_reads::{TaskReads, conditional_snapshot};
+pub(in crate::workspace) use task_reads::conditional_snapshot;
 
 pub(in crate::workspace) fn snapshot(
     root: &Path,
@@ -32,7 +31,7 @@ pub(in crate::workspace) fn snapshot(
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
         measured(Phase::Inputs);
-        project(tx, root, (selection, Reads::Alone), observed, measured)
+        project(tx, root, (selection, None), observed, measured)
     })
 }
 
@@ -55,8 +54,8 @@ fn project(
             screen,
             detail,
         },
-        reads,
-    ): (Selection<'_>, Reads<'_>),
+        beside,
+    ): (Selection<'_>, Option<Connection>),
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
@@ -72,11 +71,7 @@ fn project(
     )?;
     let reach = narrow::reach(kind, screen.as_ref()).filter(|_| task.is_none());
     let first = kind == SnapshotKind::First;
-    let (common, beside) = reads.split();
-    let outline = match common {
-        Some(common) => common.every.clone(),
-        None => threads::outline(tx)?,
-    };
+    let outline = threads::outline(tx)?;
     let placements = repositories::placement::current(tx)?;
     let narrowed = match &reach {
         Some(reach) => Some(Narrow::read(
@@ -92,17 +87,17 @@ fn project(
         near
     } else if kind == SnapshotKind::Look {
         history::look_journal(tx, root)?
-    } else if screen.is_some() {
+    } else if screen.is_some() || task.is_some() {
         history::journal_current(tx, root)?
     } else {
         history::journal(tx, root)?
     };
     let mut every = outline.clone();
-    if narrowed.is_none() && common.is_none() {
+    if narrowed.is_none() {
         threads::fill(tx, &journal, &mut every)?;
     }
     measured(Phase::Journal);
-    let sessions = sessions(tx)?;
+    let mut sessions = sessions(tx)?;
     if let Some(task) = task
         && !every
             .iter()
@@ -118,7 +113,7 @@ fn project(
         && (rows || screen.is_none())
         && (viewer, session, task) == (Some("commander"), None, None))
         .then(|| history::terminal::hear(root, &mains, &sessions));
-    let grants = match &narrowed {
+    let mut grants = match &narrowed {
         Some(_) => authority::standing(tx)?,
         None => authority::grants(tx)?,
     };
@@ -246,10 +241,12 @@ fn project(
         }
         None => None,
     };
-    let delivering = common.is_none().then(|| {
-        let owners = reach::owners(&journal);
-        task_reads::deliver(beside, outline.clone(), only.clone(), owners, detail)
-    });
+    let reached = match task {
+        Some(_) => Some((visible.iter().map(|t| t.id.clone()).collect(), true)),
+        None => only.clone().map(|only| (only, false)),
+    };
+    let owners = reach::owners(&journal);
+    let delivering = task_reads::deliver(beside, outline.clone(), reached, owners, detail);
     let mut threads = visible.clone();
     if let Some(only) = &only {
         threads.retain(|t| only.contains(&t.id));
@@ -294,13 +291,9 @@ fn project(
         )?),
     };
     measured(Phase::History);
-    let made = delivering.map(|read| read(tx)).transpose()?;
-    let whole = made
-        .as_ref()
-        .or(common.map(|common| &common.delivery))
-        .ok_or("Missing delivery projection")?;
+    let whole = delivering(tx)?;
     let mut own = session
-        .map(|session| delivery::of_session(tx, whole, session))
+        .map(|session| delivery::of_session(tx, &whole, session))
         .transpose()?;
     let task_brief = if task.is_some() {
         Some(brief::project(
@@ -308,7 +301,7 @@ fn project(
             &journal,
             possible_answers.clone(),
             session,
-            whole,
+            &whole,
             &every,
             detail,
         )?)
@@ -318,7 +311,7 @@ fn project(
     if let (Some(own), Some(ids)) = (own.as_mut(), task_threads.as_deref()) {
         task_view::delivery(own, ids);
     }
-    let delivery = own.as_ref().unwrap_or(whole);
+    let delivery = own.as_ref().unwrap_or(&whole);
     let works = goals.iter_mut().flat_map(|g| &mut g.work);
     board::stops(tx, works, &every, &journal, all_asked, delivery)?;
     measured(Phase::Delivery);
@@ -359,14 +352,14 @@ fn project(
     let main_brief = match task_brief {
         Some(brief) => brief,
         None if screen.is_some() || first => {
-            brief::screen(tx, possible_answers, session, whole, detail)?
+            brief::screen(tx, possible_answers, session, &whole, detail)?
         }
         None => brief::project(
             tx,
             &journal,
             possible_answers,
             session,
-            whole,
+            &whole,
             &every,
             detail,
         )?,
@@ -436,6 +429,15 @@ fn project(
             narrowed.trim(&mut journal, &mut goals, &threads);
         }
     }
+    if let Some(task) = task {
+        for goal in &mut goals {
+            goal.work.retain(|work| work.task == task);
+        }
+        goals.retain(|goal| !goal.work.is_empty());
+        let named = task_reads::named(session, &visible, &comments, &interpretations);
+        grants.retain(|grant| named.contains(grant.grant.session.as_str()));
+        sessions.retain(|row| named.contains(row.id.as_str()));
+    }
     let counts = observed
         .devices
         .as_ref()
@@ -466,7 +468,7 @@ fn project(
         threads,
         comments,
         wiki,
-        delivery: own.or(made).ok_or("Missing delivery projection")?,
+        delivery: own.unwrap_or(whole),
         drafts: drafts::all(tx, viewer)?,
         conditions,
         own_report_sequence,

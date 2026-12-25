@@ -74,14 +74,12 @@ pub fn project(
         })
         .collect::<Result<_>>()?;
     let mut receivers = receivers_of(db, session)?;
+    let history = only.is_some_and(|only| only.history);
     let only = only
         .map(|only| only.reached(db, &receivers, every))
         .transpose()?
         .flatten();
-    let only = only.as_ref().map(|threads| Within {
-        threads,
-        history: false,
-    });
+    let only = only.as_ref().map(|threads| Within { threads, history });
     let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
         due(db, thread, id)
     })?;
