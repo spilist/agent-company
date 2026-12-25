@@ -78,6 +78,10 @@ impl Agent for Claude {
         }
     }
 
+    fn closes(&self, row: &Value) -> bool {
+        row["message"]["stop_reason"] == "end_turn"
+    }
+
     fn limit(&self) -> Option<u64> {
         Some(10_000)
     }

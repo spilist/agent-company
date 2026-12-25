@@ -1,10 +1,13 @@
 use crate::{
-    conversations::{Found, input_db_path},
+    conversations::{Found, input_db_path, replies},
     workspace::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 #[path = "terminal_reach.rs"]
 mod reach;
@@ -16,6 +19,9 @@ pub struct TerminalStatement {
     pub event: String,
     pub recorded_at: String,
     pub text: String,
+    /// Only Recent carries this, so it stays behind the commander's view.
+    #[serde(skip)]
+    pub reply: Option<String>,
 }
 
 #[derive(Serialize, Debug, Default)]
@@ -27,7 +33,8 @@ pub struct Terminal {
     pub unread: Vec<String>,
 }
 
-pub(in crate::workspace) type Speech = std::thread::JoinHandle<Vec<(String, Option<Found>, Reach)>>;
+type Heard = (String, Option<Found>, Reach, HashMap<String, String>);
+pub(in crate::workspace) type Speech = std::thread::JoinHandle<Vec<Heard>>;
 
 pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
     let mut held: Vec<&Session> = sessions.iter().filter(|s| mains.held(&s.id)).collect();
@@ -41,7 +48,12 @@ pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session
         let mut budget = reach::Budget::default();
         let load = |(session, provider): (String, String)| {
             let (found, reach) = reach::load(&root, &provider, &mut budget);
-            (session, found, reach)
+            let newest = found
+                .iter()
+                .flat_map(|f| f.statements.iter().rev().take(50));
+            let asked: Vec<&str> = newest.map(|s| s.event.as_str()).collect();
+            let replies = replies(&root, &provider, &asked).unwrap_or_default();
+            (session, found, reach, replies)
         };
         held.into_iter().map(load).collect()
     })
@@ -50,7 +62,7 @@ pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session
 pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
     let mut terminal = Terminal::default();
     let speech = speech.join().map_err(|_| "The archive reading failed")?;
-    for (session, found, reach) in speech {
+    for (session, found, reach, mut replies) in speech {
         terminal.sessions.push(reach);
         let Some(found) = found else {
             terminal.unread.push(session);
@@ -59,6 +71,7 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
         for s in found.statements {
             terminal.statements.push(TerminalStatement {
                 session: session.clone(),
+                reply: replies.remove(&s.event),
                 event: s.event,
                 recorded_at: s.time,
                 text: s.text,

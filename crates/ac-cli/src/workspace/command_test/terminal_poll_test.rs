@@ -373,3 +373,67 @@ fn a_complete_marked_row_does_not_hide_a_later_hook_observation_as_zero() {
     );
     assert_eq!(snapshots(), before, "{shown}");
 }
+
+fn said(uuid: &str, second: u8, stop: &str, text: &str) -> Value {
+    json!({
+        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false, "type": "assistant",
+        "message": {"role": "assistant", "stop_reason": stop, "content": [{"type": "text", "text": text}]},
+        "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"), "sessionId": A
+    })
+}
+
+#[test]
+fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn() {
+    let (w, home) = setup();
+    let path = home.join("a.jsonl");
+    let mut rows = vec![
+        typed(A, "first", 1, "First question."),
+        said("note", 2, "tool_use", "Looking."),
+    ];
+    log(&path, &rows);
+    import(&w, &path);
+    hook(&home, &[(A, &path, at(1))]);
+    let answers = || -> Vec<Value> {
+        let terminal = super::recent(&w);
+        let words = terminal["words"].as_array().unwrap();
+        words.iter().rev().map(|w| w["answer"].clone()).collect()
+    };
+    assert_eq!(answers(), [Value::Null], "a note on the way is no answer");
+
+    // The reply arrives with no new words from the person, then a notification gets its own.
+    let mut notice = typed(A, "notice", 4, "A task finished.");
+    notice["origin"] = json!({"kind": "task-notification"});
+    notice["promptSource"] = json!("system");
+    rows.extend([
+        said("reply", 3, "end_turn", "The first answer."),
+        notice,
+        said("noticed", 5, "end_turn", "About the notification."),
+    ]);
+    log(&path, &rows);
+    let until = Instant::now() + Duration::from_secs(30);
+    while answers() != [json!("The first answer.")] {
+        assert!(Instant::now() < until, "{:?}", answers());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    rows.extend([
+        typed(A, "second", 6, "Second question."),
+        typed(A, "third", 7, "Third question."),
+        said("both", 8, "end_turn", "The third answer."),
+        // Typed while that reply was being written, so stamped before it.
+        typed(A, "fourth", 7, "Fourth question."),
+    ]);
+    log(&path, &rows);
+    import(&w, &path);
+    assert_eq!(
+        answers(),
+        [
+            json!("The first answer."),
+            Value::Null,
+            json!("The third answer."),
+            Value::Null
+        ]
+    );
+    let shown = w.show()["terminal"]["statements"].to_string();
+    assert!(!shown.contains("The first answer."), "{shown}");
+}
