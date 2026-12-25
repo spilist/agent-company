@@ -26,8 +26,7 @@ theorem adoption_requires_current_covered_authorized_reviewed_basis_and_exact_fi
   cases current <;> cases previous <;> cases covered <;> cases authorized <;> cases reviewed <;> cases file <;> simp_all [decide]
 
 theorem a_conflicting_file_is_never_replaced (current previous covered authorized reviewed : Bool) :
-    decide current previous covered authorized reviewed .different ≠ .write := by
-  cases current <;> cases previous <;> cases covered <;> cases authorized <;> cases reviewed <;> simp [decide]
+    decide current previous covered authorized reviewed .different ≠ .write := by grind [AcPublication.decide]
 
 theorem stale_work_is_not_adopted (previous covered authorized reviewed : Bool) (file : File) :
     decide false previous covered authorized reviewed file = .superseded := by simp [decide]
@@ -60,12 +59,10 @@ def taskHolds (standing : Standing) (accepted cancelled reported : Bool) : Bool 
   | .progress => !accepted && !cancelled
 
 theorem a_settled_conclusion_needs_an_accepted_task_with_its_report (accepted cancelled reported : Bool)
-    (h : taskHolds .settled accepted cancelled reported = true) : accepted = true ∧ reported = true := by
-  cases accepted <;> cases reported <;> simp_all [taskHolds]
+    (h : taskHolds .settled accepted cancelled reported = true) : accepted = true ∧ reported = true := by simp_all [AcPublication.taskHolds]
 
 theorem a_conclusion_in_progress_never_holds_for_an_accepted_or_cancelled_task (reported : Bool) :
-    taskHolds .progress true false reported = false ∧ taskHolds .progress false true reported = false := by
-  simp [taskHolds]
+    taskHolds .progress true false reported = false ∧ taskHolds .progress false true reported = false := by simp [taskHolds]
 
 theorem a_task_not_yet_accepted_gives_progress_and_an_accepted_one_settled :
     standingOf false = .progress ∧ standingOf true = .settled := by simp [standingOf]
@@ -96,13 +93,7 @@ def reading (current : Bool) (file : Option File) (covered : Bool) : Reading :=
   else .historical
 
 theorem only_a_current_conclusion_reads_as_verified (current : Bool) (file : Option File)
-    (covered : Bool) : reading current file covered = .verified ↔ current = true := by
-  cases current
-  · simp only [reading, Bool.false_eq_true, ite_false]
-    constructor
-    · intro h; split at h <;> (try split at h) <;> cases h
-    · intro h; cases h
-  · simp [reading]
+    (covered : Bool) : reading current file covered = .verified ↔ current = true := by grind [AcPublication.reading]
 
 theorem a_file_that_does_not_match_is_named_before_anything_else (file : Option File)
     (covered : Bool) (unmatched : file ≠ some .matching) :
@@ -187,11 +178,7 @@ theorem a_decisions_section_is_required_exactly_with_answered_decisions (hasAnsw
 
 theorem a_complete_decisions_section_is_exactly_both (sectionPresent allAnsweredListed : Bool) :
     decisionsReady sectionPresent allAnsweredListed = true ↔
-      sectionPresent = true ∧ allAnsweredListed = true := by
-  cases sectionPresent <;> cases allAnsweredListed <;> simp [decisionsReady]
-
-theorem a_stub_section_without_every_answer_is_not_ready (sectionPresent : Bool) :
-    decisionsReady sectionPresent false = false := by simp [decisionsReady]
+      sectionPresent = true ∧ allAnsweredListed = true := by simp [AcPublication.decisionsReady]
 
 rust_module rules where
   emit_type File
