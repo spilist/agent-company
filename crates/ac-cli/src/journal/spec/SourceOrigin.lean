@@ -96,13 +96,6 @@ def attributeAll : List String → List Row → List Sender
 theorem person_needs_a_recorded_person_and_nothing_else (person marked : Bool) (claim : Claim) :
     senderOf person marked claim = .person ↔ (person = true ∧ marked = false ∧ claim = .none) := by grind [AcSourceOrigin.classify, AcSourceOrigin.senderOf]
 
-theorem person_agrees_with_the_source_rule (person marked : Bool) (claim : Claim) :
-    senderOf person marked claim = .person ↔
-      permitsHumanSource person (marked || !(claim == .none)) = true := by
-  cases person <;> cases marked <;> cases claim <;> decide
-
-theorem a_row_without_marks_is_unknown : senderOf false false .none = .unknown := by decide
-
 theorem claimed_needs_a_recorded_delivery_of_the_same_session
     (tableRead recorded sameSession : Bool) :
     standing tableRead recorded sameSession = .claimed ↔

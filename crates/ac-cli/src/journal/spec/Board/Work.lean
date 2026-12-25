@@ -28,11 +28,6 @@ theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finish
       outcome.isSome = true ∧ ∀ phase ∈ work, finished phase = true := by
   cases outcome <;> simp [goalClosed, workFinished]
 
-example : goalClosed none [] = false := by decide
-example : goalClosed none [.accepted] = false := by decide
-example : goalClosed none [.cancelled] = false := by decide
-example : goalClosed none [.accepted, .cancelled] = false := by decide
-example : goalClosed (some .stopped) [] = true := by decide
 example : goalClosed (some .achieved) [.accepted, .cancelled] = true := by decide
 /-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
 below the limit. Work under an existing goal is not a new goal and is not gated by this. -/

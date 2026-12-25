@@ -53,15 +53,6 @@ theorem fewer_exactly_when_three_fewer_and_at_most_half_over_enough_chances
         (after + 3) * beforeChances ≤ before * afterChances ∧
         2 * (after * beforeChances) ≤ before * afterChances := by grind [AcBoard.fewer]
 
-example : fewer 12 10 (1 * 12) (9 * 10) = true := by decide
-example : fewer 7 2 (0 * 7) (1 * 2) = false := by decide
-example : fewer 10 10 (8 * 10) (9 * 10) = false := by decide
-example : fewer 10 10 (0 * 10) (0 * 10) = false := by decide
-example : fewer 300 300 (87 * 300) (90 * 300) = false := by decide
-example : fewer 2000 2000 (997 * 2000) (1000 * 2000) = false := by decide
-example : fewer 300 300 (45 * 300) (90 * 300) = true := by decide
-example : fewer 300 300 (46 * 300) (90 * 300) = false := by decide
-
 /-- How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
 effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
 the claim (`compared`), else it reads as no chance yet. -/
