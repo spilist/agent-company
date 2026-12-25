@@ -42,8 +42,9 @@ given; --discard also releases a slot whose worktree is damaged. A token stops w
 slot is released. release leaves the worktree detached, so a branch that was checked out in the
 slot can be deleted or checked out elsewhere.
 
-Claiming ac itself first removes the Cargo caches of ac builds that are idle for a day outside
-the main checkout and slot trees, and counts them as idle_builds_removed.
+Claiming ac itself first removes the Cargo caches of ac builds that are idle for a day inside
+their own checkout, other than the main checkout and slot trees, and counts them as
+idle_builds_removed.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
 three by default. Release trims ignored files only when the visible size in whole MiB

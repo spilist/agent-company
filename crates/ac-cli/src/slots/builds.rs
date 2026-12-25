@@ -60,11 +60,7 @@ fn remove(profile: &Path, checkout: &Path, since: SystemTime) -> bool {
     let caches = CACHES.map(|name| profile.join(name));
     let present = || caches.iter().filter(|path| path.symlink_metadata().is_ok());
     if present().any(|path| changed_since(path, since))
-        || busy().is_none_or(|paths| {
-            paths
-                .iter()
-                .any(|path| path.starts_with(profile) || path.starts_with(checkout))
-        })
+        || busy().is_none_or(|paths| paths.iter().any(|path| path.starts_with(checkout)))
     {
         return false;
     }
@@ -116,7 +112,8 @@ pub(super) fn reclaim(repository: &Path, root: &Path, shared_directory: &Path) -
             }
         };
         let checkout = checkout.canonicalize().unwrap_or(checkout);
-        if keep.iter().any(|kept| profile.starts_with(kept)) {
+        // A folder outside its checkout may be another checkout's build folder too.
+        if !profile.starts_with(&checkout) || keep.iter().any(|kept| profile.starts_with(kept)) {
             continue;
         }
         if remove(&profile, &checkout, since) {

@@ -34,6 +34,10 @@ fn a_claim_removes_only_idle_unused_builds_outside_the_slots() {
     let foreign = build("foreign", "other");
     let fresh = build("fresh", "ac-cli");
     fs::write(fresh.join("build/ac-cli/output"), "rebuilt").unwrap();
+    // The main checkout with CARGO_TARGET_DIR outside it.
+    let external = build("external", "ac-cli");
+    let record = format!("{}\n{}\n", external.display(), project.display());
+    fs::write(registry.join("external"), record).unwrap();
     let lock = fs::File::open(locked.join(".cargo-lock")).unwrap();
     lock.lock().unwrap();
     let mut process = Command::new("sleep")
@@ -59,7 +63,7 @@ fn a_claim_removes_only_idle_unused_builds_outside_the_slots() {
     assert_eq!(claimed["idle_builds_removed"], 1);
     assert!(!idle.join("build").exists());
     assert!(fixture.root.path().join("idle/uncommitted.txt").exists());
-    for kept in [locked, running, foreign, fresh, primary, slot] {
+    for kept in [locked, running, foreign, fresh, external, primary, slot] {
         assert!(kept.join("build").exists(), "{}", kept.display());
     }
 }
