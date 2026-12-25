@@ -17,10 +17,6 @@ def permitsHumanSource (human internal : Bool) : Bool :=
 
 theorem unknown_is_not_human : permitsHumanSource false false = false := by decide
 
-theorem internal_is_not_human : permitsHumanSource false true = false := by decide
-
-theorem contradictory_is_not_human : permitsHumanSource true true = false := by decide
-
 theorem positive_uncontradicted_human_is_eligible : permitsHumanSource true false = true := by decide
 
 theorem internal_observation_fences_human (human : Bool) :
