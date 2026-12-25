@@ -2,11 +2,8 @@ use super::{Agent, Decoded, Event, Located, Marks, ReceiptRow, Result, Turn, Var
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    fs::File,
     path::{Path, PathBuf},
 };
-
-mod replies;
 
 pub struct Claude;
 
@@ -85,13 +82,8 @@ impl Agent for Claude {
         row["message"]["stop_reason"] == "end_turn"
     }
 
-    fn replies(
-        &self,
-        log: &File,
-        length: u64,
-        asked: &[&str],
-    ) -> std::io::Result<HashMap<String, String>> {
-        replies::read(log, length, asked)
+    fn joins(&self, row: &Value) -> bool {
+        row["type"] == "attachment"
     }
 
     fn limit(&self) -> Option<u64> {

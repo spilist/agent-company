@@ -215,8 +215,6 @@ fn work(
     Ok(rows)
 }
 
-pub(super) const SPOKEN: usize = 50;
-
 fn clipped(text: &str) -> String {
     let text = text.trim();
     match text.char_indices().nth(200) {
@@ -226,7 +224,7 @@ fn clipped(text: &str) -> String {
 }
 
 fn spoken(terminal: Terminal) -> Spoken {
-    let words = terminal.statements.into_iter().rev().take(SPOKEN);
+    let words = terminal.statements.into_iter().rev().take(50);
     Spoken {
         complete: terminal.captured_later == Some(0),
         words: words
