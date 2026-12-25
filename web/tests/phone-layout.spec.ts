@@ -658,6 +658,7 @@ test.describe('terminal inside the page', () => {
       await expect(panel(page).getByRole('status')).toContainText('Opening north %1');
       await say({ state: 'ready', host: 'elsewhere', pane: '%1', target: 'other:2.0', agent: 'codex' });
       await expect(panel(page).getByRole('heading')).toHaveText(/elsewhere\s+other:2\.0 · codex\s*%1/);
+      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('title', 'Terminal elsewhere other:2.0 · codex');
       await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${OVERLORD}/embed/t/north/1`);
       const heading = panel(page).getByRole('heading');
       await say({ state: 'opening', host: 'far', pane: '%3' });
