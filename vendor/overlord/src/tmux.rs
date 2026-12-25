@@ -1,13 +1,9 @@
 //! Thin wrappers around the tmux CLI. Called only on demand (a browser request).
 
-#[cfg(test)]
-use std::cell::RefCell;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-
-pub mod link;
 
 pub struct Pane {
     pub id: String,
@@ -39,72 +35,9 @@ pub(crate) fn tmux_bin() -> &'static str {
     })
 }
 
-#[cfg(test)]
-thread_local! {
-    static TEST_SOCKET: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-#[cfg(test)]
-fn use_test_socket(command: &mut Command) -> bool {
-    TEST_SOCKET.with(|socket| {
-        if let Some(socket) = socket.borrow().as_deref() {
-            command.args(["-L", socket, "-f", "/dev/null"]);
-            true
-        } else {
-            false
-        }
-    })
-}
-
-#[cfg(test)]
-pub(crate) fn with_test_socket<T>(socket: &str, f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<String>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            TEST_SOCKET.with(|s| *s.borrow_mut() = self.0.take());
-        }
-    }
-    let old = TEST_SOCKET.with(|s| s.borrow().clone());
-    let _restore = Restore(old);
-    TEST_SOCKET.with(|s| *s.borrow_mut() = Some(socket.to_string()));
-    f()
-}
-
-/// A tmux client that stays; in tests only the test's own server, if any.
-#[cfg(not(test))]
-pub(crate) fn client() -> Command {
-    Command::new(tmux_bin())
-}
-
-#[cfg(test)]
-pub(crate) fn client() -> Command {
-    let mut command = Command::new(tmux_bin());
-    use_test_socket(&mut command);
-    command
-}
-
-/// Runs a tmux command: through the lasting client if there is one and it may, which costs a
-/// small part of a new process.
 pub(crate) fn run(args: &[&str]) -> Result<String, String> {
-    link::run(args).unwrap_or_else(|| run_new(args))
-}
-
-#[cfg(test)]
-pub(crate) fn run_new(args: &[&str]) -> Result<String, String> {
-    if !TEST_SOCKET.with(|socket| socket.borrow().is_some()) {
-        return Err("no tmux in this test".into());
-    }
-    run_command(client(), args)
-}
-
-#[cfg(not(test))]
-pub(crate) fn run_new(args: &[&str]) -> Result<String, String> {
-    run_command(Command::new(tmux_bin()), args)
-}
-
-fn run_command(mut command: Command, args: &[&str]) -> Result<String, String> {
     // -u: a launchd or systemd service has no UTF-8 locale; without it tmux rewrites tabs/non-ASCII to '_'.
-    let out = command
+    let out = Command::new(tmux_bin())
         .arg("-u")
         .args(args)
         .stdin(Stdio::null())
@@ -134,13 +67,12 @@ fn ensure_bell_hook(server_pid: u64) {
     }
 }
 
-const PANE_FORMAT: &str = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
-
 pub fn list_panes() -> Vec<Pane> {
-    // Run every few seconds while a dashboard is open: report a failure (e.g. no server
+    let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
+    // Polled every two seconds per dashboard: report a failure (e.g. no server
     // running) when it starts or changes, not on every poll into an unrotated log.
     static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
-    let out = link::list_panes(PANE_FORMAT);
+    let out = run(&["list-panes", "-a", "-F", fmt]);
     let raw = {
         let mut last = LAST_ERROR.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match out {
