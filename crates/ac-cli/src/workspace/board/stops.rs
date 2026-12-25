@@ -139,9 +139,15 @@ fn held_report(
         let question = asked
             .iter()
             .find(|q| wait["question"] == q.question.id.as_str());
-        return Ok(question.map(|q| {
-            let asked = format!("{who} has not answered: {}", q.question.body);
-            (asked, q.question.recorded_at.clone())
+        return Ok(question.map(|q| match &q.question.withdrawal {
+            Some(w) => (
+                format!("{} withdrew the question: {}", w.actor, w.reason),
+                w.recorded_at.clone(),
+            ),
+            None => {
+                let asked = format!("{who} has not answered: {}", q.question.body);
+                (asked, q.question.recorded_at.clone())
+            }
         }));
     };
     Ok(db
