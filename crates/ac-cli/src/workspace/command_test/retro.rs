@@ -96,10 +96,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .unwrap();
     assert_eq!(other["threads"][0], thread.as_str());
 
-    let mission = &view["journal"]["missions"][0]["id"];
-    let linked = |key: &str| {
-        w.apply(key,"commander",json!({"operation":"work","thread":thread,"basis":super::delegation::basis(&w,&thread),"mission":mission,"mission_revision":1,"title":key,"requirements":"Compare the next run","consumer":"commander","session":"worker-a"}))["result"]["object"].as_str().unwrap().to_owned()
-    };
+    let mission = support::mission(&w);
+    let linked = |key: &str| support::link(&w, &thread, &mission, key, key);
     let task = linked("experiment");
     let open = linked("ongoing");
     let deliver = |w: &Workspace, key: &str| {

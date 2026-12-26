@@ -161,6 +161,16 @@ fn a_changed_premise_stales_the_question_for_every_basis_and_asks_main_to_repeat
     intent["mission_revision"] = json!(1);
     intent["intent"] = json!("A changed intent after the question.");
     w.apply("intent-changed", "worker-a", intent);
+    let view = w.show();
+    let revisions = view["journal"]["missions"][0]["revisions"].as_array();
+    assert_eq!(revisions.unwrap().len(), 2);
+    let read = |row: &&Value| row["object"] == mission;
+    let read = view["interpretations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(read);
+    assert_eq!(read.count(), 2);
 
     let standing =
         |actor: &str, id: &str| found(&w.show_as(actor), "threads", "id", id)["status"].clone();
