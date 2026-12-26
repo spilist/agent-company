@@ -28,7 +28,9 @@ Before a claim of a checkout that has this build script takes the slot lock, [re
 A folder outside its checkout, such as a separate `CARGO_TARGET_DIR`, stays: other checkouts may share it, and its record names only the last one that ran the build script.
 Sources, uncommitted files and the executables at the top of the folder are outside those caches.
 It keeps the claimed repository's main checkout and the slot trees, which release bounds; a folder whose Cargo lock is held; and a checkout that holds a running process's executable or working directory.
-Processes are read again for each folder, after its locks are held. Where `/proc` is unavailable, as on macOS, it removes nothing.
+Processes are read again for each folder, after its locks are held, from `/proc`, or on macOS from the system's `lsof`. Where they cannot be read, it removes nothing.
+On macOS a read that may be partial also removes nothing: `lsof` failing or warning, a name that is not a path, or a list without this process's own executable and working directory. So does a checkout path with a backslash or control character, which `lsof` rewrites.
+Other users' processes are not seen on either system without root.
 Time since the last rebuild stands for time unused: running an already built program leaves no mark, and the cost of a wrong removal is one rebuild.
 Builds of other packages alone, such as `target/xtask`, and builds made before their checkout had the build script are not recorded.
 
