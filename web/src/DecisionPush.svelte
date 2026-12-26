@@ -28,7 +28,8 @@
     busy = true;
     try {
       block = pushBlock();
-      device = pushDevice();
+      const id = pushDevice();
+      if (id !== device) { device = id; status = undefined; saved = false; }
       status = await readPushSettings(endpoint, root, token, device);
       error = '';
       saved = false;
@@ -56,7 +57,7 @@
 {#if problems}<Notice id="decision-push-problems" class="push-line">Workspace decision alerts · {problems}</Notice>{/if}
 {#if checkDevice}
   {#if pending && history}<Notice id="decision-push-history" class="push-line">Workspace alert history · {history}</Notice>{/if}
-  {#if saved}
+  {#if saved && !block}
     <Notice id="decision-push-status" class="push-line">This device is set up for future decisions.</Notice>
   {:else}
     {#if data.push_decisions === 0}<p>No device has decision alerts enabled.</p>

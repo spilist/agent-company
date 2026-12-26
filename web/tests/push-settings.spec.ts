@@ -303,22 +303,28 @@ test('level 0 offers enrollment before the first decision and preserves existing
   } finally { await f.closeRouted(page); }
 });
 
-test('a later check of this device that fails keeps the last answer and shows no notice', async ({ page }) => {
+test('a failed later check keeps the last answer without a notice, but not over alerts blocked here', async ({ page }) => {
   const f = new Fixture();
-  let broken = false;
+  let stored = { route: 'off', registered: false, decisions: true, comments: false };
+  let failed = 0, broken = false;
   try {
     await f.start();
     await pushBrowser(page);
-    await page.route('**/api/push/settings/*', route => broken ? route.abort() : route.fulfill({ json: { route: 'ac', registered: true, decisions: true, comments: false } }));
+    await page.route('**/api/push/vapid', route => route.fulfill({ json: { publicKey: 'AQID' } }));
+    await page.route('**/api/push/settings/*', route => {
+      if (broken) { failed++; return route.abort(); }
+      if (route.request().method() !== 'GET') stored = { ...stored, registered: true, route: 'ac' };
+      return route.fulfill({ json: stored });
+    });
     await f.connect(page);
     const area = page.locator('main.workspace').getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await expect(area).toContainText('need a new subscription');
+    await area.getByRole('button', { name: 'Enable decision alerts on this device' }).click();
+    await expect(area).toContainText('set up for future decisions');
     broken = true;
-    const failed = page.waitForEvent('requestfailed', request => request.url().includes('/api/push/settings/'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await failed;
-    await page.waitForTimeout(200);
-    await expect(area).toContainText('need a new subscription');
+    await page.evaluate(() => sessionStorage.setItem('testPermission', 'denied'));
+    await expect.poll(async () => { await page.evaluate(() => window.dispatchEvent(new Event('focus'))); return failed; }).toBeGreaterThan(1);
+    await expect(area).toContainText('Allow notifications in your browser settings');
+    await expect(area).not.toContainText('set up for future decisions');
     await expect(area).not.toContainText('Could not check decision alerts');
   } finally { await f.closeRouted(page); }
 });
