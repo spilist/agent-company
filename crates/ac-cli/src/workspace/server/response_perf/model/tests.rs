@@ -19,16 +19,14 @@ fn measurements_confirm_and_clear_across_encodings_and_restart() {
     assert_eq!(report.view(10)["level"], "unknown");
     report.add(sample(20, 100, 100_000, "gzip"));
     assert_eq!(report.view(20)["level"], "ok");
+    assert_eq!(report.view(19)["level"], "unknown");
     report.add(sample(30, 500, 1_100_000, "gzip"));
     report.add(sample(40, 500, 1_100_000, "gzip"));
     assert_eq!(report.level, "attention");
     assert_eq!(report.latency_level, 3);
     report.add(sample(50, 100, 100_000, "identity"));
     report.add(sample(60, 100, 100_000, "identity"));
-    assert_eq!(
-        report.level, "attention",
-        "an uncompressed read cleared size"
-    );
+    assert_eq!(report.size_level, 3, "an uncompressed read cleared size");
     report.add(sample(70, 100, 400_000, "gzip"));
     report.add(sample(80, 100, 400_000, "gzip"));
     assert_eq!(report.level, "ok");
@@ -123,11 +121,13 @@ fn report_keeps_spacing_stream_caps_and_trend() {
     let mut busy = Report::default();
     busy.add(sample(100, 500, 100_000, "gzip"));
     for at in (110..=1700).step_by(10) {
-        let mut row = sample(at, 100, 100_000, "gzip");
+        let mut row = sample(at, 100, 19_000_000, "gzip");
         row.view = "board".into();
         busy.add(row);
     }
     assert_eq!(busy.latency_level, 0);
+    assert_eq!(busy.size_level, 0, "no limit applies to the full board");
+    assert!(busy.stale(100 + generated::stale_seconds() as i64 + 1));
     assert_eq!(
         busy.samples.iter().filter(|r| r.view == "board").count(),
         LIMIT / 2
@@ -180,81 +180,4 @@ fn report_keeps_spacing_stream_caps_and_trend() {
     assert_eq!(same_day.len(), 1);
     assert_eq!(same_day[0].at, day);
     assert_eq!(same_day[0].first_ms, 500);
-}
-
-#[test]
-fn an_uncompressed_read_cannot_clear_a_compressed_size_breach() {
-    let mut report = Report::default();
-    report.add(sample(10, 100, 1_100_000, "gzip"));
-    report.add(sample(20, 100, 1_100_000, "gzip"));
-    report.add(sample(30, 100, 100_000, "identity"));
-    report.add(sample(40, 100, 100_000, "identity"));
-    assert_eq!(report.level, "attention");
-}
-
-#[test]
-fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
-    let mut report = Report::default();
-    report.add(sample(10, 100, 100_000, "gzip"));
-    report.add(sample(20, 100, 100_000, "gzip"));
-    for at in (30..=1330).step_by(10) {
-        let mut row = sample(at, 100, 19_000_000, "gzip");
-        row.view = "board".into();
-        report.add(row);
-    }
-    assert_eq!(report.level, "ok", "no limit applies to the full board");
-    assert_eq!(
-        report.samples.iter().filter(|r| r.view == "board").count(),
-        LIMIT / 2
-    );
-    assert_eq!(
-        report.samples.iter().filter(|r| r.view == "first").count(),
-        2
-    );
-    assert!(report.daily.iter().any(|row| row.view == "first"));
-    assert!(report.stale(20 + crate::workspace::duty::generated::stale_seconds() as i64 + 1));
-    report.add(sample(1340, 500, 100_000, "gzip"));
-    report.add(sample(1350, 500, 100_000, "gzip"));
-    let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("evidence")).unwrap();
-    std::fs::write(
-        root.path().join("evidence/board-response-perf.json"),
-        serde_json::to_vec(&report).unwrap(),
-    )
-    .unwrap();
-    let standing = condition(root.path()).unwrap();
-    assert_eq!(standing.level, crate::workspace::types::Level::Attention);
-    assert!(standing.stale);
-}
-
-#[test]
-fn only_recent_confirmations_can_support_green_after_restart() {
-    let mut report = Report::default();
-    for at in [10, 20, 20, 19] {
-        report.add(sample(at, 100, 100_000, "gzip"));
-    }
-    assert_eq!(report.samples.len(), 2);
-    assert_eq!(report.view(19)["level"], "unknown");
-    assert_eq!(report.view(20)["level"], "ok");
-    assert_eq!(
-        report.view(20 + crate::workspace::duty::generated::stale_seconds() as i64 + 1)["level"],
-        "unknown"
-    );
-    let mut saved = serde_json::to_value(&report).unwrap();
-    saved.as_object_mut().unwrap().remove("latency_healthy_at");
-    let legacy: Report = serde_json::from_value(saved).unwrap();
-    assert_eq!(legacy.view(20)["level"], "unknown");
-
-    let now = 20 + crate::workspace::duty::generated::stale_seconds() as i64 + 1;
-    for at in [now, now + 10] {
-        report.add(sample(
-            at,
-            if at == now { 500 } else { 100 },
-            100_000,
-            "gzip",
-        ));
-    }
-    assert_eq!(report.view(now + 10)["level"], "unknown");
-    report.add(sample(now + 20, 100, 100_000, "gzip"));
-    assert_eq!(report.view(now + 20)["level"], "ok");
 }

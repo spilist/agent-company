@@ -1,45 +1,9 @@
 use super::*;
 
 #[test]
-fn main_requires_original_push_and_matching_aggregate() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let red = dir.join("red");
-    let check = || verify(&gh, BASE, None, &red);
-    assert!(check().is_ok());
-    for (file, pointer, value) in [
-        ("main", "/workflow_runs/0/conclusion", json!("cancelled")),
-        ("main", "/workflow_runs/0/conclusion", Value::Null),
-        ("main", "/workflow_runs/0/run_attempt", Value::Null),
-        ("main", "/workflow_runs/0/run_attempt", json!(0)),
-        ("original-jobs", "/jobs/0/run_id", json!(7)),
-        ("original-jobs", "/jobs/0/run_attempt", Value::Null),
-        ("original-jobs", "/jobs/0/run_attempt", json!(2)),
-        ("original-jobs", "/jobs/0/head_sha", json!(HEAD)),
-        ("original-jobs", "/jobs/0/conclusion", json!("failure")),
-    ] {
-        let mut data: Value = serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap();
-        *data.pointer_mut(pointer).unwrap() = value;
-        store(dir, file, data);
-        assert!(check().is_err(), "{pointer}");
-        fake(dir);
-    }
-}
-
-#[test]
 fn merged_recovers_original_proof_after_a_green_rerun() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     let hold = dir.join("hold");
     store(dir, "hold", json!({"pr":7,"head":HEAD,"base":BASE}));
     store(dir, "sent", json!({}));
@@ -55,6 +19,10 @@ fn merged_recovers_original_proof_after_a_green_rerun() {
     reset();
     assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
     for (file, pointer, value) in [
+        ("main", "/workflow_runs/0/conclusion", json!("cancelled")),
+        ("main", "/workflow_runs/0/conclusion", Value::Null),
+        ("main", "/workflow_runs/0/run_attempt", Value::Null),
+        ("main", "/workflow_runs/0/run_attempt", json!(0)),
         ("original", "/id", json!(7)),
         ("original", "/run_attempt", json!(2)),
         ("original", "/run_attempt", Value::Null),
@@ -67,6 +35,9 @@ fn merged_recovers_original_proof_after_a_green_rerun() {
         ("original", "/conclusion", json!("cancelled")),
         ("original", "/conclusion", Value::Null),
         ("original-jobs", "/jobs/0/conclusion", json!("failure")),
+        ("original-jobs", "/jobs/0/run_id", json!(7)),
+        ("original-jobs", "/jobs/0/head_sha", json!(HEAD)),
+        ("original-jobs", "/jobs/0/run_attempt", Value::Null),
         ("original-jobs", "/jobs/0/run_attempt", json!(2)),
         ("original-jobs", "/total_count", json!(2)),
         ("push", "/jobs/0/run_id", json!(7)),
@@ -84,13 +55,8 @@ fn merged_recovers_original_proof_after_a_green_rerun() {
 
 #[test]
 fn red_main_survives_a_green_rerun_until_human_clearance() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     let hold = dir.join("hold");
     store(dir, "hold", json!({"pr":7,"head":HEAD,"base":BASE}));
     store(dir, "sent", json!({}));

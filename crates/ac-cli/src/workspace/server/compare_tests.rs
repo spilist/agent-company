@@ -12,6 +12,26 @@ use beside::differ;
 const TASK: &str = "ws-open-task";
 const REPORTED: &str = "ws-other-task";
 
+pub(super) fn child_environment() -> Option<tempfile::TempDir> {
+    let dir = tempfile::tempdir().unwrap();
+    if std::env::var_os("AC_SERVER_FIXTURE").is_some() {
+        return Some(dir);
+    }
+    let test = std::thread::current();
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test.name().unwrap(), "--nocapture"])
+        .env("AC_SERVER_FIXTURE", "1")
+        .env("AC_REPOSITORIES", dir.path().join("repositories.json"))
+        .env("AC_SLOTS", dir.path().join("slots"))
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+        "{child:?}"
+    );
+    None
+}
+
 pub(super) fn app(root: &Path) -> App {
     let views = super::views::Views::default();
     App {
@@ -117,24 +137,10 @@ fn same(root: &Path, step: &str, viewers: &[&str], reads: &[Read<'_>]) {
 
 #[test]
 fn a_narrow_answer_says_what_every_row_says_after_each_change() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    if std::env::var_os("AC_NARROW_FIXTURE").is_none() {
-        let test = std::thread::current();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test.name().unwrap(), "--nocapture"])
-            .env("AC_NARROW_FIXTURE", "1")
-            .env("AC_REPOSITORIES", root.join("repositories.json"))
-            .env("AC_SLOTS", root.join("slots"))
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&child.stdout);
-        assert!(
-            child.status.success() && said.contains("1 passed"),
-            "{child:?}"
-        );
+    let Some(dir) = child_environment() else {
         return;
-    }
+    };
+    let root = dir.path();
     store::initialize(root).unwrap();
     let db = crate::storage::database(&root.join("journal.sqlite3")).unwrap();
     let apply = |key: &str, actor: &str, command: Value| -> Value {
