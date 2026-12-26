@@ -1,13 +1,6 @@
 use super::*;
 
-pub(super) fn without_messages(mut pending: Value) -> Value {
-    for row in pending.as_array_mut().into_iter().flatten() {
-        if let Some(object) = row.as_object_mut() {
-            object.remove("messages");
-        }
-    }
-    pending
-}
+pub(super) use crate::fixture::without_messages;
 
 pub(super) fn key(w: &Workspace, id: &str) {
     assert!(

@@ -1,13 +1,6 @@
 use super::*;
 
-fn without_messages(mut pending: Value) -> Value {
-    for row in pending.as_array_mut().into_iter().flatten() {
-        if let Some(object) = row.as_object_mut() {
-            object.remove("messages");
-        }
-    }
-    pending
-}
+use crate::fixture::without_messages;
 
 use super::delivery_relief::{delivered, main_and_worker, receive};
 
