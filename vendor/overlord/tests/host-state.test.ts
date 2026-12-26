@@ -7,6 +7,7 @@ import {
   fetchHostSessions,
   hasShortRunningTask,
   hostConnectionNotice,
+  forgetFailures,
   isHostFailed,
   isHostOnline,
   metricsPollInterval,
@@ -179,4 +180,17 @@ test('only a 304 can reuse an old session tag when the response lacks one', asyn
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('failures before a sleep do not add up to an outage', () => {
+  const host = { error: null as string | null, fails: 0 };
+  for (let look = 0; look < 3; look++) {
+    forgetFailures(host);
+    host.fails++;
+    host.error = 'Failed to fetch';
+  }
+  assert.equal(isHostFailed(host), false);
+  host.fails = 3;
+  forgetFailures(host);
+  assert.equal(isHostFailed(host), true, 'a confirmed outage is still shown after a sleep');
 });
