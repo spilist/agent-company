@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     # Each part builds the tests and runs its share of every test binary.
-    # The plan job checks this list against the suite's parts in ci.rs.
+    # The plan job checks this list against the suite's parts in ci_reuse.rs.
     strategy:
       fail-fast: false
       matrix:
