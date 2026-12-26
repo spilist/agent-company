@@ -22,8 +22,8 @@ enum Peer {
 }
 
 pub(super) struct Access {
-    address: IpAddr,
-    port: u16,
+    /// Where the server really listens, not the configured text: a name may resolve to either family.
+    bound: SocketAddr,
     own_uid: u32,
     /// `OVERLORD_PROXY_UID`; the owner of the tailscaled socket when unset.
     proxy_uid: Option<u32>,
@@ -108,7 +108,7 @@ mod sock_diag {
         })
     }
 
-    fn set_timeout(fd: i32) {
+    fn set_timeout(fd: i32) -> bool {
         let timeout = libc::timeval {
             tv_sec: 0,
             tv_usec: 100_000,
@@ -120,7 +120,7 @@ mod sock_diag {
                 libc::SO_RCVTIMEO,
                 (&timeout as *const libc::timeval).cast(),
                 size_of::<libc::timeval>() as libc::socklen_t,
-            );
+            ) == 0
         }
     }
 
@@ -142,12 +142,28 @@ mod sock_diag {
                 size_of::<LinkAddress>() as libc::socklen_t,
             )
         };
-        if sent != bytes.len() as isize {
+        if sent != bytes.len() as isize || !set_timeout(fd) {
             return None;
         }
-        set_timeout(fd);
-        let got = unsafe { libc::recv(fd, out.as_mut_ptr().cast(), out.len(), 0) };
-        (got > 0).then_some(got as usize)
+        let mut from = LinkAddress {
+            family: 0,
+            pad: 0,
+            pid: u32::MAX,
+            groups: 0,
+        };
+        let mut from_len = size_of::<LinkAddress>() as libc::socklen_t;
+        let got = unsafe {
+            libc::recvfrom(
+                fd,
+                out.as_mut_ptr().cast(),
+                out.len(),
+                0,
+                (&mut from as *mut LinkAddress).cast(),
+                &mut from_len,
+            )
+        };
+        // Port 0 is the kernel; another process may send to this socket too.
+        (got > 0 && from.pid == 0).then_some(got as usize)
     }
 
     fn answer_uid(reply: &[u8]) -> Option<u32> {
@@ -234,7 +250,7 @@ fn parse_logins(list: &str) -> Vec<String> {
 }
 
 impl Access {
-    pub(super) fn from_env(listen: &str) -> Self {
+    pub(super) fn from_env(bound: SocketAddr) -> Self {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         // An unusable setting admits no proxy rather than falling back to the default one.
         let proxy_uid = var("OVERLORD_PROXY_UID").map(|v| {
@@ -243,15 +259,8 @@ impl Access {
                 u32::MAX
             })
         });
-        let address = match listen.parse::<SocketAddr>().ok().map(|a| a.ip()) {
-            Some(IpAddr::V4(ip)) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
-            Some(IpAddr::V6(ip)) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
-            Some(ip) => ip,
-            None => IpAddr::V4(Ipv4Addr::LOCALHOST),
-        };
         Self {
-            address,
-            port: listen.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0),
+            bound,
             own_uid: unsafe { libc::getuid() },
             proxy_uid,
             logins: parse_logins(&var("OVERLORD_ALLOWED_LOGINS").unwrap_or_default()),
@@ -264,12 +273,26 @@ impl Access {
             .or_else(|| std::fs::metadata(TAILSCALED_SOCKET).ok().map(|m| m.uid()))
     }
 
+    /// The server's end of a connection from `client`, which reached a wildcard listener
+    /// through the loopback address of its own family.
+    #[cfg(target_os = "linux")]
+    fn local_end(&self, client: SocketAddr) -> SocketAddr {
+        if !self.bound.ip().is_unspecified() {
+            return self.bound;
+        }
+        let ip = match client.ip() {
+            IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        };
+        SocketAddr::new(ip, self.bound.port())
+    }
+
     fn classify(&self, client: Option<SocketAddr>) -> Peer {
         let Some(client) = client.filter(|c| cfg!(target_os = "linux") && c.ip().is_loopback()) else {
             return Peer::Unknown;
         };
         #[cfg(target_os = "linux")]
-        let uid = sock_diag::owner(client, SocketAddr::new(self.address, self.port));
+        let uid = sock_diag::owner(client, self.local_end(client));
         #[cfg(not(target_os = "linux"))]
         let uid = None;
         self.peer_of(uid)
@@ -326,8 +349,7 @@ mod tests {
 
     fn access(logins: &str) -> Access {
         Access {
-            address: IpAddr::V4(Ipv4Addr::LOCALHOST),
-            port: 7390,
+            bound: "127.0.0.1:7390".parse().unwrap(),
             own_uid: 1000,
             proxy_uid: Some(0),
             logins: parse_logins(logins),
@@ -465,27 +487,36 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_real_loopback_connection_from_this_process_is_its_own() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let me = Access {
-            address: IpAddr::V4(Ipv4Addr::LOCALHOST),
-            port,
-            own_uid: unsafe { libc::getuid() },
-            proxy_uid: Some(u32::MAX),
-            logins: Vec::new(),
-        };
-        assert_eq!(me.classify(stream.local_addr().ok()), Peer::Own);
-        assert_eq!(me.refusal(stream.local_addr().ok(), None, None), None);
-        let stranger = Access {
-            own_uid: u32::MAX - 1,
-            ..me
-        };
-        assert_eq!(
-            stranger.refusal(stream.local_addr().ok(), None, None),
-            Some("local user not allowed")
-        );
-        assert_eq!(stranger.classify(Some("192.0.2.1:9".parse().unwrap())), Peer::Unknown);
+    fn a_real_loopback_connection_is_its_owners_however_the_server_was_told_to_listen() {
+        for (listen, client) in [
+            ("127.0.0.1:0", "127.0.0.1"),
+            ("[::1]:0", "::1"),
+            ("localhost:0", "localhost"),
+            ("0.0.0.0:0", "127.0.0.1"),
+            ("[::]:0", "::1"),
+        ] {
+            let server = tiny_http::Server::http(listen).unwrap();
+            let bound = server.server_addr().to_ip().unwrap();
+            let stream = std::net::TcpStream::connect((client, bound.port())).unwrap();
+            let from = stream.local_addr().ok();
+            let me = Access {
+                bound,
+                own_uid: unsafe { libc::getuid() },
+                proxy_uid: Some(u32::MAX),
+                logins: Vec::new(),
+            };
+            assert_eq!(me.classify(from), Peer::Own, "{listen}");
+            assert_eq!(me.refusal(from, None, None), None, "{listen}");
+            let stranger = Access {
+                own_uid: u32::MAX - 1,
+                ..me
+            };
+            assert_eq!(
+                stranger.refusal(from, None, None),
+                Some("local user not allowed"),
+                "{listen}"
+            );
+            assert_eq!(stranger.classify(Some("192.0.2.1:9".parse().unwrap())), Peer::Unknown);
+        }
     }
 }

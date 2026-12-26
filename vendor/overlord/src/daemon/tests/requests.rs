@@ -32,7 +32,7 @@ fn http() -> Http {
         tailnet_cache: Mutex::new(None),
         allowed_hosts: [HOST.to_string()].into(),
         allowed_origins: [format!("http://{HOST}")].into(),
-        access: peer::Access::from_env(HOST),
+        access: peer::Access::from_env(HOST.parse().unwrap()),
         board: None,
         board_origin: None,
         view_key: new_view_key(),
