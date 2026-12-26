@@ -14,7 +14,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
     let session = workspace::store::load_session(&tx, &main)?;
     let owed: Vec<_> = workspace::owed::all(&tx)?
         .into_iter()
-        .filter(|o| o.session == main && !workspace::store::said_in_terminal(&o.thread))
+        .filter(|o| o.session == main)
         .collect();
     if owed.is_empty() {
         return Ok(());

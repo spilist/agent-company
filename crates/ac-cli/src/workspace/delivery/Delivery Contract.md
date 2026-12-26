@@ -227,8 +227,10 @@ It names no delivery, so a message that holds the reminder and nothing else is r
 ## Terminal words
 
 Each main session's terminal words and closing replies are copied into one conversation of its own, as ordinary commander messages and answers.
+Words typed after a session is relieved are left out until it is main again; words typed before it first took the role stay.
 A reply answers only the message whose turn it closed, and anything else said stays open until someone answers it.
-The words reached main as they were typed, so they start acknowledged and neither the reminder nor the brief hands them over again.
+The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief.
+Main promises against one by naming its comment from `ac workspace show`, which first imports changed session logs.
 An answer copied this way starts read, because the commander saw it in the terminal.
 
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn with a configurable consecutive-continuation limit.

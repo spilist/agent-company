@@ -1,4 +1,4 @@
-use super::super::conversation::start;
+use super::super::conversation::{binding, start};
 use super::super::*;
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
@@ -268,6 +268,14 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
             .all(|row| row["thread"] != terminal),
         "words said in the terminal are not handed to main again"
     );
+    assert!(
+        view["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["thread"] != terminal),
+        "no gate or reminder demands a web reply to terminal words"
+    );
     let open = comment(&view, "Look at the queue.")["id"].clone();
     w.apply(
         "late-answer",
@@ -275,6 +283,66 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
         json!({"operation":"comment","thread":terminal,"body":"The queue is fine too.","in_reply_to":open}),
     );
     assert_eq!(thread(&w.show(), terminal)["done"], json!(true));
+}
+
+#[test]
+fn a_web_reply_first_leaves_the_later_terminal_answer_read_and_the_conversation_done() {
+    let w = Workspace::new();
+    start(&w);
+    let path = w.directory.path().join("main.jsonl");
+    let asked = typed("fixture-worker-a", "typed-1", 1, "Check the queue.", false);
+    write_log(&path, std::slice::from_ref(&asked));
+    import(&w, &path);
+    let terminal = "terminal-thread-worker-a";
+    let source = comment(&w.show(), "Check the queue.")["id"].clone();
+    w.apply(
+        "web-first",
+        "worker-a",
+        json!({"operation":"comment","thread":terminal,"body":"Looking now.","in_reply_to":source}),
+    );
+    write_log(
+        &path,
+        &[
+            asked,
+            reply("fixture-worker-a", "reply-1", 2, "The queue is empty."),
+        ],
+    );
+    import(&w, &path);
+    assert_eq!(thread(&w.show(), terminal)["done"], json!(true));
+    let shown = w.show_in_view("commander", "first");
+    let row = shown["recent"]["said"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == source)
+        .unwrap();
+    assert_eq!(row["answer"]["text"], json!("The queue is empty."));
+    assert_eq!(row["answer"]["unseen"], json!(false));
+}
+
+#[test]
+fn words_typed_after_a_session_is_relieved_are_not_words_to_main() {
+    let w = Workspace::new();
+    start(&w);
+    let path = w.directory.path().join("main.jsonl");
+    let before = typed(
+        "fixture-worker-a",
+        "typed-1",
+        1,
+        "While it was main.",
+        false,
+    );
+    write_log(&path, std::slice::from_ref(&before));
+    import(&w, &path);
+    w.show();
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    let mut after = typed("fixture-worker-a", "typed-2", 2, "After it left.", false);
+    after["timestamp"] = json!("2099-01-01T00:00:00.000Z");
+    write_log(&path, &[before, after]);
+    import(&w, &path);
+    let said = w.show()["comments"].to_string();
+    assert!(said.contains("While it was main."), "{said}");
+    assert!(!said.contains("After it left."), "{said}");
 }
 
 #[test]

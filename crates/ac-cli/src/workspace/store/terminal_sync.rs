@@ -124,6 +124,37 @@ fn parse_sessions(db: &Connection) -> Result<HashMap<String, String>> {
     Ok(found)
 }
 
+type Away = HashMap<String, Vec<(String, Option<String>)>>;
+
+fn relieved(db: &Connection) -> Result<Away> {
+    let mut query = db.prepare(
+        "SELECT b.session,json_extract(e.receipt,'$.recorded_at'),
+                (SELECT json_extract(n.receipt,'$.recorded_at') FROM main_binds later
+                 JOIN workspace_requests n ON n.sequence=later.sequence
+                 WHERE later.session=b.session AND later.sequence>=b.until
+                 ORDER BY later.sequence LIMIT 1)
+         FROM main_binds b JOIN workspace_requests e ON e.sequence=b.until",
+    )?;
+    let mut away = Away::new();
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        away.entry(row.get(0)?)
+            .or_default()
+            .push((row.get(1)?, row.get(2)?));
+    }
+    Ok(away)
+}
+
+fn was_away(away: &Away, session: &str, said: &str) -> bool {
+    let at = crate::workspace::task_time::timestamp;
+    let said = at(said);
+    away.get(session).is_some_and(|spans| {
+        spans
+            .iter()
+            .any(|(left, back)| at(left) <= said && back.as_deref().is_none_or(|b| said < at(b)))
+    })
+}
+
 fn ack_sessions(db: &Connection, mains: &Mains) -> Result<HashSet<String>> {
     let mut sessions: HashSet<String> = mains.held.iter().cloned().collect();
     let mut rows = db.prepare(
@@ -161,14 +192,6 @@ fn exists(db: &Connection, table: &str, id: &str) -> Result<bool> {
     Ok(db.query_row(query, [id], |row| row.get(0))?)
 }
 
-fn answered_already(db: &Connection, source: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1)",
-        [source],
-        |row| row.get(0),
-    )?)
-}
-
 fn record(
     db: &Connection,
     thread: &str,
@@ -191,15 +214,8 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
     if !root.join("conversations.sqlite3").is_file() {
         return Ok(0);
     }
-    let before = stamp(root);
-    if SYNCED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(root.to_string_lossy().as_ref())
-        == Some(&before)
-    {
-        return Ok(0);
-    }
+    super::reach::catch_up(root);
+    let logs = stamp(root);
     let read = match storage::read_database(&root.join("journal.sqlite3")) {
         Ok(db) => db,
         Err(_) => return Ok(0),
@@ -211,13 +227,24 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
     if mains.held.is_empty() {
         return Ok(0);
     }
+    let mut held: Vec<_> = mains.held.iter().cloned().collect();
+    held.sort();
+    let before = format!("{logs} {held:?} {:?}", mains.live);
+    if SYNCED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(root.to_string_lossy().as_ref())
+        == Some(&before)
+    {
+        return Ok(0);
+    }
+    let away = relieved(&read)?;
     let providers = match parse_sessions(&read) {
         Ok(found) => found,
         Err(_) => return Ok(0),
     };
     let acks = ack_sessions(&read, &mains).unwrap_or_default();
-    let mut held: Vec<_> = mains.held.iter().cloned().collect();
-    held.sort();
+    let mut complete = true;
     let mut inputs = Vec::new();
     for session in held {
         let Some(provider) = providers.get(&session).cloned() else {
@@ -226,7 +253,11 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
         let found = crate::conversations::statements(root, root, &provider, Sender::Person)
             .ok()
             .filter(|found| found.deliveries_read);
-        if let Some(found) = found {
+        complete &= found.is_some();
+        if let Some(mut found) = found {
+            found
+                .statements
+                .retain(|said| !was_away(&away, &session, &said.time));
             inputs.push(Input {
                 session,
                 provider,
@@ -242,8 +273,13 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
             .iter()
             .map(|statement| statement.event.as_str())
             .collect();
-        let replies: HashMap<String, Reply> =
-            reply_events(root, &input.provider, &asked).unwrap_or_default();
+        let replies: HashMap<String, Reply> = match reply_events(root, &input.provider, &asked) {
+            Ok(replies) => replies,
+            Err(_) => {
+                complete = false;
+                HashMap::new()
+            }
+        };
         for (index, statement) in input.found.statements.iter().enumerate() {
             let commander_id = key("terminal", &[&input.session, &statement.event]);
             events.push(Event {
@@ -321,17 +357,15 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
         }
         record(&tx, &thread, actor, &event.id, &event.body, time)?;
         if let Some(source) = event.reply_to.as_deref() {
-            if !answered_already(&tx, source)? {
-                tx.execute(
-                    "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
-                    params![event.id, thread, source],
-                )?;
-                tx.execute(
-                    "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
-                     SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
-                    [&event.id],
-                )?;
-            }
+            tx.execute(
+                "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
+                params![event.id, thread, source],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
+                 SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
+                [&event.id],
+            )?;
         } else {
             for session in &acks {
                 tx.execute(
@@ -342,10 +376,11 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
         }
     }
     tx.commit()?;
-    let after = stamp(root);
-    SYNCED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(root.to_string_lossy().into_owned(), after);
+    if complete {
+        SYNCED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(root.to_string_lossy().into_owned(), before);
+    }
     Ok(changed)
 }
