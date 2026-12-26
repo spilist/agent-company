@@ -113,10 +113,6 @@ fn current(terminal: &Value, rows: &[&str]) -> bool {
     words(terminal) == rows && terminal["captured_later"] == 0
 }
 
-fn one(body: &Value) -> bool {
-    body["terminal"]["captured_later"] == 1
-}
-
 fn terminal_until(w: &Workspace, before: &[&str], after: &[&str]) -> Value {
     let end = Instant::now() + Duration::from_secs(30);
     loop {

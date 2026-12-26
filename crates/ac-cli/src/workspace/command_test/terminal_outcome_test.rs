@@ -1,16 +1,19 @@
 use super::*;
 
 #[test]
-fn rewritten_logs_are_flagged_or_imported_without_erasing_the_archived_words() {
+fn an_awaited_log_is_imported_and_a_rewritten_one_flagged_or_imported_without_erasing_the_archived_words()
+ {
     let (w, home) = watched();
     let path = home.join("a.jsonl");
     let second = typed(A, "a-2", 2, "Second words.");
+    hook(&home, &[(A, &path, at(1))]);
+    let shown = w.show()["terminal"].clone();
+    assert!(behind(&shown, &[]), "{shown}");
     log(
         &path,
         &[typed(A, "a-1", 1, "Alpha words here."), second.clone()],
     );
-    import(&w, &path);
-    hook(&home, &[(A, &path, at(1))]);
+    terminal_until(&w, &[], &["a-1", "a-2"]);
     let read = |log: &str, captured_later: Value| {
         let shown = w.show()["terminal"].clone();
         let reach = reach_of(&shown, A);

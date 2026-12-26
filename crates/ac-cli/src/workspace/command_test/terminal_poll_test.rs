@@ -94,27 +94,30 @@ fn a_growing_log_shows_its_finished_lines_and_never_calls_an_unread_input_zero()
             .unwrap()
     };
 
-    hook(&home, &[(A, &path, at(5))]);
-    let absent = |body: &Value| behind(&body["terminal"], &[]);
-    let (tag, _) = settled(&w, None, absent, absent);
     log(&path, &[typed(A, "first", 5, "First.")]);
-    append(&path, &typed(A, "last", 6, "Last.").to_string());
-    let (tag, body) = settled(
-        &w,
-        Some(tag),
-        |body| absent(body) || behind(&body["terminal"], &["first"]),
-        |body| events(body) == ["first"],
-    );
+    import(&w, &path);
+    let before = snapshots();
+    append(&path, &marked("m-1", 6).to_string());
+    hook(&home, &[(A, &path, at(5))]);
+    let first = |body: &Value| events(body) == ["first"];
+    let (tag, body) = settled(&w, None, first, first);
     assert_eq!(told(&body), Value::Null, "no hook is newer: {body}");
-
     hook(&home, &[(A, &path, at(6))]);
-    let (tag, body) = settled(&w, Some(tag), one, |body| events(body) == ["first"]);
+    let (tag, body) = settled(&w, Some(tag), first, first);
     assert_eq!(told(&body), 1);
+    append(&path, "\n");
+    let (tag, body) = settled(&w, Some(tag), first, first);
+    assert_eq!(told(&body), 0);
+    hook(&home, &[(A, &path, at(7))]);
+    let (tag, body) = settled(&w, Some(tag), first, first);
+    assert_eq!(told(&body), Value::Null, "the hook is newer: {body}");
+    assert_eq!(snapshots(), before);
 
-    let second = typed(A, "second", 6, "Second.");
-    let third = typed(A, "third", 6, "Third.");
-    append(&path, &format!("\n{second}\n{third}"));
-    let finished = ["first", "last", "second"];
+    let second = typed(A, "second", 8, "Second.");
+    let third = typed(A, "third", 8, "Third.");
+    append(&path, &format!("{second}\n{third}"));
+    hook(&home, &[(A, &path, at(8))]);
+    let finished = ["first", "second"];
     let (tag, body) = settled(
         &w,
         Some(tag),
@@ -122,38 +125,15 @@ fn a_growing_log_shows_its_finished_lines_and_never_calls_an_unread_input_zero()
         |body| events(body) == finished,
     );
     assert_eq!(told(&body), Value::Null, "{body}");
-
     append(&path, "\n");
-    let all = ["first", "last", "second", "third"];
-    let (tag, body) = settled(
+    let all = ["first", "second", "third"];
+    let (_, body) = settled(
         &w,
         Some(tag),
         |body| behind(&body["terminal"], &finished) || current(&body["terminal"], &all),
         |body| events(body) == all,
     );
     assert_eq!(told(&body), 0);
-
-    let before = snapshots();
-    append(&path, &format!("{}\n", marked("m-1", 7)));
-    hook(&home, &[(A, &path, at(8))]);
-    let (tag, body) = settled(
-        &w,
-        Some(tag),
-        |body| behind(&body["terminal"], &all),
-        |_| true,
-    );
-    assert_eq!(told(&body), Value::Null, "the hook is newer: {body}");
-    append(&path, &marked("m-2", 8).to_string());
-    let (tag, body) = settled(&w, Some(tag), one, |body| events(body) == all);
-    assert_eq!(told(&body), 1);
-    append(&path, "\n");
-    settled(
-        &w,
-        Some(tag),
-        |body| current(&body["terminal"], &all),
-        |_| true,
-    );
-    assert_eq!(snapshots(), before);
 }
 
 fn said(uuid: &str, second: u8, stop: &str, text: &str) -> Value {
