@@ -22,16 +22,16 @@ impl Agent for Codex {
         ".codex/hooks.json"
     }
     fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
-        crate::trust::codex_config(home)
+        super::trust::codex_config(home)
     }
     fn trust_present(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
-        crate::trust::codex_present(home, slot)
+        super::trust::codex_present(home, slot)
     }
     fn trust_add(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<()> {
-        crate::trust::codex_add(home, slot)
+        super::trust::codex_add(home, slot)
     }
     fn trust_remove(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
-        crate::trust::codex_remove(home, slot)
+        super::trust::codex_remove(home, slot)
     }
 
     fn interactive(&self, tree: &Path, prompt: &Path) -> super::Start {

@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, fs, process::Command};
 
 #[derive(Clone, Serialize)]
 pub(super) struct Rule {
-    pub spec: &'static str,
+    pub spec: String,
     pub module: String,
     pub rule: String,
     pub file: String,
@@ -22,56 +22,38 @@ pub(super) struct Item {
     pub mutated: String,
 }
 
-pub(super) fn package(module: &str) -> &'static str {
-    match module {
-        "provider" => "ac-agents",
-        "docs" | "build" | "issues" | "company" => "ac-docs",
-        _ => "ac-cli",
-    }
+fn tracked(patterns: &[&str]) -> Result<Vec<String>> {
+    let files = output(Command::new("git").arg("ls-files").args(patterns))?;
+    let files = String::from_utf8(files)?;
+    Ok(files.lines().map(str::to_owned).collect())
 }
 
 fn file(module: &str) -> Result<String> {
-    let path = match module {
+    let name = match module {
         "build" => return Ok("tools/xtask/generated.rs".into()),
-        "docs" | "conversations" | "issues" | "company" | "journal" | "slots" | "workspace" => {
-            format!("{module}/generated")
-        }
-        "board" | "delivery" | "wiki" | "worker" | "landing" | "duty" | "schedule" => {
-            format!("workspace/{module}/generated")
-        }
-        "provider" => "provider/generated".into(),
-        "origin" => "workspace/source_inventory/generated".into(),
-        "rotation" => "workspace/worker/rotation_generated".into(),
-        "promise" => "workspace/promise_generated".into(),
-        "compose" => "workspace/drafts/generated".into(),
-        "repository" => "workspace/repositories/generated".into(),
-        _ => return Err(format!("no generated file for {module}").into()),
+        "origin" => "source_inventory",
+        "compose" => "drafts",
+        "repository" => "repositories",
+        _ => module,
     };
-    Ok(format!("crates/{}/src/{path}.rs", package(module)))
+    let own = ["/", "_"].map(|end| format!("crates/*/{name}{end}generated.rs"));
+    let found = tracked(&[&own[0], &own[1]])?.into_iter().next();
+    found.ok_or_else(|| format!("no generated file for {module}").into())
 }
 
 pub(super) fn enumerate() -> Result<Vec<Rule>> {
     let mut rules = vec![];
-    for spec in [
-        "company",
-        "conversations",
-        "docs",
-        "issues",
-        "journal",
-        "slots",
-        "workspace/duty",
-        "workspace/schedule",
-    ] {
+    for path in tracked(&["crates/*/src/*/spec/lakefile.toml"])? {
+        let home = path.trim_end_matches("/lakefile.toml");
+        let (_, spec) = home.split_once("/src/").ok_or("malformed spec")?;
+        let spec = spec.trim_end_matches("/spec");
         let domain = if spec == "journal" {
             "workspace".to_owned()
         } else {
             spec.replace('/', "::")
         };
         let name = spec.rsplit('/').next().unwrap().trim_end_matches('s');
-        let exe = format!(
-            "crates/{}/src/{spec}/spec/.lake/build/bin/{name}spec",
-            package(spec)
-        );
+        let exe = format!("{home}/.lake/build/bin/{name}spec");
         let cases: Vec<(String, serde::de::IgnoredAny)> =
             serde_json::from_slice(&output(Command::new(&exe).arg("cases"))?)?;
         if cases.is_empty() {
@@ -80,7 +62,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         for (key, _) in cases {
             let (module, rule) = key.split_once("::").ok_or("malformed rule")?;
             rules.push(Rule {
-                spec,
+                spec: spec.into(),
                 module: module.into(),
                 rule: rule.into(),
                 file: file(module)?,
@@ -91,7 +73,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         }
     }
     rules.push(Rule {
-        spec: "journal",
+        spec: "journal".into(),
         module: "provider".into(),
         rule: "provider_kind".into(),
         file: file("provider")?,

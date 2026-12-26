@@ -70,7 +70,7 @@ fn codex(sessions: &mut Sessions, home: &Path) -> Result<()> {
     if let Some(path) = std::env::var_os("CODEX_HOME") {
         vars.insert("CODEX_HOME".into(), path);
     }
-    let db = crate::codex_state(&vars)?;
+    let db = super::codex_state(&vars)?;
     let edges = descendants(
         &db,
         sessions,

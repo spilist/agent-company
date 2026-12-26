@@ -2,7 +2,7 @@
 use super::{Start, agent, told};
 use std::path::Path;
 
-#[path = "../../../vendor/overlord/src/daemon/input/bindings.rs"]
+#[path = "../../../../vendor/overlord/src/daemon/input/bindings.rs"]
 pub mod bindings;
 
 pub struct Worker {

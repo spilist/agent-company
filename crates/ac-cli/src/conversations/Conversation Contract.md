@@ -13,7 +13,7 @@ Real-boundary tests cover exact content, question context, concurrent import, re
 
 ## Agent adapters
 
-Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/lib.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT`.
+Every agent CLI is read through one contract, the `Agent` trait of the [adapter crate](../../../ac-agents/src/agents/mod.rs), and the archive reaches an adapter only through that crate's registry, keyed by the engine name given to `import AGENT`.
 The crate exposes the trait, the registry and the record types and keeps each adapter module private, so this crate does not compile when it names one.
 A [word check](../testing/agent_words.rs) in `cargo xtask verify` is the second guard: it fails when a registry name appears, in any letter case, in a file of this crate, `web/src` or `deploy` that is neither Markdown nor a Rust test file, which is a file or folder named `tests` or `testing` or with a `test_` prefix or a `_test` or `_tests` suffix.
 It permanently allows three persisted names, each only as that phrase in its own file: the input log's file name `codex-inputs.sqlite3` and that log's column default `DEFAULT 'codex'` in the hook, and the engine recorded in the frozen `schema3.json` fixture; it fails when one of them no longer occurs.
@@ -40,12 +40,12 @@ A noninteractive run and external adapters are later steps of the [extension str
 
 ## Sources and reception
 
-The [Codex adapter](../../../ac-agents/src/codex.rs) decodes each record of a stable snapshot, and the archive retains every user-role message, visible assistant message, and supported question-tool call.
+The [Codex adapter](../../../ac-agents/src/agents/codex.rs) decodes each record of a stable snapshot, and the archive retains every user-role message, visible assistant message, and supported question-tool call.
 Provenance distinguishes operator input, harness context, and unknown attribution; missing attribution does not discard text or grant authority.
 Original content blocks and provider payloads are retained without trimming, translation, or merging messages that happen to have the same text.
 Other provider records remain in the archived source; external attachments are references, not copied attachment bytes.
 
-The [Claude Code adapter](../../../ac-agents/src/claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
+The [Claude Code adapter](../../../ac-agents/src/agents/claude.rs) reads a transcript through the same snapshot, digest, prefix and replay rules, with the row `uuid` as event identity and `sessionId` as the single session identity.
 It receives main-thread rows the CLI marks as submitted prompts, assistant rows that contain visible text without their thinking blocks, and `AskUserQuestion` calls; each event retains its complete original row.
 A prompt whose row records a human origin has user origin; a prompt submitted through the SDK or print mode is unknown.
 It also receives a prompt a person sent while a turn ran, which the CLI writes as an `attachment` row of type `queued_command` in `prompt` mode; queued task notifications are not received.

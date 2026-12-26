@@ -1,4 +1,4 @@
-use super::{Result, atomic, items::Item};
+use super::{Result, atomic, items::Item, output};
 use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use serde_json::Value;
 use std::{
@@ -185,14 +185,21 @@ pub(super) fn build(items: &[Item]) -> Result<Built> {
         let lines = text.lines().map(serde_json::from_str);
         let lines: Vec<Value> = lines.collect::<std::result::Result<_, _>>()?;
         if done.status.success() {
-            let test = |line: &Value| {
-                let dir = Path::new(line["manifest_path"].as_str()?).parent()?;
-                let package = dir.file_name()?.to_str()?.to_owned();
-                let binary = line["executable"].as_str()?.into();
-                (line["profile"]["test"] == true).then(|| (package, (dir.to_owned(), binary)))
-            };
+            let mut tests = BTreeMap::new();
+            for line in lines.iter().filter(|line| line["profile"]["test"] == true) {
+                let (Some(manifest), Some(binary)) =
+                    (line["manifest_path"].as_str(), line["executable"].as_str())
+                else {
+                    continue;
+                };
+                let dir = Path::new(manifest).with_file_name("");
+                let list = String::from_utf8(output(Command::new(binary).arg("--list"))?)?;
+                for test in list.lines().filter_map(|line| line.strip_suffix(": test")) {
+                    tests.insert(test.to_owned(), (dir.clone(), binary.into()));
+                }
+            }
             return Ok(Built {
-                tests: lines.iter().filter_map(test).collect(),
+                tests,
                 invalid: refused,
                 _originals: Some(originals),
             });

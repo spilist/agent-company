@@ -15,16 +15,16 @@ impl Agent for Claude {
         std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from)
     }
     fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
-        crate::trust::claude_config(home)
+        super::trust::claude_config(home)
     }
     fn trust_present(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
-        crate::trust::claude_present(home, slot)
+        super::trust::claude_present(home, slot)
     }
     fn trust_add(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<()> {
-        crate::trust::claude_add(home, slot)
+        super::trust::claude_add(home, slot)
     }
     fn trust_remove(&self, home: &std::path::Path, slot: &std::path::Path) -> crate::Result<bool> {
-        crate::trust::claude_remove(home, slot)
+        super::trust::claude_remove(home, slot)
     }
 
     fn interactive(&self, tree: &Path, prompt: &Path) -> super::Start {

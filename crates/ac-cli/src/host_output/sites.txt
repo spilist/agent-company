@@ -1,5 +1,5 @@
-ac-agents/account/agy.rs	status:7c410a96	quota probe screen parsed to account and usage values; stderr is discarded
-ac-agents/account/shell.rs	ask_path:6f1f9fe7	only the PATH between fixed marks is used to find a CLI; stderr is discarded
+ac-agents/agents/account/agy.rs	status:7c410a96	quota probe screen parsed to account and usage values; stderr is discarded
+ac-agents/agents/account/shell.rs	ask_path:6f1f9fe7	only the PATH between fixed marks is used to find a CLI; stderr is discarded
 conversations/launcher.rs	build:3375fc2c run:7238467a	local launcher; tool version compared, build failures shown in the invoking terminal
 ac-docs/docs/comments/node.rs	web_results:f5606232	local docs check; errors print in the invoking terminal
 ac-docs/docs/length.rs	git_output:1ea2a631	local docs check; committed text is measured
@@ -8,7 +8,7 @@ ac-docs/docs/sources.rs	git:25f29654	local docs check; errors print in the invok
 ac-docs/issues/github.rs	invoke:d2d82d5e	local issues CLI; errors print in the invoking terminal and are not stored
 ac-docs/mutation/daily.rs	local:d135d01b	failures are dropped; only a commit id and a file count reach the board reading
 ac-docs/mutation/mod.rs	output:e099c84a	local mutation check; errors print in the invoking terminal
-ac-docs/mutation/switch.rs	build:8aa2d63e	local mutation check; compiler errors go to the terminal, service log and local report; board readings hold only names and counts
+ac-docs/mutation/switch.rs	build:a291f3a9	local mutation check; compiler errors go to the terminal, service log and local report; board readings hold only names and counts
 slots/builds.rs	listed_by_lsof:94fedbce	stdout becomes process paths that are only compared with build folders; stderr is only checked for emptiness
 slots/git.rs	git_logged:a5ada130	git stdout returns to callers that parse ids and paths; a failure is a HostFailure
 slots/trust.rs	machine:d3c77682	hostname stays in the local slot trust state
