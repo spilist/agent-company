@@ -116,6 +116,8 @@ Main judges the external review independently of the worker and of any installat
 While main is silent, the queue uses the external review's own `Verdict: merge` or `Verdict: changes` line as this decision for queued reports.
 Manual landing still needs main's recorded decision.
 Silence means twenty minutes since main last wrote to the workspace.
+What the landing queue or a periodic job writes under main's key does not count.
+Once the queue has merged on an external review, a later post by main does not stall the install; a recorded decision by main still applies.
 It applies only to a routine report without a main decision, and to an unedited comment that the `chatgpt-codex-connector` GitHub app posted, with no comment after it and no formal review or inline comment on the pull.
 Workers can post under the reviewer's login, so the login alone proves nothing, and anyone using it can edit a comment.
 Decision reports, installation questions and acceptance stay with main.

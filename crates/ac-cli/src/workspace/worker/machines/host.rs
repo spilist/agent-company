@@ -405,6 +405,7 @@ pub(in crate::workspace::worker) fn serve(
 fn answer(root: &Path, endpoint: &str, host: &str) -> Result<Value> {
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
+    client::patrol();
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
     lock.lock()?;
     let _launch = resume::serialize_launches(root)?;
