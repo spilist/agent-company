@@ -198,48 +198,53 @@ fn only_what_the_seat_holder_heard_since_taking_it_is_copied() {
     assert!(!said.contains("After it left."), "{said}");
 }
 
-#[test]
-fn the_last_words_of_a_tenure_are_copied_after_the_seat_moved() {
+fn last_words_reach_the_next_main(copied_before_the_move: bool) {
     let w = Workspace::new();
     start(&w);
-    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let at = |key: &str| -> String {
-        let sql =
-            "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE key=?1";
-        journal.query_row(sql, [key], |row| row.get(0)).unwrap()
-    };
-    let last = |uuid: &str, text: &str| {
-        let mut row = typed(A, uuid, 0, text);
-        row["timestamp"] = json!(at("bind-a"));
-        row
-    };
-    let mut answer = reply("reply-1", 0, "It is clear.");
-    answer["timestamp"] = json!(at("bind-a"));
-    let rows = [
-        last("typed-1", "Is the queue clear?"),
-        answer,
-        last("typed-2", "Then start the next one."),
+    let seated: String = journal
+        .query_row(
+            "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE key='bind-a'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut rows = [
+        typed(A, "typed-1", 0, "Is the queue clear?"),
+        reply("reply-1", 0, "It is clear."),
+        typed(A, "typed-2", 0, "Then start the next one."),
         typed(A, "typed-3", 1, "After it left."),
     ];
-    import(&w, "late", &rows);
+    for row in &mut rows[..3] {
+        row["timestamp"] = json!(seated);
+    }
+    if copied_before_the_move {
+        import(&w, "main", &rows[..3]);
+        copied(&w, "Then start the next one.");
+    }
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
+    w.apply("bind-b-again", "worker-b", binding(3, "worker-b"));
+    import(&w, "main", &rows);
     let view = copied(&w, "Then start the next one.");
     let said = view["comments"].to_string();
     assert!(said.contains("It is clear."), "{said}");
     assert!(!said.contains("After it left."), "{said}");
-    let words = |text: &str| comment(&view, text)["id"].as_str().unwrap().to_owned();
-    let heard = |id: String| -> bool {
-        let sql = "SELECT EXISTS(SELECT 1 FROM workspace_acknowledgements WHERE session='worker-b' AND comment=?1)";
-        journal.query_row(sql, [id], |row| row.get(0)).unwrap()
+    let unread = |text: &str| {
+        let words = comment(&view, text)["id"].as_str().unwrap();
+        let pending = view["delivery"]["pending"].as_array().unwrap().iter();
+        pending
+            .filter(|row| row["session"] == "worker-b")
+            .any(|row| row["messages"].to_string().contains(words))
     };
-    assert!(
-        heard(words("Is the queue clear?")),
-        "answered words are not delivered again"
-    );
-    assert!(
-        !heard(words("Then start the next one.")),
-        "open words reach the next main"
-    );
+    assert!(!unread("Is the queue clear?"), "{}", view["delivery"]);
+    assert!(unread("Then start the next one."), "{}", view["delivery"]);
+}
+
+#[test]
+fn unanswered_last_words_reach_the_next_main_whether_copied_before_or_after_the_seat_moved() {
+    last_words_reach_the_next_main(true);
+    last_words_reach_the_next_main(false);
 }
 
 #[test]

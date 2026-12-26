@@ -15,7 +15,7 @@ mod reach;
 pub use reach::Reach;
 #[path = "terminal_sync.rs"]
 mod sync;
-pub(in crate::workspace) use sync::conversation;
+pub(in crate::workspace) use sync::{acknowledge_answered, conversation};
 pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
 
 pub(in crate::workspace) fn copied(thread: &str, comment: &str) -> bool {

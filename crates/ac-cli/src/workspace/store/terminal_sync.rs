@@ -8,7 +8,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
     time::Duration,
 };
@@ -20,7 +20,8 @@ struct Event {
     reply_to: Option<String>,
 }
 
-static SYNCED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+static SYNCED: LazyLock<Mutex<HashMap<(PathBuf, String), String>>> =
+    LazyLock::new(Default::default);
 
 fn key(prefix: &str, parts: &[&str]) -> String {
     let raw = format!("{prefix}-{}", parts.join("-"));
@@ -65,12 +66,13 @@ struct Tenure {
 
 fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
     Mains::read(db)?;
+    let yesterday = time::OffsetDateTime::now_utc() - time::Duration::days(1);
     let at = "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE sequence";
     let rows = db
         .prepare(&format!(
             "SELECT b.session,s.document,({at}=b.sequence),({at}=b.until)
              FROM main_binds b JOIN workspace_sessions s ON s.id=b.session
-             ORDER BY b.sequence DESC LIMIT 2"
+             ORDER BY b.sequence DESC"
         ))?
         .query_map([], |row| {
             Ok((
@@ -91,7 +93,29 @@ fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
                 until,
             })
         })
+        .filter(|tenure| match tenure {
+            Ok(Tenure { until, .. }) => until
+                .as_deref()
+                .is_none_or(|until| timestamp(until) >= Some(yesterday)),
+            Err(_) => true,
+        })
         .collect()
+}
+
+pub(in crate::workspace) fn acknowledge_answered(
+    db: &Connection,
+    threads: &str,
+    at: &str,
+) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
+         SELECT t.session,c.id,?2,0 FROM workspace_threads t JOIN workspace_comments c ON c.thread=t.id
+         WHERE t.id GLOB ?1 AND t.session IS NOT NULL AND c.actor='commander' AND c.id GLOB 'terminal-*'
+         AND EXISTS(SELECT 1 FROM workspace_comments r
+                    WHERE r.thread=c.thread AND r.sequence>c.sequence AND r.actor<>'commander')",
+        [threads, at],
+    )?;
+    Ok(())
 }
 
 fn known(db: &Connection, id: &str) -> Result<bool> {
@@ -200,11 +224,6 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
              SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
             [id],
         )?;
-        db.execute(
-            "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
-             SELECT session,?2,?3,0 FROM workspace_threads WHERE id=?1 AND session IS NOT NULL",
-            params![thread, words, time],
-        )?;
     } else {
         db.execute(
             "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,0)",
@@ -221,22 +240,33 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<()> {
     super::reach::catch_up(root);
     let read = storage::read_database(&root.join("journal.sqlite3"))?;
     let held = tenures(&read)?;
+    let current: Vec<_> = held.iter().map(|tenure| place(root, tenure)).collect();
+    let mut synced = SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+    synced.retain(|one, _| one.0 != root || current.contains(one));
+    drop(synced);
     for tenure in &held {
         copy(root, &read, &held, tenure)?;
     }
     Ok(())
 }
 
+fn place(root: &Path, tenure: &Tenure) -> (PathBuf, String) {
+    (
+        root.to_owned(),
+        format!("{} {}", tenure.session, tenure.since),
+    )
+}
+
 fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Result<()> {
     let Tenure {
         session,
         provider,
-        since,
         until,
+        ..
     } = tenure;
     let source = super::reach::source(root, provider)?;
     let state = format!("{source} {until:?}");
-    let place = format!("{} {session} {since}", root.display());
+    let place = place(root, tenure);
     let synced = || SYNCED.lock().unwrap_or_else(|e| e.into_inner());
     if synced().get(&place) == Some(&state) {
         return Ok(());
@@ -255,6 +285,9 @@ fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Res
         }
         for event in &events {
             write(&tx, session, event)?;
+        }
+        if let Some(last) = events.last() {
+            acknowledge_answered(&tx, &conversation(session), &last.time)?;
         }
         tx.commit()?;
     }
