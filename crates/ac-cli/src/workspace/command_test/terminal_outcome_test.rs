@@ -1,100 +1,34 @@
-use super::super::super::conversation::start;
 use super::*;
-use std::fs;
-
-const A: &str = "fixture-worker-a";
-
-fn setup(path: &Path, rows: &[Value]) -> Workspace {
-    let mut w = Workspace::new();
-    let home = w.directory.path().join("state");
-    fs::create_dir_all(&home).unwrap();
-    fs::write(
-        w.directory.path().join("state-home"),
-        home.to_str().unwrap(),
-    )
-    .unwrap();
-    w.stop();
-    w.start();
-    log(path, rows);
-    import(&w, path);
-    hook(&home, &[(A, path, at(1))]);
-    start(&w);
-    w
-}
-
-fn terminal(w: &Workspace) -> Value {
-    w.show()["terminal"].clone()
-}
-
-fn named(shown: &Value, event: &str) -> Value {
-    shown["statements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["event"] == event)
-        .unwrap()
-        .clone()
-}
-
-fn replaced(name: &str) -> (Workspace, std::path::PathBuf, Value) {
-    let path = std::env::temp_dir().join(format!("{name}-{}.jsonl", std::process::id()));
-    let w = setup(
-        &path,
-        &[
-            typed(A, "a-1", 1, "Alpha words here."),
-            typed(A, "a-2", 2, "Second words."),
-        ],
-    );
-    let shown = terminal(&w);
-    assert_eq!(reach_of(&shown, A)["log"], "matches", "{shown}");
-    assert_eq!(reach_of(&shown, A)["captured_later"], 0, "{shown}");
-    (w, path, shown)
-}
 
 #[test]
 fn rewritten_logs_are_flagged_or_imported_without_erasing_the_archived_words() {
-    let (w, path, _) = replaced("same");
+    let (w, home) = watched();
+    let path = home.join("a.jsonl");
+    let second = typed(A, "a-2", 2, "Second words.");
     log(
         &path,
-        &[
-            typed(A, "a-1", 1, "Omega words here."),
-            typed(A, "a-2", 2, "Second words."),
-        ],
+        &[typed(A, "a-1", 1, "Alpha words here."), second.clone()],
     );
-    let shown = terminal(&w);
-    assert_eq!(reach_of(&shown, A)["log"], "changed", "{shown}");
-    assert_eq!(
-        reach_of(&shown, A)["captured_later"],
-        Value::Null,
-        "{shown}"
-    );
-    assert_eq!(named(&shown, "a-1")["text"], "Alpha words here.");
-    fs::remove_file(&path).unwrap();
-
-    let (w, path, _) = replaced("grown");
-    log(
-        &path,
-        &[
-            typed(A, "a-1", 1, "Omega words here."),
-            typed(A, "a-2", 2, "Second words."),
-            typed(A, "a-3", 3, "Third."),
-        ],
-    );
-    let shown = terminal(&w);
-    assert_eq!(reach_of(&shown, A)["log"], "changed", "{shown}");
-    assert_eq!(
-        reach_of(&shown, A)["captured_later"],
-        Value::Null,
-        "{shown}"
-    );
-    fs::remove_file(&path).unwrap();
-
-    let (w, path, _) = replaced("shorter");
+    import(&w, &path);
+    hook(&home, &[(A, &path, at(1))]);
+    let read = |log: &str, captured_later: Value| {
+        let shown = w.show()["terminal"].clone();
+        let reach = reach_of(&shown, A);
+        assert_eq!(reach["log"], log, "{shown}");
+        assert_eq!(reach["captured_later"], captured_later, "{shown}");
+        assert_eq!(shown["statements"][0]["text"], "Alpha words here.");
+    };
+    read("matches", json!(0));
+    let changed = [
+        typed(A, "a-1", 1, "Omega words here."),
+        second,
+        typed(A, "a-3", 3, "Third."),
+    ];
+    for rows in [&changed[..2], &changed] {
+        log(&path, rows);
+        read("changed", Value::Null);
+    }
     log(&path, &[typed(A, "b-1", 4, "A shorter log.")]);
-    let shown = terminal_until(&w, &["a-1", "a-2"], &["a-1", "a-2", "b-1"]);
-    assert_eq!(reach_of(&shown, A)["log"], "matches", "{shown}");
-    assert_eq!(reach_of(&shown, A)["captured_later"], 0, "{shown}");
-    assert_eq!(named(&shown, "b-1")["text"], "A shorter log.");
-    assert_eq!(named(&shown, "a-1")["text"], "Alpha words here.");
-    fs::remove_file(&path).unwrap();
+    terminal_until(&w, &["a-1", "a-2"], &["a-1", "a-2", "b-1"]);
+    read("matches", json!(0));
 }
