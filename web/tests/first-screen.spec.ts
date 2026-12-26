@@ -361,7 +361,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     // The server owns the store's writer lock while running, so stop it and edit
     // offline; never add a wait for a concurrent server write to finish.
     await f.stop();
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     try {
       db.prepare("UPDATE tasks SET document = json_remove(document, '$.assessments[0]') WHERE id = ?").run(accepted[3]);
     } finally { db.close(); }
@@ -736,7 +736,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
     const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore the checkout service', requirements: '1. The board shows the blocker and its evidence.', consumer: 'commander', session: null })).result.object as string;
     const over = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Finish the handover', intent: 'Nothing is left to do.', source, reason: 'Handover check.' })).result.object as string;
     await f.stop();
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     try {
       const now = Math.floor(Date.now() / 1000);
       const at = new Date(now * 1000).toISOString();
@@ -791,14 +791,14 @@ test('a failed scheduled check reads as uncertain without the previous sample on
     const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore readiness', requirements: '1. Check readiness.', consumer: 'fixture-claude', session: null })).result.object as string;
     const run = async (due: number, corrupt = false) => {
       await f.stop();
-      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
         db.prepare("INSERT INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES('goal-premortem',10800,?) ON CONFLICT(device) DO UPDATE SET next_due_at=excluded.next_due_at").run(due);
         if (corrupt) db.prepare("UPDATE tasks SET document=json_set(document,'$.state.phase','reported','$.latest_report',null) WHERE id=?").run(task);
       } finally { db.close(); }
       await f.restart();
       await expect.poll(() => {
-        const check = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+        const check = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
         try {
           const row = check.prepare("SELECT finished_at, result FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?").get(due) as { finished_at: number | null; result: string | null } | undefined;
           return row?.finished_at ? row.result ?? '' : '';
@@ -850,7 +850,7 @@ test('the last check keeps every hold accessible without calling a progress chec
 
     for (const due of [10800, 21600]) {
       await f.stop();
-      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
         if (due === 10800) db.prepare("UPDATE tasks SET document=json_set(document,'$.sorties[0].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE id=?").run(task);
         else db.exec("UPDATE workspace_schedule_runs SET result=json_set(result,'$.at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE device='goal-premortem'");
@@ -894,7 +894,7 @@ test('the last check keeps every hold accessible without calling a progress chec
       } finally { await page.close(); }
     }
     await f.stop();
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     try {
       db.exec("UPDATE workspace_schedule_runs SET result=json_set(result,'$.at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE device='goal-premortem'");
       db.prepare("UPDATE workspace_schedules SET next_due_at=? WHERE device='goal-premortem'").run(Math.floor(Date.now() / 1000) + 86400);

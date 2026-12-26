@@ -572,7 +572,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await totals.nth(0).scrollIntoViewIfNeeded();
     await shot(page, info, 'roles-' + width);
     await f.stop();
-    const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');
     const install = journal.prepare('INSERT INTO landing_progress(task,report,status,review_commit,review_receipt) VALUES (?,?,?,?,?)');
     for (const { task, report, commit, receipt } of [search, bookmark]) install.run(task, report, 'done', commit, receipt);

@@ -74,16 +74,24 @@
   }
   @media (max-width: 650px) { .composer .dock > :global(.text) { flex-basis: auto; } }
   @media (pointer: coarse) { .row > :global(.voice) { display: grid; } }
-  .composer.compact > .dock { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .composer.compact > .dock { --words: minmax(var(--tap), auto); --actions: ; --pictures: ; display: grid; grid-template: var(--pictures) var(--words) var(--actions) / minmax(0, 1fr) auto; }
   .composer.compact > .dock > :global(.text) { align-self: stretch; }
   .composer.compact > .dock > :global(.thumbs) { grid-column: 1 / -1; flex-wrap: nowrap; overflow: auto hidden; }
   .composer.compact > .dock > .row > :global(.labeled) { padding: 0 var(--g1); }
   .composer.compact > .dock > .row > :global(.send.labeled) { padding: 0 var(--g2); }
-  @media (max-height: 500px) { .composer.compact > .dock > .row > :global(.voice) { display: none; } }
   @media (max-width: 650px), (min-width: 900px) {
-    .composer.compact > .dock { min-height: calc(var(--tap) * 2 + var(--g1)); }
+    .composer.compact > .dock { --actions: var(--tap); min-height: calc(var(--tap) * 2 + var(--g1)); }
     .composer.compact > .dock > :global(.text), .composer.compact > .dock > .row { grid-column: 1 / -1; }
     .composer.compact > .dock > .row { justify-self: end; }
+  }
+  @media (min-height: 741px) {
+    .composer.compact > .dock:has(> :global(.thumbs)) { --pictures: auto; min-height: calc(var(--tap) * 2 + 56px + var(--space-thumb) + var(--g1) * 2); }
+  }
+  @media (max-height: 500px) { .composer.compact > .dock > .row > :global(.voice) { display: none; } }
+  @media (max-height: 740px) {
+    .composer.compact > .dock:has(> :global(.thumbs)) { grid-template-columns: calc(var(--width-thumb) + var(--space-thumb)) minmax(0, 1fr) auto; }
+    .composer.compact > .dock > :global(.thumbs) { grid-column: 1; flex-wrap: wrap; overflow: hidden auto; }
+    .composer.compact > .dock > :global(.thumbs + .text) { grid-column: 2; }
   }
   @media (max-width: 340px) { .composer.compact > .dock > .row > :global(.voice) { display: none; } }
   @media (max-width: 650px), (pointer: coarse) { :global(.board-stack) > .composer.board-keyboard { padding: var(--g3) var(--g5); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } }
