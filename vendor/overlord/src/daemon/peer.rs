@@ -2,7 +2,7 @@
 //! socket is asked of the kernel with `sock_diag`; other systems publish no such
 //! lookup, so every connection there is treated as it was before this check existed.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::MetadataExt;
 
 /// Created by `tailscaled` in a root-owned directory, so its owner is the uid that
@@ -215,6 +215,27 @@ mod sock_diag {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
+mod sock_diag {
+    use std::net::SocketAddr;
+
+    pub(super) fn owner(_: SocketAddr, _: SocketAddr) -> Option<u32> {
+        None
+    }
+}
+
+/// Where the server really listens. Every address at once is refused: it opens the panes
+/// to the network, and nothing then says which address a local connection came through.
+pub(super) fn bound(server: &tiny_http::Server) -> Result<SocketAddr, &'static str> {
+    match server.server_addr().to_ip() {
+        Some(address) if address.ip().is_unspecified() => {
+            Err("listening on every address is refused; use 127.0.0.1 and tailscale serve")
+        }
+        Some(address) => Ok(address),
+        None => Err("not an IP address"),
+    }
+}
+
 /// Whether `ip` is an address Tailscale gives a node: 100.64.0.0/10 or fd7a:115c:a1e0::/48.
 fn tailnet(ip: IpAddr) -> bool {
     match ip.to_canonical() {
@@ -273,29 +294,11 @@ impl Access {
             .or_else(|| std::fs::metadata(TAILSCALED_SOCKET).ok().map(|m| m.uid()))
     }
 
-    /// The server's end of a connection from `client`, which reached a wildcard listener
-    /// through the loopback address of its own family.
-    #[cfg(target_os = "linux")]
-    fn local_end(&self, client: SocketAddr) -> SocketAddr {
-        if !self.bound.ip().is_unspecified() {
-            return self.bound;
-        }
-        let ip = match client.ip() {
-            IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
-            IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
-        };
-        SocketAddr::new(ip, self.bound.port())
-    }
-
     fn classify(&self, client: Option<SocketAddr>) -> Peer {
         let Some(client) = client.filter(|c| cfg!(target_os = "linux") && c.ip().is_loopback()) else {
             return Peer::Unknown;
         };
-        #[cfg(target_os = "linux")]
-        let uid = sock_diag::owner(client, self.local_end(client));
-        #[cfg(not(target_os = "linux"))]
-        let uid = None;
-        self.peer_of(uid)
+        self.peer_of(sock_diag::owner(client, self.bound))
     }
 
     fn peer_of(&self, uid: Option<u32>) -> Peer {
@@ -492,11 +495,10 @@ mod tests {
             ("127.0.0.1:0", "127.0.0.1"),
             ("[::1]:0", "::1"),
             ("localhost:0", "localhost"),
-            ("0.0.0.0:0", "127.0.0.1"),
-            ("[::]:0", "::1"),
+            ("127.0.0.2:0", "127.0.0.2"),
         ] {
             let server = tiny_http::Server::http(listen).unwrap();
-            let bound = server.server_addr().to_ip().unwrap();
+            let bound = bound(&server).unwrap();
             let stream = std::net::TcpStream::connect((client, bound.port())).unwrap();
             let from = stream.local_addr().ok();
             let me = Access {
@@ -517,6 +519,9 @@ mod tests {
                 "{listen}"
             );
             assert_eq!(stranger.classify(Some("192.0.2.1:9".parse().unwrap())), Peer::Unknown);
+        }
+        for every in ["0.0.0.0:0", "[::]:0"] {
+            assert!(bound(&tiny_http::Server::http(every).unwrap()).is_err(), "{every}");
         }
     }
 }

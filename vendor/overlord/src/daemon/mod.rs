@@ -189,9 +189,12 @@ pub fn run(cfg: Config) {
             std::process::exit(1);
         }
     };
-    let Some(bound) = server.server_addr().to_ip() else {
-        eprintln!("overlord: {} is not an IP address", cfg.listen);
-        std::process::exit(1);
+    let bound = match peer::bound(&server) {
+        Ok(address) => address,
+        Err(e) => {
+            eprintln!("overlord: cannot listen on {}: {e}", cfg.listen);
+            std::process::exit(1);
+        }
     };
     crate::viewport::recover();
     crate::metrics::start();
