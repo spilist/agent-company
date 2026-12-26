@@ -5,7 +5,7 @@ use super::super::{
     delivery::{Overlord, until},
     success,
 };
-use super::Workspace;
+use super::{STARTER, Workspace};
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
@@ -172,6 +172,15 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     devices.execute("INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES('test_device_123456','overlord','https://push.example.test/phone',1,0)", []).unwrap();
     drop(devices);
     w.start();
+    super::ready_task(&w);
+    w.apply(
+        "observe",
+        STARTER,
+        json!({"operation":"observe","valid_seconds":3600,"readings":[{"subject":"probe","level":"ok","summary":""}]}),
+    );
+    let operational = until("the operational conversation", || {
+        w.show()["main_conversation"].as_str().map(str::to_owned)
+    });
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let authority = || -> (i64, i64, i64) {
         (
@@ -220,6 +229,7 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
         let view = w.show();
         (view["decisions"].as_array()?.len() == 2).then_some(view)
     });
+    assert_eq!(open["main_conversation"], operational);
     let questions = open["questions"].as_array().unwrap().clone();
     assert_eq!(questions.len(), 2);
     let mut ids = Vec::new();
@@ -232,6 +242,7 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
                     .is_some_and(|b| b.contains(&format!("agy 로그인 필요: {host}")))
             })
             .unwrap();
+        assert_ne!(q["thread"], operational);
         assert_eq!(q["state"], "yours");
         assert_eq!(q["respondent"], "commander");
         assert!(
@@ -359,57 +370,6 @@ fn agy_login_watch_opens_one_decision_per_host_and_closes_only_on_signed_in() {
     assert_eq!(again["decisions"].as_array().unwrap().len(), 1);
     assert_eq!(outbox(), 4);
     assert_eq!(authority(), initial_authority);
-}
-
-#[test]
-fn agy_login_decision_keeps_the_operational_main_conversation() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    let store = w.store.clone();
-    fs::create_dir_all(&store).unwrap();
-    fs::write(root.join("login-fast"), "").unwrap();
-    let devices = rusqlite::Connection::open(store.join("push-devices.sqlite3")).unwrap();
-    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL CHECK(route IN ('off','ac','overlord')), endpoint TEXT UNIQUE, decisions INTEGER NOT NULL CHECK(decisions IN (0,1)), comments INTEGER NOT NULL CHECK(comments IN (0,1)), decision_after INTEGER NOT NULL DEFAULT 0, comment_after INTEGER NOT NULL DEFAULT 0, CHECK((route = 'off' AND endpoint IS NULL) OR (route <> 'off' AND endpoint IS NOT NULL)));").unwrap();
-    devices.execute("INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES('test_device_123456','overlord','https://push.example.test/phone',1,0)", []).unwrap();
-    drop(devices);
-    w.start();
-    for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
-        w.apply(
-            id,
-            "commander",
-            json!({"operation":"register","session":id,"engine":engine,"provider_session":format!("fixture-{id}"),"label":id}),
-        );
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg(id)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-    }
-    super::super::conversation::start(&w);
-    w.apply(
-        "observe",
-        "worker-b",
-        json!({"operation":"observe","valid_seconds":1,"unknown_seconds":3,"settle_seconds":4,"readings":[{"subject":"probe","level":"ok","summary":""}]}),
-    );
-    let operational = w.show()["main_conversation"].as_str().unwrap().to_owned();
-    let reading =
-        json!({"profile":"login_required","observer":true,"configured":true,"quota":null});
-    fs::write(
-        store.join("worker-local.json"),
-        json!([{"host":"laptop","checked_at":now(),"agents":{"agy":reading}},[]]).to_string(),
-    )
-    .unwrap();
-    let open = until("agy login decision", || {
-        let view = w.show();
-        (view["decisions"].as_array()?.len() == 1).then_some(view)
-    });
-    assert_eq!(open["main_conversation"], operational);
-    assert_ne!(open["decisions"][0]["thread"], operational);
 }
 
 #[test]
