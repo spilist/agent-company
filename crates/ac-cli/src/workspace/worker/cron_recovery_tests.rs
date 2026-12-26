@@ -428,4 +428,39 @@ fn a_process_left_behind_by_an_ended_turn_holds_the_slot_and_not_the_task() {
         None,
     );
     assert_eq!(unrecorded.unwrap(), (true, false));
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+        let spawn = |group| {
+            let mut sleep = Command::new("sleep");
+            sleep.arg("60").process_group(group).spawn().unwrap()
+        };
+        let mut leader = spawn(0);
+        let group = i32::try_from(leader.id()).unwrap();
+        let mut left = spawn(group);
+        let die = |child: &mut std::process::Child| {
+            child.kill().unwrap();
+            let unreaped = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+            waitid(WaitId::Pid(Pid::from_child(child)), unreaped).unwrap();
+        };
+        let live = || Host.group_live(group).unwrap();
+        let running = live();
+        die(&mut leader);
+        let unreaped_leader = live();
+        leader.wait().unwrap();
+        let reaped_leader = live();
+        die(&mut left);
+        let only_unreaped = live();
+        left.wait().unwrap();
+        assert_eq!(
+            [
+                running,
+                unreaped_leader,
+                reaped_leader,
+                only_unreaped,
+                live()
+            ],
+            [true, true, true, false, false]
+        );
+    }
 }
