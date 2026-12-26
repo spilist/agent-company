@@ -103,8 +103,8 @@ pub(in crate::workspace) fn catch_up(root: &Path) {
     reach::catch_up(root);
 }
 
-pub(in crate::workspace) fn sync(root: &Path) -> Result<usize> {
-    sync::run(root)
+pub(in crate::workspace) fn sync(root: &Path, import: bool) -> Result<usize> {
+    sync::run(root, import)
 }
 
 pub(in crate::workspace) fn stamps(

@@ -27,7 +27,7 @@ pub(in crate::workspace) fn snapshot(
     selection: Selection<'_>,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
-    super::sync_terminal(root, selection.kind);
+    super::sync_terminal(root, selection.kind, selection.viewer);
     read(root, |tx| {
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
@@ -319,7 +319,7 @@ fn project(
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
-    let mut threads = board::threads(
+    let threads = board::threads(
         tx,
         threads,
         &board::Sources {
@@ -336,7 +336,6 @@ fn project(
             comment_facts,
         },
     )?;
-    board::mark_done(&mut threads, &done);
     let terminal = speech.map(history::terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
     let recent = super::recent::read(tx, reader, &visible, &goals, &done)?;

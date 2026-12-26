@@ -230,7 +230,9 @@ Each main session's terminal words and closing replies are copied into one conve
 Words typed after a session is relieved are left out until it is main again; words typed before it first took the role stay.
 A reply answers only the message whose turn it closed, and anything else said stays open until someone answers it.
 The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief.
-Main promises against one by naming its comment from `ac workspace show`, which first imports changed session logs.
+Main promises against one by naming its comment from `ac workspace show`, which imports the live main's log first.
+A large log is imported behind the read, so a read right after typing can miss the newest words and the next one has them.
+Recent folds a conversation without a task once each message has its answer and the commander has read it; the whiteboard keeps it open.
 An answer copied this way starts read, because the commander saw it in the terminal.
 
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn with a configurable consecutive-continuation limit.

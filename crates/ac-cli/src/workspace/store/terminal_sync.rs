@@ -210,7 +210,7 @@ fn record(
     Ok(())
 }
 
-pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
+pub(in crate::workspace) fn run(root: &Path, import: bool) -> Result<usize> {
     if !root.join("conversations.sqlite3").is_file() {
         return Ok(0);
     }
@@ -229,7 +229,7 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
     }
     let mut held: Vec<_> = mains.held.iter().cloned().collect();
     held.sort();
-    let before = format!("{logs} {held:?} {:?}", mains.live);
+    let before = format!("{logs} {held:?} {:?} {import}", mains.live);
     if SYNCED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -243,6 +243,10 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
         Ok(found) => found,
         Err(_) => return Ok(0),
     };
+    let live = mains.live.as_ref().filter(|_| import);
+    if let Some(provider) = live.and_then(|live| providers.get(live)) {
+        super::reach::load(root, provider, &mut super::reach::Budget::default());
+    }
     let acks = ack_sessions(&read, &mains).unwrap_or_default();
     let mut complete = true;
     let mut inputs = Vec::new();

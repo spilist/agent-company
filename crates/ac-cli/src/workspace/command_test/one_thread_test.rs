@@ -70,6 +70,19 @@ fn thread<'a>(view: &'a Value, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("missing thread {id}: {view}"))
 }
 
+fn folds(w: &Workspace, id: &str) -> bool {
+    let view = w.show_in_view("commander", "first");
+    let rows: Vec<&Value> = view["recent"]["said"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["thread"] == id)
+        .collect();
+    assert!(!rows.is_empty(), "{view}");
+    rows.iter()
+        .all(|row| row["done"].as_bool().unwrap_or(false))
+}
+
 #[test]
 fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech() {
     let w = Workspace::new();
@@ -171,21 +184,14 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
         .clone();
     assert_eq!(row["answer"]["text"], json!("I will finish it by Friday."));
     assert!(!row["done"].as_bool().unwrap_or(false));
-    assert_eq!(
-        thread(&view, "terminal-thread-worker-a")["done"],
-        json!(false)
-    );
+    assert!(!folds(&w, "terminal-thread-worker-a"));
     w.apply(
         "withdraw-terminal-promise",
         "worker-a",
         json!({"operation":"resolve_promise","thread":"terminal-thread-worker-a",
                "promise":"promise-terminal","reason":"The terminal answer settled it."}),
     );
-    let view = w.show();
-    assert_eq!(
-        thread(&view, "terminal-thread-worker-a")["done"],
-        json!(true)
-    );
+    assert!(folds(&w, "terminal-thread-worker-a"));
     let row = w.show_in_view("commander", "first")["recent"]["said"]
         .as_array()
         .unwrap()
@@ -231,10 +237,7 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
             .all(|row| row["thread"] != "terminal-thread-worker-a"
                 || !row["done"].as_bool().unwrap_or(false))
     );
-    assert_eq!(
-        thread(&view, "terminal-thread-worker-a")["done"],
-        json!(false)
-    );
+    assert!(!folds(&w, "terminal-thread-worker-a"));
 }
 
 #[test]
@@ -259,7 +262,7 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
     import(&w, &path);
     let view = w.show();
     let terminal = "terminal-thread-worker-a";
-    assert_eq!(thread(&view, terminal)["done"], json!(false));
+    assert!(!folds(&w, terminal));
     assert!(
         view["main_brief"]["instructions"]
             .as_array()
@@ -282,7 +285,7 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
         "worker-a",
         json!({"operation":"comment","thread":terminal,"body":"The queue is fine too.","in_reply_to":open}),
     );
-    assert_eq!(thread(&w.show(), terminal)["done"], json!(true));
+    assert!(folds(&w, terminal));
 }
 
 #[test]
@@ -308,7 +311,7 @@ fn a_web_reply_first_leaves_the_later_terminal_answer_read_and_the_conversation_
         ],
     );
     import(&w, &path);
-    assert_eq!(thread(&w.show(), terminal)["done"], json!(true));
+    assert!(folds(&w, terminal));
     let shown = w.show_in_view("commander", "first");
     let row = shown["recent"]["said"]
         .as_array()
@@ -355,38 +358,38 @@ fn taskless_conversation_folds_on_reply_and_reopens_on_new_speech() {
         json!({"operation":"discuss","target":{"kind":"main"},"body":"A taskless matter.","session":null}),
     );
     let id = created["result"]["thread"].as_str().unwrap().to_owned();
-    assert_eq!(thread(&w.show(), &id)["done"], json!(false));
+    assert!(!folds(&w, &id));
     w.apply(
         "plain-reply",
         "worker-a",
         json!({"operation":"comment","thread":id,"body":"Handled it in the plain reply."}),
     );
-    assert_eq!(thread(&w.show(), &id)["done"], json!(true));
+    assert!(folds(&w, &id));
     w.apply(
         "new-speech",
         "worker-a",
         json!({"operation":"comment","thread":id,"body":"One more thing from me."}),
     );
-    assert_eq!(thread(&w.show(), &id)["done"], json!(false));
+    assert!(!folds(&w, &id));
     w.apply(
         "new-commander",
         "commander",
         json!({"operation":"comment","thread":id,"body":"Thanks; also check this."}),
     );
-    assert_eq!(thread(&w.show(), &id)["done"], json!(false));
+    assert!(!folds(&w, &id));
     w.apply(
         "linked-answer",
         "worker-a",
         json!({"operation":"comment","thread":id,"body":"Checked and done.","in_reply_to":"new-commander"}),
     );
-    assert_eq!(thread(&w.show(), &id)["done"], json!(true));
+    assert!(folds(&w, &id));
     let question = w.apply(
         "open-question",
         "worker-a",
         json!({"operation":"question","thread":id,"basis":thread(&w.show(), &id)["basis"],
                "body":"Still decide this?","options":["Yes","No"],"respondent":"commander","affects":[],"supersedes":null}),
     );
-    assert_eq!(thread(&w.show(), &id)["done"], json!(false));
+    assert!(!folds(&w, &id));
     let basis = w.show()["questions"]
         .as_array()
         .unwrap()
@@ -399,5 +402,5 @@ fn taskless_conversation_folds_on_reply_and_reopens_on_new_speech() {
         "commander",
         json!({"operation":"answer","thread":id,"question":question["result"]["id"],"basis":basis,"body":"Yes"}),
     );
-    assert_eq!(thread(&w.show(), &id)["done"], json!(true));
+    assert!(folds(&w, &id));
 }

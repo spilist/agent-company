@@ -310,11 +310,3 @@ pub(crate) fn taskless_done(
         .map(|thread| (thread.id.clone(), completion.taskless(&thread.id, &asked)))
         .collect())
 }
-
-pub(crate) fn mark_done(threads: &mut [ThreadView], done: &HashMap<String, bool>) {
-    for view in threads {
-        if let Some(done) = done.get(&view.thread.id) {
-            view.done = Some(*done);
-        }
-    }
-}
