@@ -14,25 +14,7 @@ fn instruction(view: &serde_json::Value, id: &str) -> serde_json::Value {
 #[test]
 fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     let w = Workspace::new();
-    let thread = w.apply(
-        "brief-main",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"sonnet 허용","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "brief-commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main"}),
-    );
-    w.apply(
-        "brief-bind-a",
-        "worker-a",
-        json!({"operation":"bind","commission":"brief-commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
-    );
+    let thread = crate::conversation::start(&w);
     w.apply(
         "brief-open",
         "commander",
@@ -49,7 +31,7 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     );
     let view = w.show();
     assert_eq!(view["main_brief"]["main_session"], "worker-a");
-    assert_eq!(instruction(&view, "brief-main")["standing"], "uncertain");
+    assert_eq!(instruction(&view, "intent")["standing"], "uncertain");
     assert_eq!(instruction(&view, "brief-b")["standing"], "valid");
     w.apply(
         "brief-reply",
@@ -59,7 +41,7 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     w.apply(
         "brief-outcome",
         "worker-a",
-        json!({"operation":"message_outcome","thread":thread,"source":"brief-main","kind":"declined","reference":"brief-reply","reason":"reversed by later instruction"}),
+        json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"declined","reference":"brief-reply","reason":"reversed by later instruction"}),
     );
     let latest = &officer(&w)["latest"];
     assert_eq!(latest["comment"], "brief-b");
@@ -80,7 +62,7 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         json!({"operation":"promise","thread":thread,"body":"I will keep the constraint","source":"brief-b","deadline":"2030-01-01T00:00:00Z"}),
     );
     let view = w.show();
-    assert_eq!(instruction(&view, "brief-main")["standing"], "superseded");
+    assert_eq!(instruction(&view, "intent")["standing"], "superseded");
     assert_eq!(instruction(&view, "brief-b")["standing"], "valid");
     assert!(
         instruction(&view, "brief-b")["body"]
@@ -110,7 +92,7 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     w.apply(
         "brief-bind-b",
         "worker-b",
-        json!({"operation":"bind","commission":"brief-commission","generation":1,"session":"worker-b","reason":"Interrupt and resume","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
+        crate::conversation::binding(1, "worker-b"),
     );
     let view = w.show();
     assert_eq!(view["main_brief"]["main_session"], "worker-b");
@@ -121,7 +103,7 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         "a promise records no read digest"
     );
     assert_eq!(latest["settled"], false);
-    assert_eq!(instruction(&view, "brief-main")["standing"], "superseded");
+    assert_eq!(instruction(&view, "intent")["standing"], "superseded");
     assert_eq!(instruction(&view, "brief-b")["standing"], "valid");
     // The superseded instruction appears zero times among valid bodies, and
     // the latest constraint is the valid one.

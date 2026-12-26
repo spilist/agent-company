@@ -11,26 +11,6 @@ fn read(w: &Workspace, thread: &str, actor: &str, key: &str) {
 }
 
 #[test]
-fn handoff_legacy_acknowledgement_without_a_digest_keeps_the_message_pending() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    read(&w, &thread, "worker-a", "legacy-read");
-    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let changed = db.execute(
-        "UPDATE workspace_requests SET request=json_remove(request,'$.command.digest') WHERE key='legacy-read'",
-        [],
-    ).unwrap();
-    assert_eq!(changed, 1);
-    let view = w.show();
-    assert_eq!(
-        view["delivery"]["pending"][0]["commander"],
-        json!(["intent"])
-    );
-    assert_eq!(view["owed_replies"][0]["session"], "worker-b");
-}
-
-#[test]
 fn handoff_preserves_exact_receipts_and_separate_reply_debt() {
     let w = Workspace::new();
     let thread = start(&w);
@@ -41,6 +21,25 @@ fn handoff_preserves_exact_receipts_and_separate_reply_debt() {
     assert_eq!(view["main_brief"]["waiting_delivery"], json!([]));
     assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
     assert_eq!(view["owed_replies"][0]["session"], "worker-b");
+
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let request = "SELECT request FROM workspace_requests WHERE key='read'";
+    let kept: String = db.query_row(request, [], |r| r.get(0)).unwrap();
+    let store = |request: &str| {
+        let update = "UPDATE workspace_requests SET request=?1 WHERE key='read'";
+        assert_eq!(db.execute(update, [request]).unwrap(), 1);
+    };
+    let mut legacy: Value = serde_json::from_str(&kept).unwrap();
+    let command = legacy["command"].as_object_mut().unwrap();
+    assert!(command.remove("digest").is_some());
+    store(&legacy.to_string());
+    let view = w.show();
+    assert_eq!(
+        view["delivery"]["pending"][0]["commander"],
+        json!(["intent"])
+    );
+    assert_eq!(view["owed_replies"][0]["session"], "worker-b");
+    store(&kept);
     w.apply(
         "reply",
         "worker-b",
@@ -170,16 +169,20 @@ fn handoff_rejects_a_worker_attempt_with_a_former_mains_generation_offset() {
     // A used to be main exactly one bind ago. On return, A's latest worker
     // generation is also exactly one behind. The return fence distinguishes them.
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch(
-        "INSERT INTO workspace_acknowledgements(session,comment,recorded_at)
-             SELECT 'worker-a',id,recorded_at FROM workspace_comments WHERE id='intent';
-         INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at)
-             SELECT 'worker-read',c.thread,t.session,t.generation,
-                json_object('id','worker-read','thread',c.thread,'session',t.session,'generation',t.generation,
-                  'provider_session','fixture-worker-a',
-                  'messages',json_array(json_object('id',c.id,'digest',c.digest))),c.recorded_at
-             FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='intent';",
-    ).unwrap();
+    let attempt = |id: &str| {
+        db.execute_batch(&format!(
+            "INSERT INTO workspace_acknowledgements(session,comment,recorded_at)
+                 SELECT t.session,c.id,c.recorded_at
+                 FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='intent';
+             INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at)
+                 SELECT '{id}',c.thread,t.session,t.generation,
+                    json_object('id','{id}','thread',c.thread,'session',t.session,'generation',t.generation,
+                      'provider_session','fixture-'||t.session,
+                      'messages',json_array(json_object('id',c.id,'digest',c.digest))),c.recorded_at
+                 FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='intent';",
+        )).unwrap();
+    };
+    attempt("worker-read");
     w.apply("back", "worker-b", json!({"operation":"return_thread","thread":id,"session":"worker-a","generation":thread(&w,&id)["generation"]}));
     let view = w.show();
     assert_eq!(
@@ -189,16 +192,7 @@ fn handoff_rejects_a_worker_attempt_with_a_former_mains_generation_offset() {
     assert!(view["delivery"]["prior_main"].is_null());
     // Main's own attempt after the return is on the new route, so it still
     // counts for the next main; only the return's generation separates the two.
-    db.execute_batch(
-        "INSERT INTO workspace_acknowledgements(session,comment,recorded_at)
-             SELECT 'worker-b',id,recorded_at FROM workspace_comments WHERE id='intent';
-         INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at)
-             SELECT 'main-read',c.thread,t.session,t.generation,
-                json_object('id','main-read','thread',c.thread,'session',t.session,'generation',t.generation,
-                  'provider_session','fixture-worker-b',
-                  'messages',json_array(json_object('id',c.id,'digest',c.digest))),c.recorded_at
-             FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='intent';",
-    ).unwrap();
+    attempt("main-read");
     w.apply("rebind-a", "worker-a", binding(2, "worker-a"));
     let prior = &w.show()["delivery"]["prior_main"]["intent"];
     assert_eq!(

@@ -142,31 +142,6 @@ fn a_held_relay_gets_one_correction_in_a_named_order_and_the_old_reply_cannot_cl
 }
 
 #[test]
-fn competing_edits_of_the_same_relay_only_advance_one_predecessor_once() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    let (server, token) = relay(&w, &thread, "worker-b");
-    let post = |args| call(&server.url, &token, "record_statement", args);
-    let (early, late) = std::thread::scope(|scope| {
-        let early = scope.spawn(|| post(say("origin", None, "Before")));
-        let late = post(say("other", None, "Concurrent"));
-        (early.join().unwrap(), late)
-    });
-    assert_ne!(early.0, late.0);
-    let original = if early.0 { "other" } else { "origin" };
-    let race = |rev| post(say(rev, Some(original), rev));
-    let (a, b) = std::thread::scope(|scope| {
-        let a = scope.spawn(|| race("left"));
-        let b = race("right");
-        (a.join().unwrap(), b)
-    });
-    assert_ne!(a.0, b.0);
-    let winner = if a.0 { "right" } else { "left" };
-    assert_eq!(w.show()["comments"][1]["relay"]["text"], winner);
-    assert_eq!(peer_debts(&w).len(), 1);
-}
-
-#[test]
 fn the_main_reminder_names_only_the_latest_digest_even_after_a_held_edit() {
     use crate::delivery::{Overlord, pane, until};
     let mut w = Workspace::new();

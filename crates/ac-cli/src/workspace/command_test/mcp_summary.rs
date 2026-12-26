@@ -2,10 +2,10 @@ use super::super::super::super::delivery::{Overlord, pane, until};
 use super::*;
 
 #[test]
-fn coordination_reads_are_current_scoped_and_skip_other_comments() {
+fn coordination_reads_are_current_scoped_skip_other_comments_and_name_a_missing_thread() {
     let w = Workspace::new();
     let main = start(&w);
-    create_work(&w, &main);
+    let (_, task) = create_work(&w, &main);
     let path = w.directory.path().join("summary.token");
     let server = serve(&w, &path, &main, "write");
     let token = fs::read_to_string(path).unwrap();
@@ -96,6 +96,16 @@ fn coordination_reads_are_current_scoped_and_skip_other_comments() {
         .output()
         .unwrap();
     assert!(!whole.status.success());
+    let note = json!({"operation":"comment","thread":task,"body":"A note on the task"});
+    w.apply("note", "commander", note);
+    let over_stdio = run(
+        &w,
+        &task,
+        "worker-a",
+        &[json!({"name":"status"}), json!({"name":"evidence"})],
+    );
+    assert_eq!(data(&over_stdio[0])["thread"]["id"], task);
+    assert_eq!(data(&over_stdio[1])[0]["body"], "A note on the task");
     w.apply(
         "limit",
         "commander",
@@ -118,32 +128,15 @@ fn coordination_reads_are_current_scoped_and_skip_other_comments() {
             .contains("A later note")
     );
     assert!(read("decisions", json!({})).is_array());
-}
-
-#[test]
-fn a_missing_connected_thread_is_named_and_does_not_blame_the_controller() {
-    let w = Workspace::new();
-    start(&w);
-    let other = w.apply(
-        "other",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"Soon gone","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let path = w.directory.path().join("gone.token");
-    let server = serve(&w, &path, &other, "read");
-    let token = fs::read_to_string(path).unwrap();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let gone = db
-        .execute("DELETE FROM workspace_threads WHERE id=?1", [&other])
-        .unwrap();
-    assert_eq!(gone, 1);
+    db.pragma_update(None, "foreign_keys", false).unwrap();
+    let gone = "DELETE FROM workspace_threads WHERE id=?1";
+    assert_eq!(db.execute(gone, [&main]).unwrap(), 1);
     for name in ["status", "evidence", "decisions"] {
-        let (failed, text) = call(&server.url, &token, name, json!({}));
-        assert!(failed, "{name}: {text}");
-        assert_eq!(text, "Connected thread unavailable", "{name}");
+        assert_eq!(
+            call(&server.url, &token, name, json!({})),
+            (true, "Connected thread unavailable".into()),
+            "{name}"
+        );
     }
 }
 
