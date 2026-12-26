@@ -294,7 +294,7 @@ These parts of context recovery are unverified:
 
 [build](launcher.rs#build) serializes builds with a lock and selects each new one atomically under `.tools/context-generations`.
 It keeps the three newest builds, replaces older ones with links to the selected build so that a path a session cites keeps running, and keeps at most thirty links.
-It cleans the crate's output first when `target/debug` exceeds 6 GiB.
+It cleans the crate's output first when `target/debug` exceeds 6 GiB and no test run holds `target/tests.lock`.
 
 The launcher verifies the selected executable before running it.
 It hashes the executable or the sources again only when their file stamps change.

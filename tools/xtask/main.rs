@@ -174,6 +174,9 @@ fn helper(name: &str) -> Result {
     }
     if name == "isolated" {
         helper("test-output")?;
+        let running = fs::File::create("target/tests.lock")?;
+        running.lock_shared()?;
+        std::mem::forget(running);
     }
     let tests = name == "isolation-tests";
     let source = format!("tools/{}.rs", if tests { "isolated" } else { name });

@@ -424,6 +424,8 @@ pub(super) fn build() -> Result<()> {
         .next()
         .and_then(|n| n.parse::<u64>().ok())
         .is_some_and(|n| n > 6144)
+        && let Ok(lock) = File::create("target/tests.lock")
+        && lock.try_lock().is_ok()
     {
         let _ = Command::new("cargo")
             .args(["clean", "-p", "ac-cli"])
