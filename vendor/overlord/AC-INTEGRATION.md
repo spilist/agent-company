@@ -29,6 +29,7 @@ A letter held beside the arrow pad (ㅎ, `g`) is typed on release unless an arro
 With `OVERLORD_BOARD` set, `/embed/t/<host>/<pane>` serves the dashboard as one terminal that only the board's origin may frame (`frame-ancestors`), with no list, board link or history of its own; a sideways swipe moves to the next pane in Overlord's order, and it tells its parent which pane it shows and when its back is pressed (`web/src/embed.ts`), and every other page keeps `X-Frame-Options: DENY`.
 Without a board that path answers 404.
 On a phone a Hide keyboard button fills the empty strip under the terminal's virtual keyboard; upstream only hides it with a downward swipe.
+The paste key reads the clipboard on touchend or click with this frame focused, and sends the text as one paste; upstream reads on pointerup, which a framed terminal and Safari refuse, and types each line break as Enter.
 
 The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
 Overlord leaves this quota option off by default.

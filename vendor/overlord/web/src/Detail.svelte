@@ -416,10 +416,12 @@
   });
   async function pasteClipboard(fromSheet = false): Promise<void> {
     onvkbflush?.();
+    // A key press leaves focus outside an embedded terminal, where a clipboard read is refused.
+    window.focus();
     try {
       const value = await navigator.clipboard.readText();
       pasteSheet = false;
-      if (value) keyboard?.text(value);
+      keyboard?.pasteText(value);
     } catch {
       if (fromSheet) setMessage('Tap the box and paste directly');
       else pasteSheet = true;
@@ -588,7 +590,7 @@
   {#if !virtualKeyboard}
     <DetailToolbar {enabled} {preview} copyMode={snapshot?.mode === 'copy-mode'} live={status === 'live'} {control} {textarea} shifted={() => keyboard?.shifted() ?? false} {onback} onfollow={() => { controller?.follow(); }} ontext={showScreenText} onpaste={() => { void pasteClipboard(); }} ontogglecontrol={() => { control = !control; }} onkey={(k) => keyboard?.key(k) ?? Promise.resolve(false)} {onvkbflush} />
   {/if}
-  <DetailOverlays {linkMenu} {pasteSheet} showActions={remote && (wide || (!filePreview && !fileDrawerOpen))} oncloselinkmenu={closeLinkMenu} onclosepaste={() => { pasteSheet = false; }} onpasteclipboard={() => { void pasteClipboard(true); }} onpastetext={(value) => { keyboard?.text(value); }} onshowtext={showScreenText} onfiles={() => { if (filePreview && !filePreview.path) closeFilePreview(false); ondrawerchange?.({ tab: 'changes', dir: '', diff: '' }); }} />
+  <DetailOverlays {linkMenu} {pasteSheet} showActions={remote && (wide || (!filePreview && !fileDrawerOpen))} oncloselinkmenu={closeLinkMenu} onclosepaste={() => { pasteSheet = false; }} onpasteclipboard={() => { void pasteClipboard(true); }} onpastetext={(value) => { keyboard?.pasteText(value); }} onshowtext={showScreenText} onfiles={() => { if (filePreview && !filePreview.path) closeFilePreview(false); ondrawerchange?.({ tab: 'changes', dir: '', diff: '' }); }} />
   </div>
   {#if sidePanelOpen}<button type="button" class="right-split-handle" aria-label="Resize side panel" title="Drag to resize, double-click to reset" use:bindRightSplit ondblclick={resetRightSplit}></button>{/if}
   {#if hasSideContent}

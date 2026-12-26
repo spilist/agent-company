@@ -406,6 +406,13 @@ class TerminalInputController {
     const text = e.clipboardData?.getData('text/plain');
     if (text === undefined) return;
     e.preventDefault();
+    this.pasteText(text);
+  };
+
+  /** One paste, so its line breaks do not submit it line by line. */
+  readonly pasteText = (text: string): void => {
+    if (!text || this.composing) return;
+    this.failed = false;
     this.commit();
     this.consumeControl();
     this.enqueue({ text, submit: false });
@@ -481,11 +488,13 @@ export function terminalInput(
   key: (key: string) => Promise<boolean>;
   // Callers still pass `ime`, but immediate display no longer depends on it.
   text: (value: string, ime?: boolean) => void;
+  pasteText: (text: string) => void;
 } {
   const ctl = new TerminalInputController(node, options);
   return {
     key: ctl.key,
     text: ctl.text,
+    pasteText: ctl.pasteText,
     flush: ctl.flush,
     shifted: ctl.shifted,
     cancel: ctl.cancel,
