@@ -402,23 +402,11 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool,
     if verdict != Some("changes") {
         wait(&root, "CI in flight", || helpers::pending(&root, &head) > 0);
     }
-    let post = |key: &str| {
-        w.apply(
-            key,
-            "worker-b",
-            json!({"operation":"comment","thread":"ws-first-task","body":"Watching."}),
-        );
-    };
     if awake || comment == "patrol" {
-        post("main-awake");
+        helpers::main_posts(&w, "main-awake");
     }
     if comment == "patrol" {
-        // What a server patrol sends under main's key; CI is still running, so nothing has read it.
-        db().execute(
-            "UPDATE workspace_requests SET receipt=json_set(receipt,'$.origin','patrol') WHERE key='main-awake'",
-            [],
-        )
-        .unwrap();
+        helpers::as_patrol(&db(), "main-awake");
     }
     save(
         "jobs",
@@ -457,9 +445,8 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool,
     match verdict {
         Some("merge") if !awake && !question && matches!(comment, "app" | "patrol" | "late") => {
             wait(&root, "stand-in merge requested", || sent.exists());
-            // Main writes elsewhere after the merge and before the install.
             if comment == "late" {
-                post("main-late");
+                helpers::main_posts(&w, "main-after-merge");
             }
             git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
             helpers::green(save, &merged);

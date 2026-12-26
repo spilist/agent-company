@@ -81,6 +81,8 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
+mod patrol;
+pub(super) use patrol::patrol;
 mod rows;
 pub use rows::{READINGS, RESUME, worker_rows};
 pub const WORKERS: &str = "state?workers=true";
@@ -205,14 +207,6 @@ pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
     )
 }
 
-thread_local!(static PATROL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-
-/// Every command this thread sends from now on comes from a periodic job, not from the
-/// session whose key it carries, so it does not end main's silence.
-pub(super) fn patrol() {
-    PATROL.set(true);
-}
-
 fn send(
     agent: ureq::Agent,
     url: String,
@@ -230,7 +224,7 @@ fn send(
             .post(&url)
             .header("authorization", &authorization)
             .header("acting-authorization", acting)
-            .header("ac-origin", if PATROL.get() { "patrol" } else { "" })
+            .header("ac-origin", patrol::origin())
             .send_json(request),
         None if state => {
             let mut request = agent

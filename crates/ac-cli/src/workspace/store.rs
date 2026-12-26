@@ -138,7 +138,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     apply_from(root, request, boundary, None)
 }
 
-/// `origin` marks a receipt that the named actor did not write in person.
 pub(super) fn apply_from(
     root: &Path,
     request: &Request,
