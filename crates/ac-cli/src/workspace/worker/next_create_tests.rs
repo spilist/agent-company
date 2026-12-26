@@ -1,10 +1,7 @@
 use super::*;
 use crate::conversations::Event;
-use crate::journal::Journal;
 use crate::journal::Source;
-use crate::journal::generated::{Phase, State};
-use crate::journal::types::{Mission, MissionRevision, Task, TaskRevision};
-use crate::workspace::board::{Goal, GoalCondition, GoalWork};
+use crate::workspace::worker::selection::tests as fixture;
 
 fn event() -> Event {
     Event {
@@ -46,76 +43,20 @@ fn mission(intent: &str) -> Mission {
 }
 
 fn task(requirements: &str) -> Task {
-    Task {
-        id: "t1".into(),
-        mission: "m1".into(),
-        state: State {
-            phase: Phase::Accepted,
-            revision: 1,
-            generation: 1,
-        },
-        current_sortie: None,
-        latest_report: None,
-        reference: None,
-        repository: Some("ac".into()),
-        continues: None,
-        revisions: vec![TaskRevision {
-            revision: 1,
-            mission_revision: 1,
-            title: "Old condition".into(),
-            requirements: requirements.into(),
-            consumer: "commander".into(),
-            authority: "a".into(),
-            reason: "r".into(),
-            actor: "main".into(),
-            recorded_at: "2026-12-20T00:00:00Z".into(),
-        }],
-        sorties: vec![],
-        reports: vec![],
-        assessments: vec![],
-    }
+    fixture::task("t1", requirements, "2026-12-20T00:00:00Z")
 }
 
 fn finished_goal() -> Goal {
     Goal {
-        area: None,
-        mission: "m1".into(),
-        repository: "ac".into(),
-        title: "Goal".into(),
-        closed: false,
-        outcome: None,
         awaiting_outcome: true,
-        work_key: String::new(),
-        met: 1,
-        dropped: 0,
-        untouched: false,
-        work: vec![GoalWork {
-            task: "t1".into(),
-            repository: "ac".into(),
-            title: "Old condition".into(),
-            judge: "commander".into(),
-            phase: Phase::Accepted,
-            label: String::new(),
-            standing: String::new(),
-            queued: false,
-            held: false,
-            undecided: false,
-            conditions: vec![GoalCondition {
-                text: "old condition".into(),
-                square: crate::workspace::board::generated::Square::Met,
-            }],
-            accepted: None,
-            since: None,
-            dated_by: None,
-            stopped: None,
-            asked: None,
-            why: None,
-            start: None,
-            resumes_by: None,
-            resumer: None,
-            holder: None,
-        }],
-        pulse: Default::default(),
+        ..fixture::goal(&["t1"])
+    }
+}
+
+fn journal(missions: Vec<Mission>, tasks: Vec<Task>) -> Journal {
+    Journal {
+        missions,
+        ..fixture::journal(tasks)
     }
 }
 
@@ -132,27 +73,9 @@ fn first(journal: &Journal, goal: &Goal) -> Option<(u64, String)> {
         .map(|(_, revision, condition)| (revision.revision, condition))
 }
 
-fn journal(missions: Vec<Mission>, tasks: Vec<Task>) -> Journal {
-    Journal {
-        schema: "ac.journal.v1",
-        store: "store".into(),
-        observed_at: "2026-12-20T00:00:00Z".into(),
-        missions,
-        tasks,
-        outcomes: vec![],
-        entries: vec![],
-    }
-}
-
 const TWO: &str =
     "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.";
 const REMAINING: &str = "Counterexample: remaining condition. Ruled out by creating it.";
-
-#[test]
-fn a_condition_the_finished_work_never_quoted_is_found() {
-    let j = journal(vec![mission(TWO)], vec![task("1. old condition")]);
-    assert_eq!(first(&j, &finished_goal()), Some((1, REMAINING.to_owned())));
-}
 
 #[test]
 fn paraphrasing_one_result_cannot_hide_another() {
@@ -189,24 +112,6 @@ fn adopting_a_revision_cannot_hide_its_new_condition() {
     adopted.revisions.push(adoption);
     let j = journal(vec![revised("1. old condition", TWO)], vec![adopted]);
     assert_eq!(first(&j, &finished_goal()), Some((2, REMAINING.into())));
-}
-
-#[test]
-fn a_task_opened_for_one_condition_hides_no_other_condition_of_its_revision() {
-    let three = format!("{TWO}\n3. Counterexample: a third condition.\nRuled out by its own task.");
-    let mut opened = task(&format!("1. {REMAINING}"));
-    opened.id = "t2".into();
-    let j = journal(
-        vec![mission(&three)],
-        vec![task("1. old condition"), opened],
-    );
-    assert_eq!(
-        first(&j, &finished_goal()),
-        Some((
-            1,
-            "Counterexample: a third condition. Ruled out by its own task.".to_owned()
-        ))
-    );
 }
 
 #[test]

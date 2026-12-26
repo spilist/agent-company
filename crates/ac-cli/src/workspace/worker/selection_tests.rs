@@ -6,7 +6,7 @@ use std::path::Path;
 const OLD: &str = "2026-06-01T00:00:00Z";
 const NEW: &str = "2026-07-01T00:00:00Z";
 
-fn task(id: &str, title: &str, at: &str) -> Task {
+pub(in crate::workspace::worker) fn task(id: &str, title: &str, at: &str) -> Task {
     serde_json::from_value(json!({
         "id": id, "mission": "m1", "repository": "ac",
         "state": {"phase": "ready", "revision": 1, "generation": 1},
@@ -56,7 +56,7 @@ pub(in crate::workspace::worker) fn work(task: &str) -> GoalWork {
     }
 }
 
-fn goal(tasks: &[&str]) -> Goal {
+pub(in crate::workspace::worker) fn goal(tasks: &[&str]) -> Goal {
     Goal {
         area: None,
         mission: "m1".into(),
@@ -74,7 +74,11 @@ fn goal(tasks: &[&str]) -> Goal {
     }
 }
 
-fn thread(task: &str, session: Option<&str>, role: Option<&str>) -> Thread<()> {
+pub(in crate::workspace::worker) fn thread(
+    task: &str,
+    session: Option<&str>,
+    role: Option<&str>,
+) -> Thread<()> {
     Thread {
         id: task.into(),
         target: Target::Task { id: task.into() },
@@ -97,7 +101,7 @@ fn session(id: &str) -> Session {
     }
 }
 
-fn journal(tasks: Vec<Task>) -> Journal {
+pub(in crate::workspace::worker) fn journal(tasks: Vec<Task>) -> Journal {
     Journal {
         schema: "ac.journal.v1",
         store: "store".into(),

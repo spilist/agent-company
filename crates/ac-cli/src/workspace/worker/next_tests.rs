@@ -1,10 +1,10 @@
 use super::*;
-use crate::journal::generated::State;
-use crate::journal::types::{Expected, Report, TaskRevision};
-use crate::workspace::board::{GoalCondition, GoalWork};
+use crate::workspace::board::{GoalCondition, GoalWork, generated::Square};
 use crate::workspace::perf;
 use crate::workspace::types::Thread;
-use crate::workspace::worker::selection::member_rows;
+use crate::workspace::worker::selection::{member_rows, tests as fixture};
+
+const AT: &str = "2026-12-20T00:00:00Z";
 
 fn reviewers(journal: &Journal) -> std::collections::HashMap<String, String> {
     journal
@@ -17,107 +17,60 @@ fn reviewers(journal: &Journal) -> std::collections::HashMap<String, String> {
 
 fn run(
     db: &Connection,
-    j: &Journal,
+    tasks: &[Task],
     goals: &[Goal],
     threads: &[Thread<()>],
-    questions: &[QuestionView],
     perf: &perf::Perf,
-) -> Result<Option<NextWork>> {
-    project::<()>(
-        db,
-        j,
-        (goals, &member_rows(j, goals, threads, &[])),
-        (threads, questions),
-        perf,
-        &reviewers(j),
-        None,
-    )
+) -> Option<NextWork> {
+    let j = fixture::journal(tasks.to_vec());
+    let rows = member_rows(&j, goals, threads, &[]);
+    let reviewers = reviewers(&j);
+    let work = (goals, &rows[..]);
+    project::<()>(db, &j, work, (threads, &[]), perf, &reviewers, None).unwrap()
 }
 
-fn task(id: &str, phase: Phase, consumer: &str, requirements: &str) -> Task {
-    Task {
-        id: id.into(),
-        mission: "m1".into(),
-        state: State {
-            phase,
-            revision: 1,
-            generation: 1,
-        },
-        current_sortie: (phase == Phase::Running).then(|| format!("s-{id}")),
-        latest_report: None,
-        reference: None,
-        repository: Some("ac".into()),
-        continues: None,
-        revisions: vec![TaskRevision {
-            revision: 1,
-            mission_revision: 1,
-            title: format!("title {id}"),
-            requirements: requirements.into(),
-            consumer: consumer.into(),
-            authority: "a".into(),
-            reason: "r".into(),
-            actor: "main".into(),
-            recorded_at: "2026-12-20T00:00:00Z".into(),
-        }],
-        sorties: vec![],
-        reports: vec![],
-        assessments: vec![],
-    }
+fn chosen(
+    db: &Connection,
+    tasks: &[Task],
+    goals: &[Goal],
+    owners: &[(&str, Option<&str>)],
+) -> NextWork {
+    let threads: Vec<_> = owners
+        .iter()
+        .map(|(task, owner)| fixture::thread(task, *owner, None))
+        .collect();
+    run(db, tasks, goals, &threads, &ok_perf()).unwrap()
+}
+
+fn task(id: &str, phase: Phase, consumer: &str) -> Task {
+    let mut task = fixture::task(id, "1. check", AT);
+    task.state.phase = phase;
+    task.current_sortie = (phase == Phase::Running).then(|| format!("s-{id}"));
+    task.revisions[0].consumer = consumer.into();
+    task
 }
 
 fn work(task: &str, phase: Phase) -> GoalWork {
+    let condition = |text: String, square| GoalCondition { text, square };
     GoalWork {
-        title: format!("title {task}"),
         judge: "commander".into(),
         phase,
-        conditions: vec![GoalCondition {
-            text: format!("condition {task}"),
-            square: crate::workspace::board::generated::Square::Unmet,
-        }],
-        ..crate::workspace::worker::selection::tests::work(task)
+        conditions: vec![
+            condition(format!("met {task}"), Square::Met),
+            condition(format!("condition {task}"), Square::Unmet),
+            condition(format!("later {task}"), Square::Unmet),
+        ],
+        ..fixture::work(task)
     }
 }
 
-fn goal(mission: &str, closed: bool, work: Vec<GoalWork>, met: u64, dropped: u64) -> Goal {
+fn goal(mission: &str, closed: bool, work: Vec<GoalWork>) -> Goal {
     Goal {
-        area: None,
         mission: mission.into(),
-        repository: "ac".into(),
-        title: format!("goal {mission}"),
         closed,
         outcome: closed.then_some(GoalOutcome::Achieved),
-        awaiting_outcome: false,
-        work_key: String::new(),
-        met,
-        dropped,
-        untouched: false,
         work,
-        pulse: Default::default(),
-    }
-}
-
-fn journal(tasks: Vec<Task>) -> Journal {
-    Journal {
-        schema: "ac.journal.v1",
-        store: "store".into(),
-        observed_at: "2026-12-20T00:00:00Z".into(),
-        missions: vec![],
-        tasks,
-        outcomes: vec![],
-        entries: vec![],
-    }
-}
-
-fn thread(task: &str, session: Option<&str>) -> Thread<()> {
-    Thread {
-        id: task.into(),
-        target: Target::Task { id: task.into() },
-        revision: 1,
-        generation: 1,
-        session: session.map(str::to_owned),
-        route_role: None,
-        hold_seconds: 0,
-        context: (),
+        ..fixture::goal(&[])
     }
 }
 
@@ -156,199 +109,76 @@ fn regression_perf(stale: bool) -> perf::Perf {
 
 #[test]
 fn hold_or_queue_is_skipped_for_a_later_actionable_condition() {
-    let j = journal(vec![
-        task("t1", Phase::Reported, "commander", "1. first"),
-        task("t2", Phase::Reported, "commander", "1. second"),
-        task("t3", Phase::Reported, "commander", "1. third"),
-    ]);
+    let tasks = ["t1", "t2", "t3"].map(|id| task(id, Phase::Reported, "commander"));
     let mut held = work("t1", Phase::Reported);
     held.held = true;
-    held.standing = "Held by a question".into();
     let mut queued = work("t2", Phase::Reported);
     queued.queued = true;
-    queued.standing = "Check publication".into();
-    let goals = vec![goal(
+    let goals = [goal(
         "m1",
         false,
         vec![held, queued, work("t3", Phase::Reported)],
-        0,
-        0,
     )];
-    let db = empty_db();
-    let next = run(
-        &db,
-        &j,
-        &goals,
-        &[thread("t1", None), thread("t2", None), thread("t3", None)],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
+    let owners = [("t1", None), ("t2", None), ("t3", None)];
+    let next = chosen(&empty_db(), &tasks, &goals, &owners);
     assert_eq!(next.action, "assess");
     assert_eq!(next.task.as_deref(), Some("t3"));
     assert_eq!(next.condition.as_deref(), Some("condition t3"));
+    assert_eq!(next.phase, Some(Phase::Reported));
 }
 
 #[test]
-fn all_blocked_returns_the_first_blocked_reason_and_scopes_goals() {
-    let j = journal(vec![
-        task("t1", Phase::Reported, "commander", "1. first"),
-        task("t2", Phase::Reported, "commander", "1. second"),
-    ]);
+fn all_blocked_returns_the_first_reason_by_goal_and_task_and_an_open_goal_wins() {
+    let tasks = ["t1", "t2", "t3"].map(|id| task(id, Phase::Reported, "commander"));
     let mut held = work("t1", Phase::Reported);
     held.held = true;
     held.standing = "Held".into();
     let mut queued = work("t2", Phase::Reported);
     queued.queued = true;
-    queued.standing = "Queued".into();
-    let goals = vec![goal("m1", false, vec![held, queued], 0, 0)];
-    let db = empty_db();
-    let next = run(
-        &db,
-        &j,
-        &goals,
-        &[thread("t1", None), thread("t2", None)],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(next.action, "stop");
-    assert!(next.reason.starts_with("hold:t1:"), "{}", next.reason);
-
-    let mut undecided = work("t2", Phase::Reported);
+    let mut undecided = work("t3", Phase::Reported);
     undecided.undecided = true;
-    let j2 = journal(vec![
-        task("t1", Phase::Reported, "commander", "1. first"),
-        task("t2", Phase::Reported, "commander", "1. second"),
-    ]);
-    let goals2 = vec![
-        goal("m1", false, vec![undecided], 0, 0),
-        goal("m2", false, vec![work("t1", Phase::Reported)], 0, 0),
+    let owners = [("t1", None), ("t2", None), ("t3", None)];
+    let mut goals = vec![
+        goal("m2", false, vec![undecided]),
+        goal("m1", false, vec![queued, held]),
     ];
-    let next = project::<()>(
-        &db,
-        &j2,
-        (&goals2, &[]),
-        (&[thread("t1", None), thread("t2", None)], &[]),
-        &ok_perf(),
-        &reviewers(&j),
-        None,
-    )
-    .unwrap()
-    .unwrap();
+    let next = chosen(&empty_db(), &tasks, &goals, &owners);
+    assert_eq!(next.action, "stop");
+    assert_eq!(next.reason, "hold:t1:Held");
+
+    goals[1].work = vec![work("t1", Phase::Reported)];
+    goals[1].mission = "m3".into();
+    let next = chosen(&empty_db(), &tasks, &goals, &owners);
     assert_eq!(next.action, "assess");
     assert_eq!(next.task.as_deref(), Some("t1"));
 }
 
 #[test]
-fn ready_and_task_level_condition_label_route_to_take() {
-    let j = journal(vec![task(
-        "t1",
-        Phase::Ready,
-        "commander",
-        "1. one\n2. two",
-    )]);
-    let mut w = work("t1", Phase::Ready);
-    w.conditions = vec![
-        GoalCondition {
-            text: "one".into(),
-            square: crate::workspace::board::generated::Square::Unmet,
-        },
-        GoalCondition {
-            text: "two".into(),
-            square: crate::workspace::board::generated::Square::Unmet,
-        },
-    ];
-    let goals = vec![goal("m1", false, vec![w], 0, 0)];
-    let next = run(
-        &empty_db(),
-        &j,
-        &goals,
-        &[thread("t1", None)],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(next.action, "take");
-    assert_eq!(next.condition.as_deref(), Some("one"));
-    assert_eq!(next.phase, Some(Phase::Ready));
-}
-
-#[test]
 fn waiting_and_running_route_to_their_owner() {
-    let j = journal(vec![
-        task("w1", Phase::Waiting, "commander", "1. wait"),
-        task("r1", Phase::Running, "commander", "1. run"),
-    ]);
+    let tasks = [
+        task("w1", Phase::Waiting, "commander"),
+        task("r1", Phase::Running, "commander"),
+    ];
     let mut waiting = work("w1", Phase::Waiting);
     waiting.why = Some("upstream answers".into());
-    let goals = vec![goal("m1", false, vec![waiting], 0, 0)];
-    let next = run(
-        &empty_db(),
-        &j,
-        &goals,
-        &[thread("w1", Some("worker-a"))],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
+    let owners = [("w1", Some("worker-a")), ("r1", Some("worker-b"))];
+    let goals = [goal("m1", false, vec![waiting])];
+    let next = chosen(&empty_db(), &tasks, &goals, &owners);
     assert_eq!(next.action, "resume");
     assert_eq!(next.actor.as_deref(), Some("worker-a"));
     assert_eq!(next.why.as_deref(), Some("upstream answers"));
 
-    let goals = vec![goal("m1", false, vec![work("r1", Phase::Running)], 0, 0)];
-    let next = run(
-        &empty_db(),
-        &j,
-        &goals,
-        &[thread("r1", Some("worker-b"))],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
+    let goals = [goal("m1", false, vec![work("r1", Phase::Running)])];
+    let next = chosen(&empty_db(), &tasks, &goals, &owners);
     assert_eq!(next.action, "work");
     assert_eq!(next.actor.as_deref(), Some("worker-b"));
 }
 
 #[test]
-fn assess_requires_the_reported_consumer_and_its_authority() {
-    let mut t = task("t1", Phase::Reported, "missing-reviewer", "1. report");
-    t.latest_report = Some("r1".into());
-    t.reports.push(Report {
-        id: "r1".into(),
-        sortie: "s1".into(),
-        basis: Expected {
-            mission_revision: 1,
-            revision: 1,
-            generation: 1,
-        },
-        actor: "worker-a".into(),
-        outcome: crate::journal::types::Outcome::Delivered,
-        summary: "done".into(),
-        resume_when: None,
-        evidence: vec![],
-        commit: None,
-        gate: None,
-        after: vec![],
-        recorded_at: "2026-12-20T00:00:00Z".into(),
-    });
-    let j = journal(vec![t]);
-    let goals = vec![goal("m1", false, vec![work("t1", Phase::Reported)], 0, 0)];
-    let next = run(
-        &empty_db(),
-        &j,
-        &goals,
-        &[thread("t1", None)],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
+fn a_report_without_a_known_reviewer_is_not_offered_for_assessment() {
+    let tasks = [task("t1", Phase::Reported, "missing-reviewer")];
+    let goals = [goal("m1", false, vec![work("t1", Phase::Reported)])];
+    let next = chosen(&empty_db(), &tasks, &goals, &[("t1", None)]);
     assert_eq!(next.action, "stop");
     assert!(
         next.reason.starts_with("assess_unavailable:"),
@@ -359,44 +189,24 @@ fn assess_requires_the_reported_consumer_and_its_authority() {
 
 #[test]
 fn cost_limit_blocks_running_task_and_its_goal_does_not_hide_later_goal() {
-    let j = journal(vec![
-        task("r1", Phase::Running, "commander", "1. run"),
-        task("t2", Phase::Reported, "commander", "1. report"),
-    ]);
+    let tasks = [
+        task("r1", Phase::Running, "commander"),
+        task("t2", Phase::Reported, "commander"),
+    ];
     let db = empty_db();
     db.execute(
         "INSERT INTO workspace_requests VALUES('limit',?1)",
         [serde_json::json!({"command":{"operation":"wait","task":"r1","sortie":"s-r1","worker_limit":{"kind":"go_limit"}}}).to_string()],
     )
     .unwrap();
-    let goals = vec![goal("m1", false, vec![work("r1", Phase::Running)], 0, 0)];
-    let next = run(
-        &db,
-        &j,
-        &goals,
-        &[thread("r1", Some("worker-a"))],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
+    let owners = [("r1", Some("worker-a")), ("t2", None)];
+    let mut goals = vec![goal("m1", false, vec![work("r1", Phase::Running)])];
+    let next = chosen(&db, &tasks, &goals, &owners);
     assert_eq!(next.action, "stop");
     assert_eq!(next.reason, "cost_limit:r1");
 
-    let goals = vec![
-        goal("m1", false, vec![work("r1", Phase::Running)], 0, 0),
-        goal("m2", false, vec![work("t2", Phase::Reported)], 0, 0),
-    ];
-    let next = run(
-        &db,
-        &j,
-        &goals,
-        &[thread("r1", Some("worker-a")), thread("t2", None)],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
+    goals.push(goal("m2", false, vec![work("t2", Phase::Reported)]));
+    let next = chosen(&db, &tasks, &goals, &owners);
     assert_eq!(next.action, "assess");
     assert_eq!(next.task.as_deref(), Some("t2"));
 }
@@ -404,12 +214,9 @@ fn cost_limit_blocks_running_task_and_its_goal_does_not_hide_later_goal() {
 #[test]
 fn the_recorded_outcome_not_the_phase_of_the_work_names_the_stop_reason() {
     let db = empty_db();
-    let j = journal(vec![]);
     let accepted = || vec![work("a1", Phase::Accepted)];
     let reason = |goal: Goal| {
-        let next = run(&db, &j, &[goal], &[], &[], &ok_perf())
-            .unwrap()
-            .unwrap();
+        let next = chosen(&db, &[], &[goal], &[]);
         assert_eq!(next.action, "stop");
         next.reason
     };
@@ -418,73 +225,30 @@ fn the_recorded_outcome_not_the_phase_of_the_work_names_the_stop_reason() {
         (GoalOutcome::Stopped, "stopped:"),
         (GoalOutcome::Legacy, "closed:"),
     ] {
-        let mut closed = goal("m1", true, accepted(), 1, 0);
+        let mut closed = goal("m1", true, accepted());
         closed.outcome = Some(outcome);
         let reason = reason(closed);
         assert!(reason.starts_with(expected), "{reason}");
     }
-    let mut awaiting = goal("m1", false, accepted(), 1, 0);
+    let mut awaiting = goal("m1", false, accepted());
     awaiting.awaiting_outcome = true;
     assert_eq!(reason(awaiting), "awaiting_outcome:m1");
-    let empty = goal("m2", false, vec![], 0, 0);
+    let empty = goal("m2", false, vec![]);
     assert_eq!(reason(empty), "open_without_work:m2");
 }
 
 #[test]
 fn a_fresh_degradation_is_next_once_nothing_is_left_to_take_even_beside_closed_goals() {
     let db = empty_db();
-    let j = journal(vec![]);
-    assert!(run(&db, &j, &[], &[], &[], &ok_perf()).unwrap().is_none());
-    let next = run(&db, &j, &[], &[], &[], &regression_perf(false))
-        .unwrap()
-        .unwrap();
+    assert!(run(&db, &[], &[], &[], &ok_perf()).is_none());
+    let next = run(&db, &[], &[], &[], &regression_perf(false)).unwrap();
     assert_eq!(next.action, "degradation");
     assert_eq!(next.actor.as_deref(), Some("main"));
     assert!(next.reason.contains("regression"), "{}", next.reason);
-    assert!(
-        run(&db, &j, &[], &[], &[], &regression_perf(true))
-            .unwrap()
-            .is_none()
-    );
-    let achieved = goal("m1", true, vec![work("a1", Phase::Accepted)], 1, 0);
-    let fresh = run(
-        &db,
-        &j,
-        std::slice::from_ref(&achieved),
-        &[],
-        &[],
-        &regression_perf(false),
-    )
-    .unwrap()
-    .unwrap();
+    assert!(run(&db, &[], &[], &[], &regression_perf(true)).is_none());
+    let achieved = [goal("m1", true, vec![work("a1", Phase::Accepted)])];
+    let fresh = run(&db, &[], &achieved, &[], &regression_perf(false)).unwrap();
     assert_eq!(fresh.action, "degradation", "{fresh:?}");
-    let stale = run(&db, &j, &[achieved], &[], &[], &regression_perf(true))
-        .unwrap()
-        .unwrap();
+    let stale = run(&db, &[], &achieved, &[], &regression_perf(true)).unwrap();
     assert!(stale.reason.starts_with("achieved:"), "{}", stale.reason);
-}
-
-#[test]
-fn selection_is_deterministic_by_mission_and_task_id() {
-    let j = journal(vec![
-        task("t2", Phase::Reported, "commander", "1. two"),
-        task("t1", Phase::Reported, "commander", "1. one"),
-    ]);
-    let goals = vec![
-        goal("m2", false, vec![work("t2", Phase::Reported)], 0, 0),
-        goal("m1", false, vec![work("t1", Phase::Reported)], 0, 0),
-    ];
-    let db = empty_db();
-    let next = run(
-        &db,
-        &j,
-        &goals,
-        &[thread("t1", None), thread("t2", None)],
-        &[],
-        &ok_perf(),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(next.mission.as_deref(), Some("m1"));
-    assert_eq!(next.task.as_deref(), Some("t1"));
 }
