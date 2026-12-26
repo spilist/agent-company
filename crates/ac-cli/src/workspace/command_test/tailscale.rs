@@ -184,6 +184,7 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
     let proposed = propose(&w, &api, "10000");
     assert_eq!(proposed["state"], "proposed");
     let first = id_of(&proposed);
+    assert_eq!(id_of(&propose(&w, &api, "10000")), first);
     let asked = question(&w, first);
     let grounds = asked["grounds"].as_str().unwrap();
     assert!(grounds.contains("svc:ac") && grounds.contains("tcp:10000"));

@@ -138,6 +138,8 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     peer.stand.set(vec![pane("running")]);
     assert_eq!(peer.follow(&w)["act"], "register");
     w.apply("take",name,json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    w.reject("early-revoke","commander",json!({"operation":"revoke","grant":format!("{name}-grant"),"cancelled_peer":name,"reason":"Not cancelled"}));
+    w.reject("early-return","commander",json!({"operation":"return_thread","thread":TASK,"session":name,"generation":thread(&w.show(),TASK)["generation"],"peer_recall":true}));
     w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Stop this task"}));
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("extra","commander",json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{THIRD}")},"capabilities":["work"],"source":source,"reason":"Independent work grant"}));
