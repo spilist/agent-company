@@ -1,4 +1,4 @@
-A worker session is one agent CLI started for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
+A worker session is one agent CLI started for one journal task in a [work slot](<../../../../ac-sessions/src/slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
 
 [Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
 

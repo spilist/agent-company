@@ -1,17 +1,8 @@
 use super::{Result, credentials};
 use crate::{journal::store::validate_key, storage};
+use ac_sessions::fault::folder;
 use rusqlite::Connection;
-use std::{
-    collections::BTreeMap,
-    env, fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
-
-pub(super) fn folder(name: &str) -> Option<PathBuf> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(runtime).join("agent-company").join(name))
-}
+use std::{collections::BTreeMap, env, fs, io::Write, path::Path};
 
 pub(super) fn retire_session(session: &str) {
     if validate_key(session).is_ok() {

@@ -1,4 +1,5 @@
-use super::{generated, mention::NOTICE};
+use super::generated;
+use ac_sessions::mention::NOTICE;
 
 pub struct Entry<'a> {
     pub id: &'a str,

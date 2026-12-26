@@ -444,7 +444,7 @@ When a worker may not read all, keep it with its owner and show incomplete acces
 `reach` gives the commander and main [every machine in one reading](<worker/Worker Contract.md#every-machine-in-one-reading>).
 
 `task-sources` derives `origin` from the task snapshot by ID and count without bodies.
-`words` follows [SourceOrigin.lean](../journal/spec/SourceOrigin.lean): `verified`, `none_in_scope` or `unknown`.
+`words` follows [SourceOrigin.lean](../../../ac-sessions/src/conversations/spec/SourceOrigin.lean): `verified`, `none_in_scope` or `unknown`.
 `later` lists subsequent commander messages, amended openings, messages after the covered source, covered amendments after `recorded_at`, referenced conversation messages and `terminal` count with `read` arguments.
 It gives `read_unavailable` on unusable arguments and `unknown` when the covered message is invisible.
 
@@ -511,7 +511,7 @@ Messages carry `mark` (`uncovered`, `recent`, `covered`), and attempts carry `la
 Proposals and conclusions carry status as [Delivery.lean](../journal/spec/Delivery.lean) and [Publication.lean](../journal/spec/Publication.lean) hold.
 `conditions` order attention, unknown, fine, then byte-order subject with source ties.
 `inbox` filters assignments and waits up to 60 seconds for ready work or unacknowledged input.
-Source origin follows [SourceOrigin.lean](../journal/spec/SourceOrigin.lean): no verified observation is unknown, internal observation excludes human eligibility, and conflicts stay visible.
+Source origin follows [SourceOrigin.lean](../../../ac-sessions/src/conversations/spec/SourceOrigin.lean): no verified observation is unknown, internal observation excludes human eligibility, and conflicts stay visible.
 Reading claims no work, wakes no model and proves no provider liveness.
 
 [Delivery](<delivery/Delivery Contract.md>) types unread input through overlord and records it before sending; the browser retains unconfirmed submissions and shows disconnection separately.

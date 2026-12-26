@@ -14,7 +14,7 @@ The daily run must not slow `cargo xtask verify`, and its result must reach the 
 The legacy runtime at `~/.cache/ceal-orchestration` has no Lean or TLA+ source.
 A `find` for `*.lean` and `*.tla` there returns nothing.
 Its `bin/deploy-now.sh` lines 82–93 isolate a revision in a detached checkout.
-Here the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) owns checkout selection and release.
+Here the [slot contract](<../../crates/ac-sessions/src/slots/Slot Contract.md>) owns checkout selection and release.
 Ceal runs a scheduled deeper check outside per-commit verification.
 Its coverage floor workflow (`ceal/.github/workflows/coverage-floor.yml`, line 10) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
 That separation is taken from it: the mutation run is a scheduled deeper check, not part of `cargo xtask verify`.

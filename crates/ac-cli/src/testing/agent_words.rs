@@ -35,7 +35,7 @@ fn named(name: &str, text: &str) -> (Vec<usize>, Vec<usize>) {
     for (index, line) in text.lines().enumerate() {
         let mut line = line.to_lowercase();
         for (entry, (file, persisted)) in PERSISTED.iter().enumerate() {
-            if name.strip_prefix("crates/ac-cli/") == Some(file) && line.contains(persisted) {
+            if name.starts_with("crates/") && name.ends_with(file) && line.contains(persisted) {
                 line = line.replace(persisted, "");
                 used.push(entry);
             }
@@ -77,7 +77,7 @@ fn core_names_no_agent_outside_persisted_names() {
 
 #[test]
 fn a_persisted_name_is_allowed_only_as_itself_in_its_own_file_and_only_test_files_are_skipped() {
-    let hook = "crates/ac-cli/src/conversations/context_hook.rs";
+    let hook = "crates/ac-sessions/src/conversations/context_hook.rs";
     let line = "const STORE: &str = \"codex-inputs.sqlite3\";\n";
     assert_eq!(named(hook, line), (vec![], vec![0]));
     assert_eq!(named("web/src/conversations/context_hook.rs", line).0, [1]);

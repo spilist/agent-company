@@ -53,19 +53,6 @@ pub fn cron_resume(running: bool, waiting: bool, answered: bool) -> bool {
     running || (waiting && answered)
 }
 
-/// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry is never owned by ac, and revocation removes only an entry ac previously added.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn trust_add(consented: bool, present: bool) -> bool {
-    consented && !present
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn trust_remove(consented: bool, owned: bool, unchanged: bool) -> bool {
-    (!consented && owned) && unchanged
-}
-
 /// A waiting sortie or explicitly requested reported repair may be restarted only after an authorized newer message, once its old worker is gone. A registered next name is not retried.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -634,8 +621,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "cron_release" => cron_release(Case::read(&args[0]), Case::read(&args[1])).show(),
         "cron_return" => cron_return(Case::read(&args[0]), Case::read(&args[1])).show(),
         "cron_resume" => cron_resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "resume" => resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "retry_allowed" => retry_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

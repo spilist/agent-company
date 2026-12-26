@@ -13,7 +13,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Responsibility | Owner | Limit |
 |---|---|---|
 | Principles, decisions and vocabulary | [Principles](<Core Operating Principles.md>), [decisions](Decisions.md), [vocabulary](<Company Vocabulary.yaml>) | |
-| Original words, edits and context | [Conversation contract](<../crates/ac-cli/src/conversations/Conversation Contract.md>) | Transcripts are imported from Codex and Claude Code only. |
+| Original words, edits and context | [Conversation contract](<../crates/ac-sessions/src/conversations/Conversation Contract.md>) | Transcripts are imported from Codex and Claude Code only. |
 | Delegation, roles and reserved decisions | [Workspace grants](<../crates/ac-cli/src/workspace/Workspace Contract.md#delegation-and-consumer-authority>) | Sessions share one OS user, so credentials separate records and not holders. |
 | Goals, tasks, waits and acceptance | [Journal](<../crates/ac-cli/src/journal/Journal Contract.md>) | |
 | Choosing work and starting members, here and on other machines | [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>), [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>), [timed wakes](<Install.md#start-workers-automatically>) | Sustained running on two machines without main is a [mission](<Roadmap.md#progress-while-main-is-closed>). Real unattended starts on other machines, physical peer operation and two-device operation with main closed are unqualified. |
@@ -28,7 +28,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Formal issues | [Issue contract](<../crates/ac-docs/src/issues/Issue Contract.md>) | Edits made on GitHub bypass admission. |
 | Review, CI, merge and installation of ac | [Landing](Landing.md) | The serial queue serves the ac repository only. |
 | Development checks and language | [Development](Development.md) | Whether stopping a background run ends all of it was observed for shell job control and Claude Code only, not for Codex, OpenCode, muse or agy. |
-| Working copies and disk | [Slot contract](<../crates/ac-cli/src/slots/Slot Contract.md>), [disk rules](<Development.md#disk>) | |
+| Working copies and disk | [Slot contract](<../crates/ac-sessions/src/slots/Slot Contract.md>), [disk rules](<Development.md#disk>) | |
 | Installing, upgrading and restoring | [Install](Install.md), [upgrade](<../crates/ac-cli/src/workspace/Workspace Contract.md#upgrade>) | Removal is a manual procedure. |
 
 ## Left elsewhere on purpose
