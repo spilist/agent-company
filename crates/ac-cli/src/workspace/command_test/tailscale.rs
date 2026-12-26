@@ -285,7 +285,7 @@ fn recognized_commander_reply_applies_and_session_answer_is_rejected() {
 }
 
 #[test]
-fn missing_oauth_repeats_the_exact_steps_and_continues_once_the_vault_has_it() {
+fn missing_or_rejected_oauth_repeats_the_exact_steps_and_continues_once_the_vault_has_it() {
     let api = FakeApi::start(json!({"acls": []}));
     let w = started(&api);
     let opened = propose(&w, &api, "10000");
@@ -310,8 +310,13 @@ fn missing_oauth_repeats_the_exact_steps_and_continues_once_the_vault_has_it() {
     assert!(asked.all(|question| question["current"] == false));
     assert_eq!((api.oauth_count(), api.auth_count()), (0, 0));
 
+    import_credentials(&w, "wrong", "wrong");
     let again = propose(&w, &api, "10000");
     assert_eq!(again["state"], "needs_oauth");
+    let card = question(&w, id_of(&again));
+    let grounds = card["grounds"].as_str().unwrap();
+    assert!(grounds.contains("HTTP 401") && grounds.contains("ac vault set ac tailscale"));
+    assert_eq!((api.oauth_count(), api.auth_count()), (1, 0));
     seed_vault(&w);
     answer(&w, id_of(&again), "했다");
     let acl = replacement(&w, id_of(&again));

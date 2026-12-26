@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 use super::Workspace;
-use super::{accept, grant, register, report, take};
+use super::{accept, grant, register, report, row, take};
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::process::Command;
@@ -103,37 +103,17 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         .unwrap()
         .to_owned();
     let shown = w.show();
-    let said = shown["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["thread"] == thread)
-        .unwrap()
-        .clone();
+    let mut comments = shown["comments"].as_array().unwrap().iter();
+    let said = comments.find(|c| c["thread"] == thread).unwrap().clone();
     let source = said["source"].clone();
-    let basis = shown["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread)
-        .unwrap()["basis"]
-        .clone();
-    let basis_of = |w: &Workspace| {
-        w.show()["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == thread)
-            .unwrap()["basis"]
-            .clone()
-    };
+    let basis_of = |w: &Workspace| row(&w.show(), "threads", &thread)["basis"].clone();
     let first =
         "Counterexample: the first goal condition is missing. Ruled out by the first result.";
     let intent = "1. Counterexample: the first goal condition is missing.\nRuled out by the first result.\n2. Counterexample: an open goal condition has no task.\nRuled out by opening the next condition.";
     let mission = w.apply(
         "open-revision-goal",
         "commander",
-        json!({"operation":"interpret","thread":thread,"basis":basis,"mission":null,
+        json!({"operation":"interpret","thread":thread,"basis":basis_of(&w),"mission":null,
             "mission_revision":null,"title":"Open revision goal","intent":intent,
             "source":source,"reason":"Preserve the goal condition","repository":null}),
     )["result"]["object"]
@@ -246,37 +226,35 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
 
     let again = wake(&w, &stand, wakes.path(), "cron-host");
     assert!(again["opened"].is_null(), "{again}");
-    let basis = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread)
-        .unwrap()["basis"]
-        .clone();
-    let second = w
-        .command(
-            shown["uncovered"]["key"].as_str().unwrap(),
-            "commander",
+    let opening = |key: &str, actor: &str, basis: Value, title: &str| {
+        w.command(
+            key,
+            actor,
             json!({"operation":"work","thread":thread,"basis":basis,"mission":mission,
-            "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
+            "mission_revision":1,"title":title,"requirements":format!("1. {title}"),
             "consumer":"commander","session":null,"repository":null}),
         )
-        .output()
-        .unwrap();
+    };
+    let second = opening(
+        shown["uncovered"]["key"].as_str().unwrap(),
+        "commander",
+        basis_of(&w),
+        condition,
+    )
+    .output()
+    .unwrap();
     assert!(
         !second.status.success(),
         "the fixed key refuses a second opening"
     );
-    let stale = w
-        .command(
-            &format!("next-{}", "a".repeat(48)),
-            "cron-host",
-            json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
-            "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
-            "consumer":"commander","session":null,"repository":null}),
-        )
-        .output()
-        .unwrap();
+    let stale = opening(
+        &format!("next-{}", "a".repeat(48)),
+        "cron-host",
+        basis_of(&w),
+        condition,
+    )
+    .output()
+    .unwrap();
     assert!(
         String::from_utf8_lossy(&stale.stderr).contains("already covered"),
         "{}",
@@ -288,16 +266,14 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         "the same condition opens one task only"
     );
 
-    let competing = w
-        .command(
-            &format!("next-{}", "b".repeat(48)),
-            "cron-host",
-            json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
-            "mission_revision":1,"title":"Another result","requirements":"1. Another result",
-            "consumer":"commander","session":null,"repository":null}),
-        )
-        .output()
-        .unwrap();
+    let competing = opening(
+        &format!("next-{}", "b".repeat(48)),
+        "cron-host",
+        basis_of(&w),
+        "Another result",
+    )
+    .output()
+    .unwrap();
     assert!(String::from_utf8_lossy(&competing.stderr).contains("unfinished work"));
     let taken = take(&w, "take-cron", "cron-host", &task);
     let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
@@ -338,16 +314,14 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         "{}",
         w.show()["next"]
     );
-    let concluded = w
-        .command(
-            &format!("next-{}", "c".repeat(48)),
-            "cron-host",
-            json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
-            "mission_revision":1,"title":"Another result","requirements":"1. Another result",
-            "consumer":"commander","session":null,"repository":null}),
-        )
-        .output()
-        .unwrap();
+    let concluded = opening(
+        &format!("next-{}", "c".repeat(48)),
+        "cron-host",
+        basis_of(&w),
+        "Another result",
+    )
+    .output()
+    .unwrap();
     assert!(
         String::from_utf8_lossy(&concluded.stderr).contains("recorded outcome"),
         "a wake planned before the conclusion must not reopen the goal: {concluded:?}"
@@ -378,13 +352,8 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert_eq!(reopened["condition"], condition);
     assert_ne!(reopened["key"], shown["uncovered"]["key"]);
     let command = |actor| {
-        w.command(
-            reopened["key"].as_str().unwrap(),
-            actor,
-            json!({"operation":"work","thread":thread,"basis":reopened["basis"],"mission":mission,
-        "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
-        "consumer":"commander","session":null,"repository":null}),
-        )
+        let key = reopened["key"].as_str().unwrap();
+        opening(key, actor, reopened["basis"].clone(), condition)
     };
     let mut left = command("commander");
     let mut right = command("cron-host");
@@ -397,23 +366,10 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     let tasks = tasks_of(&w);
     assert_eq!(tasks.len(), 2);
     let new = tasks.iter().find(|t| t["id"] != task).unwrap();
-    take(
-        &w,
-        "take-reopened",
-        "cron-host",
-        new["id"].as_str().unwrap(),
-    );
-    let sortie = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == new["id"])
-        .unwrap()["current_sortie"]
-        .as_str()
-        .unwrap()
-        .to_owned();
     let new = new["id"].as_str().unwrap();
-    report(&w, "report-reopened", "cron-host", new, &sortie);
+    let taken = take(&w, "take-reopened", "cron-host", new);
+    let sortie = taken["result"]["key"].as_str().unwrap();
+    report(&w, "report-reopened", "cron-host", new, sortie);
     accept(
         &w,
         "accept-reopened",

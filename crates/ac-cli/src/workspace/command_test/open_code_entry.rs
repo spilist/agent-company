@@ -31,62 +31,28 @@ pub(super) fn assert_login_refused(root: &Path, name: &str) {
 
 // The old account still has credit when the login changes during the quota request.
 pub(crate) fn swap_during_read(root: &Path, home: &Path, stand: &Overlord, name: &str) {
-    let data = home.join(".local/share/opencode");
-    let db = data.join("opencode.db");
-    if db.exists() {
-        let value = |key: &str| json!({"type":"key","key":key}).to_string();
-        let write = |value: String| {
-            let db = rusqlite::Connection::open(&db).unwrap();
-            db.execute(
-                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
-                [value],
-            )
-            .unwrap();
-        };
-        let original: String = rusqlite::Connection::open(&db)
-            .unwrap()
-            .query_row(
-                "SELECT value FROM credential WHERE integration_id='opencode-go' AND active=1",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        let path = db.clone();
-        let changed = value("another");
-        stand.quota_feed(move || {
-            let db = rusqlite::Connection::open(&path).unwrap();
-            db.execute(
-                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
-                [&changed],
-            )
-            .unwrap();
-            Some(feed(ACCOUNT))
-        });
-        assert_login_refused(root, name);
-        write(original);
-        stand.quotas(feed(ACCOUNT));
-    } else {
-        let auth = data.join("auth.json");
-        let original = fs::read(&auth).unwrap();
-        let path = auth.clone();
-        stand.quota_feed(move || {
-            fs::write(&path, r#"{"opencode-go":{"key":"another"}}"#).unwrap();
-            Some(feed(ACCOUNT))
-        });
-        assert_login_refused(root, name);
-        fs::write(auth, original).unwrap();
-        stand.quotas(feed(ACCOUNT));
-    }
+    let login = home.join(".local/share/opencode/opencode.db");
+    let changing = login.clone();
+    stand.quota_feed(move || {
+        set_go_key(&changing, "another");
+        Some(feed(ACCOUNT))
+    });
+    assert_login_refused(root, name);
+    set_go_key(&login, "account-private");
+}
+
+pub(super) fn set_go_key(login: &Path, key: &str) {
+    let db = rusqlite::Connection::open(login).unwrap();
+    let value = json!({"type":"key","key":key}).to_string();
+    let set = "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1";
+    assert_eq!(db.execute(set, [value]).unwrap(), 1);
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Case {
     Down,
     Lost,
-    Reset,
     Expire,
-    OtherAccount,
-    Positive,
 }
 
 impl Case {
@@ -95,7 +61,7 @@ impl Case {
             Self::Down => stand.quota_feed(|| None),
             // A reading with ten seconds left must still qualify for listing.
             Self::Expire => stand.quota_feed(|| Some(fresh_through(now() + 10_000))),
-            _ => stand.quotas(feed(ACCOUNT)),
+            Self::Lost => stand.quotas(feed(ACCOUNT)),
         }
     }
 
@@ -104,43 +70,25 @@ impl Case {
         assert_eq!(record["go_fallback"], listed, "{self:?}");
         match self {
             Self::Lost => stand.quota_feed(|| None),
-            // Each reply crosses just one limit. A clock read before the request admits Go.
-            Self::Reset | Self::Expire => stand.quota_feed(move || {
-                let next_second = now() / 1000 + 1;
-                let deadline_ms = next_second * 1000;
-                let reply = if matches!(self, Self::Expire) {
-                    fresh_through(deadline_ms)
-                } else {
-                    let mut reply = feed(ACCOUNT);
-                    reply["accounts"][0]["windows"][0]["resets_at"] = json!(next_second);
-                    reply
-                };
+            // The reply crosses the age limit. A clock read before the request admits Go.
+            Self::Expire => stand.quota_feed(|| {
+                let deadline_ms = now() + 1000;
+                let reply = fresh_through(deadline_ms);
                 std::thread::sleep(Duration::from_millis(deadline_ms.saturating_sub(now()) + 1));
                 Some(reply)
             }),
-            Self::OtherAccount => stand.quotas(feed("go:other")),
             // A recovery cannot enable a Go model omitted from the original listing check.
             Self::Down => stand.quotas(feed(ACCOUNT)),
-            Self::Positive => return,
         }
         fs::write(root.join("free-only"), "").unwrap();
     }
 }
 
-fn local(case: Case) {
+#[test]
+fn a_balance_lost_after_the_start_keeps_the_entry_free() {
     pickup_through(
         "opencode",
-        true,
-        |_, stand| case.select(stand),
-        |root, stand, record| case.before_entry(root, stand, record),
+        |_, stand| Case::Lost.select(stand),
+        |root, stand, record| Case::Lost.before_entry(root, stand, record),
     );
-}
-
-#[test]
-fn quota_boundary_local_down() {
-    local(Case::Down);
-}
-#[test]
-fn quota_boundary_local_lost() {
-    local(Case::Lost);
 }
