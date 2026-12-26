@@ -95,11 +95,8 @@ fn claim(w: &Workspace, actor: &str, session: &str) -> Value {
 }
 
 fn hook_request(w: &Workspace, route: &str, actor: &str, session: &str) -> Value {
-    let key = std::fs::read_to_string(w.credential(actor)).unwrap();
-    let agent = ureq::Agent::config_builder().http_status_as_error(false);
-    let agent: ureq::Agent = agent.build().into();
-    let claim = agent.post(format!("{}/api/{route}", w.endpoint));
-    let claim = claim.header("authorization", format!("Bearer {}", key.trim()));
+    let claim = w.http.post(format!("{}/api/{route}", w.endpoint));
+    let claim = claim.header("Authorization", w.authorization(actor));
     let mut answer = claim.send_json(json!({"session":session})).unwrap();
     answer.body_mut().read_json().unwrap()
 }
