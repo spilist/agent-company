@@ -11,7 +11,8 @@ mod meta_command;
 use meta_command::MetaCommand;
 #[path = "ci_reuse.rs"]
 mod reuse;
-use reuse::matching_run;
+pub(super) use reuse::part;
+use reuse::{SUITES, matching_run};
 
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
     let [target] = args else { return None };
@@ -104,16 +105,6 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .filter(|s| oid(s))
         .ok_or("Missing PR head")?;
     Ok(matching_run(sha, base, tree, number, None, get)?.is_some())
-}
-
-const SUITES: [&str; 4] = ["formal", "rust", "web", "docs"];
-
-fn suite_jobs() -> impl Iterator<Item = String> {
-    SUITES
-        .into_iter()
-        .filter(|name| *name != "rust")
-        .map(String::from)
-        .chain(super::rust_parts::jobs())
 }
 
 fn successful_steps<'a>(
@@ -384,7 +375,7 @@ fn require(jobs: &Value) -> Result {
         Some("full") => false,
         _ => return Err("Invalid profile".into()),
     };
-    for name in SUITES {
+    for (name, _) in SUITES {
         let status = &jobs[name]["result"];
         if !job_passes(
             run,

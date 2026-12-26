@@ -1,9 +1,33 @@
 use super::super::generated::*;
-use super::super::{Result, command, output};
+use super::super::{Result, command, env, output};
 use super::verify_job::{recorded_pair, successful_job, verified_tree};
-use super::{latest_verify, successful_steps, suite_jobs};
+use super::{latest_verify, successful_steps};
 use serde_json::{Value, json};
 use std::path::Path;
+
+pub(super) const SUITES: [(&str, u64); 4] = [("formal", 1), ("rust", 3), ("web", 2), ("docs", 1)];
+
+fn suite_jobs() -> impl Iterator<Item = String> {
+    SUITES.into_iter().flat_map(|(name, parts)| {
+        (1..=parts).map(move |part| match parts {
+            1 => name.into(),
+            _ => format!("{name} ({part})"),
+        })
+    })
+}
+
+fn part_of(parts: u64, text: &str) -> Result<u64> {
+    text.parse()
+        .ok()
+        .filter(|part| (1..=parts).contains(part))
+        .ok_or_else(|| format!("Part {text:?} is not one of {parts}").into())
+}
+
+pub(in super::super) fn part(suite: &str) -> Result<(u64, u64)> {
+    let found = SUITES.into_iter().find(|(name, _)| *name == suite);
+    let (_, parts) = found.ok_or("Unknown suite")?;
+    Ok((part_of(parts, &env::var("CI_PART")?)?, parts))
+}
 
 pub(super) fn matching_run(
     sha: &str,
@@ -56,6 +80,22 @@ pub(super) fn workflow_cases() -> Result {
         );
     }
     assert!(workflow.contains("CI_PR_NUMBER: ${{ github.event.pull_request.number }}"));
+    for (name, parts) in SUITES.into_iter().filter(|(_, parts)| *parts > 1) {
+        let (_, job) = workflow
+            .split_once(&format!("\n  {name}:\n"))
+            .ok_or("Missing suite job")?;
+        let job = job.split("\n\n").next().unwrap_or_default();
+        let list: Vec<_> = (1..=parts).map(|part| part.to_string()).collect();
+        assert!(
+            job.contains(&format!("part: [{}]\n", list.join(", ")))
+                && job.contains("CI_PART: ${{ matrix.part }}"),
+            "verify.yml must start each of the {parts} {name} parts"
+        );
+        assert!(list.iter().all(|text| part_of(parts, text).is_ok()));
+        for bad in ["", "0", "all", &(parts + 1).to_string()] {
+            assert!(part_of(parts, bad).is_err(), "{bad}");
+        }
+    }
     Ok(())
 }
 
@@ -84,7 +124,12 @@ pub(super) fn reuse_cases(
         step(format!("Record tree for PR #7 base {base} merge {before}"))
     ]);
     let mut jobs = vec![verify];
-    jobs.extend(["formal", "web", "docs", "rust (1)", "rust (2)", "rust (3)"].map(job));
+    jobs.extend(
+        [
+            "formal", "docs", "web (1)", "web (2)", "rust (1)", "rust (2)", "rust (3)",
+        ]
+        .map(job),
+    );
     let check = |base: &str, tree: &str, jobs: &[Value]| {
         matching_run(head, base, tree, 7, Some(9), |path| {
             if path.starts_with("actions/workflows/verify.yml/runs?") {

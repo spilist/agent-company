@@ -78,23 +78,35 @@ pub(super) fn lints(binary: &str) -> Result {
     script("check")
 }
 
-pub fn verify(hosted: bool) -> Result {
+pub fn verify() -> Result {
     checks()?;
-    playwright(hosted)
+    playwright(None)
+}
+
+pub fn hosted() -> Result {
+    let (part, parts) = super::ci::part("web")?;
+    if part == parts {
+        checks()?;
+    } else if env::var("AC_PLAYWRIGHT").as_deref() != Ok("none") {
+        super::phase("Web ac binary", ac)?;
+        builds()?;
+    }
+    playwright(Some(&format!("--shard={part}/{parts}")))
 }
 
 const PLAYWRIGHT: &str = "node_modules/.bin/playwright";
 const FORBID_ONLY: &str = "--forbid-only";
 const PLAYWRIGHT_OUTPUT: &str = "--output=../target/web-test-results/playwright";
 
-pub(super) fn playwright_arguments(hosted: bool, scope: &str) -> Vec<String> {
+pub(super) fn playwright_arguments(shard: Option<&str>, scope: &str) -> Vec<String> {
     let mut args = vec!["test".to_string(), FORBID_ONLY.into()];
     if !matches!(scope, "all" | "") {
         args.extend(scope.split(' ').map(|p| format!("{}$", literal(p))));
     }
-    if !hosted {
-        args.push(format!("--workers={}", generated::browser_workers()));
-    }
+    args.push(shard.map_or_else(
+        || format!("--workers={}", generated::browser_workers()),
+        Into::into,
+    ));
     args.push(PLAYWRIGHT_OUTPUT.to_string());
     args
 }
@@ -236,7 +248,8 @@ pub(super) fn spec_checks(
     Ok(checks)
 }
 
-pub fn playwright(hosted: bool) -> Result {
+pub fn playwright(shard: Option<&str>) -> Result {
+    let hosted = shard.is_some();
     let scope = if hosted {
         env::var("AC_PLAYWRIGHT").unwrap_or_else(|_| "all".into())
     } else {
@@ -251,7 +264,7 @@ pub fn playwright(hosted: bool) -> Result {
     }
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web");
-    cmd.args(playwright_arguments(hosted, &scope));
+    cmd.args(playwright_arguments(shard, &scope));
     super::phase("Playwright", || run(&mut cmd))
 }
 
