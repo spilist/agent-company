@@ -108,6 +108,10 @@ pub(super) fn read(
         let quote = mcp::relay(&thread, &row.get::<_, String>(8)?, &text).filter(|_| relay);
         let quoted = |field: &str| quote.as_ref().and_then(|quote| quote[field].as_str());
         let done = taskless_done.get(&thread).copied().unwrap_or(false);
+        let about = match super::said_in_terminal(&thread) {
+            true => "In the terminal".to_owned(),
+            false => row.get(6)?,
+        };
         let mut one = Said {
             at: row.get(2)?,
             text: clipped(quoted("text").unwrap_or(&text)),
@@ -118,7 +122,7 @@ pub(super) fn read(
             }),
             id,
             thread,
-            about: clipped(&row.get::<_, String>(6)?),
+            about: clipped(&about),
             answer: None,
             owner: None,
             promises: serde_json::from_str(&row.get::<_, String>(9)?)?,

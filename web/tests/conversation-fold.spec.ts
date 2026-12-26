@@ -257,7 +257,7 @@ test('Recent shows terminal words as ordinary rows with their answer and without
     await expect(page.locator('[data-recent-terminal]')).toHaveCount(0);
     const terminal = rows.filter({ hasText: 'Say this in the terminal' });
     await expect(terminal).toContainText('Done. The list now opens on the newest item.');
-    expect((await parts(terminal))[0]).toBe('Say this in the terminal');
+    expect((await parts(terminal)).slice(0, 2)).toEqual(['In the terminal', 'Say this in the terminal']);
     const box = await terminal.locator('.said').boundingBox(); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     const web = rows.filter({ hasText: 'Said on the web' });
     expect(await parts(web)).toEqual(['Said on the web', 'No answer yet · Reply due from main']);

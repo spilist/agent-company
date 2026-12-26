@@ -279,6 +279,8 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
             .all(|row| row["thread"] != terminal),
         "no gate or reminder demands a web reply to terminal words"
     );
+    let home = w.show()["home"]["requests"].to_string();
+    assert!(!home.contains(terminal), "{home}");
     let open = comment(&view, "Look at the queue.")["id"].clone();
     w.apply(
         "late-answer",

@@ -362,6 +362,7 @@ export function targetKey(target: Target): string { return target.kind === 'main
 export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
+  if (thread.id.startsWith('terminal-thread-')) return 'In the terminal';
   if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
   if (first?.body) return oneLine(first.body, 95);

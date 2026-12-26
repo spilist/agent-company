@@ -229,7 +229,7 @@ It names no delivery, so a message that holds the reminder and nothing else is r
 Each main session's terminal words and closing replies are copied into one conversation of its own, as ordinary commander messages and answers.
 Words typed after a session is relieved are left out until it is main again; words typed before it first took the role stay.
 A reply answers only the message whose turn it closed, and anything else said stays open until someone answers it.
-The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief.
+The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief and the home's open requests.
 Main promises against one by naming its comment from `ac workspace show`, which imports the live main's log first.
 A large log is imported behind the read, so a read right after typing can miss the newest words and the next one has them.
 Recent folds a conversation without a task once each message has its answer and the commander has read it; the whiteboard keeps it open.

@@ -193,7 +193,10 @@ pub fn requests(
         let id = &thread.id;
         let asked =
             |q: &super::QuestionView| q.current && q.answer.is_none() && &q.question.thread == id;
-        if matches!(thread.target, Target::Task { .. }) || questions.iter().any(asked) {
+        if matches!(thread.target, Target::Task { .. })
+            || questions.iter().any(asked)
+            || crate::workspace::store::said_in_terminal(id)
+        {
             continue;
         }
         let latest: Option<(String, String)> = said
