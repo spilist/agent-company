@@ -202,7 +202,8 @@ It stays open otherwise, and `확인 불가` without checkout or git answer.
 For a bound promise, `resolve_promise` must carry the bound reference as `evidence`.
 For an unbound promise, a person must judge cited evidence, since only commit ID form and task/comment existence are checked.
 Send `resolve_promise` with `thread`, `promise` comment ID and either `evidence` (task/comment ID or full 40-character commit ID) or `reason` (withdrawal).
-Resolution posts a comment, and only the owner resolves.
+Resolution posts a comment under the resolving session.
+Only the owner resolves, except that the live main also resolves a promise its author made while holding main.
 For work that can start, create the task with `work.in_reply_to`.
 For a wait, main can use `ac workspace reply --promise THREAD SOURCE YYYY-MM-DDTHH:MM:SSZ 'TEXT'`.
 The schedule records an unbound promise once after deadline.
