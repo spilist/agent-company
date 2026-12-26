@@ -122,7 +122,7 @@ fn condition(view: &Value) -> &Value {
 }
 
 #[test]
-fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
+fn a_page_downloads_what_it_shows_or_its_reader_wrote_and_nothing_for_a_repeated_report() {
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
@@ -146,6 +146,20 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
         w.apply(key, "worker-a", body);
     };
     report("report", "Broken");
+    page.settle();
+    let draft = "0f8fad5b-d9cb-469f-a165-7086772895aa";
+    let draft = format!("{}/api/drafts/{draft}", w.endpoint);
+    let own = w.authorization("commander");
+    let written = json!({"operation":"comment","thread":main,"body":"Written here"});
+    let kept = w.http.put(&draft).header("Authorization", &own);
+    let kept = kept.send_json(json!({"revision":0,"command":written}));
+    assert!(kept.unwrap().status().is_success());
+    let removed = w.http.delete(format!("{draft}?revision=1"));
+    let removed = removed.header("Authorization", &own).call();
+    assert!(removed.unwrap().status().is_success());
+    let answers = page.poll();
+    assert_eq!((answers[0].0, answers[1].0), (200, 200));
+    assert_eq!(answers[1].1["drafts"], json!([]));
     page.settle();
     let sequence = || condition(&w.show())["report_sequence"].as_u64().unwrap();
     let mut last = sequence();
@@ -234,42 +248,4 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
         changed["change"].is_object(),
         "the pushed-out base was not kept again"
     );
-}
-
-#[test]
-fn a_page_reads_again_after_its_own_reader_wrote_even_when_the_content_returned() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut page = Page {
-        w: &w,
-        views: vec![vec![("ac-view", "first")], vec![("ac-view", "board")]],
-        tags: vec!["none".into(); 2],
-    };
-    page.settle();
-    let draft = |body: Option<Value>| {
-        let id = "0f8fad5b-d9cb-469f-a165-7086772895aa";
-        let url = format!("{}/api/drafts/{id}", w.endpoint);
-        let authorization = w.authorization("commander");
-        let answer = match body {
-            Some(body) => w
-                .http
-                .put(url)
-                .header("Authorization", authorization)
-                .send_json(body),
-            None => w
-                .http
-                .delete(format!("{url}?revision=1"))
-                .header("Authorization", authorization)
-                .call(),
-        };
-        assert!(answer.unwrap().status().is_success());
-    };
-    draft(Some(
-        json!({"revision":0,"command":{"operation":"comment","thread":main,"body":"Written here"}}),
-    ));
-    draft(None);
-    let answers = page.poll();
-    assert_eq!((answers[0].0, answers[1].0), (200, 200));
-    assert_eq!(answers[1].1["drafts"], json!([]));
-    page.settle();
 }
