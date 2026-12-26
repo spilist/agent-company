@@ -6,7 +6,13 @@ mod policy;
 mod tests;
 mod tick;
 
-use super::{Result, types::Question};
+use super::{
+    Result,
+    types::{
+        Question,
+        question::{AclEffect, AclPreview, Effect, SetupEffect},
+    },
+};
 use crate::journal;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -24,41 +30,6 @@ pub(super) fn repair_hint() -> String {
     format!(
         "볼트의 Tailscale OAuth 자격 증명을 확인하고 아래로 다시 넣은 뒤 `ac tailscale acl propose`를 다시 실행하세요.\n\n```sh\n{VAULT_RECIPE}\n```"
     )
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AclEffect {
-    pub source: String,
-    pub service: String,
-    pub port: u16,
-    pub base_etag: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preview: Option<AclPreview>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AclPreview {
-    pub summary: String,
-    pub diff: String,
-    pub plan_digest: String,
-    pub digest: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SetupEffect {
-    pub source: String,
-    pub service: String,
-    pub port: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Effect {
-    Acl(AclEffect),
-    Setup(SetupEffect),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -190,7 +190,7 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognition: Option<Recognition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tailscale: Option<super::tailscale::Effect>,
+    pub tailscale: Option<question::Effect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tailscale_approval_digest: Option<String>,
 }
