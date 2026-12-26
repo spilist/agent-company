@@ -11,47 +11,26 @@ fn a_worker_ref_makes_another_machines_commit_available() {
     let primary = root.join("primary");
     let git = |repo: &Path, args: &[&str]| line(repo, args).unwrap();
     fs::create_dir_all(&origin).unwrap();
-    git(&origin, &["init", "-q", "--bare"]);
-    git(
-        root,
-        &[
-            "clone",
-            "-q",
-            origin.to_str().unwrap(),
-            author.to_str().unwrap(),
-        ],
-    );
+    git(&origin, &["init", "-q", "--bare", "-b", "main"]);
+    let clone = |to: &Path| {
+        let (from, to) = (origin.to_str().unwrap(), to.to_str().unwrap());
+        git(root, &["clone", "-q", from, to]);
+    };
+    clone(&author);
     git(&author, &["config", "user.name", "Worker"]);
     git(
         &author,
         &["config", "user.email", concat!("worker@", "example.test")],
     );
-    git(&author, &["checkout", "-qb", "main"]);
-    fs::write(author.join("main"), "base").unwrap();
-    git(&author, &["add", "main"]);
-    git(&author, &["commit", "-qm", "base"]);
-    git(&author, &["push", "-q", "origin", "main"]);
-    git(&author, &["checkout", "-qb", "worker/remote"]);
-    fs::write(author.join("remote"), "result").unwrap();
-    git(&author, &["add", "remote"]);
-    git(&author, &["commit", "-qm", "result"]);
-    let commit = git(&author, &["rev-parse", "HEAD"]);
-    git(&author, &["push", "-q", "origin", "worker/remote"]);
-    fs::create_dir_all(&primary).unwrap();
-    git(&primary, &["init", "-q"]);
-    git(
-        &primary,
-        &["remote", "add", "origin", origin.to_str().unwrap()],
-    );
-    git(
-        &primary,
-        &[
-            "fetch",
-            "-q",
-            "origin",
-            "refs/heads/main:refs/remotes/origin/main",
-        ],
-    );
+    let push = |branch: &str| {
+        git(&author, &["checkout", "-qB", branch]);
+        git(&author, &["commit", "-q", "--allow-empty", "-m", branch]);
+        git(&author, &["push", "-q", "origin", branch]);
+        git(&author, &["rev-parse", "HEAD"])
+    };
+    push("main");
+    clone(&primary);
+    let commit = push("worker/remote");
     let missing = format!("{commit}^{{commit}}");
     assert!(
         !Command::new("git")

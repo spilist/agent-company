@@ -78,7 +78,7 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
 }
 
 #[test]
-fn one_remote_main_observation_judges_every_block_base() {
+fn one_remote_main_observation_judges_every_block_base_and_its_failure_keeps_host_text_private() {
     let main: Result<String> = Ok("b".repeat(40));
     let stale = json!({"review":"blocker","base":"a".repeat(40)});
     let current = json!({"review":"blocker","base":"b".repeat(40)});
@@ -91,15 +91,6 @@ fn one_remote_main_observation_judges_every_block_base() {
         arrival_block_reason(&main, &json!({"review":"blocker"})).as_deref(),
         Some("Block lacks its base")
     );
-    let failed: Result<String> = Err("remote unreadable".into());
-    assert_eq!(
-        arrival_block_reason(&failed, &current).as_deref(),
-        Some("remote unreadable")
-    );
-}
-
-#[test]
-fn a_failed_main_lookup_blocks_with_fixed_words_and_no_host_text() {
     let token = "ghp_ArrivalReasonSecret0123456789abcdefAB";
     let dir = tempfile::Builder::new().prefix(token).tempdir().unwrap();
     let logs = dir.path().join("logs");
@@ -107,7 +98,6 @@ fn a_failed_main_lookup_blocks_with_fixed_words_and_no_host_text() {
     let main: Result<String> =
         crate::slots::git::git_logged(&logs, &dir.path().join("gone"), &args)
             .map(|out| String::from_utf8_lossy(&out).trim().to_owned());
-    let current = json!({"review":"blocker","base":"b".repeat(40)});
     let reason = arrival_block_reason(&main, &current).unwrap();
     assert!(!reason.contains(token) && !reason.contains("/"), "{reason}");
     assert!(reason.starts_with("git rev-parse failed, a file or directory was missing, exit 128; raw output stays on this host as host-output-"), "{reason}");

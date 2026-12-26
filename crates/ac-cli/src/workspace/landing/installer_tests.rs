@@ -96,46 +96,15 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repo");
     fs::create_dir(&repo).unwrap();
-    assert!(
-        Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(&repo)
-            .status()
-            .unwrap()
-            .success()
-    );
+    let git = |args: &[&str]| crate::slots::line(&repo, args).unwrap();
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Fixture"]);
+    git(&["config", "user.email", concat!("f@", "example.test")]);
     fs::write(repo.join("input"), "one").unwrap();
     fixture(&repo.join("install.sh"));
-    assert!(
-        Command::new("git")
-            .args(["add", "input", "install.sh"])
-            .current_dir(&repo)
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        Command::new("git")
-            .args([
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                concat!("user.email=f@", "example.test"),
-                "commit",
-                "-qm",
-                "initial"
-            ])
-            .current_dir(&repo)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let rev = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(&repo)
-        .output()
-        .unwrap();
-    let rev = String::from_utf8(rev.stdout).unwrap().trim().to_owned();
+    git(&["add", "input", "install.sh"]);
+    git(&["commit", "-qm", "initial"]);
+    let rev = git(&["rev-parse", "HEAD"]);
     job(&repo, &rev).unwrap();
     assert_eq!(fs::read_to_string(temp.path().join("ran")).unwrap(), rev);
     fs::write(repo.join("input"), "changed").unwrap();
@@ -143,33 +112,15 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
     let fake = temp.path().join("systemd-run");
     let args = temp.path().join("args");
     fixture(&fake);
-    let unit = launch_reviewed(
-        temp.path(),
-        "report",
-        &repo,
-        &rev,
-        Path::new("/fake/ac"),
-        &fake,
-        None,
-    )
-    .unwrap();
+    let ac = Path::new("/fake/ac");
+    let launch = || launch_reviewed(temp.path(), "report", &repo, &rev, ac, &fake, None);
+    let unit = launch().unwrap();
     let recorded = fs::read_to_string(args).unwrap();
     assert!(
         recorded.contains(&format!("--unit={unit}")) && recorded.contains("landing-install-job")
     );
     assert!(!unit.starts_with("agent-company-"));
-    assert!(
-        launch_reviewed(
-            temp.path(),
-            "report",
-            &repo,
-            &rev,
-            Path::new("/fake/ac"),
-            &fake,
-            None
-        )
-        .is_err()
-    );
+    assert!(launch().is_err());
     let ctl = temp.path().join("unit-status");
     fixture(&ctl);
     assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "unknown");
@@ -181,7 +132,7 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
 }
 
 #[test]
-fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
+fn a_summary_names_the_failure_of_its_own_invocation_without_raw_text() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let runtime = dir.join("runtime");
@@ -205,7 +156,7 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
         );
     }
     fs::write(
-        path,
+        &path,
         format!("SYNTHETIC\t2\n{line}formal verification\tunknown\ncargo build\t2"),
     )
     .unwrap();
@@ -215,22 +166,13 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
     ));
     assert!(!result.contains("SYNTHETIC"));
     assert!(!cause(dir, &"b".repeat(32), None).contains("pnpm"));
-}
 
-#[test]
-fn failure_kind_separates_the_same_exit_status_without_raw_text() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
-    let runtime = dir.join("runtime");
-    fs::create_dir(&runtime).unwrap();
-    let id = "a".repeat(32);
-    let path = runtime.join(format!("landing-install-summary-{id}"));
     let causes = [
         "missing", "denied", "space", "memory", "network", "other", "",
     ]
     .map(|kind| {
         fs::write(&path, format!("workspace upgrade\t1\t{kind}\n")).unwrap();
-        cause(dir, &id, None)
+        cause(dir, &invocation, None)
     });
     assert!(
         causes[0].contains("workspace upgrade (exit status 1, a file or directory was missing)")
@@ -246,7 +188,7 @@ fn failure_kind_separates_the_same_exit_status_without_raw_text() {
     assert_eq!(causes[5], causes[6]);
     assert!(causes[5].contains("workspace upgrade (exit status 1)."));
     fs::write(&path, "workspace upgrade\t1\t/srv/alice token=SYNTHETIC\n").unwrap();
-    let result = cause(dir, &id, None);
+    let result = cause(dir, &invocation, None);
     assert!(!result.contains("alice") && !result.contains("SYNTHETIC"));
     assert!(result.contains("workspace upgrade (exit status 1)."));
 }

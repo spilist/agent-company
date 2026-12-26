@@ -9,6 +9,7 @@ issues/github.rs	invoke:d2d82d5e	local issues CLI; errors print in the invoking 
 mutation/daily.rs	local:d135d01b	failures are dropped; only a commit id and a file count reach the board reading
 mutation/mod.rs	output:e099c84a	local mutation check; errors print in the invoking terminal
 mutation/switch.rs	build:12ee478c	local mutation check; compiler errors go to the terminal, service log and local report; board readings hold only names and counts
+slots/builds.rs	listed_by_lsof:94fedbce	stdout becomes process paths that are only compared with build folders; stderr is only checked for emptiness
 slots/git.rs	git_logged:a5ada130	git stdout returns to callers that parse ids and paths; a failure is a HostFailure
 slots/trust.rs	machine:d3c77682	hostname stays in the local slot trust state
 workspace/delivery/hook/capability.rs	probe_escape:ce95095c	stdout compared with a fixed token into a bool in a host file

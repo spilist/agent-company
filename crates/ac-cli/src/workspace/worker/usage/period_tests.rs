@@ -76,13 +76,23 @@ fn devices_union_local_peers_and_imported_surveys_without_zero_fill() -> Result<
         now - 1000,
         json!({"positive":true,"updated_at":now - 1000,"reset_at":now + 3_600_000}),
     );
+    let old = survey(
+        "oldbox",
+        now - 1_200_001,
+        json!({"positive":true,"updated_at":now - 1_199_999,"reset_at":now + 3_600_000}),
+    );
+    let unsupported = json!({"host":"newbox","checked_at":now,"agents":{},"future":"unknown"});
     fs::write(
         root.join("worker-peers.json"),
-        json!({"peerbox":peer,"importedbox":imported}).to_string(),
+        json!({"peerbox":peer,"importedbox":imported,"oldbox":old,"newbox":unsupported,"localbox":local}).to_string(),
     )?;
     let rows = limits::hosts(root, now - 3_600_000, now);
     let host = |name: &str| rows.iter().find(|r| r["host"] == name).unwrap();
+    assert_eq!(rows.len(), 6, "the local machine is never also a peer");
     assert_eq!(rows.iter().filter(|r| r["local"] == true).count(), 1);
+    assert_eq!(host("oldbox")["fresh"], false);
+    assert_eq!(host("oldbox")["limits"][0]["state"], "expired");
+    assert_eq!(host("newbox")["checked_at"], serde_json::Value::Null);
     assert_eq!(host("localbox")["limits"][0]["state"], "expired");
     assert_eq!(host("localbox")["limits"][0]["in_period"], false);
     assert_eq!(host("peerbox")["limits"][0]["state"], "at_limit");
