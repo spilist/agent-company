@@ -58,7 +58,6 @@ pub(super) fn note(request: &Value) -> Result<()> {
     mark('-', request)
 }
 
-/// Takes back one noted write that the server refused. A lost reply keeps it.
 pub(super) fn retract(request: &Value) -> Result<()> {
     mark('+', request)
 }
