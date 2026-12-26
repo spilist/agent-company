@@ -190,4 +190,7 @@ test('failures before a sleep do not add up to an outage', () => {
     host.error = 'Failed to fetch';
   }
   assert.equal(isHostFailed(host), false);
+  host.fails = 3;
+  forgetFailures(host);
+  assert.equal(isHostFailed(host), true, 'a confirmed outage is still shown after a sleep');
 });
