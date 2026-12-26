@@ -88,6 +88,20 @@ pub(super) fn catch_up(root: &Path) {
     }
 }
 
+/// Changes whenever this conversation's own log or archived events do.
+pub(super) fn source(root: &Path, session: &str) -> crate::workspace::Result<String> {
+    let log = log_of(&input_db_path(), session)
+        .and_then(|(_, path)| std::fs::metadata(path).ok())
+        .map(|m| (m.len(), m.modified().ok()));
+    let archive = crate::storage::read_database(&root.join("conversations.sqlite3"))?;
+    let last: Option<i64> = archive.query_row(
+        "SELECT MAX(sequence) FROM events WHERE session_id=?1",
+        [session],
+        |row| row.get(0),
+    )?;
+    Ok(format!("{log:?} {last:?}"))
+}
+
 struct Refreshed {
     imported: bool,
     pending: Option<u64>,

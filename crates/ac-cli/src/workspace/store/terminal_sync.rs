@@ -1,10 +1,10 @@
-use super::{THREADS, stamps};
+use super::THREADS;
 use crate::{
     conversations::replies,
     storage,
     workspace::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -55,30 +55,44 @@ fn normalize(raw: &str) -> String {
     )
 }
 
-fn seat(db: &Connection) -> Result<Option<(String, String, String)>> {
-    let Some(session) = Mains::read(db)?.live else {
-        return Ok(None);
-    };
-    let since: Option<String> = db
-        .query_row(
-            "SELECT json_extract(r.receipt,'$.recorded_at') FROM main_binds b
-             JOIN workspace_requests r ON r.sequence=b.sequence WHERE b.moves=0",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let document: Option<String> = db
-        .query_row(
-            "SELECT document FROM workspace_sessions WHERE id=?1",
-            [&session],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let (Some(since), Some(document)) = (since, document) else {
-        return Ok(None);
-    };
-    let provider = serde_json::from_str::<Session>(&document)?.provider_session;
-    Ok(Some((session, provider, since)))
+#[derive(Clone, PartialEq)]
+struct Tenure {
+    session: String,
+    provider: String,
+    since: String,
+    until: Option<String>,
+}
+
+/// The present tenure and the one before it, whose last words can arrive after it ended.
+fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
+    Mains::read(db)?;
+    let at = "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE sequence";
+    let rows = db
+        .prepare(&format!(
+            "SELECT b.session,s.document,({at}=b.sequence),({at}=b.until)
+             FROM main_binds b JOIN workspace_sessions s ON s.id=b.session
+             ORDER BY b.sequence DESC LIMIT 2"
+        ))?
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get::<_, String>(1)?,
+                row.get(2)?,
+                row.get(3)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|(session, document, since, until)| {
+            let provider = serde_json::from_str::<Session>(&document)?.provider_session;
+            Ok(Tenure {
+                session,
+                provider,
+                since,
+                until,
+            })
+        })
+        .collect()
 }
 
 fn known(db: &Connection, id: &str) -> Result<bool> {
@@ -92,19 +106,31 @@ fn known(db: &Connection, id: &str) -> Result<bool> {
 fn unheld(
     root: &Path,
     db: &Connection,
-    (session, provider): (&str, &str),
-    since: &str,
+    tenure: &Tenure,
     said: Vec<crate::conversations::Statement>,
 ) -> Result<Vec<Event>> {
-    let seated = timestamp(since);
-    let said: Vec<_> = said
-        .into_iter()
-        .filter(|one| timestamp(&one.time) >= seated)
-        .collect();
-    let asked: Vec<&str> = said.iter().map(|one| one.event.as_str()).collect();
-    let mut replies = replies(root, provider, &asked)?;
-    let mut events = Vec::new();
+    let session = tenure.session.as_str();
+    let seated = timestamp(&tenure.since);
+    let left = tenure.until.as_deref().map(timestamp);
+    let mut answered = db.prepare(
+        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes
+         WHERE source=?1 AND reference GLOB 'terminal-reply-*')",
+    )?;
+    let mut open = Vec::new();
     for one in said {
+        let at = timestamp(&one.time);
+        if at < seated || left.is_some_and(|left| at >= left) {
+            continue;
+        }
+        let id = key("terminal", &[session, &one.event]);
+        if !answered.query_row([&id], |row| row.get(0))? {
+            open.push(one);
+        }
+    }
+    let asked: Vec<&str> = open.iter().map(|one| one.event.as_str()).collect();
+    let mut replies = replies(root, &tenure.provider, &asked)?;
+    let mut events = Vec::new();
+    for one in open {
         let id = key("terminal", &[session, &one.event]);
         let reply = replies.remove(&one.event);
         let typed = timestamp(&one.time);
@@ -154,8 +180,8 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
     let receipt = json!({"key": id, "actor": actor, "boundary": "terminal", "recorded_at": time,
         "result": {"thread": thread, "comment": id}});
     db.execute(
-        "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
-        params![thread, session],
+        "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) SELECT ?1,'main','{\"kind\":\"main\"}',1,1,(SELECT session FROM main_binds WHERE moves=0),'main'",
+        [&thread],
     )?;
     db.execute(
         "INSERT OR IGNORE INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -175,6 +201,11 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
              SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
             [id],
         )?;
+        db.execute(
+            "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
+             SELECT session,?2,?3,0 FROM workspace_threads WHERE id=?1 AND session IS NOT NULL",
+            params![thread, words, time],
+        )?;
     } else {
         db.execute(
             "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,0)",
@@ -190,32 +221,44 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<()> {
     }
     super::reach::catch_up(root);
     let read = storage::read_database(&root.join("journal.sqlite3"))?;
-    let Some((session, provider, since)) = seat(&read)? else {
-        return Ok(());
-    };
-    let state = storage::digest(format!("{:?} {session} {since}", stamps(root)).as_bytes());
-    let store = root.to_string_lossy().into_owned();
+    let held = tenures(&read)?;
+    for tenure in &held {
+        copy(root, &read, &held, tenure)?;
+    }
+    Ok(())
+}
+
+fn copy(root: &Path, read: &Connection, held: &[Tenure], tenure: &Tenure) -> Result<()> {
+    let Tenure {
+        session,
+        provider,
+        since,
+        until,
+    } = tenure;
+    let source = super::reach::source(root, provider)?;
+    let state = format!("{source} {until:?}");
+    let place = format!("{} {session} {since}", root.display());
     let synced = || SYNCED.lock().unwrap_or_else(|e| e.into_inner());
-    if synced().get(&store) == Some(&state) {
+    if synced().get(&place) == Some(&state) {
         return Ok(());
     }
-    let Some(found) = super::reach::load(root, &provider, &mut Default::default()).0 else {
+    let Some(found) = super::reach::load(root, provider, &mut Default::default()).0 else {
         return Ok(());
     };
-    let events = unheld(root, &read, (&session, &provider), &since, found.statements)?;
+    let events = unheld(root, read, tenure, found.statements)?;
     if !events.is_empty() {
         let mut db = Connection::open(root.join("journal.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(1))?;
         db.execute_batch("PRAGMA foreign_keys = ON;")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if seat(&tx)?.is_none_or(|now| (now.0, now.2) != (session.clone(), since.clone())) {
+        if tenures(&tx)? != held {
             return Ok(());
         }
         for event in &events {
-            write(&tx, &session, event)?;
+            write(&tx, session, event)?;
         }
         tx.commit()?;
     }
-    synced().insert(store, state);
+    synced().insert(place, state);
     Ok(())
 }
