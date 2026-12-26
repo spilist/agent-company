@@ -100,15 +100,7 @@ impl Machine {
     }
 }
 
-fn expected(w: &Workspace, task: &str) -> Value {
-    w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"]["task"]["expected"]
-        .clone()
-}
+use crate::fixture::expected;
 
 fn switch(w: &Workspace, version: u64, enabled: bool, skip: &[&str]) {
     w.apply(

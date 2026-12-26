@@ -6,9 +6,7 @@ fn mission(w: &Workspace, id: &str) -> Value {
     all.iter().find(|m| m["id"] == id).unwrap().clone()
 }
 
-fn amend(thread: &str, comment: &str, body: &str) -> Value {
-    json!({"operation":"amend","thread":thread,"comment":comment,"body":body})
-}
+use crate::fixture::amend;
 
 #[test]
 fn an_amended_request_is_citable_and_intent_read_from_an_earlier_text_shows_the_amendment() {

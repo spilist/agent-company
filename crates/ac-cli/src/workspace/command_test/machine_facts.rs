@@ -7,11 +7,9 @@ use super::super::{
 };
 use super::Workspace;
 use serde_json::{Value, json};
-use std::{fs, process::Command, time::UNIX_EPOCH};
+use std::{fs, process::Command};
 
-fn now() -> u64 {
-    UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
-}
+use crate::fixture::now;
 
 fn machines(w: &Workspace) -> Vec<Value> {
     w.show()["seat"]["machines"]

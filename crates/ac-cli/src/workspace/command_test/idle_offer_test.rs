@@ -2,15 +2,7 @@ use super::Workspace;
 use serde_json::{Value, json};
 use std::process::Command;
 
-fn expected(w: &Workspace, task: &str) -> Value {
-    w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"]["task"]["expected"]
-        .clone()
-}
+use crate::fixture::expected;
 
 fn add_work(w: &Workspace, main: &str, mission: &str, title: &str) -> String {
     let basis = w.show()["threads"]

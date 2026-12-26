@@ -13,9 +13,7 @@ pub(super) struct Pair {
     pub composer_sortie: Value,
 }
 
-fn expected(w: &Workspace, task: &str) -> Value {
-    thread(w, task)["basis"]["task"]["expected"].clone()
-}
+use crate::fixture::expected;
 
 fn take(task: &str, expected: Value) -> Value {
     json!({"operation":"take","task":task,"expected":expected})
