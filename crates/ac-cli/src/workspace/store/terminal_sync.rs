@@ -72,7 +72,7 @@ fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
         .prepare(&format!(
             "SELECT b.session,s.document,({at}=b.sequence),({at}=b.until)
              FROM main_binds b JOIN workspace_sessions s ON s.id=b.session
-             ORDER BY b.sequence DESC"
+             ORDER BY b.sequence"
         ))?
         .query_map([], |row| {
             Ok((

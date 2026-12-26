@@ -202,21 +202,20 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
     let w = Workspace::new();
     start(&w);
     let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let seated: String = journal
-        .query_row(
-            "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE key='bind-a'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
+    let seated = |key: &str| -> String {
+        let sql =
+            "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE key=?1";
+        journal.query_row(sql, [key], |row| row.get(0)).unwrap()
+    };
     let mut rows = [
         typed(A, "typed-1", 0, "Is the queue clear?"),
         reply("reply-1", 0, "It is clear."),
         typed(A, "typed-2", 0, "Then start the next one."),
-        typed(A, "typed-3", 1, "After it left."),
+        typed(A, "typed-3", 0, "And in the second tenure."),
+        typed(A, "typed-4", 1, "After it left."),
     ];
     for row in &mut rows[..3] {
-        row["timestamp"] = json!(seated);
+        row["timestamp"] = json!(seated("bind-a"));
     }
     if copied_before_the_move {
         import(&w, "main", &rows[..3]);
@@ -224,9 +223,11 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
     }
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
+    rows[3]["timestamp"] = json!(seated("bind-a-again"));
     w.apply("bind-b-again", "worker-b", binding(3, "worker-b"));
     import(&w, "main", &rows);
-    let view = copied(&w, "Then start the next one.");
+    copied(&w, "Then start the next one.");
+    let view = copied(&w, "And in the second tenure.");
     let said = view["comments"].to_string();
     assert!(said.contains("It is clear."), "{said}");
     assert!(!said.contains("After it left."), "{said}");
@@ -239,6 +240,7 @@ fn last_words_reach_the_next_main(copied_before_the_move: bool) {
     };
     assert!(!unread("Is the queue clear?"), "{}", view["delivery"]);
     assert!(unread("Then start the next one."), "{}", view["delivery"]);
+    assert!(unread("And in the second tenure."), "{}", view["delivery"]);
 }
 
 #[test]
