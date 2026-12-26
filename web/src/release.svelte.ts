@@ -1,5 +1,6 @@
 import { version } from '$app/env';
 import { shiftConversation, syncConversationLayout } from './reading.ts';
+import { smallerPicture } from './shrink.ts';
 import type { ImageRef } from './workspace.ts';
 
 const attemptKey = 'ac.release.attempt';
@@ -108,10 +109,13 @@ export class PageRelease {
   constructor(private root: string, private writing: () => boolean, private terminalOpen: () => boolean, private view: () => View, private actor: () => string | undefined) {}
 
   async upload(file: File, endpoint: string, token: string): Promise<ImageRef> {
-    if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
     ++this.uploads;
     try {
-      const response = await fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: file, signal: AbortSignal.timeout(30000) });
+      const body = await smallerPicture(file);
+      if (body.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
+      const send = () => fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: AbortSignal.timeout(45000) });
+      const afterDrop = async () => { await new Promise(next => setTimeout(next, 1500)); return send(); };
+      const response = await send().catch(afterDrop).catch(afterDrop).catch(() => { throw new TypeError('The image did not arrive.'); });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
       return { ...result, client_release: this.version };
