@@ -402,12 +402,11 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool,
     if verdict != Some("changes") {
         wait(&root, "CI in flight", || helpers::pending(&root, &head) > 0);
     }
-    if awake {
-        w.apply(
-            "main-awake",
-            "worker-b",
-            json!({"operation":"comment","thread":"ws-first-task","body":"Watching."}),
-        );
+    if awake || comment == "patrol" {
+        helpers::main_posts(&w, "main-awake");
+    }
+    if comment == "patrol" {
+        helpers::as_patrol(&db(), "main-awake");
     }
     save(
         "jobs",
@@ -444,8 +443,11 @@ fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool,
         .unwrap_or(false)
     };
     match verdict {
-        Some("merge") if !awake && !question && comment == "app" => {
+        Some("merge") if !awake && !question && matches!(comment, "app" | "patrol" | "late") => {
             wait(&root, "stand-in merge requested", || sent.exists());
+            if comment == "late" {
+                helpers::main_posts(&w, "main-after-merge");
+            }
             git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
             helpers::green(save, &merged);
             wait(&root, "stand-in install", || {
@@ -490,4 +492,6 @@ fn external_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
     external_verdict_scenario(Some("merge"), false, false, "edited");
     external_verdict_scenario(Some("merge"), false, false, "review");
     external_verdict_scenario(Some("merge"), false, false, "inline");
+    external_verdict_scenario(Some("merge"), false, false, "patrol");
+    external_verdict_scenario(Some("merge"), false, false, "late");
 }

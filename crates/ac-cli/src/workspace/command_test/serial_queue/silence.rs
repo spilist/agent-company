@@ -37,6 +37,17 @@ pub(crate) fn elapsed(
     path
 }
 
+pub(crate) fn main_posts(w: &Workspace, key: &str) {
+    let body = json!({"operation":"comment","thread":"ws-first-task","body":"Watching."});
+    w.apply(key, "worker-b", body);
+}
+
+pub(crate) fn as_patrol(db: &rusqlite::Connection, key: &str) {
+    let marked =
+        "UPDATE workspace_requests SET receipt=json_set(receipt,'$.origin','patrol') WHERE key=?1";
+    assert_eq!(db.execute(marked, [key]).unwrap(), 1);
+}
+
 pub(crate) fn judge_silence(w: &Workspace, task: &str, report: &str, review: &Value) {
     assert!(
         review["observation"]

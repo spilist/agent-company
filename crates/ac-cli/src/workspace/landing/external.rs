@@ -207,6 +207,15 @@ impl Receipt {
             .is_some_and(|decision| self.matches(&json!(&decision.review)))
     }
 
+    pub(super) fn merged_verdict(&self, view: &Value, hold: &Value) -> (String, String) {
+        let mut view = view.clone();
+        if self.matches(&hold["review"]) {
+            view["main_quiet_ms"] = json!(u64::MAX);
+        }
+        let name = |key: &str| hold[key].as_str().unwrap_or_default();
+        self.verdict(&view, name("task"), name("report"))
+    }
+
     pub fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
         let latest = latest(view, task, report);
         let choice = latest.and_then(|c| {
