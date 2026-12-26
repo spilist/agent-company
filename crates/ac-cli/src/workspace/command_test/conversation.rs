@@ -158,6 +158,37 @@ fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_route
 }
 
 #[test]
+fn two_sessions_racing_for_the_vacant_main_role_leave_one_holder_after_a_restart() {
+    use std::process::Stdio;
+    let mut w = Workspace::new();
+    w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Either session may hold main.","session":null}));
+    commission_main(&w, "commission");
+    let sessions = ["worker-a", "worker-b"];
+    let children = sessions.map(|session| {
+        w.command(&format!("race-{session}"), session, binding(0, session))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    });
+    let results = children.map(|child| child.wait_with_output().unwrap());
+    let won = results.each_ref().map(|r| r.status.success());
+    assert_ne!(won[0], won[1], "{results:?}");
+    let winner = usize::from(won[1]);
+    let receipt: Value = serde_json::from_slice(&results[winner].stdout).unwrap();
+    let session = sessions[winner];
+    w.stop();
+    w.start();
+    let replay = w.apply(&format!("race-{session}"), session, binding(0, session));
+    assert_eq!(replay, receipt);
+    let held = w.show()["commissions"][0].clone();
+    assert_eq!(
+        (&held["session"], &held["generation"]),
+        (&json!(session), &json!(1))
+    );
+}
+
+#[test]
 fn a_successor_reconciles_both_fileless_and_written_publications_using_original_authority() {
     for (written, returning) in [(false, false), (true, false), (false, true), (true, true)] {
         let w = Workspace::new();
