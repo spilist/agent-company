@@ -174,9 +174,6 @@ fn helper(name: &str) -> Result {
     }
     if name == "isolated" {
         helper("test-output")?;
-        let running = fs::File::create("target/tests.lock")?;
-        running.lock_shared()?;
-        std::mem::forget(running);
     }
     let tests = name == "isolation-tests";
     let source = format!("tools/{}.rs", if tests { "isolated" } else { name });
@@ -336,12 +333,25 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
-    let done = phase::report(|| dispatch(&args));
+    let done = phase::report(|| {
+        let _using = using_target(&args)?;
+        dispatch(&args)
+    });
     let counts = passed::counts();
     if counts.ran + counts.reused > 0 {
         eprintln!("{}", counts.told());
     }
     done
+}
+
+fn using_target(args: &[&str]) -> Result<Option<fs::File>> {
+    if args == ["context-hook-build"] {
+        return Ok(None);
+    }
+    fs::create_dir_all("target")?;
+    let lock = fs::File::create("target/tests.lock")?;
+    lock.lock_shared()?;
+    Ok(Some(lock))
 }
 
 fn dispatch(args: &[&str]) -> Result {
