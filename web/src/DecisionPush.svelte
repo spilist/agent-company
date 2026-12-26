@@ -25,16 +25,15 @@
 
   async function check() {
     if (!checkDevice || busy) return;
-    saved = false;
     busy = true;
     try {
       block = pushBlock();
       device = pushDevice();
       status = await readPushSettings(endpoint, root, token, device);
       error = '';
+      saved = false;
     } catch {
-      status = undefined;
-      error = 'Could not check decision alerts on this device.';
+      if (!status) error = 'Could not check decision alerts on this device.';
     } finally { busy = false; }
   }
   $effect(() => { if (checkDevice) void untrack(check); });
