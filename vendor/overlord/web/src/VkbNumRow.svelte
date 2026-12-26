@@ -202,6 +202,7 @@
           {disabled}
           {resetEpoch}
           onaction={sc.run}
+          afterRelease={sc.icon === 'paste'}
           {ondismiss}
           {onpopchange}
           onhscrollstart={beginDrag}

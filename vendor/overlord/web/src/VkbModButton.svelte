@@ -29,6 +29,8 @@
     chordUsed?: boolean;
     resetEpoch?: number;
     onaction: () => void;
+    /** Act on touchend or click: browsers let a page read the clipboard only then. */
+    afterRelease?: boolean;
     ondismiss: () => void;
     onholdchange?: (held: boolean) => void;
     onpopchange?: (open: boolean) => void;
@@ -70,6 +72,7 @@
     chordUsed = false,
     resetEpoch = 0,
     onaction,
+    afterRelease = false,
     ondismiss,
     onholdchange,
     onpopchange,
@@ -88,6 +91,7 @@
   let contact: ModContact | null = null;
   let popReported = false;
   let holding = false;
+  let actionDue = false;
 
   const isCube = $derived(Boolean(alts));
   const showPop = $derived(!chordUsed && (popVisible || menuOpen));
@@ -209,6 +213,7 @@
   function onpointerdown(e: PointerEvent): void {
     e.preventDefault();
     e.stopPropagation();
+    actionDue = false;
     if (disabled) return;
     reset();
     const target = e.currentTarget as HTMLElement | null;
@@ -268,8 +273,15 @@
       onhscrollend?.(c.startSnap, e.clientX - c.startX);
     } else if (!disabled && c.axis !== 'dismiss' && !c.cancelled && !wasChordUsed) {
       if (c.swipedUp && alts) alts[c.altIndex]?.run();
+      else if (afterRelease) actionDue = true;
       else onaction();
     }
+  }
+
+  function runDue(): void {
+    if (!actionDue) return;
+    actionDue = false;
+    onaction();
   }
 
   function onpointercancel(e: PointerEvent): void {
@@ -322,6 +334,8 @@
   {onpointerup}
   {onpointercancel}
   onlostpointercapture={onpointercancel}
+  ontouchend={runDue}
+  onclick={runDue}
 >
   {#if isCube}
     <span class="vkb-cube" class:rolled={swipedDown}>
