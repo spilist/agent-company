@@ -39,13 +39,13 @@ const DATABASES: [&str; 2] = ["journal.sqlite3", "conversations.sqlite3"];
 const PREFIX: &str = "ac-store-copy-";
 const GRACE: Duration = Duration::from_secs(5);
 
-pub(super) struct Scratch {
+pub struct Scratch {
     directory: tempfile::TempDir,
     _owner: fs::File,
 }
 
 impl Scratch {
-    pub(super) fn claim(store: &Path) -> Result<Self> {
+    pub fn claim(store: &Path) -> Result<Self> {
         let home = std::env::var_os("HOME").ok_or("Set HOME")?;
         let parent = PathBuf::from(home).join(".cache/agent-company/store-copies");
         crate::storage::create_directory(&parent)?;
@@ -87,11 +87,11 @@ impl Scratch {
         })
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         self.directory.path()
     }
 
-    pub(super) fn remove(self) -> Result<()> {
+    pub fn remove(self) -> Result<()> {
         let path = self.path();
         remove_tree(path)
             .map_err(|error| format!("Cannot remove {}: {error}", path.display()).into())
@@ -121,7 +121,7 @@ fn restore_access(directory: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(super) fn copy_store(from: &Path, to: &Path) -> Result<()> {
+pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
     crate::storage::create_directory(to)?;
     for name in DATABASES {
         let source = from.join(name);
@@ -147,7 +147,7 @@ pub(super) fn copy_store(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn run(store: &str, program: &str, args: &[&str]) -> Result<i32> {
+pub fn run(store: &str, program: &str, args: &[&str]) -> Result<i32> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

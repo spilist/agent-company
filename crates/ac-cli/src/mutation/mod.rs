@@ -57,14 +57,19 @@ fn verdict(code: Option<i32>, active: bool, text: &str) -> &'static str {
 
 fn run_test(
     built: &Built,
+    package: &str,
     test: &str,
     mutant: Option<usize>,
     timeout: u64,
 ) -> Result<&'static str> {
     let mut log = tempfile::tempfile()?;
-    let mut cmd = Command::new(&built.binary);
+    let (dir, binary) = built
+        .tests
+        .get(package)
+        .ok_or("Cargo named no library test")?;
+    let mut cmd = Command::new(binary);
     cmd.args([test, "--exact"])
-        .current_dir(&built.dir)
+        .current_dir(dir)
         .env_remove("AC_MUTANT")
         .stdout(log.try_clone()?)
         .stderr(log.try_clone()?)
@@ -95,16 +100,20 @@ fn run_test(
 }
 
 fn judge(built: &Built, items: &[Item], jobs: usize, timeout: u64) -> (Vec<Value>, Vec<Value>) {
-    let judged = |test: &str, mutant| {
-        run_test(built, test, mutant, timeout).unwrap_or_else(|error| {
+    let judged = |rule: &items::Rule, mutant| {
+        let package = items::package(&rule.module);
+        run_test(built, package, &rule.test, mutant, timeout).unwrap_or_else(|error| {
             eprintln!("{error}");
             "error:runner"
         })
     };
-    let tests: BTreeSet<_> = items.iter().map(|item| item.rule.test.as_str()).collect();
+    let tests: BTreeMap<_, _> = items
+        .iter()
+        .map(|item| (item.rule.test.as_str(), &item.rule))
+        .collect();
     let (broken, sound): (Vec<_>, Vec<_>) = tests
         .into_iter()
-        .map(|test| (test, judged(test, None)))
+        .map(|(test, rule)| (test, judged(rule, None)))
         .partition(|(_, outcome)| *outcome != "passed");
     let sound: BTreeSet<_> = sound.into_iter().map(|(test, _)| test).collect();
     let errors = broken
@@ -125,7 +134,7 @@ fn judge(built: &Built, items: &[Item], jobs: usize, timeout: u64) -> (Vec<Value
                     } else if built.invalid.contains_key(&id) {
                         "error:build"
                     } else if sound.contains(item.rule.test.as_str()) {
-                        judged(&item.rule.test, Some(id))
+                        judged(&item.rule, Some(id))
                     } else {
                         continue;
                     };

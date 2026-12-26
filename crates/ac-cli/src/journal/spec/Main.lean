@@ -20,7 +20,7 @@ def outputs : List (String × String) := [
   ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/promise_generated.rs", AcPromise.rustSource),
-  ("crates/ac-cli/src/workspace/provider/generated.rs", AcProvider.rustSource),
+  ("crates/ac-agents/src/provider/generated.rs", AcProvider.rustSource),
   ("crates/ac-cli/src/workspace/board/generated.rs", AcBoard.rustSource),
   ("crates/ac-cli/src/workspace/repositories/generated.rs", AcRepository.rustSource),
   ("web/src/repository.generated.ts", AcRepository.tsSource),

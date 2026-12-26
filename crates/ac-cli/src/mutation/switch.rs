@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     ops::Range,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -121,8 +121,7 @@ impl Drop for Originals {
 }
 
 pub(super) struct Built {
-    pub binary: PathBuf,
-    pub dir: PathBuf,
+    pub tests: BTreeMap<String, (PathBuf, PathBuf)>,
     pub invalid: BTreeMap<usize, String>,
     pub _originals: Option<Originals>,
 }
@@ -177,8 +176,6 @@ pub(super) fn build(items: &[Item]) -> Result<Built> {
             .args([
                 "test",
                 "--locked",
-                "-p",
-                "ac-cli",
                 "--lib",
                 "--no-run",
                 "--message-format=json",
@@ -188,14 +185,14 @@ pub(super) fn build(items: &[Item]) -> Result<Built> {
         let lines = text.lines().map(serde_json::from_str);
         let lines: Vec<Value> = lines.collect::<std::result::Result<_, _>>()?;
         if done.status.success() {
-            let test = |line: &&Value| {
-                line["target"]["name"] == "ac_cli" && line["profile"]["test"] == true
+            let test = |line: &Value| {
+                let dir = Path::new(line["manifest_path"].as_str()?).parent()?;
+                let package = dir.file_name()?.to_str()?.to_owned();
+                let binary = line["executable"].as_str()?.into();
+                (line["profile"]["test"] == true).then(|| (package, (dir.to_owned(), binary)))
             };
-            let binary = lines.iter().filter(test);
-            let binary = binary.filter_map(|line| line["executable"].as_str()).next();
             return Ok(Built {
-                binary: binary.ok_or("Cargo named no library test")?.into(),
-                dir: "crates/ac-cli".into(),
+                tests: lines.iter().filter_map(test).collect(),
                 invalid: refused,
                 _originals: Some(originals),
             });

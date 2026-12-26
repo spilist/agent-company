@@ -9,7 +9,7 @@ const KEPT_LOGS: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum Kind {
+pub enum Kind {
     Missing,
     Denied,
     Space,
@@ -45,7 +45,7 @@ impl Kind {
         }
     }
 
-    pub(crate) fn phrase(self) -> &'static str {
+    pub fn phrase(self) -> &'static str {
         match self {
             Self::Missing => ", a file or directory was missing",
             Self::Denied => ", permission was denied",
@@ -66,14 +66,14 @@ pub(crate) enum Log {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct HostFailure {
+pub struct HostFailure {
     step: &'static str,
     kind: Kind,
     exit: Option<i32>,
     log: Log,
 }
 
-pub(crate) fn directory() -> PathBuf {
+pub fn directory() -> PathBuf {
     let absolute = |name: &str| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -85,7 +85,7 @@ pub(crate) fn directory() -> PathBuf {
 }
 
 impl HostFailure {
-    pub(crate) fn keep(
+    pub fn keep(
         dir: &Path,
         step: &'static str,
         exit: Option<i32>,
@@ -190,16 +190,5 @@ impl fmt::Display for HostFailure {
 
 impl std::error::Error for HostFailure {}
 
-#[cfg(test)]
-pub(crate) fn kept_text(message: &str) -> String {
-    let (_, name) = message
-        .split_once("raw output stays on this host as ")
-        .expect(message);
-    let name = name.split_inclusive(".log").next().unwrap();
-    std::fs::read_to_string(directory().join(name)).unwrap()
-}
-
-#[cfg(test)]
-pub(crate) mod audit_tests;
 #[cfg(test)]
 mod tests;

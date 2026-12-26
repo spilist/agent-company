@@ -22,15 +22,23 @@ pub(super) struct Item {
     pub mutated: String,
 }
 
+pub(super) fn package(module: &str) -> &'static str {
+    match module {
+        "provider" => "ac-agents",
+        _ => "ac-cli",
+    }
+}
+
 fn file(module: &str) -> Result<String> {
     let path = match module {
         "build" => return Ok("tools/xtask/generated.rs".into()),
         "docs" | "conversations" | "issues" | "company" | "journal" | "slots" | "workspace" => {
             format!("{module}/generated")
         }
-        "board" | "delivery" | "wiki" | "worker" | "landing" | "duty" | "schedule" | "provider" => {
+        "board" | "delivery" | "wiki" | "worker" | "landing" | "duty" | "schedule" => {
             format!("workspace/{module}/generated")
         }
+        "provider" => "provider/generated".into(),
         "origin" => "workspace/source_inventory/generated".into(),
         "rotation" => "workspace/worker/rotation_generated".into(),
         "promise" => "workspace/promise_generated".into(),
@@ -38,7 +46,7 @@ fn file(module: &str) -> Result<String> {
         "repository" => "workspace/repositories/generated".into(),
         _ => return Err(format!("no generated file for {module}").into()),
     };
-    Ok(format!("crates/ac-cli/src/{path}.rs"))
+    Ok(format!("crates/{}/src/{path}.rs", package(module)))
 }
 
 pub(super) fn enumerate() -> Result<Vec<Rule>> {
@@ -59,7 +67,10 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
             spec.replace('/', "::")
         };
         let name = spec.rsplit('/').next().unwrap().trim_end_matches('s');
-        let exe = format!("crates/ac-cli/src/{spec}/spec/.lake/build/bin/{name}spec");
+        let exe = format!(
+            "crates/{}/src/{spec}/spec/.lake/build/bin/{name}spec",
+            package(spec)
+        );
         let cases: Vec<(String, serde::de::IgnoredAny)> =
             serde_json::from_slice(&output(Command::new(&exe).arg("cases"))?)?;
         if cases.is_empty() {
@@ -83,7 +94,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         module: "provider".into(),
         rule: "provider_kind".into(),
         file: file("provider")?,
-        test: "workspace::provider::generated::provider_kind_refines_lean".into(),
+        test: "provider::generated::provider_kind_refines_lean".into(),
     });
     Ok(rules)
 }

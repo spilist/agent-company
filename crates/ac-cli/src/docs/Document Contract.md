@@ -39,7 +39,7 @@ Reverting a commit that removed comments adds their lines back and is refused, s
 A local result is only as current as the fetched `origin/main`; the run on the pull request's merge commit is the one that binds.
 awiki owns ordinary Markdown structure and links.
 The design profile adds no document rule: it checks common metadata and passes each note's presence, baseline membership, frontmatter and body to the [issue contract](<../issues/Issue Contract.md>), which owns design admission, note standing and the note template.
-The [shared frontmatter parser](../frontmatter.rs) also serves issue drafts without importing either consumer's domain requirements.
+The [shared frontmatter parser](../../../ac-agents/src/frontmatter.rs) also serves issue drafts without importing either consumer's domain requirements.
 
 Generated freshness is checked once by the build gate.
 Proofs and differential execution cover pure rule implications, so separate example tests of those same implications are unnecessary.

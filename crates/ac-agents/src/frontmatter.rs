@@ -1,6 +1,6 @@
 use serde::de::DeserializeOwned;
 
-pub(crate) fn parse<T: DeserializeOwned>(markdown: &str) -> Result<(Option<T>, &str), String> {
+pub fn parse<T: DeserializeOwned>(markdown: &str) -> Result<(Option<T>, &str), String> {
     let source = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let mut lines = source.split_inclusive('\n');
     let Some(first) = lines.next() else {

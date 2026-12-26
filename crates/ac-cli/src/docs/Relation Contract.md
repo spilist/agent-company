@@ -58,5 +58,5 @@ Differential graph cases compare runtime inference with the executable Lean refe
 The same generated declaration checks serve frontmatter and rich links.
 
 awiki owns Markdown structure, ordinary links, and rename behavior.
-The shared [frontmatter parser](../frontmatter.rs) has no ADR requirements; [document profiles](<Document Contract.md>) compose the common and ADR-specific rules.
+The shared [frontmatter parser](../../../ac-agents/src/frontmatter.rs) has no ADR requirements; [document profiles](<Document Contract.md>) compose the common and ADR-specific rules.
 The [tool comparison](https://github.com/spilist/agent-company/issues/11) records why this narrow adapter supplements existing tools: Specdown trace uses document atoms and link-label prefixes, while a general RDF/OWL pipeline would still need the Markdown and provenance boundary.

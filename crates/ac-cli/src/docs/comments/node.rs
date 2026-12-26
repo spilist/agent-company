@@ -97,7 +97,7 @@ pub(super) fn web_results(
         })
         .collect::<Vec<_>>();
     let payload = serde_json::to_vec(&input).map_err(io::Error::other)?;
-    let mut child = crate::workspace::look::node_command()
+    let mut child = ac_agents::node_command()
         .arg("-e")
         .arg(TOKENIZER)
         .env("NODE_PATH", &modules)

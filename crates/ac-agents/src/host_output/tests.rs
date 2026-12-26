@@ -197,48 +197,6 @@ fn a_relative_state_root_keeps_nothing() {
 }
 
 #[test]
-fn an_uncommitted_slot_reading_counts_entries_without_naming_them() {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .status()
-        .unwrap();
-    assert!(repo.success());
-    fs::write(dir.path().join(TOKEN), "").unwrap();
-    fs::write(dir.path().join("other"), "").unwrap();
-    assert!(
-        crate::slots::uncommitted(dir.path())
-            .unwrap()
-            .contains(TOKEN)
-    );
-    assert_eq!(crate::slots::uncommitted_count(dir.path()).unwrap(), 2);
-    let reading = crate::workspace::worker::reclaim::dirty_summary("w", dir.path()).unwrap();
-    assert_eq!(
-        reading,
-        "Worker w ended with 2 uncommitted changes in its slot"
-    );
-}
-
-#[test]
-fn a_failed_slot_git_call_shares_no_stderr_path_or_arguments() {
-    let dir = tempfile::Builder::new().prefix(TOKEN).tempdir().unwrap();
-    let logs = dir.path().join("logs");
-    let absent = dir.path().join("absent");
-    let error = crate::slots::git::git_logged(&logs, &absent, &["rev-parse", "--verify", "HEAD"])
-        .unwrap_err()
-        .to_string();
-    assert!(!error.contains(TOKEN), "{error}");
-    assert!(error.starts_with("git rev-parse failed, a file or directory was missing, exit 128; raw output stays on this host as host-output-"), "{error}");
-    let log = fs::read_dir(&logs).unwrap().next().unwrap().unwrap().path();
-    let kept = fs::read_to_string(log).unwrap();
-    assert!(
-        kept.starts_with("git rev-parse --verify HEAD in ") && kept.contains(TOKEN),
-        "{kept}"
-    );
-}
-
-#[test]
 fn failure_kinds_use_the_installer_vocabulary() {
     for (raw, kind) in [
         (

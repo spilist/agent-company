@@ -1,4 +1,4 @@
-#[path = "../testing/process.rs"]
+#[path = "../../../ac-agents/src/testing/process.rs"]
 mod process_support;
 #[path = "../testing/requests.rs"]
 mod requests;

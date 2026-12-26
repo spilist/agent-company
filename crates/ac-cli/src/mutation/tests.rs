@@ -55,8 +55,11 @@ fn every_mutant_is_judged_and_only_an_active_one_survives_or_dies() {
     let names = ["quiet", "noticed", "inactive", "left", "hung", "invalid"];
     let mut items: Vec<_> = names.map(|name| item(name, "eq", text, text, text)).into();
     let built = Built {
-        binary: std::env::current_exe().unwrap(),
-        dir: ".".into(),
+        tests: [(
+            "ac-cli".into(),
+            (".".into(), std::env::current_exe().unwrap()),
+        )]
+        .into(),
         invalid: [(5, "a pattern is not covered".to_owned())].into(),
         _originals: None,
     };

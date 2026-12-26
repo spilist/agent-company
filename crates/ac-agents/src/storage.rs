@@ -40,7 +40,7 @@ pub fn read_pair(path: &Path) -> rusqlite::Result<Pair> {
     pair_around(path, || {})
 }
 
-pub(crate) fn pair_around(path: &Path, mut between: impl FnMut()) -> rusqlite::Result<Pair> {
+pub fn pair_around(path: &Path, mut between: impl FnMut()) -> rusqlite::Result<Pair> {
     let version = |db: &rusqlite::Connection| {
         db.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
     };
@@ -118,7 +118,7 @@ pub fn upgrade<'a>(
     Ok((transaction, version))
 }
 
-pub(crate) const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
+pub const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
 
 pub fn replay<T: serde::de::DeserializeOwned>(
     connection: &rusqlite::Connection,
