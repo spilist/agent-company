@@ -6,15 +6,6 @@ use super::{
 };
 use std::path::{Path, PathBuf};
 
-const PARTS: u64 = 3;
-
-fn part(text: &str) -> Result<u64> {
-    text.parse()
-        .ok()
-        .filter(|part| (1..=PARTS).contains(part))
-        .ok_or_else(|| format!("Rust part {text:?} is not one of {PARTS}").into())
-}
-
 fn tests(hosted: bool, parts: &str) -> Result<Command> {
     let helper = env::current_dir()?.join("target/test-output");
     let helper = helper.to_str().ok_or("Invalid checkout path")?;
@@ -172,11 +163,11 @@ pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
 }
 
 pub fn verify() -> Result {
-    let part = part(&env::var("CI_RUST_PART").unwrap_or_default())?;
+    let (part, parts) = super::ci::part("rust")?;
     phase("Tracer", super::pins::strace)?;
     let rust = || {
         phase("Rust tests", || {
-            run(&mut tests(true, &format!("{part}/{PARTS}"))?)
+            run(&mut tests(true, &format!("{part}/{parts}"))?)
         })
     };
     if part > 1 {
@@ -198,23 +189,5 @@ pub fn cases() -> Result {
     }
     assert!(owed_by("x", true, Vec::new()).is_err());
     assert!(owed_by("x", false, Vec::new())?.is_empty());
-    let workflow = super::fs::read_to_string(".github/workflows/verify.yml")?;
-    let parts: Vec<_> = (1..=PARTS).map(|part| part.to_string()).collect();
-    assert_eq!(
-        workflow
-            .matches(&format!("part: [{}]", parts.join(", ")))
-            .count(),
-        1,
-        "verify.yml must start each of the {PARTS} Rust parts"
-    );
-    assert!(workflow.contains("CI_RUST_PART: ${{ matrix.part }}"));
-    assert!(parts.iter().all(|text| part(text).is_ok()));
-    for bad in ["", "0", "all", &(PARTS + 1).to_string()] {
-        assert!(part(bad).is_err(), "{bad}");
-    }
     Ok(())
-}
-
-pub fn jobs() -> impl Iterator<Item = String> {
-    (1..=PARTS).map(|part| format!("rust ({part})"))
 }

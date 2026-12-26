@@ -106,14 +106,28 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
     Ok(matching_run(sha, base, tree, number, None, get)?.is_some())
 }
 
-const SUITES: [&str; 4] = ["formal", "rust", "web", "docs"];
+const SUITES: [(&str, u64); 4] = [("formal", 1), ("rust", 3), ("web", 2), ("docs", 1)];
 
 fn suite_jobs() -> impl Iterator<Item = String> {
-    SUITES
-        .into_iter()
-        .filter(|name| *name != "rust")
-        .map(String::from)
-        .chain(super::rust_parts::jobs())
+    SUITES.into_iter().flat_map(|(name, parts)| {
+        (1..=parts).map(move |part| match parts {
+            1 => name.into(),
+            _ => format!("{name} ({part})"),
+        })
+    })
+}
+
+fn part_of(parts: u64, text: &str) -> Result<u64> {
+    text.parse()
+        .ok()
+        .filter(|part| (1..=parts).contains(part))
+        .ok_or_else(|| format!("Part {text:?} is not one of {parts}").into())
+}
+
+pub(super) fn part(suite: &str) -> Result<(u64, u64)> {
+    let found = SUITES.into_iter().find(|(name, _)| *name == suite);
+    let (_, parts) = found.ok_or("Unknown suite")?;
+    Ok((part_of(parts, &env::var("CI_PART")?)?, parts))
 }
 
 fn successful_steps<'a>(
@@ -384,7 +398,7 @@ fn require(jobs: &Value) -> Result {
         Some("full") => false,
         _ => return Err("Invalid profile".into()),
     };
-    for name in SUITES {
+    for (name, _) in SUITES {
         let status = &jobs[name]["result"];
         if !job_passes(
             run,

@@ -1,7 +1,7 @@
 use super::super::generated::*;
 use super::super::{Result, command, output};
 use super::verify_job::{recorded_pair, successful_job, verified_tree};
-use super::{latest_verify, successful_steps, suite_jobs};
+use super::{SUITES, latest_verify, part_of, successful_steps, suite_jobs};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -56,6 +56,22 @@ pub(super) fn workflow_cases() -> Result {
         );
     }
     assert!(workflow.contains("CI_PR_NUMBER: ${{ github.event.pull_request.number }}"));
+    for (name, parts) in SUITES.into_iter().filter(|(_, parts)| *parts > 1) {
+        let (_, job) = workflow
+            .split_once(&format!("\n  {name}:\n"))
+            .ok_or("Missing suite job")?;
+        let job = job.split("\n\n").next().unwrap_or_default();
+        let list: Vec<_> = (1..=parts).map(|part| part.to_string()).collect();
+        assert!(
+            job.contains(&format!("part: [{}]\n", list.join(", ")))
+                && job.contains("CI_PART: ${{ matrix.part }}"),
+            "verify.yml must start each of the {parts} {name} parts"
+        );
+        assert!(list.iter().all(|text| part_of(parts, text).is_ok()));
+        for bad in ["", "0", "all", &(parts + 1).to_string()] {
+            assert!(part_of(parts, bad).is_err(), "{bad}");
+        }
+    }
     Ok(())
 }
 
@@ -84,7 +100,12 @@ pub(super) fn reuse_cases(
         step(format!("Record tree for PR #7 base {base} merge {before}"))
     ]);
     let mut jobs = vec![verify];
-    jobs.extend(["formal", "web", "docs", "rust (1)", "rust (2)", "rust (3)"].map(job));
+    jobs.extend(
+        [
+            "formal", "docs", "web (1)", "web (2)", "rust (1)", "rust (2)", "rust (3)",
+        ]
+        .map(job),
+    );
     let check = |base: &str, tree: &str, jobs: &[Value]| {
         matching_run(head, base, tree, 7, Some(9), |path| {
             if path.starts_with("actions/workflows/verify.yml/runs?") {
