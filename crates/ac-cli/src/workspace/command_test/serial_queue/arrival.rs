@@ -199,53 +199,47 @@ fn blocker_on_combined_tree_returns_before_any_publication() {
     );
 }
 
-fn changed_caller_before_effect(phase: &str, already_published: usize) {
-    let mut w = pending("ordinary");
-    let root = w.directory.path().to_owned();
-    let repo = root.join("builtin-checkout");
-    let git = |args: &[&str]| run(&repo, args);
-    git(&["switch", "-qc", "next"]);
-    fs::write(repo.join("reject-arrival"), "incompatible caller").unwrap();
-    git(&["add", "."]);
-    git(&["commit", "-qm", "change caller"]);
-    git(&["push", "origin", "next"]);
-    git(&["switch", "-q", "main"]);
-    fs::write(root.join("advance-on"), phase).unwrap();
-    w.start();
-    let retried = || {
-        w.show()["comments"].as_array().unwrap().iter().any(|c| {
-            c["thread"] == "ws-request-task"
-                && c["body"]
-                    .as_str()
-                    .is_some_and(|s| s.contains("retry loses the marker"))
-        })
-    };
-    wait(&root, "new caller reviewed", || {
-        root.join("created").exists() || retried()
-    });
-    assert!(root.join("advanced").exists());
-    assert!(!root.join("created").exists());
-    assert!(!root.join("sent").exists());
-    assert!(retried());
-    let heads = git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
-    assert_eq!(heads.lines().count(), already_published);
+#[test]
+fn a_caller_changed_during_lookup_stops_the_branch_or_the_pull_request() {
+    for (phase, already_published) in [("push", 0), ("create", 1)] {
+        let mut w = pending("ordinary");
+        let root = w.directory.path().to_owned();
+        let repo = root.join("builtin-checkout");
+        let git = |args: &[&str]| run(&repo, args);
+        git(&["switch", "-qc", "next"]);
+        fs::write(repo.join("reject-arrival"), "incompatible caller").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "change caller"]);
+        git(&["push", "origin", "next"]);
+        git(&["switch", "-q", "main"]);
+        fs::write(root.join("advance-on"), phase).unwrap();
+        w.start();
+        let retried = || {
+            w.show()["comments"].as_array().unwrap().iter().any(|c| {
+                c["thread"] == "ws-request-task"
+                    && c["body"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("retry loses the marker"))
+            })
+        };
+        wait(&root, "new caller reviewed", || {
+            root.join("created").exists() || retried()
+        });
+        assert!(root.join("advanced").exists());
+        assert!(!root.join("created").exists());
+        assert!(!root.join("sent").exists());
+        assert!(retried());
+        let heads = git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
+        assert_eq!(heads.lines().count(), already_published, "{phase}");
+    }
 }
 
 #[test]
-fn changed_caller_during_lookup_before_push_stops_the_branch() {
-    changed_caller_before_effect("push", 0);
-}
-
-#[test]
-fn changed_caller_during_lookup_before_creation_stops_the_pr() {
-    changed_caller_before_effect("create", 1);
-}
-
-#[test]
-fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
-    for handoff in [false, true] {
+fn block_recheck_allows_writes_and_discards_a_replaced_report_owner_or_base() {
+    for change in ["base", "report", "owner"] {
         let mut w = pending("reject-arrival");
         let root = w.directory.path().to_owned();
+        let repo = root.join("builtin-checkout");
         fs::write(root.join("pause-block-fetch"), "").unwrap();
         w.start();
         wait(&root, "blocker fetch", || {
@@ -254,35 +248,55 @@ fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
         let lane = fs::File::open(w.store.join("landing.lock")).unwrap();
         assert!(lane.try_lock().is_err());
         let task = "ws-request-task";
-        let (actor, change) = if handoff {
-            (
-                "worker-a",
-                json!({"operation":"bind","commission":"builtin-commission","generation":1,"session":"worker-a","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}),
-            )
-        } else {
-            (
-                "commander",
-                json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":"ws-arrival-report","verdict":"reject","summary":"Return to author","evidence":[{"reference":"fixture","observation":"Needs repair."}]}),
-            )
-        };
-        let output = w.command("during-fetch", actor, change).output().unwrap();
-        if output.status.success() && !handoff {
-            w.apply(
-                "take2",
-                "worker-a",
-                json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
-            );
-            let commit = run(&root.join("builtin-checkout"), &["rev-parse", "worker"]);
-            w.apply("replaced","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),
-                "sortie":"ws-take2","summary":"Replacement","commit":commit,"gate":{"status":"pass","observation":"passed"},
-                "evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+        let mut moved = None;
+        match change {
+            "report" => {
+                w.apply("during-fetch","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":"ws-arrival-report","verdict":"reject","summary":"Return to author","evidence":[{"reference":"fixture","observation":"Needs repair."}]}));
+                w.apply(
+                    "take2",
+                    "worker-a",
+                    json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
+                );
+                let commit = run(&repo, &["rev-parse", "worker"]);
+                w.apply("replaced","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),
+                    "sortie":"ws-take2","summary":"Replacement","commit":commit,"gate":{"status":"pass","observation":"passed"},
+                    "evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+            }
+            "owner" => {
+                w.apply("during-fetch","worker-a",json!({"operation":"bind","commission":"builtin-commission","generation":1,"session":"worker-a","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+            }
+            _ => {
+                let next = run(
+                    &repo,
+                    &[
+                        "commit-tree",
+                        "main^{tree}",
+                        "-p",
+                        "main",
+                        "-m",
+                        "main moved",
+                    ],
+                );
+                run(
+                    &repo,
+                    &["push", "origin", &format!("{next}:refs/heads/main")],
+                );
+                moved = Some(next);
+            }
         }
         fs::write(root.join("resume-fetch"), "").unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        if let Some(moved) = moved {
+            let repair = || {
+                let view = w.show();
+                let mut comments = view["comments"].as_array().unwrap().iter();
+                comments
+                    .find(|c| c["id"].as_str().is_some_and(|id| id.starts_with("repair-")))
+                    .map(|c| c["body"].as_str().unwrap().to_owned())
+            };
+            wait(&root, "repair on the moved main", || repair().is_some());
+            assert!(repair().unwrap().contains(&format!("on {moved} at")));
+            continue;
+        }
         wait(&root, "blocker rechecked", || lane.try_lock().is_ok());
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         let retried: bool = db
@@ -292,7 +306,7 @@ fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(!retried);
+        assert!(!retried, "{change}");
         assert!(!w.show()["comments"].as_array().unwrap().iter().any(|c| {
             c["id"]
                 .as_str()
@@ -300,45 +314,4 @@ fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
         }));
         assert!(!root.join("created").exists());
     }
-}
-
-#[test]
-fn base_move_during_block_fetch_leaves_no_stale_repair() {
-    let mut w = pending("reject-arrival");
-    let root = w.directory.path().to_owned();
-    let repo = root.join("builtin-checkout");
-    fs::write(root.join("pause-block-fetch"), "").unwrap();
-    w.start();
-    wait(&root, "blocker fetch", || {
-        root.join("fetch-paused").exists()
-    });
-    let lane = fs::File::open(w.store.join("landing.lock")).unwrap();
-    assert!(lane.try_lock().is_err());
-    let base = run(&repo, &["rev-parse", "main"]);
-    let tree = run(&repo, &["rev-parse", "main^{tree}"]);
-    let moved = run(
-        &repo,
-        &["commit-tree", &tree, "-p", &base, "-m", "main moved"],
-    );
-    run(
-        &repo,
-        &["push", "origin", &format!("{moved}:refs/heads/main")],
-    );
-    fs::write(root.join("resume-fetch"), "").unwrap();
-    wait(&root, "blocker rechecked", || lane.try_lock().is_ok());
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let retried: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE status='retry')",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(!retried);
-    assert!(!w.show()["comments"].as_array().unwrap().iter().any(|c| {
-        c["id"]
-            .as_str()
-            .is_some_and(|id| id.starts_with("repair-") || id.starts_with("landing-review-"))
-    }));
-    assert!(!root.join("created").exists());
 }

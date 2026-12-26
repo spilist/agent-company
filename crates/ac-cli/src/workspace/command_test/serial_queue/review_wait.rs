@@ -102,10 +102,6 @@ fn reviewed_off_lane(w: &mut Workspace) {
     assert_eq!(fs::read(root.join("created")).unwrap(), posts);
 }
 
-pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
-    setup_with(names, false, "none")
-}
-
 pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspace, Vec<String>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
@@ -125,11 +121,6 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
     git(&["push", "-q", "origin", "main"]);
     for &name in names {
         let (name, file) = name.split_once('+').unwrap_or((name, name));
-        let file = if file == "second" && !lanes {
-            "web/second"
-        } else {
-            file
-        };
         let commit = deliver(&mut w, &repo, name, "main", &[file]);
         if name != "manual" {
             reports.push(commit);
@@ -154,26 +145,6 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
     w.stop();
     w.start();
     (w, reports)
-}
-
-#[test]
-fn review_wait_survives_restart_and_sends_next_report_to_repair() {
-    exercise("wait");
-}
-
-#[test]
-fn a_decision_on_a_newer_reply_wakes_the_parked_review() {
-    exercise("fresh");
-}
-
-#[test]
-fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
-    exercise("off-lane");
-}
-
-#[test]
-fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
-    exercise("moved");
 }
 
 fn updated(root: &std::path::Path, prior: &Value) -> Value {
@@ -212,259 +183,132 @@ fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
     }
 }
 
-fn exercise(mode: &str) {
-    let (mut w, reports) = setup_with(&["manual", "first"], false, "");
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    let git = |args: &[&str]| run(&repo, args);
-    let base = git(&["rev-parse", "main"]);
-    let save = |name: &str, v: Value| {
-        fs::write(root.join("tmp"), v.to_string()).unwrap();
-        fs::rename(root.join("tmp"), root.join(name)).unwrap();
-    };
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let exists = |sql: &str| db.prepare(sql).unwrap().exists([]).unwrap();
-    let posts = || {
-        serde_json::Deserializer::from_slice(&fs::read(root.join("created")).unwrap_or_default())
-            .into_iter::<Value>()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
-    };
-    let sent = root.join("sent");
-    let hold = repo.join(".git/ac-landing-pending");
-    let published = |i: usize, on: &str, commit: &str, number: usize| {
-        wait(&root, "published", || posts().len() > i);
-        assert_eq!(posts().len(), i + 1);
-        let branch = posts()[i]["head"].as_str().unwrap().to_string();
-        let head = git(&["rev-parse", &format!("origin/{branch}")]);
-        assert_eq!(
-            git(&["show", "-s", "--format=%P", &head]),
-            format!("{on} {commit}")
-        );
-        let owner = json!({"full_name":"spilist/agent-company"});
-        json!({"number":number,"node_id":format!("pr-{i}"),"state":"open","mergeable":true,"draft":false,
-            "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":on,"repo":owner},
-            "changed_files":1,"user":{"login":"worker"}})
-    };
-    let expose = |pr: &Value, file: &str, changed: bool| {
-        let head = pr["head"]["sha"].as_str().unwrap();
-        let base = pr["base"]["sha"].as_str().unwrap();
-        save("pr", pr.clone());
-        save("files", json!([{"filename":file,"status":"added"}]));
-        let mut comments = json!([{"id":12,"user":{"login":"spilist"},
-            "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
-        if changed {
-            comments
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"id":13,"user":{"login":"worker"},"body":"New evidence"}));
-        }
-        save("comments", comments);
-        helpers::running(save, head, pr, "in_progress");
-        save(pr["head"]["ref"].as_str().unwrap(), pr.clone());
-    };
-    let verify = |pr: &Value| {
-        let head = pr["head"]["sha"].as_str().unwrap();
-        let base = pr["base"]["sha"].as_str().unwrap();
-        let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
-        let merged = git(&["commit-tree", &tree, "-p", base, "-p", head, "-m", "merge"]);
-        save(
-            "jobs",
-            json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
-            "steps":[{"name":format!("Record tree for PR #{} base {base} merge {merged}",pr["number"]),"status":"completed","conclusion":"success"},
-            {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
-            {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
-        );
-        let verified = || {
-            save(
-                "ci",
-                json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
-            )
-        };
-        verified();
-    };
-    helpers::green(save, &base);
-    let first = published(0, &base, &reports[0], 7);
-    let head = first["head"]["sha"].as_str().unwrap();
-    w.stop();
-    expose(&first, "first", false);
-    w.start();
-    wait(&root, "first CI", || helpers::pending(&root, head) > 0);
-    let queued = if mode == "fresh" {
-        String::new()
-    } else {
-        let commit = deliver(&mut w, &repo, "third", "main", &["third"]);
-        arrival_passed(&w, "third", &base);
+fn one_lane(queued: bool) -> (Queue, Vec<String>, Lane, String) {
+    let (mut q, commits) = Queue::single(&["manual", "first"], "");
+    let first = q.publish("first", &commits[0], 7);
+    q.in_ci(&first);
+    let third = if queued {
+        let commit = deliver(&mut q.w, &q.repo, "third", "main", &["third"]);
+        arrival_passed(&q.w, "third", &q.base);
         commit
+    } else {
+        String::new()
     };
-    assert_eq!(posts().len(), 1);
-    if mode == "moved" {
-        wait(&root, "confirmed publication", || {
-            exists(
-                "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1",
-            )
-        });
-        let review = helpers::review(&w, "ws-first-task", head, None);
-        helpers::judge(
-            &w,
-            "ws-first-task",
-            "ws-first-report",
-            "superseded",
-            &review,
-        );
-        w.stop();
-        git(&["switch", "-qc", "upstream", "main"]);
-        fs::write(repo.join("upstream"), "upstream").unwrap();
-        git(&["add", "upstream"]);
-        git(&["commit", "-qm", "upstream"]);
-        let moved = git(&["rev-parse", "HEAD"]);
-        git(&["push", "-q", "origin", "HEAD:main"]);
-        git(&["switch", "-q", "main"]);
-        helpers::green(save, &moved);
-        let mut foreign = first.clone();
-        foreign["number"] = json!(99);
-        foreign["head"]["ref"] = json!("another");
-        helpers::running(save, head, &foreign, "in_progress");
-        w.start();
-        let waiting = format!("waits for the Verify run of {head}");
-        wait(&root, "another PR's run keeps the lane", || {
-            fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
-        });
-        arrival_passed(&w, "third", &moved);
-        assert_eq!(posts().len(), 1);
-        assert!(!root.join("cancelled").exists());
-        w.stop();
-        verify(&first);
-        w.start();
-        let next = published(1, &moved, &queued, 8);
-        assert!(!sent.exists() && !hold.exists());
-        let other = next["head"]["sha"].as_str().unwrap();
-        w.stop();
-        expose(&next, "third", false);
-        w.start();
-        wait(&root, "independent CI on moved main", || {
-            helpers::pending(&root, other) > 0
-        });
-        verify(&next);
-        let review = helpers::review(&w, "ws-third-task", other, None);
-        w.apply("repair-moved","worker-b",json!({"operation":"comment","landing_review":true,"thread":"ws-third-task","report":"ws-third-report",
-            "body":json!({"review":review,"verdict":"blocker"}).to_string()}));
-        wait(&root, "repair on moved main", || {
-            exists(
-                "SELECT 1 FROM landing_progress WHERE report='ws-third-report' AND status='retry'",
-            ) && exists(
-                "SELECT 1 FROM workspace_comments WHERE thread='ws-third-task' AND id GLOB 'repair-*'",
-            )
-        });
-        assert!(!root.join("cancelled").exists());
-        let again = published(2, &moved, &reports[0], 7);
-        let rebuilt = again["head"]["sha"].as_str().unwrap();
-        assert!(exists(&format!(
-            "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND base='{moved}' AND head='{rebuilt}'"
-        )));
-        assert!(!sent.exists() && !hold.exists());
-        let pushes = fs::read_to_string(root.join("builtin-bin/pushes")).unwrap();
-        assert_eq!(pushes.lines().count(), 3);
-        return;
-    }
-    if mode == "off-lane" {
-        reviewed_off_lane(&mut w);
-        assert!(exists(
-            "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
-        ));
-        assert!(!sent.exists() && !hold.exists());
-        return;
-    }
-    verify(&first);
-    let prior = helpers::review(&w, "ws-first-task", head, None);
-    let parked = || {
-        exists(
-            "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1 AND json_extract(snapshot,'$.publishing') IS NULL",
-        )
-    };
-    if mode == "fresh" {
-        wait(&root, "parked review", parked);
-        w.stop();
-        expose(&first, "first", true);
-        verify(&first);
-        w.start();
-        let fresh = updated(&root, &prior);
-        helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
-        wait(&root, "merge after the newer decision", || sent.exists());
-        assert_eq!(
-            serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
-            head
-        );
-        return;
-    }
-    let third = published(1, &base, &queued, 8);
-    assert!(parked());
-    assert!(!sent.exists() && !hold.exists());
-    w.stop();
-    expose(&third, "third", false);
-    w.start();
-    let other = third["head"]["sha"].as_str().unwrap();
-    wait(&root, "second CI after restart", || {
-        helpers::pending(&root, other) > 0
+    assert_eq!(q.posts().len(), 1);
+    (q, commits, first, third)
+}
+
+#[test]
+fn a_decision_on_a_newer_reply_wakes_the_parked_review() {
+    let (mut q, _, first, _) = one_lane(false);
+    q.verify(&first);
+    let prior = helpers::review(&q.w, &first.task(), &first.head, None);
+    q.wait("parked review", || q.parked(&first));
+    q.w.stop();
+    q.reply(&first, "New evidence");
+    q.w.start();
+    let fresh = updated(&q.root, &prior);
+    helpers::judge(&q.w, &first.task(), &first.report(), "fresh", &fresh);
+    q.wait("merge after the newer decision", || q.sent().is_some());
+    assert_eq!(q.sent().unwrap(), first.head);
+}
+
+#[test]
+fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
+    let (mut q, commits, first, third) = one_lane(true);
+    q.wait("confirmed publication", || {
+        q.exists("SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1")
     });
-    verify(&third);
-    let review = helpers::review(&w, "ws-third-task", other, None);
-    w.apply("repair-third","worker-b",json!({"operation":"comment","landing_review":true,"thread":"ws-third-task","report":"ws-third-report",
-        "body":json!({"review":review,"verdict":"blocker"}).to_string()}));
-    wait(&root, "second repair", || {
-        exists("SELECT 1 FROM landing_progress WHERE report='ws-third-report' AND status='retry'")
-            && exists(
-                "SELECT 1 FROM workspace_comments WHERE thread='ws-third-task' AND id GLOB 'repair-*'",
-            )
+    q.judge(&first, "pass");
+    q.w.stop();
+    let git = |args: &[&str]| run(&q.repo, args);
+    git(&["switch", "-qc", "upstream", "main"]);
+    fs::write(q.repo.join("upstream"), "upstream").unwrap();
+    git(&["add", "upstream"]);
+    git(&["commit", "-qm", "upstream"]);
+    let moved = git(&["rev-parse", "HEAD"]);
+    git(&["push", "-q", "origin", "HEAD:main"]);
+    git(&["switch", "-q", "main"]);
+    q.green(&moved);
+    let mut foreign = first.clone();
+    foreign.number = 99;
+    foreign.pr["head"]["ref"] = json!("another");
+    q.ci(&foreign, "in_progress", Value::Null);
+    q.w.start();
+    q.logged(&format!("waits for the Verify run of {}", first.head));
+    arrival_passed(&q.w, "third", &moved);
+    assert_eq!(q.posts().len(), 1);
+    assert!(q.lines("cancelled").is_empty());
+    q.w.stop();
+    q.verify(&first);
+    q.w.start();
+    q.base.clone_from(&moved);
+    let next = q.publish("third", &third, 8);
+    q.untouched();
+    q.restart();
+    q.in_ci(&next);
+    q.verify(&next);
+    q.judge(&next, "blocker");
+    q.repairing(&next);
+    assert!(q.lines("cancelled").is_empty());
+    let again = q.publish("first", &commits[0], 7);
+    assert!(q.exists(&format!(
+        "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND base='{moved}' AND head='{}'",
+        again.head
+    )));
+    q.untouched();
+    assert_eq!(q.posts().len(), 3);
+    assert_eq!(q.lines("builtin-bin/pushes").len(), 3);
+}
+
+#[test]
+fn review_wait_survives_restart_and_sends_next_report_to_repair() {
+    let (mut q, _, first, third) = one_lane(true);
+    q.verify(&first);
+    let prior = helpers::review(&q.w, &first.task(), &first.head, None);
+    let other = q.publish("third", &third, 8);
+    assert!(q.parked(&first));
+    q.untouched();
+    q.restart();
+    q.in_ci(&other);
+    q.verify(&other);
+    q.judge(&other, "blocker");
+    q.repairing(&other);
+    q.w.stop();
+    q.expose(&first, &json!([first.ready()]));
+    q.reply(&first, "New evidence");
+    q.verify(&first);
+    let branch = first.pr["head"]["ref"].as_str().unwrap();
+    fs::remove_file(q.root.join(branch)).unwrap();
+    fs::write(q.root.join("missing-pr"), "").unwrap();
+    q.w.start();
+    helpers::judge(&q.w, &first.task(), &first.report(), "old", &prior);
+    fs::write(q.root.join("fail-read"), "pulls?").unwrap();
+    q.wait("fresh lookup", || q.root.join("read-failed").exists());
+    fs::remove_file(q.root.join("read-failed")).unwrap();
+    q.wait("missing lookup result", || {
+        q.lines("missing-pr").iter().any(|line| line == branch)
     });
-    w.stop();
-    expose(&first, "first", true);
-    verify(&first);
-    fs::remove_file(root.join(first["head"]["ref"].as_str().unwrap())).unwrap();
-    fs::write(root.join("missing-pr"), "").unwrap();
-    w.start();
-    helpers::judge(&w, "ws-first-task", "ws-first-report", "old", &prior);
-    fs::write(root.join("fail-read"), "pulls?").unwrap();
-    wait(&root, "fresh lookup", || root.join("read-failed").exists());
-    fs::remove_file(root.join("read-failed")).unwrap();
-    wait(&root, "missing lookup result", || {
-        fs::read_to_string(root.join("missing-pr"))
-            .unwrap()
-            .lines()
-            .any(|b| first["head"]["ref"] == b)
-    });
-    assert!(!sent.exists() && !hold.exists());
-    assert_eq!(posts().len(), 2);
-    save(first["head"]["ref"].as_str().unwrap(), first.clone());
-    let fresh = helpers::review(&w, "ws-first-task", head, Some(&prior));
-    wait(&root, "parked after the old pass", parked);
-    w.stop();
-    fs::write(root.join("count-polls"), "").unwrap();
-    w.start();
-    scans(&root, &db);
-    assert!(!root.join("polls").exists());
-    assert!(!sent.exists() && !hold.exists());
-    helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
-    wait(&root, "authorized merge", || sent.exists());
-    assert!(hold.exists());
-    assert!(exists(
-        "SELECT 1 FROM landing_install_fence WHERE report='ws-first-report'"
-    ));
-    assert_eq!(posts().len(), 2);
-    assert_eq!(
-        fs::read_to_string(root.join("builtin-bin/pushes"))
-            .unwrap()
-            .lines()
-            .count(),
-        2
-    );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
-        head
-    );
-    reviewed_off_lane(&mut w);
-    assert!(exists(
-        "SELECT 1 FROM landing_install_fence WHERE report='ws-first-report'"
-    ));
+    q.untouched();
+    assert_eq!(q.posts().len(), 2);
+    q.save(branch, &first.pr);
+    let fresh = helpers::review(&q.w, &first.task(), &first.head, Some(&prior));
+    q.wait("parked after the old pass", || q.parked(&first));
+    q.w.stop();
+    fs::write(q.root.join("count-polls"), "").unwrap();
+    q.w.start();
+    let db = rusqlite::Connection::open(q.w.store.join("journal.sqlite3")).unwrap();
+    scans(&q.root, &db);
+    assert!(!q.root.join("polls").exists());
+    q.untouched();
+    helpers::judge(&q.w, &first.task(), &first.report(), "fresh", &fresh);
+    q.wait("authorized merge", || q.sent().is_some());
+    assert_eq!(q.sent().unwrap(), first.head);
+    assert!(q.repo.join(".git/ac-landing-pending").exists());
+    let fenced = "SELECT 1 FROM landing_install_fence WHERE report='ws-first-report'";
+    assert!(q.exists(fenced));
+    assert_eq!(q.posts().len(), 2);
+    assert_eq!(q.lines("builtin-bin/pushes").len(), 2);
+    reviewed_off_lane(&mut q.w);
+    assert!(q.exists(fenced));
 }
