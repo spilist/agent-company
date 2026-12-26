@@ -234,7 +234,7 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 2]] as const
       const commit = 'c'.repeat(40);
       const take = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: (await f.thread(thread)).basis.task!.expected });
       const report = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: (await f.thread(thread)).basis.task!.expected, sortie: take.result.key, summary: 'Compare the rules.', commit, evidence: [{ reference: `ac:rule-changes:${base}:${head}:${commit}`, observation }] });
-      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
         db.exec('CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL); CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL)');
         db.prepare("INSERT INTO landing_progress(task,report,status) VALUES(?,?,'active')").run(thread, report.result.key);
