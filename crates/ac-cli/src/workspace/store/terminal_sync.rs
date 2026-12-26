@@ -63,7 +63,6 @@ struct Tenure {
     until: Option<String>,
 }
 
-/// The present tenure and the one before it, whose last words can arrive after it ended.
 fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
     Mains::read(db)?;
     let at = "SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests WHERE sequence";
