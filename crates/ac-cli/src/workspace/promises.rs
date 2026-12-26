@@ -1,6 +1,11 @@
 use super::{
-    Result, board::generated::report_bound, generated::Facts, operations, promise_generated,
-    promise_outcomes::outcome_read, threads, types::*,
+    Result,
+    board::generated::report_bound,
+    generated::{Facts, judges},
+    operations, promise_generated,
+    promise_outcomes::outcome_read,
+    threads,
+    types::*,
 };
 use crate::journal::{store, types::Task};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -33,17 +38,26 @@ pub struct Promise {
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     super::owed::check_request(db, request, facts.session)?;
-    if let Command::ResolvePromise {
-        thread, promise, ..
-    }
-    | Command::RebindPromise {
-        thread, promise, ..
-    } = &request.command
-    {
-        facts.author = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.id=?1 AND c.thread=?2 AND c.actor=?3)",
-            params![promise, thread, request.actor], |r| r.get(0))?;
-    }
+    let (thread, promise, resolves) = match &request.command {
+        Command::ResolvePromise {
+            thread, promise, ..
+        } => (thread, promise, true),
+        Command::RebindPromise {
+            thread, promise, ..
+        } => (thread, promise, false),
+        _ => return Ok(()),
+    };
+    let mains = super::lifecycle::Mains::read(db)?;
+    let live = mains.live.as_ref() == Some(&request.actor);
+    let owner: Option<(bool, bool)> = db
+        .query_row(
+            "SELECT c.actor=?3,EXISTS(SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=c.id WHERE b.session=c.actor AND b.sequence<r.sequence AND r.sequence<b.until) FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.id=?1 AND c.thread=?2",
+            params![promise, thread, request.actor],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    facts.author = owner
+        .is_some_and(|(wrote, as_main)| wrote || resolves && judges(false, as_main, live, false));
     Ok(())
 }
 

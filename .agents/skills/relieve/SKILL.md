@@ -173,6 +173,7 @@ Check reports still naming a previous judge and the evidence for each requiremen
 A change of main does not transfer a judgement or establish acceptance.
 The [judging seat](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) of a former main is yours: `assess` such a report on its current basis from your own observation, without `revise`.
 Review `open_work`, `open_promises`, `waiting_delivery`, `officer.left` (what no main has held while the seat was vacant), `waiting_tasks`, current unanswered questions and non-OK conditions.
+You can `resolve_promise` what a former main [promised as main](../../../web/Workspace.md#promises-and-outcomes): close each kept or dropped one.
 Run `ac workspace waits ENDPOINT KEY` to read each waiting task's latest report even when the outgoing main received its only notice.
 Check `summary`, `outcome` and `resume_when` against the current conversation before acting. A failed read leaves the waits unknown.
 Check [landing and recovery](../../../docs/Landing.md) before continuing worker operations.

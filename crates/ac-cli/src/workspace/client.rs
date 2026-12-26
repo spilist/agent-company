@@ -81,6 +81,8 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
+mod patrol;
+pub(super) use patrol::patrol;
 mod rows;
 pub use rows::{READINGS, RESUME, worker_rows};
 pub const WORKERS: &str = "state?workers=true";
@@ -222,6 +224,7 @@ fn send(
             .post(&url)
             .header("authorization", &authorization)
             .header("acting-authorization", acting)
+            .header("ac-origin", patrol::origin())
             .send_json(request),
         None if state => {
             let mut request = agent

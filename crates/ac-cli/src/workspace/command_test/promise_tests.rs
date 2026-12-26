@@ -131,6 +131,38 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     w.reject("resolve-after-close", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
 }
 
+#[test]
+fn the_live_main_closes_a_promise_a_former_main_made_as_main() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let promise = json!({"operation":"promise","thread":main,"source":"intent","body":"I will verify it.","deadline":"2099-12-20T00:00:00Z"});
+    w.apply("worker-vow", "worker-b", promise.clone());
+    for id in ["kept", "dropped"] {
+        w.apply(id, "worker-a", promise.clone());
+    }
+    let close = |id: &str| json!({"operation":"resolve_promise","thread":main,"promise":id,"evidence":null,"reason":"Decided not to do it."});
+    w.reject("not-main-yet", "worker-b", close("kept"));
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.reject("commander-closes", "commander", close("kept"));
+    w.apply("after-tenure", "worker-a", promise.clone());
+    w.reject("made-outside-tenure", "worker-b", close("after-tenure"));
+    w.reject("rebind-inherited", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"kept","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
+    w.apply("close-kept", "worker-b", json!({"operation":"resolve_promise","thread":main,"promise":"kept","evidence":"0123456789abcdef0123456789abcdef01234567","reason":null}));
+    w.apply("close-dropped", "worker-b", close("dropped"));
+    let view = w.show();
+    assert_eq!(bound_promise(&view, "kept")["status"], "fulfilled");
+    assert_eq!(bound_promise(&view, "dropped")["status"], "withdrawn");
+    let closer = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "close-kept")
+        .unwrap();
+    assert_eq!(closer["actor"], "worker-b");
+    w.apply("own-still", "worker-a", close("after-tenure"));
+    w.reject("other-worker", "worker-a", close("worker-vow"));
+}
+
 fn git(directory: &std::path::Path, args: &[&str]) -> String {
     let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
     let output = std::process::Command::new("git")

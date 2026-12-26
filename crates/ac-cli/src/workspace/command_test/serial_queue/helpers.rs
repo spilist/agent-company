@@ -2,7 +2,7 @@ use super::{Workspace, run};
 #[path = "silence.rs"]
 mod silence;
 use serde_json::{Value, json};
-pub(super) use silence::{elapsed, judge_silence};
+pub(super) use silence::{as_patrol, elapsed, judge_silence, main_posts};
 use std::{
     fs,
     path::Path,

@@ -338,7 +338,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     if report["id"] != work.report {
         return Err("Installation report changed".into());
     }
-    let (verdict, detail) = receipt.verdict(&view, &work.task, &work.report);
+    let (verdict, detail) = receipt.merged_verdict(&view, &hold);
     if verdict == "unknown" {
         return Ok(json!({"review_request":detail,"hold_reason":detail}));
     }
