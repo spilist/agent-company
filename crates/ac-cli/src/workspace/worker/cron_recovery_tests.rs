@@ -4,6 +4,17 @@ use std::{
     process::{Command, Stdio},
 };
 
+fn begin(root: &Path, marked: bool) -> (std::path::PathBuf, String) {
+    let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
+    let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
+    let tree = std::path::PathBuf::from(claim["tree"].as_str().unwrap());
+    let token = claim["token"].as_str().unwrap().to_owned();
+    if marked {
+        starting(&tree, &token, &owner, None, &[], Path::new("/dev/null")).unwrap();
+    }
+    (tree, token)
+}
+
 #[test]
 fn subprocess_helper() {
     let Ok(mode) = std::env::var("AC_CRON_RECOVERY_TEST") else {
@@ -12,18 +23,7 @@ fn subprocess_helper() {
     let root = std::path::PathBuf::from(std::env::var_os("AC_CRON_TEST_ROOT").unwrap());
     if mode == "start" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
-        let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
-        let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(
-            tree,
-            claim["token"].as_str().unwrap(),
-            &owner,
-            None,
-            &[],
-            Path::new("/dev/null"),
-        )
-        .unwrap();
+        let (tree, _) = begin(&root, true);
         let child = Command::new("sleep")
             .arg("3")
             .current_dir("/")
@@ -33,7 +33,7 @@ fn subprocess_helper() {
             .process_group(0)
             .spawn()
             .unwrap();
-        spawned(tree, child.id()).unwrap();
+        spawned(&tree, child.id()).unwrap();
         std::process::exit(0);
     }
     if [
@@ -144,31 +144,6 @@ fn subprocess_helper() {
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
     }
-    if mode == "own-edit" {
-        let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
-        let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
-        let token = claim["token"].as_str().unwrap();
-        let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, token, &owner, None, &[], Path::new("/dev/null")).unwrap();
-        spawned(tree, i32::MAX as u32).unwrap();
-        fs::write(tree.join("left-by-the-turn"), "edit").unwrap();
-        let Disposition::Kept(reason) = settle(token).unwrap() else {
-            panic!("a slot with the turn's own edit was reported released");
-        };
-        assert!(reason.contains("left-by-the-turn"), "{reason}");
-        let listed = slots::list().unwrap();
-        assert!(
-            listed["slots"][0]["owner"]
-                .as_str()
-                .unwrap()
-                .starts_with("cron2-")
-        );
-        fs::remove_file(tree.join("left-by-the-turn")).unwrap();
-        assert_eq!(settle(token).unwrap(), Disposition::Released);
-        assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
-        return;
-    }
     if mode == "live-group" {
         let _guard = lock().unwrap();
         let held = recover().unwrap().held;
@@ -183,44 +158,25 @@ fn subprocess_helper() {
     }
     if mode == "dirty" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
-        let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
-        let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(
-            tree,
-            claim["token"].as_str().unwrap(),
-            &owner,
-            None,
-            &[],
-            Path::new("/dev/null"),
-        )
-        .unwrap();
-        spawned(tree, i32::MAX as u32).unwrap();
+        let (tree, token) = begin(&root, true);
+        spawned(&tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
         let held = recover().unwrap().held;
         assert_eq!(held.len(), 1, "{held:?}");
         assert!(held[0]["reason"].as_str().unwrap().contains("uncommitted"));
         assert!(tree.join("uncommitted").exists());
+        let Disposition::Kept(reason) = settle(&token).unwrap() else {
+            panic!("a slot with the turn's own edit was reported released");
+        };
+        assert!(reason.contains("uncommitted"), "{reason}");
         fs::remove_file(tree.join("uncommitted")).unwrap();
-        assert_eq!(recover().unwrap().released.len(), 1);
+        assert_eq!(settle(&token).unwrap(), Disposition::Released);
+        assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
     }
     if mode == "starting" || mode == "unmarked" {
         let _guard = lock().unwrap();
-        let owner = owner(ac_agents::worker::TURNS[0].name).unwrap();
-        let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
-        let tree = Path::new(claim["tree"].as_str().unwrap());
-        if mode == "starting" {
-            starting(
-                tree,
-                claim["token"].as_str().unwrap(),
-                &owner,
-                None,
-                &[],
-                Path::new("/dev/null"),
-            )
-            .unwrap();
-        }
+        begin(&root, mode == "starting");
         assert_eq!(recover().unwrap().released.len(), 1);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
         return;
@@ -330,32 +286,7 @@ fn helper(root: &Path, mode: &str) -> std::process::Output {
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("repo");
-    fs::create_dir(&repo).unwrap();
-    for args in [
-        &["init", "-q"][..],
-        &[
-            "-c",
-            "user.name=T",
-            "-c",
-            "user.email=fixture",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "init",
-        ][..],
-    ] {
-        assert!(
-            Command::new("git")
-                .arg("-C")
-                .arg(&repo)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    crate::workspace::worker::loop_rows_tests::repository(dir.path());
     dir
 }
 
@@ -391,7 +322,7 @@ fn exercise(start_mode: &str, active_mode: &str) {
         String::from_utf8_lossy(&dirty.stdout),
         String::from_utf8_lossy(&dirty.stderr)
     );
-    for mode in ["own-edit", "starting", "unmarked"] {
+    for mode in ["starting", "unmarked"] {
         let result = helper(mode);
         assert!(
             result.status.success(),

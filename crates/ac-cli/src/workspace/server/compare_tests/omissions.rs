@@ -1,4 +1,4 @@
-use super::{Read, answer, app, beside, same, sortie};
+use super::{Read, answer, app, beside, child_environment, same, sortie};
 use crate::workspace::{store, threads};
 use serde_json::{Value, json};
 
@@ -6,24 +6,10 @@ const RUNNING: &str = "ws-running-task";
 
 #[test]
 fn a_narrow_answer_keeps_each_kind_of_row_that_only_one_rule_names() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    if std::env::var_os("AC_NARROW_FIXTURE").is_none() {
-        let test = std::thread::current();
-        let child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test.name().unwrap(), "--nocapture"])
-            .env("AC_NARROW_FIXTURE", "1")
-            .env("AC_REPOSITORIES", root.join("repositories.json"))
-            .env("AC_SLOTS", root.join("slots"))
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&child.stdout);
-        assert!(
-            child.status.success() && said.contains("1 passed"),
-            "{child:?}"
-        );
+    let Some(dir) = child_environment() else {
         return;
-    }
+    };
+    let root = dir.path();
     store::initialize(root).unwrap();
     let db = crate::storage::database(&root.join("journal.sqlite3")).unwrap();
     let text = |sql: &str| -> String { db.query_row(sql, [], |r| r.get(0)).unwrap() };

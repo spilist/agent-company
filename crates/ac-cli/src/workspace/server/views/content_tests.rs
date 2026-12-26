@@ -12,21 +12,9 @@ fn body(ready: &Ready) -> Value {
 
 #[test]
 fn every_field_of_the_page_answer_changes_the_tag() -> crate::workspace::Result<()> {
-    let root = tempfile::tempdir()?;
-    if std::env::var_os("AC_SNAPSHOT_FIXTURE").is_none() {
-        let test = std::thread::current();
-        let child = std::process::Command::new(std::env::current_exe()?)
-            .args(["--exact", test.name().unwrap(), "--nocapture"])
-            .env("AC_SNAPSHOT_FIXTURE", "1")
-            .env("AC_REPOSITORIES", root.path().join("repositories.json"))
-            .env("AC_SLOTS", root.path().join("slots"))
-            .output()?;
-        assert!(
-            child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
-            "{child:?}"
-        );
+    let Some(root) = crate::workspace::server::compare_tests::child_environment() else {
         return Ok(());
-    }
+    };
     store::initialize(root.path())?;
     let db = storage::database(&root.path().join("journal.sqlite3"))?;
     let revision = db.query_row("PRAGMA data_version", [], |row| row.get(0))?;
@@ -90,22 +78,7 @@ fn a_repeated_report_and_the_clock_change_neither_the_answer_nor_its_tag() {
 }
 
 #[test]
-fn the_same_content_packs_to_the_same_bytes_and_another_reader_gets_another_tag() {
-    let rows: Vec<_> = (0..5000)
-        .map(|n| json!({"id": n, "body": storage::digest(&[n as u8, (n >> 8) as u8])}))
-        .collect();
-    let text = json!({"threads": rows, "actor": "commander"}).to_string();
-    let read = || serde_json::from_str::<Value>(&text).unwrap();
-    let (one, two) = (page(&read()), page(&read()));
-    assert_eq!((&one.tag, &one.gzip), (&two.tag, &two.gzip));
-    assert_eq!(body(&one), read());
-    let other = Ready::by_content("stamp".into(), "another", read()).unwrap();
-    assert_ne!(other.tag, one.tag);
-    assert_eq!(body(&page(&json!({}))), json!({}));
-}
-
-#[test]
-fn a_page_answer_on_either_side_of_eight_mebibytes_is_whole_and_packs_the_same_again() {
+fn a_page_answer_on_either_side_of_eight_mebibytes_is_whole_and_packs_the_same_for_one_reader() {
     let rows: Vec<_> = (0..90_000u32)
         .map(|n| json!(storage::digest(&n.to_le_bytes())))
         .collect();
@@ -118,7 +91,10 @@ fn a_page_answer_on_either_side_of_eight_mebibytes_is_whole_and_packs_the_same_a
         assert_eq!(body(&one), view);
         let again = page(&view);
         assert_eq!((&one.tag, &one.gzip), (&again.tag, &again.gzip));
+        let other = Ready::by_content("stamp".into(), "another", view).unwrap();
+        assert_ne!(other.tag, one.tag);
         tags.push(one.tag);
     }
     assert_ne!(tags[0], tags[1]);
+    assert_eq!(body(&page(&json!({}))), json!({}));
 }

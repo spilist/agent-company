@@ -63,6 +63,11 @@ impl World {
         );
     }
 
+    fn list(&self) {
+        let open = Value::from(self.open.clone()).to_string();
+        fs::write(self.repo().join("open"), open).unwrap();
+    }
+
     fn integration(&self, source: &str) -> String {
         serial::integrate(self.repo(), &self.base, source)
             .unwrap()
@@ -169,11 +174,7 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         w.publish(number, name, &head);
     }
     w.open[6]["head"]["repo"]["full_name"] = json!("other/repo");
-    fs::write(
-        w.repo().join("open"),
-        Value::from(w.open.clone()).to_string(),
-    )
-    .unwrap();
+    w.list();
     db.execute_batch(
         "INSERT INTO landing_progress VALUES('task-live','report-live','active');
         INSERT INTO landing_progress VALUES('task-installed','report-installed','done');
@@ -294,11 +295,7 @@ fn changed_target_after_listing_is_not_closed() {
     w.task(&db, "retargeted", "accepted", &source);
     let head = w.integration(&source);
     w.publish(1, "retargeted", &head);
-    fs::write(
-        w.repo().join("open"),
-        Value::from(w.open.clone()).to_string(),
-    )
-    .unwrap();
+    w.list();
     fs::write(w.repo().join("retarget"), "").unwrap();
     let lines = w.run("first", 100);
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -318,11 +315,7 @@ fn failed_first_closure_does_not_starve_later_integrations() {
         let head = w.integration(&source);
         w.publish(number, name, &head);
     }
-    fs::write(
-        w.repo().join("open"),
-        Value::from(w.open.clone()).to_string(),
-    )
-    .unwrap();
+    w.list();
     fs::write(w.repo().join("lose"), "").unwrap();
     w.run("same", 100);
     w.run("same", 100 + RETRY_SECONDS);
