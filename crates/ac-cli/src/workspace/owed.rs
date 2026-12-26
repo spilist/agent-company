@@ -1,9 +1,10 @@
 use super::{
     Result, generated, threads,
-    types::{Command, Request},
+    types::{Command, QuestionView, Request},
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
+use std::collections::HashSet;
 
 #[derive(Serialize)]
 pub struct OwedReply {
@@ -88,7 +89,26 @@ mod messages;
 use messages::MESSAGES;
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    owed(db, None, true)
+    owed(db, None, true, false)
+}
+
+/// The conversations still waiting on somebody: a message without a reply, an open question or an
+/// open promise. Words said in the terminal count here, though no web reply is demanded for them.
+pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String>> {
+    let mut waiting: HashSet<String> = owed(db, None, true, true)?
+        .into_iter()
+        .map(|owed| owed.thread)
+        .collect();
+    let open = asked.iter().filter(|q| q.current && q.answer.is_none());
+    waiting.extend(open.map(|q| q.question.thread.clone()));
+    let mut promised = db.prepare(
+        "SELECT c.thread FROM workspace_promises p JOIN workspace_comments c ON c.id=p.source
+         WHERE p.resolution IS NULL",
+    )?;
+    for thread in promised.query_map([], |row| row.get(0))? {
+        waiting.insert(thread?);
+    }
+    Ok(waiting)
 }
 
 pub fn goal_proposals(db: &Connection, session: Option<&str>) -> Result<Vec<OwedReply>> {
@@ -98,17 +118,22 @@ pub fn goal_proposals(db: &Connection, session: Option<&str>) -> Result<Vec<Owed
         |row| row.get(0),
     )?;
     if asked {
-        owed(db, session, false)
+        owed(db, session, false, false)
     } else {
         Ok(Vec::new())
     }
 }
 
 pub fn for_session(db: &Connection, session: &str) -> Result<Vec<OwedReply>> {
-    owed(db, Some(session), true)
+    owed(db, Some(session), true, false)
 }
 
-fn owed(db: &Connection, only: Option<&str>, commander: bool) -> Result<Vec<OwedReply>> {
+fn owed(
+    db: &Connection,
+    only: Option<&str>,
+    commander: bool,
+    terminal: bool,
+) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
     let peers = only.is_none_or(|only| main.as_deref() == Some(only));
@@ -131,7 +156,7 @@ fn owed(db: &Connection, only: Option<&str>, commander: bool) -> Result<Vec<Owed
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
-        if (!peer && super::store::said_in_terminal(&thread))
+        if (!peer && !terminal && super::store::said_in_terminal(&thread))
             || (peer && main.as_deref() == Some(actor.as_str()))
         {
             continue;

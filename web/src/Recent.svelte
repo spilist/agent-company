@@ -14,7 +14,7 @@
   }
   function now(row: Said) {
     const promises = (data.home?.promises ?? []).filter(p => row.promises?.includes(p.id)).map(p => `Promised by ${clock(p.deadline)}${p.overdue ? ', late' : ''}`);
-    return [!row.answer && 'No answer yet', row.owner && `Reply due from ${actorName(data, row.owner)}`, doing(row.work ?? []), ...promises].filter(Boolean).join(' · ');
+    return [!row.answer && (row.relayed || !row.done) && 'No answer yet', row.owner && `Reply due from ${actorName(data, row.owner)}`, doing(row.work ?? []), ...promises].filter(Boolean).join(' · ');
   }
   const rows = $derived((data.recent?.said ?? []).map((row, at, all) => {
     const latest = !row.relayed && all.findIndex(one => !one.relayed && one.thread === row.thread) === at;
@@ -26,7 +26,7 @@
     for (const row of rows) {
       if (!row.done || row.relayed || row.asked) continue;
       const peers = rows.filter(one => one.thread === row.thread);
-      if (peers.every(one => one.done && !one.relayed && one.answer && !one.answer.unseen && !one.asked)) done.add(row.thread);
+      if (peers.every(one => one.done && !one.relayed && !one.answer?.unseen && !one.asked)) done.add(row.thread);
     }
     return done;
   });

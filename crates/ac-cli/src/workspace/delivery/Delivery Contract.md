@@ -226,14 +226,16 @@ It names no delivery, so a message that holds the reminder and nothing else is r
 
 ## Terminal words
 
-Each main session's terminal words and closing replies are copied into one conversation of its own, as ordinary commander messages and answers.
-Words typed after a session is relieved are left out until it is main again; words typed before it first took the role stay.
-A reply answers only the message whose turn it closed, and anything else said stays open until someone answers it.
+What the current main heard in its terminal since it took the role is copied, with the closing replies, into one conversation of its own as ordinary commander messages and answers.
+Words said to an earlier main, or before the session took the role, are not copied.
+The server copies them on its own two-second pass, adding only what the conversation lacks; a screen read neither writes them nor waits for the log.
+A reply answers the message whose turn it closed.
 The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief and the home's open requests.
-Main promises against one by naming its comment from `ac workspace show`, which imports the live main's log first.
-A large log is imported behind the read, so a read right after typing can miss the newest words and the next one has them.
-Recent folds a conversation without a task once each message has its answer and the commander has read it; the whiteboard keeps it open.
+Main promises against one by naming its comment from `ac workspace show`.
 An answer copied this way starts read, because the commander saw it in the terminal.
+
+A conversation without a task is finished when it has no owed reply, open question or open promise; terminal words count as owed until someone replies after them.
+Recent folds a finished conversation once its answers are read, and the whiteboard keeps it open.
 
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn with a configurable consecutive-continuation limit.
 OpenCode documents [plugin subscriptions to `session.idle`](https://opencode.ai/docs/build/plugins/migrate-v1/) and other hooks, which alone does not establish a blocking Stop hook; neither is an installed integration or qualification.

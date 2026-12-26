@@ -27,7 +27,6 @@ pub(in crate::workspace) fn snapshot(
     selection: Selection<'_>,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
-    super::sync_terminal(root, selection.kind, selection.viewer);
     read(root, |tx| {
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
@@ -248,7 +247,6 @@ fn project(
     };
     let owners = reach::owners(&journal);
     let delivering = task_reads::deliver(beside, outline.clone(), reached, owners, detail);
-    let done = board::taskless_done(tx, &journal.tasks, &visible, &every, viewer)?;
     let mut threads = visible.clone();
     if let Some(only) = &only {
         threads.retain(|t| only.contains(&t.id));
@@ -338,7 +336,7 @@ fn project(
     )?;
     let terminal = speech.map(history::terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
-    let recent = super::recent::read(tx, reader, &visible, &goals, &done)?;
+    let recent = super::recent::read(tx, reader, &visible, &goals, all_asked)?;
     if let Some(history) = history.as_mut() {
         history.terminal = terminal;
     }

@@ -239,14 +239,15 @@ test('Recent shows terminal words as ordinary rows with their answer and without
     await f.start();
     await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Said on the web', session: 'fixture-codex' });
     await f.enroll();
+    const seated = Date.now(); // Only words heard since main took its seat are copied.
     const row = (uuid: string, second: number, text: string, automated = false) => JSON.stringify({
       parentUuid: '00000000-0000-4000-8000-0000000000aa', isSidechain: false, promptId: '00000000-0000-4000-8000-0000000000bb', type: 'user',
       message: { role: 'user', content: text }, origin: automated ? { kind: 'task-notification', producer: 'session-task', runId: '0aaaaaaaa-00000000' } : { kind: 'human' },
-      turnOrigin: automated ? 'task-notification' : 'human', uuid, timestamp: new Date(Date.UTC(2026, 11, 8) + second * 1000).toISOString(),
+      turnOrigin: automated ? 'task-notification' : 'human', uuid, timestamp: new Date(seated + second * 1000).toISOString(),
       userType: 'external', entrypoint: 'cli', cwd: '/work/project', sessionId: 'test-fixture-codex', version: '2.1.337', gitBranch: 'main',
     });
     const log = join(f.directory, 'main.jsonl');
-    const reply = JSON.stringify({ type: 'assistant', isSidechain: false, uuid: 'r1', sessionId: 'test-fixture-codex', timestamp: new Date(Date.UTC(2026, 11, 8) + 1500).toISOString(),
+    const reply = JSON.stringify({ type: 'assistant', isSidechain: false, uuid: 'r1', sessionId: 'test-fixture-codex', timestamp: new Date(seated + 1500).toISOString(),
       message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done. The list now opens on the newest item.' }] } });
     writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), reply, row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
@@ -262,7 +263,7 @@ test('Recent shows terminal words as ordinary rows with their answer and without
     const web = rows.filter({ hasText: 'Said on the web' });
     expect(await parts(web)).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
-    const later = (Date.now() - Date.UTC(2026, 11, 8)) / 1000;
+    const later = 3;
     writeFileSync(log, Array.from({ length: 60 }, (_, n) => row(`later-${n}`, later + n, `Terminal order ${n}`)).join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
     await expect(rows.first()).toContainText('Terminal order 59', { timeout: 15000 });

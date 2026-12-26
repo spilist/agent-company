@@ -46,14 +46,6 @@ pub(super) fn said_in_terminal(thread: &str) -> bool {
     terminal::said_there(thread)
 }
 
-pub(super) fn sync_terminal(root: &Path, kind: SnapshotKind, viewer: Option<&str>) {
-    if kind != SnapshotKind::Look
-        && let Err(error) = terminal::sync(root, viewer != Some("commander"))
-    {
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr(), "ac terminal sync failed: {error}");
-    }
-}
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;

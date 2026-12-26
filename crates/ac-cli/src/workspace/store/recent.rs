@@ -1,6 +1,10 @@
 use crate::workspace::{
-    Result, board::Goal, delivery::main_history::ensure_binds, mcp, owed, threads::MESSAGE,
-    types::Thread,
+    Result,
+    board::Goal,
+    delivery::main_history::ensure_binds,
+    mcp, owed,
+    threads::MESSAGE,
+    types::{QuestionView, Target, Thread},
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -80,7 +84,7 @@ pub(super) fn read(
     viewer: Option<&str>,
     visible: &[Thread],
     goals: &[Goal],
-    taskless_done: &std::collections::HashMap<String, bool>,
+    asked: &[QuestionView],
 ) -> Result<Option<Recent>> {
     let Some(viewer) = viewer else {
         return Ok(None);
@@ -101,13 +105,17 @@ pub(super) fn read(
          FROM said WHERE newest<=50 ORDER BY at DESC,version DESC"
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
+    let waiting = owed::waiting(tx, asked)?;
     let mut said = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, thread): (String, String) = (row.get(0)?, row.get(1)?);
         let (text, relay): (String, bool) = (row.get(3)?, row.get(7)?);
         let quote = mcp::relay(&thread, &row.get::<_, String>(8)?, &text).filter(|_| relay);
         let quoted = |field: &str| quote.as_ref().and_then(|quote| quote[field].as_str());
-        let done = taskless_done.get(&thread).copied().unwrap_or(false);
+        let tasked = visible
+            .iter()
+            .any(|t| t.id == thread && matches!(t.target, Target::Task { .. }));
+        let done = !tasked && !waiting.contains(&thread);
         let about = match super::said_in_terminal(&thread) {
             true => "In the terminal".to_owned(),
             false => row.get(6)?,

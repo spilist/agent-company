@@ -1,7 +1,12 @@
 use super::super::conversation::{binding, start};
 use super::super::*;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 fn typed(session: &str, uuid: &str, second: u8, text: &str, automated: bool) -> Value {
     let origin = if automated {
@@ -14,7 +19,7 @@ fn typed(session: &str, uuid: &str, second: u8, text: &str, automated: bool) -> 
         "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
         "message": {"role": "user", "content": text}, "origin": origin,
         "turnOrigin": if automated { "task-notification" } else { "human" },
-        "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"),
+        "uuid": uuid, "timestamp": format!("2099-01-01T00:00:{second:02}.000Z"),
         "userType": "external", "entrypoint": "cli", "cwd": "/work/project",
         "sessionId": session, "version": "2.1.337", "gitBranch": "main"
     })
@@ -23,7 +28,7 @@ fn typed(session: &str, uuid: &str, second: u8, text: &str, automated: bool) -> 
 fn reply(session: &str, uuid: &str, second: u8, text: &str) -> Value {
     json!({
         "type": "assistant", "isSidechain": false, "uuid": uuid, "sessionId": session,
-        "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"),
+        "timestamp": format!("2099-01-01T00:00:{second:02}.000Z"),
         "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}
     })
 }
@@ -50,6 +55,20 @@ fn import(w: &Workspace, path: &Path) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// The server copies terminal words on its own pass, never inside a read.
+fn copied(w: &Workspace, body: &str) -> Value {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let view = w.show();
+        let rows = view["comments"].as_array().unwrap();
+        if rows.iter().any(|row| row["body"] == body) {
+            return view;
+        }
+        assert!(Instant::now() < until, "{body} was not copied: {view}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn comment<'a>(view: &'a Value, body: &str) -> &'a Value {
@@ -102,7 +121,7 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
         ],
     );
     import(&w, &path);
-    let view = w.show();
+    let view = copied(&w, "Finish the report by Friday.");
     let commander = comment(&view, "Finish the report by Friday.");
     assert_eq!(commander["actor"], json!("commander"));
     assert_eq!(commander["thread"], json!("terminal-thread-worker-a"));
@@ -164,7 +183,7 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
         ],
     );
     import(&w, &path);
-    let view = w.show();
+    let view = copied(&w, "I will finish it by Friday.");
     let answer = comment(&view, "I will finish it by Friday.");
     assert_eq!(answer["actor"], json!("worker-a"));
     let outcome = view["message_outcomes"]
@@ -227,7 +246,7 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
         ],
     );
     import(&w, &path);
-    let view = w.show();
+    let view = copied(&w, "And send it to me.");
     let next = comment(&view, "And send it to me.");
     assert_eq!(next["thread"], json!("terminal-thread-worker-a"));
     let said = w.show_in_view("commander", "first")["recent"]["said"].clone();
@@ -241,7 +260,7 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
 }
 
 #[test]
-fn words_no_reply_closed_stay_open_until_someone_answers_them() {
+fn words_nothing_replied_to_stay_open_until_someone_answers_them() {
     let w = Workspace::new();
     start(&w);
     let path = w.directory.path().join("main.jsonl");
@@ -252,15 +271,21 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
                 "fixture-worker-a",
                 "typed-1",
                 1,
+                "Look at the board.",
+                false,
+            ),
+            reply("fixture-worker-a", "reply-1", 2, "The board is fine."),
+            typed(
+                "fixture-worker-a",
+                "typed-2",
+                3,
                 "Look at the queue.",
                 false,
             ),
-            typed("fixture-worker-a", "typed-2", 2, "And at the board.", false),
-            reply("fixture-worker-a", "reply-1", 3, "The board is fine."),
         ],
     );
     import(&w, &path);
-    let view = w.show();
+    let view = copied(&w, "Look at the queue.");
     let terminal = "terminal-thread-worker-a";
     assert!(!folds(&w, terminal));
     assert!(
@@ -281,6 +306,15 @@ fn words_no_reply_closed_stay_open_until_someone_answers_them() {
     );
     let home = w.show()["home"]["requests"].to_string();
     assert!(!home.contains(terminal), "{home}");
+    let copies = |body: &str| {
+        let rows = view["comments"].as_array().unwrap();
+        rows.iter().filter(|row| row["body"] == body).count()
+    };
+    assert_eq!(
+        copies("The board is fine."),
+        1,
+        "a second pass adds nothing"
+    );
     let open = comment(&view, "Look at the queue.")["id"].clone();
     w.apply(
         "late-answer",
@@ -299,7 +333,7 @@ fn a_web_reply_first_leaves_the_later_terminal_answer_read_and_the_conversation_
     write_log(&path, std::slice::from_ref(&asked));
     import(&w, &path);
     let terminal = "terminal-thread-worker-a";
-    let source = comment(&w.show(), "Check the queue.")["id"].clone();
+    let source = comment(&copied(&w, "Check the queue."), "Check the queue.")["id"].clone();
     w.apply(
         "web-first",
         "worker-a",
@@ -313,6 +347,7 @@ fn a_web_reply_first_leaves_the_later_terminal_answer_read_and_the_conversation_
         ],
     );
     import(&w, &path);
+    copied(&w, "The queue is empty.");
     assert!(folds(&w, terminal));
     let shown = w.show_in_view("commander", "first");
     let row = shown["recent"]["said"]
@@ -326,27 +361,39 @@ fn a_web_reply_first_leaves_the_later_terminal_answer_read_and_the_conversation_
 }
 
 #[test]
-fn words_typed_after_a_session_is_relieved_are_not_words_to_main() {
+fn only_what_the_seat_holder_heard_since_taking_it_is_copied() {
     let w = Workspace::new();
     start(&w);
     let path = w.directory.path().join("main.jsonl");
-    let before = typed(
+    let mut earlier = typed(
+        "fixture-worker-a",
+        "typed-0",
+        0,
+        "Before it was main.",
+        false,
+    );
+    earlier["timestamp"] = json!("2000-01-01T00:00:00.000Z");
+    let during = typed(
         "fixture-worker-a",
         "typed-1",
         1,
         "While it was main.",
         false,
     );
-    write_log(&path, std::slice::from_ref(&before));
+    write_log(&path, &[earlier.clone(), during.clone()]);
     import(&w, &path);
-    w.show();
+    copied(&w, "While it was main.");
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
-    let mut after = typed("fixture-worker-a", "typed-2", 2, "After it left.", false);
-    after["timestamp"] = json!("2099-01-01T00:00:00.000Z");
-    write_log(&path, &[before, after]);
+    let after = typed("fixture-worker-a", "typed-2", 2, "After it left.", false);
+    write_log(&path, &[earlier, during, after]);
     import(&w, &path);
-    let said = w.show()["comments"].to_string();
+    let other = w.directory.path().join("next.jsonl");
+    let next = typed("fixture-worker-b", "typed-b", 3, "To the next main.", false);
+    write_log(&other, &[next]);
+    import(&w, &other);
+    let said = copied(&w, "To the next main.")["comments"].to_string();
     assert!(said.contains("While it was main."), "{said}");
+    assert!(!said.contains("Before it was main."), "{said}");
     assert!(!said.contains("After it left."), "{said}");
 }
 
@@ -367,12 +414,6 @@ fn taskless_conversation_folds_on_reply_and_reopens_on_new_speech() {
         json!({"operation":"comment","thread":id,"body":"Handled it in the plain reply."}),
     );
     assert!(folds(&w, &id));
-    w.apply(
-        "new-speech",
-        "worker-a",
-        json!({"operation":"comment","thread":id,"body":"One more thing from me."}),
-    );
-    assert!(!folds(&w, &id));
     w.apply(
         "new-commander",
         "commander",
@@ -403,6 +444,15 @@ fn taskless_conversation_folds_on_reply_and_reopens_on_new_speech() {
         "answer-open",
         "commander",
         json!({"operation":"answer","thread":id,"question":question["result"]["id"],"basis":basis,"body":"Yes"}),
+    );
+    assert!(
+        !folds(&w, &id),
+        "the answer is owed a reply like any message"
+    );
+    w.apply(
+        "heard",
+        "worker-a",
+        json!({"operation":"comment","thread":id,"body":"Going with yes."}),
     );
     assert!(folds(&w, &id));
 }
