@@ -9,16 +9,6 @@ const PERSISTED: [(&str, &str); 3] = [
     ),
 ];
 
-const ADAPTERS: [&str; 8] = [
-    "account", "claude", "codex", "lib", "limit", "trust", "usage", "worker",
-];
-
-fn adapter(name: &str) -> bool {
-    let module = name.strip_prefix("crates/ac-agents/src/");
-    let module = module.and_then(|file| file.split(['/', '.']).next());
-    module.is_some_and(|module| ADAPTERS.contains(&module))
-}
-
 fn walk(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -45,7 +35,7 @@ fn named(name: &str, text: &str) -> (Vec<usize>, Vec<usize>) {
     for (index, line) in text.lines().enumerate() {
         let mut line = line.to_lowercase();
         for (entry, (file, persisted)) in PERSISTED.iter().enumerate() {
-            if name.strip_prefix("crates/ac-cli/") == Some(file) && line.contains(persisted) {
+            if name.starts_with("crates/") && name.ends_with(file) && line.contains(persisted) {
                 line = line.replace(persisted, "");
                 used.push(entry);
             }
@@ -70,7 +60,10 @@ fn core_names_no_agent_outside_persisted_names() {
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        if !adapter(&name) && !test_file(&name) && !name.ends_with(".md") {
+        if !name.starts_with("crates/ac-agents/src/agents/")
+            && !test_file(&name)
+            && !name.ends_with(".md")
+        {
             let (lines, entries) = named(&name, &text);
             found.extend(lines.iter().map(|line| format!("{name}:{line}")));
             used.extend(entries);
@@ -84,7 +77,7 @@ fn core_names_no_agent_outside_persisted_names() {
 
 #[test]
 fn a_persisted_name_is_allowed_only_as_itself_in_its_own_file_and_only_test_files_are_skipped() {
-    let hook = "crates/ac-cli/src/conversations/context_hook.rs";
+    let hook = "crates/ac-sessions/src/conversations/context_hook.rs";
     let line = "const STORE: &str = \"codex-inputs.sqlite3\";\n";
     assert_eq!(named(hook, line), (vec![], vec![0]));
     assert_eq!(named("web/src/conversations/context_hook.rs", line).0, [1]);

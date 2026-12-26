@@ -1,5 +1,6 @@
-use ac_cli::{conversations, journal, slots, workspace};
+use ac_cli::{journal, workspace};
 use ac_docs::{company, docs, issues, mutation};
+use ac_sessions::{conversations, slots};
 use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -61,7 +62,8 @@ fn run() -> Result<bool, String> {
         return Ok(true);
     }
     if args.first().is_some_and(|arg| arg == "conversations") {
-        return conversations::run(&args[1..]).map_err(|error| error.to_string());
+        return conversations::run(&args[1..], workspace::ask_hook)
+            .map_err(|error| error.to_string());
     }
     if args.first().is_some_and(|arg| arg == "issues") {
         return issues::run(&args[1..]).map_err(|error| error.to_string());

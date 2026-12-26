@@ -1,10 +1,9 @@
-pub mod conversations;
 pub mod decisions;
 pub mod journal;
-pub mod slots;
 pub mod workspace;
 
 use ac_agents::{frontmatter, host_output, storage};
+use ac_sessions::{conversations, slots};
 
 #[cfg(test)]
 #[path = "../../ac-agents/src/testing/lean.rs"]
@@ -17,10 +16,6 @@ mod audit_tests;
 #[cfg(test)]
 #[path = "testing/agent_words.rs"]
 mod test_agent_words;
-
-#[cfg(test)]
-#[path = "testing/io.rs"]
-mod test_io;
 
 #[cfg(test)]
 #[path = "../../ac-agents/src/testing/process.rs"]

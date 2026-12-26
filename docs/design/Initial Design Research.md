@@ -80,7 +80,7 @@ The operator clarified that dots meant OpenAI dots and requested no further inve
 
 Reviewed the earlier orchestration implementation at [607132fa](https://github.com/spilist/agent-company-old/tree/607132fa5799c5bef8434339959b82e7b7dc0527), particularly its shared CLI/MCP action, prompt reception, session reader, and boundary tests.
 The useful contracts are durable pending input, identity-based replay, explicit uncertainty after a lost response, and unchanged source prefixes before advancing coverage.
-Its request queue also normalizes whitespace and merges some edits; the [conversation archive](<../../crates/ac-cli/src/conversations/Conversation Contract.md>) preserves original records and distinct message identities instead.
+Its request queue also normalizes whitespace and merges some edits; the [conversation archive](<../../crates/ac-sessions/src/conversations/Conversation Contract.md>) preserves original records and distinct message identities instead.
 The new implementation derives its intake predicates from Lean and uses SQLite transactions; no earlier implementation code was copied.
 
 The operator's actual Codex 0.173.0 logs include a prompt edit with different message IDs and an explicit `session_meta.history_base` boundary.

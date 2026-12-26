@@ -23,6 +23,7 @@ version = "0.1.0"
 dependencies = [
  "ac-agents",
  "ac-docs",
+ "ac-sessions",
  "aes-gcm",
  "ammonia",
  "axum",
@@ -67,6 +68,22 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "ac-sessions"
+version = "0.1.0"
+dependencies = [
+ "ac-agents",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha2 0.11.3",
+ "tempfile",
+ "time",
 ]
 
 [[package]]

@@ -102,7 +102,7 @@ A pass on the second run does not explain the first.
 
 ### Source rules
 
-- Product code has eight layers: base, docs, sessions, records, delivery, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base and `crates/ac-docs` is docs, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other six.
+- Product code has eight layers: base, docs, sessions, records, delivery, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base, `crates/ac-docs` is docs and `crates/ac-sessions` is sessions, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other five.
 - A handwritten Rust, Lean or web source file has at most 500 lines, or no more than it had at the merge base.
 - A change adds or rewords no explanatory comment. Put the reason in the contract beside the code. The [document contract](<../crates/ac-docs/src/docs/Document Contract.md>) says what is read.
 - `generated.rs` and `spec/generated/` come from Lean and are never edited by hand.
@@ -236,7 +236,7 @@ Keep polling in tools, and invoke a model for a changed condition or decision.
 Nothing here may grow a disk without a bound it enforces itself.
 When you add something that writes repeatedly, such as a log, backup or cache, add its bound in the same change.
 
-- Work that needs its own copy claims a [slot](<../crates/ac-cli/src/slots/Slot Contract.md>) with `ac slot claim` and frees it with `ac slot release TOKEN`. Do not copy the repository or add a worktree elsewhere.
+- Work that needs its own copy claims a [slot](<../crates/ac-sessions/src/slots/Slot Contract.md>) with `ac slot claim` and frees it with `ac slot release TOKEN`. Do not copy the repository or add a worktree elsewhere.
 - Anyone may release a stopped holder's clean slot, but a clean tree also looks like work waiting for review. Confirm with the holder or its delegator first.
 - To measure or test against real data, run `ac workspace copy STORE -- COMMAND`. It gives the command a private copy without keys and removes it afterwards. Never copy a store by hand.
 - Put other temporary files in the slot's `scratch` folder or under one `mktemp -d` folder, and purge the latter before reporting.
@@ -278,7 +278,7 @@ It excuses SvelteKit modules by [exact name and file](../web/.rev-dep.config.jso
 ## Context hook
 
 Codex and Claude Code sessions in this checkout share a hook that records submitted prompts and restores context after compaction, resume or a new session.
-The [conversation contract](<../crates/ac-cli/src/conversations/Conversation Contract.md#context-hook-recovery>) owns what it shows.
+The [conversation contract](<../crates/ac-sessions/src/conversations/Conversation Contract.md#context-hook-recovery>) owns what it shows.
 
 - `cargo xtask context-hook-build` rebuilds it after a CLI change; `verify` and `bootstrap` do so too.
 - Until rebuilt, a stale hook still records prompts with its last verified build and says so. An unverified build is not run, and the hook warns that capture may be incomplete.

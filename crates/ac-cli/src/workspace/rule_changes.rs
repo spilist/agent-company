@@ -1,6 +1,6 @@
 use serde_json::{Value, json, value::RawValue};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -15,16 +15,6 @@ type Samples = BTreeMap<String, Box<RawValue>>;
 
 const LONG_VALUE: usize = 80;
 const SHARED: &str = "crates/ac-cli/spec";
-const SUITES: &[(&str, &str)] = &[
-    ("crates/ac-docs/src/company/spec", "companyspec"),
-    ("crates/ac-cli/src/conversations/spec", "conversationspec"),
-    ("crates/ac-docs/src/docs/spec", "docspec"),
-    ("crates/ac-docs/src/issues/spec", "issuespec"),
-    ("crates/ac-cli/src/journal/spec", "journalspec"),
-    ("crates/ac-cli/src/slots/spec", "slotspec"),
-    ("crates/ac-cli/src/workspace/duty/spec", "dutyspec"),
-    ("crates/ac-cli/src/workspace/schedule/spec", "schedulespec"),
-];
 
 pub(super) fn evidence(repo: &Path, base: &str, commit: &str) -> super::Result<Value> {
     let (head, _) = super::landing::serial::integrate(repo, base, commit)?
@@ -39,7 +29,8 @@ pub(super) fn evidence(repo: &Path, base: &str, commit: &str) -> super::Result<V
         .filter(|path| !path.is_empty())
         .collect::<Vec<_>>();
     let generated = generated(&changed);
-    let suites = suites(&changed)?;
+    let specs = &specs(&repo, base)? | &specs(&repo, &head)?;
+    let suites = suites(&changed, &specs)?;
     let (before, after) = if suites.is_empty() {
         Default::default()
     } else {
@@ -124,7 +115,25 @@ fn constants(diff: &str) -> Vec<String> {
         .collect()
 }
 
-fn suites(changed: &[&str]) -> Result<Vec<(&'static str, &'static str)>> {
+fn specs(repo: &Path, commit: &str) -> Result<BTreeSet<String>> {
+    let files = git(repo, &["ls-tree", "-rz", "--name-only", commit, "crates"])?;
+    let specs = files.split('\0');
+    let specs = specs.filter_map(|path| path.strip_suffix("/lakefile.toml"));
+    Ok(specs.map(str::to_owned).collect())
+}
+
+fn suite(root: &str) -> String {
+    let domain = root.trim_end_matches("/spec").rsplit('/').next();
+    format!("{}spec", domain.unwrap_or_default().trim_end_matches('s'))
+}
+
+fn suites<'a>(changed: &[&str], specs: &'a BTreeSet<String>) -> Result<Vec<&'a str>> {
+    let specs = || {
+        specs
+            .iter()
+            .map(String::as_str)
+            .filter(|root| *root != SHARED)
+    };
     let within = |path: &str, root: &str| {
         path.strip_prefix(root)
             .is_some_and(|rest| rest.starts_with('/') && !rest.starts_with("/generated/"))
@@ -133,9 +142,9 @@ fn suites(changed: &[&str]) -> Result<Vec<(&'static str, &'static str)>> {
         .iter()
         .any(|path| *path == "lean-toolchain" || within(path, SHARED))
     {
-        return Ok(SUITES.to_vec());
+        return Ok(specs().collect());
     }
-    let known = |path: &str| SUITES.iter().any(|(root, _)| within(path, root));
+    let known = |path: &str| specs().any(|root| within(path, root));
     if let Some(path) = changed
         .iter()
         .find(|path| path.ends_with(".lean") && !known(path))
@@ -144,10 +153,8 @@ fn suites(changed: &[&str]) -> Result<Vec<(&'static str, &'static str)>> {
             "Cannot identify the rule suite for changed Lean file {path}"
         ));
     }
-    Ok(SUITES
-        .iter()
-        .filter(|(root, _)| changed.iter().any(|path| within(path, root)))
-        .copied()
+    Ok(specs()
+        .filter(|root| changed.iter().any(|path| within(path, root)))
         .collect())
 }
 
@@ -173,17 +180,18 @@ impl<'a> Tree<'a> {
         Ok(Self { repo, path })
     }
 
-    fn samples(&self, suites: &[(&str, &str)], check: bool) -> Result<Samples> {
+    fn samples(&self, suites: &[&str], check: bool) -> Result<Samples> {
         let mut samples = Samples::new();
-        for root in suites.iter().map(|(root, _)| *root).chain([SHARED]) {
+        for root in suites.iter().copied().chain([SHARED]) {
             self.reuse_build(root)?;
         }
-        for (root, suite) in suites {
+        for root in suites.iter().filter(|root| self.path.join(root).is_dir()) {
+            let suite = &suite(root);
             if check {
                 self.lake(root, suite, "check-generated")?;
             }
             for command in ["cases", "receipt-cases"] {
-                if command == "receipt-cases" && *suite != "journalspec" {
+                if command == "receipt-cases" && suite != "journalspec" {
                     continue;
                 }
                 let output = self.lake(root, suite, command)?;

@@ -1,5 +1,6 @@
 use super::{Entry, block, heading, text};
-use crate::workspace::delivery::{generated, mention};
+use crate::workspace::delivery::generated;
+use ac_sessions::mention;
 
 fn entry(body: &str) -> Entry<'_> {
     Entry {

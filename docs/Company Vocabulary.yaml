@@ -10,11 +10,11 @@ bindings:
   contract: ../crates/ac-docs/src/issues/Issue Contract.md
   concept: issue
 - scope: Codex snapshot import, immutable reception, contextual reading, and Markdown projection only.
-  semantics_and_proofs: ../crates/ac-cli/src/conversations/spec/Contract.lean
-  generated_code: ../crates/ac-cli/src/conversations/generated.rs
-  adapter: ../crates/ac-agents/src/lib.rs
-  storage: ../crates/ac-cli/src/conversations/store.rs
-  verification: ../crates/ac-cli/src/conversations/tests.rs
+  semantics_and_proofs: ../crates/ac-sessions/src/conversations/spec/Contract.lean
+  generated_code: ../crates/ac-sessions/src/conversations/generated.rs
+  adapter: ../crates/ac-agents/src/agents/mod.rs
+  storage: ../crates/ac-sessions/src/conversations/store.rs
+  verification: ../crates/ac-sessions/src/conversations/tests.rs
   concept: thread
 - scope: Common metadata and ADR profiles, plus typed document relations; the separate publication binding owns runtime knowledge.
   definition: ../crates/ac-docs/src/docs/spec/Rules.lean

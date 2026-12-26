@@ -56,7 +56,7 @@ Work on independent steps in parallel; the order guides investment and is not a 
 A client may propose work without gaining command authority.
 The [remote conversation entry](<../web/Workspace.md#remote-conversation-entry>) owns the connection, its limits and its security.
 
-1. Trace one request, its correction and a status lookup through the [conversation records](<../crates/ac-cli/src/conversations/Conversation Contract.md>) and the [journal](<../crates/ac-cli/src/journal/Journal Contract.md>), and record where somebody had to forward something by hand.
+1. Trace one request, its correction and a status lookup through the [conversation records](<../crates/ac-sessions/src/conversations/Conversation Contract.md>) and the [journal](<../crates/ac-cli/src/journal/Journal Contract.md>), and record where somebody had to forward something by hand.
    Rehearse with Codex and the board when the intended client is unavailable.
 2. Find out what the client preserves: sender, message identity, edits, reply destination and private connectivity.
    Check which protocol version it requests, which ports it accepts and whether it can supply stable conversation and message identifiers.
