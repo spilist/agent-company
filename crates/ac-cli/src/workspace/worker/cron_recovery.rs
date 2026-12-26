@@ -83,7 +83,16 @@ pub(super) fn record(slot: &Value) -> Option<Value> {
     same.then_some(record)
 }
 
-pub(super) fn named(slot: &Value) -> BTreeSet<String> {
+pub(super) fn holding(slot: &Value) -> BTreeSet<String> {
+    let mut tasks = named(slot);
+    if !tasks.is_empty() {
+        let gone = turn(slot, &Host).is_ok_and(|(_, gone)| gone);
+        tasks.retain(|_| super::generated::cron_covers(gone, true, true, false, false, false));
+    }
+    tasks
+}
+
+fn named(slot: &Value) -> BTreeSet<String> {
     let (Some(record), Some(tree)) = (record(slot), slot["tree"].as_str()) else {
         return BTreeSet::new();
     };
@@ -278,8 +287,8 @@ pub(super) enum Disposition {
     Unknown(String),
 }
 
-fn dispose(slot: &Value, owner: &str, observe: &dyn Observe) -> Disposition {
-    match recover_slot(slot, owner, observe) {
+fn dispose(slot: &Value, observe: &dyn Observe) -> Disposition {
+    match recover_slot(slot, observe) {
         Ok(disposition) => disposition,
         Err(reason) => Disposition::Unknown(reason.to_string()),
     }
@@ -298,7 +307,7 @@ fn settle_with(token: &str, observe: &dyn Observe) -> Result<Disposition> {
         .find(|slot| slot["token"] == token);
     Ok(
         match slot.and_then(|slot| Some((slot, slot["owner"].as_str()?))) {
-            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, owner, observe),
+            Some((slot, owner)) if owner.starts_with("cron2-") => dispose(slot, observe),
             _ => Disposition::Released,
         },
     )
@@ -322,11 +331,11 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
         .as_array()
         .ok_or("Slot list is unreadable")?
     {
-        let Some(owner) = slot["owner"].as_str().filter(|o| o.starts_with("cron2-")) else {
+        if !(slot["owner"].as_str()).is_some_and(|owner| owner.starts_with("cron2-")) {
             continue;
-        };
+        }
         let token = slot["token"].as_str().unwrap_or("unknown");
-        match dispose(slot, owner, observe) {
+        match dispose(slot, observe) {
             Disposition::Released => recovery.released.push(token.to_owned()),
             Disposition::Live { pending, gone } => {
                 recovery.live += 1;
@@ -375,7 +384,8 @@ fn busy(
     ))
 }
 
-fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disposition> {
+fn turn(slot: &Value, observe: &dyn Observe) -> Result<(bool, bool)> {
+    let owner = slot["owner"].as_str().ok_or("Cron slot has no owner")?;
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
     let path = marker(tree)?;
@@ -418,7 +428,14 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    let (held, gone) = busy(observe, tree, boot, start, process_group)?;
+    busy(observe, tree, boot, start, process_group)
+}
+
+fn recover_slot(slot: &Value, observe: &dyn Observe) -> Result<Disposition> {
+    let (held, gone) = turn(slot, observe)?;
+    let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
+    let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
+    let path = marker(tree)?;
     if held {
         let pending = fs::metadata(&path)
             .and_then(|meta| meta.modified())
@@ -427,7 +444,7 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
             .is_some_and(|age| age < PENDING);
         return Ok(Disposition::Live { pending, gone });
     }
-    Ok(match release(token, tree, &path, &group) {
+    Ok(match release(token, tree, &path, &group_file(tree)?) {
         Ok(()) => Disposition::Released,
         Err(reason) => Disposition::Kept(reason.to_string()),
     })
