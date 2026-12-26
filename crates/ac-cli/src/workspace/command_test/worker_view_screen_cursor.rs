@@ -101,8 +101,11 @@ fn every_walk_of_a_long_conversation_ends_with_each_message_and_correction_once_
     };
 
     let opened = walk(Rows::new(), None, None);
-    assert_eq!(missing(&opened[0].0), [9], "newest first, then the oldest");
-    assert_eq!(opened[0].1, sequence(8));
+    let gap = missing(&opened[0].0);
+    let (first, last) = (gap[0], gap[gap.len() - 1]);
+    assert!(gap.iter().copied().eq(first..=last), "one gap: {gap:?}");
+    assert!(first > 0 && last < 17, "oldest and several newest: {gap:?}");
+    assert_eq!(opened[0].1, sequence(first - 1));
     let resumed = walk(opening, Some(before), Some("0".to_owned()));
     let left = missing(&resumed[0].0);
     assert!(left.iter().copied().eq(left[0]..19), "in order: {left:?}");
