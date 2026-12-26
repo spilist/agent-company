@@ -261,7 +261,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             q.tailscale = tailscale.clone();
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
-            super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
             Ok(doc)
         }
         Command::Answer {
@@ -294,7 +293,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 "INSERT INTO workspace_answers(id,question) VALUES(?1,?2)",
                 params![request.key, question],
             )?;
-            super::tailscale::record_choice(db, question)?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
         }
         Command::RecognizeAnswer { .. } => recognition::record(db, request, at),
@@ -376,14 +374,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             repository,
             in_reply_to,
         } => {
-            require_destination(db, &request.actor, mission, Capability::Create)?;
-            super::repositories::require(db, repository)?;
-            operations::validate_consumer(db, consumer)?;
-            if request.key.strip_prefix("next-").is_some_and(|digest| {
-                digest.len() == 48 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-            }) {
-                super::worker::next::open_once(db, mission, requirements)?;
-            }
             let receipt = run(JournalCommand::Task {
                 mission: mission.clone(),
                 mission_revision: *mission_revision,
@@ -464,7 +454,7 @@ fn record_interpretation(
     Ok(())
 }
 
-fn require_destination(
+pub(super) fn require_destination(
     db: &Connection,
     actor: &str,
     mission: &str,

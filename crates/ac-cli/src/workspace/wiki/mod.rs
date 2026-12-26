@@ -1,6 +1,6 @@
 mod files;
 pub(super) mod generated;
-mod preview;
+pub(in crate::workspace) mod preview;
 mod publication;
 mod reviews;
 mod types;
@@ -19,17 +19,13 @@ use crate::{
 };
 pub use generated::RULES;
 use generated::Standing;
-#[cfg(test)]
-pub(in crate::workspace) use preview::sent;
-pub(in crate::workspace) use preview::{preview, settle};
 pub use publication::{finish, reconcile};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 pub use types::{Basis, Coverage, Critique, Disposition, Review, TaskBasis, Wiki};
 use types::{Proposal, Publication};
-pub(super) use view::published;
-pub use view::{markdown, markdown_grounds, project};
-pub(in crate::workspace) use view::{read, read_proposal};
+pub use view::{download, markdown, markdown_grounds, project};
+pub(super) use view::{published, render};
 
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db
@@ -217,7 +213,7 @@ pub fn covered(db: &Connection, thread: &str, basis: Option<&Basis>) -> Result<b
         None => false,
     })
 }
-fn load(db: &Connection, id: &str) -> Result<Proposal> {
+pub(super) fn load(db: &Connection, id: &str) -> Result<Proposal> {
     journal::store::load(
         db,
         "SELECT document FROM workspace_proposals WHERE id=?1",

@@ -1,7 +1,5 @@
-use super::Result;
 use super::linked::{linked_tasks, trim_tasks};
-use crate::workspace::types::View;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const WHOLE_TEXT: usize = 8 * 1024;
 
@@ -58,85 +56,6 @@ pub(in crate::workspace) fn amendment_cursors(
             .map(|(id, seq)| (id.to_owned(), Value::String(seq.to_string())))
             .collect(),
     )
-}
-
-pub(in crate::workspace) fn screen_value(
-    shown: View,
-    selected: Option<&str>,
-    scoped: bool,
-) -> Result<Value> {
-    let progress = shown.screen_progress.clone();
-    let mut value = serde_json::to_value(&shown)?;
-    value["screen"] = serde_json::json!(true);
-    let pending = progress.as_ref().is_some_and(|row| row.pending);
-    if !scoped && value["actor"] == "commander" {
-        value["own_messages"] = json!(!pending);
-    }
-    value["screen_pending"] = json!(pending);
-    if let Some(thread) = selected
-        && let Some(progress) = progress
-            .as_ref()
-            .filter(|row| row.selected.as_deref() == Some(thread))
-    {
-        value["message_state"] = json!({
-            "thread": thread,
-            "readers": progress.readers,
-            "uncovered": progress.uncovered,
-            "recent": progress.recent,
-        });
-        if let Some(cursor) = progress.comment_cursor {
-            value["comment_cursors"] = serde_json::json!({thread: cursor.to_string()});
-        }
-        if let Some(cursor) = progress.amendment_cursor {
-            value["amendment_cursors"] = serde_json::json!({thread: cursor.to_string()});
-        }
-    }
-    if let Some(brief) = value["main_brief"].as_object_mut() {
-        let possible = brief.remove("possible_answers");
-        let main = brief.remove("main_session");
-        brief.clear();
-        if let Some(possible) = possible {
-            brief.insert("possible_answers".into(), possible);
-        }
-        if let Some(main) = main {
-            brief.insert("main_session".into(), main);
-        }
-    }
-    if let Some(journal) = value["journal"].as_object_mut() {
-        journal.remove("entries");
-        if let Some(missions) = journal.get("missions").and_then(Value::as_array) {
-            journal.insert(
-                "missions".into(),
-                Value::Array(
-                    missions
-                        .iter()
-                        .map(|mission| {
-                            let revisions: Vec<Value> = mission["revisions"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .map(|revision| json!({"title": revision["title"]}))
-                                .collect();
-                            json!({"id": mission["id"], "revisions": revisions})
-                        })
-                        .collect(),
-                ),
-            );
-        }
-    }
-    if let Some(row) = value.as_object_mut() {
-        row.remove("work_sources");
-    }
-    trim(
-        &mut value,
-        selected,
-        &shown
-            .screen_progress
-            .map(|row| row.recent_reports)
-            .unwrap_or_default(),
-    );
-    narrow_to_open_work(&mut value, selected, scoped);
-    Ok(value)
 }
 
 pub(super) fn trim(

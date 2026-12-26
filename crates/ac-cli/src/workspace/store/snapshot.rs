@@ -1,4 +1,4 @@
-use super::{comments, load_session, reach, read_comments, sessions, task_view};
+use super::{View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
     perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, threads,
@@ -266,7 +266,7 @@ fn project(
     let mut wiki = match screen {
         _ if first || screen.is_some() => {
             let open = screen.and_then(|screen| screen.selected);
-            wiki::preview(tx, root, &journal, &threads, open, first)?
+            wiki::preview::preview(tx, root, &journal, &threads, open, first)?
         }
         _ => wiki::project(tx, root, &threads)?,
     };
@@ -387,7 +387,7 @@ fn project(
             .iter()
             .find(|t| screen.selected == Some(&t.thread.id));
         let cards = super::linked::cards(open.map(|t| &t.thread), &interpretations, &journal);
-        wiki::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
+        wiki::preview::settle(tx, &journal, (&threads, &boards), screen, &cards, &mut wiki)?;
     }
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
     let links = match kind {

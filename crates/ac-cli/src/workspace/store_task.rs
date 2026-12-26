@@ -128,7 +128,7 @@ pub(super) fn questions<C>(
     Ok(questions)
 }
 
-pub(super) fn owed_replies(history: &mut History, thread_ids: Option<&[String]>) {
+pub(super) fn owed_replies(history: &mut history::History, thread_ids: Option<&[String]>) {
     if let Some(ids) = thread_ids {
         history
             .owed_replies
