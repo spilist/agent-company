@@ -1,10 +1,10 @@
 use super::super::{
-    cron_recovery::{lock, owner, recover, spawned, starting, tasks_file},
+    cron_recovery::{group_file, lock, owner, recover, spawned, starting, tasks_file},
     holdings, progress, slots,
 };
 use super::{in_a_child, repository};
 use serde_json::json;
-use std::path::Path;
+use std::{os::unix::process::CommandExt, path::Path};
 
 #[test]
 fn a_reused_slot_shows_only_its_present_claim() {
@@ -22,10 +22,19 @@ fn a_reused_slot_shows_only_its_present_claim() {
             let held = holdings::slot_holders(&list).unwrap();
             held.into_iter().map(|slot| slot.task).collect::<Vec<_>>()
         };
+        let mut turn = std::process::Command::new("sleep")
+            .arg("60")
+            .current_dir("/")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = turn.id();
         let begin = |tree: &Path, token: &str, task: &str| {
             let handed = Some(task);
             starting(tree, token, &cron, handed, &[], Path::new("/dev/null")).unwrap();
-            spawned(tree, i32::MAX as u32).unwrap();
+            spawned(tree, group).unwrap();
             std::fs::write(tasks_file(tree).unwrap(), "-noted\n").unwrap();
         };
         let agent = || {
@@ -67,6 +76,13 @@ fn a_reused_slot_shows_only_its_present_claim() {
         let (_, token) = claim(&cron);
         begin(&tree, &token, "next");
         assert_eq!(tasks(), [some("next"), some("noted")]);
+        turn.kill().unwrap();
+        turn.wait().unwrap();
+        assert_eq!(tasks(), [None], "an ended turn holds no task");
+        let group_file = group_file(&tree).unwrap();
+        std::fs::write(&group_file, "unreadable").unwrap();
+        assert_eq!(tasks(), [some("next"), some("noted")]);
+        std::fs::write(&group_file, group.to_string()).unwrap();
         assert_eq!(recover().unwrap().released, [token]);
     });
 }
