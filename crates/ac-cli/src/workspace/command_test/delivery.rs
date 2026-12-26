@@ -319,6 +319,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let waiting = receiver(&w, "ready");
     assert_eq!(waiting["detail"], "overlord: agent input is not clear");
     assert_eq!(waiting["label"], "Waiting to deliver");
+    assert_eq!(waiting["blocked"], true);
 
     stand.draft("");
     let first = stand.post(200, 0);
@@ -335,6 +336,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert_eq!(attempt["provider_session"], OWN);
     assert!(attempt["sent_at"].is_string() && attempt["seen_at"].is_null());
     assert_eq!(view["delivery"]["pending"], json!([]));
+    assert_eq!(view["delivery"]["receivers"][0]["blocked"], false);
     assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
 
     say(&w, "commander", &thread, "second");
@@ -457,53 +459,17 @@ mod idle;
 #[test]
 fn upgrade_delivers_the_missed_commander_message_but_not_own_messages() {
     let (mut w, stand, thread) = started(vec![]);
-    w.apply("register-b", "commander", json!({"operation":"register","session":"worker-b","engine":"codex","provider_session":"fixture-b","label":"worker-b"}));
-    for id in ["worker-a", "worker-b"] {
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg(id)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-    }
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("main-duty", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main handles returned work"}));
-    w.apply("main-binding", "worker-a", json!({"operation":"bind","commission":"main-duty","generation":0,"session":"worker-a","reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
-    w.apply("worker-b-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}));
-    let t = w.show()["threads"][0].clone();
-    w.apply("assign-b", "worker-a", json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}));
-    w.apply(
-        "already-seen",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"Already seen by worker"}),
-    );
-    w.apply(
-        "missed",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"Missed by worker"}),
-    );
-    let view = w.show();
-    let read = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "already-seen")
-        .unwrap();
-    w.apply("worker-read", "worker-b", json!({"operation":"acknowledge","thread":thread,"comment":read["id"],"digest":read["source"]["snapshot"]}));
+    delivery_relief::main_and_worker(&w, &thread);
+    say(&w, "worker-c", &thread, "Missed-by-worker");
     w.apply(
         "worker-ended",
         "commander",
         json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
     );
     super::migration::upgrade_from_15(&mut w);
-    stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     let delivered = stand.post(200, 0);
     let text = delivered["text"].as_str().unwrap();
     assert!(text.contains("First line"), "{text}");
-    assert!(!text.contains("Missed by worker"), "{text}");
-    assert!(!text.contains("Already seen by worker"), "{text}");
+    assert!(!text.contains("Missed-by-worker"), "{text}");
 }

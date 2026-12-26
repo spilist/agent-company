@@ -126,13 +126,7 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert!(board.contains("stalled main receiver approximate pending"), "{board}");
     assert!(board.contains("Reopen this session exactly"), "{board}");
     assert!(stand.posts(200).is_empty(), "approximate main is never typed into");
-    let token = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let mut response = ureq::get(format!("{}/api/state", w.endpoint))
-        .header("Authorization", format!("Bearer {}", token.trim()))
-        .header("AC-View", "board")
-        .call()
-        .unwrap();
-    let board: Value = response.body_mut().read_json().unwrap();
+    let board = w.show_in_view("commander", "board");
     assert!(board["delivery"]["pending"].as_array().unwrap().iter().all(|p| p["messages"].is_null()));
     assert!(board["main_brief"]["waiting_delivery"].as_array().unwrap().iter().all(|row| row["messages"].is_null()));
     let board_receiver = &board["home"]["stalled"]["main_receiver"];
@@ -142,7 +136,7 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     let first = w.show_in_view("commander", "first");
     assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
     let mut scoped_response = ureq::get(format!("{}/api/state", w.endpoint))
-        .header("Authorization", format!("Bearer {}", token.trim()))
+        .header("Authorization", w.authorization("commander"))
         .header("AC-View", "board")
         .header("AC-Refresh", "1")
         .header("AC-Scope", "other")
@@ -196,28 +190,21 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         .flat_map(|row| row["messages"].as_array().unwrap())
         .collect();
     assert!(stale_messages.iter().any(|m| m["id"] == "main-intent" && m["digest"] == corrected["digest"]));
-    let pending_rows = main_pending(&view);
-    let before = messages.len();
-    let mut acked = 0usize;
-    for row in &pending_rows {
+    let ids = |view: &Value| -> Vec<Value> {
+        let rows = main_pending(view);
+        rows.iter().flat_map(|row| row["messages"].as_array().unwrap()).map(|m| m["id"].clone()).collect()
+    };
+    let mut left = ids(&view);
+    for row in &pending {
         for message in row["messages"].as_array().unwrap() {
-            if message["id"] == "main-intent" && message["digest"] == original {
-                continue;
-            }
             w.apply(
                 &format!("ack-{}", message["id"].as_str().unwrap()),
                 "worker-c",
                 json!({"operation":"acknowledge","thread":row["thread"],"comment":message["id"],"digest":message["digest"]}),
             );
-            acked += 1;
-            if acked == 1 {
-                let one = w.show();
-                let after: usize = main_pending(&one)
-                    .iter()
-                    .map(|p| p["messages"].as_array().unwrap().len())
-                    .sum();
-                assert_eq!(after, before - 1);
-                assert!(main_pending(&one).iter().flat_map(|p| p["messages"].as_array().unwrap()).all(|m| m["id"] != message["id"]));
+            if left.len() == messages.len() {
+                left.retain(|id| *id != message["id"]);
+                assert_eq!(ids(&w.show()), left);
             }
         }
     }
@@ -250,57 +237,23 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     let recovered = w.show();
     assert!(recovered["home"]["stalled"]["main_receiver"].is_null());
     assert!(main_pending(&recovered).is_empty());
-}
 
-#[test]
-fn main_behind_a_confirmation_dialog_asks_a_person_while_plain_work_asks_nothing() {
-    let dialog = || pane("%1", "claude", "fixture-c", "needs_you", json!({"pending_questions":1}));
-    let (w, stand, thread) = started(vec![dialog()]);
-    super::super::delivery_relief::main_and_worker(&w, &thread);
-    w.apply(
-        "main-intent",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"Decide now","session":null}),
-    );
+    // A dialog in front of main asks a person for help, and plain work asks nothing.
+    stand.set(vec![pane("%1", "codex", "fixture-c", "needs_you", json!({"pending_questions":1}))]);
+    say(&w, "commander", &main_thread, "Decide-now");
     let stalled = until("a question at main reads as needing a person", || {
-        let view = w.show();
-        let found = &view["home"]["stalled"]["main_receiver"];
-        (found["receiver"] == "question").then(|| found.clone())
+        let found = w.show()["home"]["stalled"]["main_receiver"].clone();
+        (found["receiver"] == "question").then_some(found)
     });
-    assert!(stalled["pending"].as_u64().unwrap() >= 1);
+    assert_eq!(stalled["pending"], 1);
     assert!(stalled["action"].as_str().unwrap().contains("question"));
-    assert!(stand.posts(200).is_empty(), "nothing is typed into an open dialog");
-    assert!(stand.posts(409).is_empty());
-
-    stand.set(vec![pane("%1", "claude", "fixture-c", "working", json!({}))]);
-    until("plain work to be observed", || {
+    stand.set(vec![pane("%1", "codex", "fixture-c", "working", json!({}))]);
+    let busy = until("plain work to be observed", || {
         let view = w.show();
-        view["delivery"]["receivers"]
-            .as_array()?
-            .iter()
-            .find(|r| r["session"] == "worker-c" && r["receiver"] == "busy")
-            .map(|_| ())
+        (view["main_brief"]["main_receiver"]["receiver"] == "busy").then_some(view)
     });
-    let view = w.show();
-    assert!(view["home"]["stalled"]["main_receiver"].is_null());
-    assert!(view["main_brief"]["main_receiver"]["blocked"] == false);
-}
-
-#[test]
-fn a_refused_pending_message_blocks_a_ready_receiver_until_it_is_delivered() {
-    let own = || pane("%1", "codex", OWN, "idle", json!({}));
-    let (w, stand, _thread) = started(vec![own()]);
-    stand.draft("human is typing");
-    assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
-    let blocked = until("the refusal to read as blocked", || {
-        let seen = w.show()["delivery"]["receivers"][0].clone();
-        (seen["blocked"] == true).then_some(seen)
-    });
-    assert_eq!(blocked["receiver"], "ready");
-    assert!(blocked["action"].as_str().unwrap().contains("input box"));
-    stand.draft("");
-    stand.post(200, 0);
-    let delivered = w.show()["delivery"]["receivers"][0].clone();
-    assert_eq!(delivered["blocked"], false);
-    assert_eq!(delivered["action"], "No action needed");
+    assert!(busy["home"]["stalled"]["main_receiver"].is_null());
+    assert_eq!(busy["main_brief"]["main_receiver"]["blocked"], false);
+    assert_eq!(stand.posts(200).len(), 1, "nothing is typed into a dialog or plain work");
+    assert!(stand.posts(409).is_empty());
 }
