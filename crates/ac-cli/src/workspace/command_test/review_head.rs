@@ -12,10 +12,29 @@ fn keep_result(w: &Workspace, thread: &str, id: &str) {
     );
 }
 fn bound(w: &Workspace, thread: &str, proposal: &str, context: &str, commit: &str) -> Value {
-    let mut r = review(w, thread, proposal, context, context);
-    r["review"]["commit"] = json!(commit);
-    r["review"]["receipt"] = json!(format!("kept-{context}"));
-    r
+    let kept = format!("kept-{context}");
+    at(review(w, thread, proposal, context, context), commit, &kept)
+}
+fn at(mut review: Value, commit: &str, receipt: &str) -> Value {
+    review["review"]["commit"] = json!(commit);
+    review["review"]["receipt"] = json!(receipt);
+    review
+}
+fn take(w: &Workspace, name: &str) -> (String, Value) {
+    let opened = w.apply(&format!("{name}-task"),"worker-a",json!({"operation":"open","title":format!("Task {name}"),"body":"I will review the exact head.","requirements":"Bind reviews to the reported head.","session":null,"consumer":"worker-a"}));
+    let task = opened["result"]["object"].as_str().unwrap().to_owned();
+    let expected = basis(w, &task)["task"]["expected"].clone();
+    let taken = w.apply(
+        &format!("{name}-take"),
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":expected}),
+    );
+    (task, taken["result"]["key"].clone())
+}
+fn report(w: &Workspace, key: &str, task: &str, sortie: &Value, commit: Option<&str>) -> String {
+    let expected = basis(w, task)["task"]["expected"].clone();
+    w.apply(key,"worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported.","commit":commit,"evidence":[{"reference":"fixture","observation":"Inspected."}]}));
+    format!("ws-{key}")
 }
 fn card(w: &Workspace, report: &str) -> Value {
     w.show()["wiki"]["report_reviews"]
@@ -37,41 +56,31 @@ fn review_bound_to_head_refuses_inherited_approval() {
         json!(["create", "work", "assess", "publish"]),
         json!({"kind":"company"}),
     );
-    let receipt = w.apply("delegated-task","worker-a",json!({"operation":"open","title":"Head bound review","body":"I will review the exact head.","requirements":"Preserve exact head binding.","session":null,"consumer":"worker-a"}));
-    let task = receipt["result"]["object"].as_str().unwrap();
-    let expected = basis(&w, task)["task"]["expected"].clone();
-    let pickup = w.apply(
-        "delegated-pickup",
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":expected}),
-    );
-    let sortie = pickup["result"]["key"].as_str().unwrap();
-    let expected = basis(&w, task)["task"]["expected"].clone();
+    let (task, sortie) = take(&w, "delegated");
+    let task = task.as_str();
     let (head_a, head_b) = ("1".repeat(40), "2".repeat(40));
-    w.apply("report-a","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"The fixture is at head A.","commit":head_a,"evidence":[{"reference":"fixture","observation":"Inspected head A."}]}));
+    let reported = report(&w, "report-a", task, &sortie, Some(&head_a));
     w.apply("task-proposal", "worker-a", proposal(&w, task, 2));
-    let mut bound = review(&w, task, "task-proposal", "fresh-intent", "intent");
-    bound["review"]["commit"] = json!(head_a);
-    bound["review"]["receipt"] = json!("review-A");
-    let review_receipt = w.apply("intent-review", "worker-a", bound);
+    let draft = |context, lens| review(&w, task, "task-proposal", context, lens);
+    let intent = at(draft("fresh-intent", "intent"), &head_a, "review-A");
+    let review_receipt = w.apply("intent-review", "worker-a", intent);
     assert_eq!(review_receipt["result"]["eligible"], true);
-    let mut padded = review(&w, task, "task-proposal", "padded", "state ownership");
-    padded["review"]["commit"] = json!(head_a);
-    padded["review"]["receipt"] = json!("\t review-A\u{2003}");
+    let padded = at(
+        draft("padded", "state ownership"),
+        &head_a,
+        "\t review-A\u{2003}",
+    );
     w.reject("padded", "worker-a", padded);
-    let mut bound2 = review(&w, task, "task-proposal", "fresh-state", "state ownership");
-    bound2["review"]["commit"] = json!(head_a);
-    bound2["review"]["receipt"] = json!("\t review-A2");
-
-    w.apply("a-state-review", "worker-a", bound2);
+    let state = at(
+        draft("fresh-state", "state ownership"),
+        &head_a,
+        "\t review-A2",
+    );
+    w.apply("a-state-review", "worker-a", state);
     // Model historical rows written before receipt uniqueness was enforced.
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let report = w.show()["journal"]["tasks"][0]["latest_report"]
-        .as_str()
-        .unwrap()
-        .to_owned();
     let uncovered = || {
-        assert_eq!(card(&w, &report)["status"], "unknown");
+        assert_eq!(card(&w, &reported)["status"], "unknown");
         assert_eq!(w.show()["wiki"]["proposals"][0]["review_ready"], false);
     };
     let set_original = |original_head: &str| {
@@ -81,24 +90,28 @@ fn review_bound_to_head_refuses_inherited_approval() {
     uncovered();
     // Even a duplicate whose original names another commit cannot supply a second lens.
     set_original(&head_b);
-    let mut independent = review(&w, task, "task-proposal", "independent", "intent");
-    independent["review"]["commit"] = json!(head_a);
-    independent["review"]["receipt"] = json!("review-independent");
+    let independent = at(
+        draft("independent", "intent"),
+        &head_a,
+        "review-independent",
+    );
     w.apply("independent", "worker-a", independent);
     uncovered();
     set_original(&head_a);
     uncovered();
-    let mut replacement = review(&w, task, "task-proposal", "replacement", "state ownership");
-    replacement["review"]["commit"] = json!(head_a);
-    replacement["review"]["receipt"] = json!("review-A2");
+    let mut replacement = at(
+        draft("replacement", "state ownership"),
+        &head_a,
+        "review-A2",
+    );
     w.reject("legacy-reuse", "worker-a", replacement.clone());
     replacement["review"]["receipt"] = json!("review-A3");
     assert_eq!(
         w.apply("replacement", "worker-a", replacement)["result"]["ready"],
         true
     );
-    assert_eq!(card(&w, &report)["status"], "pass");
-    assert_eq!(card(&w, &report)["receipt"], "review-A2");
+    assert_eq!(card(&w, &reported)["status"], "pass");
+    assert_eq!(card(&w, &reported)["receipt"], "review-A2");
     w.apply(
         "task-adoption",
         "worker-a",
@@ -106,8 +119,7 @@ fn review_bound_to_head_refuses_inherited_approval() {
     );
     assert_eq!(w.show()["journal"]["tasks"].as_array().unwrap().len(), 1);
     // A new head retires the old review even on a fresh proposal: old commit is refused.
-    let expected = basis(&w, task)["task"]["expected"].clone();
-    w.apply("report-b","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Rebuilt at head B.","commit":head_b,"evidence":[{"reference":"fixture","observation":"Inspected head B."}]}));
+    report(&w, "report-b", task, &sortie, Some(&head_b));
     assert_eq!(
         w.show()["wiki"]["proposals"]
             .as_array()
@@ -118,9 +130,11 @@ fn review_bound_to_head_refuses_inherited_approval() {
         false
     );
     w.apply("task-proposal-b", "worker-a", proposal(&w, task, 2));
-    let mut stale = review(&w, task, "task-proposal-b", "stale-intent", "intent");
-    stale["review"]["commit"] = json!(head_a);
-    stale["review"]["receipt"] = json!("review-A3");
+    let stale = at(
+        review(&w, task, "task-proposal-b", "stale-intent", "intent"),
+        &head_a,
+        "review-A3",
+    );
     w.reject("stale-head-review", "worker-a", stale);
 
     let submit = |id, context, lens, receipt: Option<&str>| {
@@ -160,28 +174,8 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         json!(["create", "work", "assess"]),
         json!({"kind":"company"}),
     );
-    let receipt = w.apply("pre-task","worker-a",json!({"operation":"open","title":"Pre-report review","body":"I will review before reporting.","requirements":"Bind reviews to the reported head.","session":null,"consumer":"worker-a"}));
-    let task = receipt["result"]["object"].as_str().unwrap();
-    let expected = basis(&w, task)["task"]["expected"].clone();
-    let sortie = w.apply(
-        "pre-take",
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":expected}),
-    )["result"]["key"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let latest_report = || {
-        w.show()["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == task)
-            .unwrap()["latest_report"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
+    let (task, sortie) = take(&w, "pre");
+    let task = task.as_str();
     let (head_x, head_y) = ("3".repeat(40), "4".repeat(40));
     for context in [
         "intent",
@@ -224,9 +218,7 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         "worker-a",
         bound(&w, task, "plan", "state", &head_x),
     );
-    let expected = basis(&w, task)["task"]["expected"].clone();
-    w.apply("report-x","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head X.","commit":head_x,"evidence":[{"reference":"fixture","observation":"Inspected head X."}]}));
-    let report_x = latest_report();
+    let report_x = report(&w, "report-x", task, &sortie, Some(&head_x));
     assert_eq!(card(&w, &report_x)["status"], "pass");
     assert_eq!(card(&w, &report_x)["receipt"], "kept-intent");
     // A delivered block at the same head blocks the card until its finding is settled with evidence.
@@ -253,9 +245,7 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         settle(json!([{"reference":"fixture rerun","observation":"Observed the order again."}])),
     );
     // A new head: the earlier reviews do not count for it, and its superseded head is refused.
-    let expected = basis(&w, task)["task"]["expected"].clone();
-    w.apply("report-y","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head Y.","commit":head_y,"evidence":[{"reference":"fixture","observation":"Inspected head Y."}]}));
-    let report_y = latest_report();
+    let report_y = report(&w, "report-y", task, &sortie, Some(&head_y));
     assert_eq!(card(&w, &report_y)["status"], "unknown");
     assert_eq!(card(&w, &report_x)["status"], "overruled");
     w.reject(
@@ -286,8 +276,7 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
     assert_eq!(card(&w, &report_y)["status"], "unknown");
     // A later report without a commit falls back to the head its proposal's basis report named.
     w.apply("after-y", "worker-a", proposal(&w, task, 2));
-    let expected = basis(&w, task)["task"]["expected"].clone();
-    w.apply("report-z","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported a document-only change.","commit":null,"evidence":[{"reference":"fixture","observation":"No commit."}]}));
+    report(&w, "report-z", task, &sortie, None);
     w.reject(
         "gitless-plan",
         "worker-a",
@@ -312,22 +301,11 @@ fn each_conversation_judges_reviews_against_its_own_tasks_head() {
         json!(["create", "work", "assess"]),
         json!({"kind":"company"}),
     );
-    let report = |name: &str, head: &str| {
-        let receipt = w.apply(&format!("{name}-task"),"worker-a",json!({"operation":"open","title":format!("Task {name}"),"body":"I will report a head.","requirements":"Bind reviews to this task's head.","session":null,"consumer":"worker-a"}));
-        let task = receipt["result"]["object"].as_str().unwrap().to_owned();
-        let expected = basis(&w, &task)["task"]["expected"].clone();
-        let sortie = w.apply(
-            &format!("{name}-take"),
-            "worker-a",
-            json!({"operation":"take","task":task,"expected":expected}),
-        )["result"]["key"]
-            .clone();
-        let expected = basis(&w, &task)["task"]["expected"].clone();
-        w.apply(&format!("{name}-report"),"worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported.","commit":head,"evidence":[{"reference":"fixture","observation":"Inspected."}]}));
-        task
-    };
-    let tasks = [("a", "5".repeat(40)), ("b", "6".repeat(40))]
-        .map(|(name, head)| (name, report(name, &head), head));
+    let tasks = [("a", "5".repeat(40)), ("b", "6".repeat(40))].map(|(name, head)| {
+        let (task, sortie) = take(&w, name);
+        report(&w, &format!("{name}-report"), &task, &sortie, Some(&head));
+        (name, task, head)
+    });
     for (name, task, head) in &tasks {
         let id = format!("{name}-proposal");
         w.apply(&id, "worker-a", proposal(&w, task, 2));
