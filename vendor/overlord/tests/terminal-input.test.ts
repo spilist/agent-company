@@ -462,7 +462,10 @@ test('transient send failures buffer input in order, reuse the same id, and flus
     node.dispatchEvent(new Event('input'));
     await pause();
     assert.equal(attempts.length, 1);
-    assert.equal(queueCounts.at(-1), 1, 'buffered count is reported while retrying');
+    assert.deepEqual(queueCounts, [], 'one failed send is retried without a notice');
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(attempts.length, 2);
+    assert.equal(queueCounts.at(-1), 1, 'buffered count is reported once the quick retry also fails');
     // User keeps typing while offline: additional commands queue behind the failed one.
     node.value = '\u200bhi!';
     node.dispatchEvent(new Event('input'));
@@ -474,9 +477,9 @@ test('transient send failures buffer input in order, reuse the same id, and flus
     online = true;
     controller.flush();
     assert.equal(await enter, true);
-    assert.equal(attempts[1]!.id, firstId, 'retried command reuses its idempotency key');
+    assert.equal(attempts[2]!.id, firstId, 'retried command reuses its idempotency key');
     assert.deepEqual(
-      attempts.slice(1).map((a) => a.command),
+      attempts.slice(2).map((a) => a.command),
       [{ text: 'hi', submit: false, raw: true }, { text: '!', submit: false, raw: true }, { key: 'Enter' }],
     );
     assert.equal(queueCounts.at(-1), 0, 'buffered count clears once flushed');

@@ -25,7 +25,7 @@
   import { api, errorMessage, parseSessions, parseTailnet, record, headers, type Peer, type Session, type Sessions, type TailPeer } from './protocol';
   import { updateFavicon } from './favicon';
   import { offerAcPushEnrollment } from './ac-push-bridge';
-  import { backoffMs, countUnreadSessions, createHost, fetchHostSessions, hasActiveSessions, hasShortRunningTask, hostConnectionNotice, isHostFailed, configuredBoard, isHostOnline, loadCachedQuotas, loadInitialPeers, saveCachedQuotas, saveCachedSessions, sessionPollInterval, sortSessionRows, type Host } from './host-state';
+  import { backoffMs, countUnreadSessions, createHost, fetchHostSessions, forgetFailures, hasActiveSessions, hasShortRunningTask, hostConnectionNotice, isHostFailed, configuredBoard, isHostOnline, loadCachedQuotas, loadInitialPeers, saveCachedQuotas, saveCachedSessions, sessionPollInterval, sortSessionRows, type Host } from './host-state';
   interface Selection { host: Host; pane: string }
   const lastOkAt = new Map<string, number>();
   let hosts = $state<Host[]>([]), selected = $state<Selection | null>(null), hostData = $state.raw<Record<string, Sessions | null>>({});
@@ -445,7 +445,7 @@
         stopClock(); stopQuotaTimer();
         hosts.forEach((h) => { clearTimeout(h.timer); metrics.pause(h); });
         releaseAllSticky();
-      } else { wake(); }
+      } else { hosts.forEach(forgetFailures); wake(); }
     };
     const keydown = (e: KeyboardEvent): void => {
       const editing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
