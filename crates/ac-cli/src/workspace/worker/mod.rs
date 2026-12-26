@@ -16,6 +16,9 @@ pub(super) fn noted(request: Value) -> Result<Value> {
     cron_recovery::note(&request)?;
     Ok(request)
 }
+pub(super) fn retracted(request: &Value) -> Result<()> {
+    cron_recovery::retract(request)
+}
 mod free_check;
 mod fresh;
 pub mod generated;
