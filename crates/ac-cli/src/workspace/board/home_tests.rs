@@ -1,60 +1,43 @@
 use super::*;
 use crate::workspace::{brief::Brief, types::Wip};
 
-fn pulse(last: Option<super::super::PulseResult>) -> super::super::Pulse {
-    super::super::Pulse {
-        pending_answers: vec![],
-        met: u64::from(last.is_some()),
-        total: u64::from(last.is_some()),
-        last,
-        latest_known: true,
-        turns: vec![],
-        more: 0,
-    }
-}
-
-fn accepted(mission: &str, title: &str, closed: bool, result_title: &str, at: &str) -> Goal {
+fn goal(mission: &str, closed: bool, work: Vec<super::super::GoalWork>) -> Goal {
     Goal {
         area: None,
         mission: mission.to_owned(),
         repository: "ac".to_owned(),
-        title: title.to_owned(),
+        title: "Goal".to_owned(),
         closed,
         outcome: None,
         awaiting_outcome: false,
         work_key: String::new(),
-        met: 1,
+        met: 0,
         dropped: 0,
         untouched: false,
-        work: vec![],
-        pulse: pulse(Some(super::super::PulseResult {
-            task: format!("task-{mission}"),
-            title: result_title.to_owned(),
-            thread: Some(format!("thread-{mission}")),
-            at: Some(at.to_owned()),
-            by: Some("worker".to_owned()),
-        })),
+        work,
+        pulse: super::super::Pulse {
+            pending_answers: vec![],
+            met: 0,
+            total: 0,
+            last: None,
+            latest_known: true,
+            turns: vec![],
+            more: 0,
+        },
     }
 }
 
-fn work(
-    task: &str,
-    title: &str,
-    judge: &str,
-    phase: Phase,
-    held: bool,
-    queued: bool,
-) -> super::super::GoalWork {
+fn work(task: &str, phase: Phase, why: Option<&str>) -> super::super::GoalWork {
     super::super::GoalWork {
         task: task.to_owned(),
         repository: "ac".to_owned(),
-        title: title.to_owned(),
-        judge: judge.to_owned(),
+        title: task.to_owned(),
+        judge: "judge-a".to_owned(),
         phase,
         label: String::new(),
         standing: String::new(),
-        queued,
-        held,
+        queued: false,
+        held: false,
         undecided: false,
         conditions: vec![],
         accepted: None,
@@ -62,12 +45,12 @@ fn work(
         dated_by: None,
         stopped: None,
         asked: None,
-        why: None,
+        why: why.map(str::to_owned),
         start: None,
         resumes_by: None,
         resumer: None,
         holder: (phase == Phase::Reported).then(|| super::super::Holder {
-            who: Some(judge.to_owned()),
+            who: Some("judge-a".to_owned()),
             ..Default::default()
         }),
     }
@@ -96,7 +79,48 @@ fn context_wip() -> Wip {
     }
 }
 
-fn context() -> (Boards, Brief, Wip) {
+#[test]
+fn every_open_task_is_counted_once_and_a_recorded_reason_is_not_ready() {
+    let every = "backoff until 2100-01-01 00:00:00 UTC · every task after: no CLI";
+    let mut undecided = work("undecided", Phase::Ready, None);
+    undecided.undecided = true;
+    let mut held = work("held", Phase::Ready, None);
+    held.start = Some(super::super::StartHold {
+        kind: "slot",
+        ..super::super::StartHold::unread("busy")
+    });
+    let mut unread = work("unread", Phase::Ready, None);
+    unread.start = Some(super::super::StartHold::unread("busy"));
+    let no_record = "Unknown · the record of start attempts cannot be read";
+    let mut kept = work("kept", Phase::Ready, None);
+    kept.held = true;
+    let mut queued = work("queued", Phase::Reported, None);
+    queued.queued = true;
+    let mut held_report = work("held-report", Phase::Reported, None);
+    held_report.held = true;
+    let mut failed = work("failed", Phase::Reported, None);
+    failed.standing = "Gate failed · not queued · verify again · test failed".into();
+    let mut blocked = work("blocked", Phase::Reported, None);
+    blocked.standing = "Queue blocked · could not resolve commit".into();
+    let every_state = vec![
+        undecided,
+        held,
+        kept,
+        work("paused", Phase::Ready, Some(every)),
+        work("stopped", Phase::Ready, Some("restart limit reached")),
+        work("ready", Phase::Ready, None),
+        queued,
+        held_report,
+        unread,
+        work("no-record", Phase::Ready, Some(no_record)),
+        work("silent", Phase::Running, Some("Unknown · no answer")),
+        failed,
+        blocked,
+    ];
+    let goals = [
+        goal("settled", true, vec![]),
+        goal("goal", false, every_state),
+    ];
     let boards = Boards {
         list: vec![],
         no_area: super::super::NoArea {
@@ -104,148 +128,26 @@ fn context() -> (Boards, Brief, Wip) {
             threads: 0,
         },
     };
-    (boards, context_brief(), context_wip())
-}
-
-#[test]
-fn a_settled_closed_goal_leaves_the_home() {
-    let goals = vec![
-        accepted(
-            "closed-goal",
-            "Closed goal",
-            true,
-            "Closed goal accepted result",
-            "2026-12-19T01:00:00Z",
-        ),
-        accepted(
-            "open-goal",
-            "Open goal",
-            false,
-            "Older open accepted result",
-            "2026-12-18T20:00:00Z",
-        ),
-    ];
-    let (boards, brief, wip) = context();
+    let reviewers = ["failed", "blocked", "queued", "held-report"]
+        .map(|task| (task.to_owned(), "judge-a".to_owned()))
+        .into();
+    let main = Some("main");
     let view = home(
         &goals,
         &[],
         &[],
         &[],
         &boards,
-        brief.main_session.as_deref(),
-        &wip,
-        &reviewers(),
+        main,
+        &context_wip(),
+        &reviewers,
     );
-    assert_eq!(view.goals.len(), 1);
-    assert_eq!(view.goals[0].mission, "open-goal");
-}
-
-#[test]
-fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
-    let mut failed = work(
-        "failed",
-        "Failed report",
-        "judge-a",
-        Phase::Reported,
-        false,
-        false,
-    );
-    failed.standing = "Gate failed · not queued · verify again · test failed".into();
-    let mut blocked = work(
-        "blocked",
-        "Blocked report",
-        "judge-a",
-        Phase::Reported,
-        false,
-        false,
-    );
-    blocked.standing = "Queue blocked · could not resolve commit".into();
-    let goal = Goal {
-        area: None,
-        mission: "goal".into(),
-        repository: "ac".into(),
-        title: "Goal".into(),
-        closed: false,
-        outcome: None,
-        awaiting_outcome: false,
-        work_key: String::new(),
-        met: 0,
-        dropped: 0,
-        untouched: false,
-        work: vec![failed, blocked],
-        pulse: pulse(None),
+    let [row] = view.goals.as_slice() else {
+        panic!("a settled closed goal stays on the home");
     };
-    let (boards, brief, wip) = context();
-    let view = home(
-        &[goal],
-        &[],
-        &[],
-        &[],
-        &boards,
-        brief.main_session.as_deref(),
-        &wip,
-        &reviewers(),
-    );
-    let failed = view
-        .blocked
-        .iter()
-        .find(|row| row.task == "failed")
-        .unwrap();
-    assert_eq!(failed.state, "verify_failed");
-    assert!(failed.reason.contains("Gate failed"));
-    let blocked = view
-        .blocked
-        .iter()
-        .find(|row| row.task == "blocked")
-        .unwrap();
-    assert_eq!(blocked.state, "queue_blocked");
-    assert!(blocked.reason.contains("Queue blocked"));
-}
-
-#[test]
-fn every_open_task_is_counted_once_and_a_recorded_reason_is_not_ready() {
-    let every = "backoff until 2100-01-01 00:00:00 UTC · every task after: no CLI";
-    let named = |task: &str, phase, why: Option<&str>| {
-        let mut row = work(task, task, "judge-a", phase, false, false);
-        row.why = why.map(str::to_owned);
-        row
-    };
-    let mut undecided = named("undecided", Phase::Ready, None);
-    undecided.undecided = true;
-    let mut held = named("held", Phase::Ready, None);
-    held.start = Some(super::super::StartHold {
-        kind: "slot",
-        ..super::super::StartHold::unread("busy")
-    });
-    let mut unread = named("unread", Phase::Ready, None);
-    unread.start = Some(super::super::StartHold::unread("busy"));
-    let no_record = "Unknown · the record of start attempts cannot be read";
-    let mut kept = named("kept", Phase::Ready, None);
-    kept.held = true;
-    let mut queued = named("queued", Phase::Reported, None);
-    queued.queued = true;
-    let mut held_report = named("held-report", Phase::Reported, None);
-    held_report.held = true;
-    let mut goal = accepted("goal", "Goal", false, "Result", "2026-12-19T01:00:00Z");
-    goal.work = vec![
-        undecided,
-        held,
-        kept,
-        named("paused", Phase::Ready, Some(every)),
-        named("stopped", Phase::Ready, Some("restart limit reached")),
-        named("ready", Phase::Ready, None),
-        queued,
-        held_report,
-        unread,
-        named("no-record", Phase::Ready, Some(no_record)),
-        named("silent", Phase::Running, Some("Unknown · no answer")),
-    ];
-    let (boards, brief, wip) = context();
-    let main = brief.main_session.as_deref();
-    let view = home(&[goal], &[], &[], &[], &boards, main, &wip, &reviewers());
-    let row = &view.goals[0];
+    assert_eq!(row.mission, "goal");
     let counts = (row.open, row.undecided, row.held, row.ready, row.working);
-    assert_eq!(counts, (11, 1, 3, 3, 1));
+    assert_eq!(counts, (13, 1, 3, 3, 1));
     let states: Vec<_> = view
         .blocked
         .iter()
@@ -261,8 +163,13 @@ fn every_open_task_is_counted_once_and_a_recorded_reason_is_not_ready() {
         ("unread", "unread", None),
         ("no-record", "unread", None),
         ("silent", "unknown", None),
+        ("failed", "verify_failed", Some("judge-a")),
+        ("blocked", "queue_blocked", Some("judge-a")),
     ];
     assert_eq!(states, expected);
+    for (at, reason) in [(9, "test failed"), (10, "could not resolve commit")] {
+        assert!(view.blocked[at].reason.ends_with(reason));
+    }
 }
 
 #[test]
@@ -300,8 +207,6 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
             threads: 0,
         },
     };
-    let mut brief = context_brief();
-    brief.main_session = None;
     let mut wip = context_wip();
     wip.full = true;
     wip.open_goals = 5;
@@ -312,9 +217,9 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
         &[],
         &conditions,
         &boards,
-        brief.main_session.as_deref(),
+        None,
         &wip,
-        &reviewers(),
+        &Default::default(),
     );
     assert!(view.stalled.main_missing);
     assert!(view.stalled.wip_full);
@@ -329,7 +234,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
 
 #[test]
 fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed() {
-    let (_, mut brief, _) = context();
+    let mut brief = context_brief();
     brief.main_receiver = Some(crate::workspace::brief::MainReceiver {
         session: "main".into(),
         receiver: crate::workspace::delivery::generated::Receiver::Approximate,
@@ -358,12 +263,6 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
     waiting.receiver = crate::workspace::delivery::generated::Receiver::Busy;
     waiting.blocked = false;
     assert!(stuck(&brief).is_none());
-}
-
-fn reviewers() -> std::collections::HashMap<String, String> {
-    ["failed", "blocked", "queued", "held-report"]
-        .map(|task| (task.to_owned(), "judge-a".to_owned()))
-        .into()
 }
 
 #[test]

@@ -300,6 +300,7 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
     .unwrap();
     super::super::step::retry(&f.db, &f.root, "main", &f.work(), &json!({"conflict":true}))
         .unwrap();
+    repair::limit_comment(&f.db, &f.root, "successor", &f.work(), "again".into()).unwrap();
     let ids: Vec<String> =
         f.db.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND (id LIKE 'repair-%' OR id LIKE 'landing-limit-%')")
             .unwrap()
@@ -343,11 +344,8 @@ fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
     let name = format!("{}9", resume::prefix(TASK));
     let began = |ago: i64| [(name.clone(), Some(TASK.to_owned()), Some(now - ago))];
     f.age(10801);
-    let fresh = began(1);
-    assert!(f.sweep(Some(&fresh)).is_empty());
-    assert_eq!(f.phase(), "reported", "started 1 s ago");
     let edge = began(290);
-    f.sweep(Some(&edge));
+    assert!(f.sweep(Some(&edge)).is_empty());
     assert_eq!(f.phase(), "reported", "started 290 s ago");
     let unrecorded = [(name.clone(), None, None)];
     let stale = began(310);
@@ -377,21 +375,6 @@ fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
         Some(now),
     )]));
     assert_eq!(h.phase(), "ready", "only an automatic restart defers it");
-}
-
-#[test]
-fn a_rotated_main_does_not_restate_a_spent_bound() {
-    let f = Fixture::new("main");
-    repair::limit_comment(&f.db, &f.root, "main", &f.work(), "first".into()).unwrap();
-    repair::limit_comment(&f.db, &f.root, "successor", &f.work(), "again".into()).unwrap();
-    let bodies: Vec<String> =
-        f.db.prepare("SELECT body FROM workspace_comments WHERE id LIKE 'landing-limit-%'")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .map(|body| body.unwrap())
-            .collect();
-    assert_eq!(bodies, ["first"]);
 }
 
 #[test]

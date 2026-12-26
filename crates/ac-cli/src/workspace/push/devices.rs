@@ -325,11 +325,6 @@ pub fn readonly_state(root: &Path) -> Option<ReadonlyState> {
     })
 }
 
-#[allow(dead_code)]
-pub fn counts_readonly(root: &Path) -> Option<(u32, u32)> {
-    readonly_state(root).map(|state| (state.registered, state.enabled))
-}
-
 /// All configured devices; dispatch must re-check a device when serializing with a switch.
 pub fn all(root: &Path) -> Result<Vec<(String, Device)>> {
     let db = open(root)?;

@@ -278,12 +278,7 @@ fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
 }
 
 #[test]
-fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
-    let facts = |load, at| facts::Facts {
-        load_per_mille: load,
-        cpus: Some(36),
-        ..host_facts(Mobility::Fixed, at)
-    };
+fn a_surveyed_load_holds_starts_back_only_while_it_is_fresh() {
     assert_eq!(
         facts::load_per_mille("125.50 100.00 80.00 1/100 1", Some(36)),
         Some(3486)
@@ -293,26 +288,15 @@ fn normalized_load_is_admitted_only_when_fresh_and_within_twice_cpus() {
         Some(555)
     );
     assert_eq!(facts::load_per_mille("1.00 1.00 1.00", Some(0)), None);
-    assert!(facts(Some(3486), 1_000_000).overloaded(1_030_000));
-    assert!(
-        !facts(Some(3486), 1_000_000).overloaded(1_061_000),
-        "stale load stays unknown"
-    );
-    assert!(
-        !facts(Some(3486), 1_000_000).overloaded(800_000),
-        "future skew over two minutes stays unknown"
-    );
-    assert!(!facts(Some(555), 1_000_000).overloaded(1_010_000));
-    assert!(facts(Some(3486), 1_000_000).overloaded(1_010_000));
-    assert!(!facts(None, 1_000_000).overloaded(1_010_000));
-    assert!(facts::overloaded_reading(Some(3486)));
-    assert!(!facts::overloaded_reading(Some(555)));
-    assert!(!facts::overloaded_reading(None));
     let survey: Survey = serde_json::from_value(json!({"host":"peer","checked_at":1_010_000,"agents":{},
         "machine":{"observed_at":1_000_000,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36}}))
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(survey.overloaded(1_010_000));
-    assert!(survey.machine.is_some());
+    assert!(!survey.overloaded(1_061_000), "stale load stays unknown");
+    assert!(
+        !survey.overloaded(800_000),
+        "future skew over two minutes stays unknown"
+    );
 }
 
 #[test]

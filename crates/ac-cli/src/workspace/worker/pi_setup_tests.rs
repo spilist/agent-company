@@ -9,8 +9,6 @@ fn repeat_is_unchanged_and_local_drift_is_preserved() {
     let (second, backups) = install_at(root.path(), true).unwrap();
     assert!(second.is_empty());
     assert!(backups.is_empty());
-    let (third, backups) = install_at(root.path(), true).unwrap();
-    assert!(third.is_empty() && backups.is_empty());
     let agents = root.path().join("extensions/subagent/agents.ts");
     fs::write(&agents, "my local change").unwrap();
     let error = install_at(root.path(), true).err().unwrap().to_string();
@@ -89,16 +87,6 @@ fn concurrent_installers_serialize_publication() {
     let right = std::thread::spawn(move || install_at(&second, true).unwrap().0);
     let changed = left.join().unwrap().len() + right.join().unwrap().len();
     assert_eq!(changed, FILES.len());
-}
-
-#[test]
-fn pi_session_directory_is_before_the_prompt() {
-    let root = tempfile::tempdir().unwrap();
-    let mut argv: Vec<std::ffi::OsString> = ["pi", "prompt"].map(Into::into).to_vec();
-    add_session_dir(&mut argv, root.path());
-    assert_eq!(argv[1], "--session-dir");
-    assert_eq!(argv[2], root.path().join("sessions"));
-    assert_eq!(argv[3], "prompt");
 }
 
 #[cfg(unix)]

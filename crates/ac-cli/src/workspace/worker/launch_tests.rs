@@ -209,7 +209,8 @@ fn prepare_turn_wires_turn_env_and_keeps_pi_key_on_the_socket() {
     .unwrap()
     .unwrap();
     assert_eq!(pi_argv.last().unwrap(), "LINE");
-    assert!(pi_argv.iter().any(|arg| arg == "--session-dir"));
+    assert_eq!(pi_argv[2], "--session-dir");
+    assert_eq!(pi_argv[3], dir.path().join("sessions"));
     assert!(pi_argv.iter().any(|arg| arg == "--extension"));
     assert!(pi_argv.iter().all(|arg| arg != "socket-secret"));
     assert!(

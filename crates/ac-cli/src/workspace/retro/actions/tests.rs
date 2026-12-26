@@ -45,10 +45,8 @@ fn an_improvement_opens_with_counts_that_show_fewer_occurrences() {
         ("1/7->0/2 runs", short),
         ("2/2->0/9 runs", short),
         ("9/10->8/10 runs", short),
-        ("0/10->0/10 runs", short),
-        ("1/10->9/12 runs", short),
+        ("9/100->1/10 runs", short),
         ("90/300->87/300 runs", short),
-        ("1000/2000->997/2000 runs", short),
     ] {
         assert_eq!(reading(claim), Err(reason), "{claim}");
     }

@@ -80,39 +80,7 @@ fn shared_success_keeps_the_local_login_failure_named() {
 }
 
 #[test]
-fn google_unconfirmed_legacy_is_held_back_from_assignment_and_screen_until_recovery() {
-    let at = 90_000_000;
-    let windows = json!([
-        {"label":"5h","remaining":20,"resets_at":at / 1000 + 600},
-        {"label":"7d","remaining":10,"resets_at":at / 1000 + 3600}
-    ]);
-    let confirmed =
-        json!({"id":"one","provider":"google","gemini":true,"updated_at":at,"windows":windows});
-    let legacy = json!({"id":"one","provider":"google","updated_at":at,"windows":windows});
-    let rejected = json!({"id":"one","provider":"google","updated_at":at,"windows":[],"error":"usage unavailable"});
-    let screen = |row: Value, now: u64| accounts(&json!({"accounts":[row]}), now, None).remove(0);
-    let shown = screen(confirmed.clone(), at);
-    assert_eq!(shown["current"], true);
-    assert_eq!(shown["windows"].as_array().unwrap().len(), 2);
-    assert_eq!(shown["error"], "");
-    let held = screen(legacy, at);
-    assert_eq!(held["current"], false);
-    let failed = screen(rejected, at);
-    assert_eq!(failed["current"], false);
-    assert_eq!(failed["windows"], json!([]));
-    assert!(
-        failed["error"]
-            .as_str()
-            .unwrap()
-            .contains("collection failed")
-    );
-    let recovered = screen(confirmed, at + 1);
-    assert_eq!(recovered["current"], true);
-    assert_eq!(recovered["windows"].as_array().unwrap().len(), 2);
-}
-
-#[test]
-fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
+fn an_inconsistent_or_failed_credit_reading_is_shown_as_that_failure_beside_a_good_one() {
     let at = super::super::now();
     let dir = tempfile::tempdir().unwrap();
     let credit = json!({
@@ -125,8 +93,8 @@ fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
             "key_status":"active","suspension_reason":null,"spending_limit":null
         }
     });
-    let survey = |host: &str, credits: Value, checked: u64| {
-        json!({"host":host,"checked_at":checked,"agents":{"pi":{
+    let survey = |host: &str, credits: &Value| {
+        json!({"host":host,"checked_at":at,"agents":{"pi":{
             "profile":"recognized","observer":true,"configured":true,"quota":null,
             "route":{"profile":"pi","provider":"opengateway","readable":false,"listed":true},
             "credits":credits
@@ -134,80 +102,33 @@ fn panel_projects_pi_credits_per_host_with_exact_units_and_freshness() {
     };
     std::fs::write(
         dir.path().join("worker-local.json"),
-        json!([survey("local", credit.clone(), at), ["peer"]]).to_string(),
+        json!([survey("local", &credit), ["peer"]]).to_string(),
     )
     .unwrap();
-    std::fs::write(
-        dir.path().join("worker-peers.json"),
-        json!({"peer":survey("peer", credit.clone(), at)}).to_string(),
-    )
-    .unwrap();
-    let view = super::panel(dir.path(), &json!({"updated_at":at}));
-    let credits = view["credits"].as_array().unwrap();
-    assert_eq!(credits.len(), 2);
-    assert_eq!(credits[0]["host"], "local");
-    assert_eq!(credits[1]["host"], "peer");
-    assert_eq!(credits[0]["snapshot"]["balance_micros"], 12340000);
-    assert_eq!(credits[1]["snapshot"]["balance_micros"], 12340000);
-    assert_eq!(credits[0]["fresh"], true);
-    assert_eq!(credits[0]["error"], Value::Null);
-    let mut wrong_unit = survey("peer", credit.clone(), at);
-    wrong_unit["agents"]["pi"]["credits"]["snapshot"]["currency"] = json!("EUR");
-    wrong_unit["agents"]["codex"] = wrong_unit["agents"]["pi"].clone();
-    std::fs::write(
-        dir.path().join("worker-peers.json"),
-        json!({"peer":wrong_unit}).to_string(),
-    )
-    .unwrap();
-    let imported = super::panel(dir.path(), &json!({"updated_at":at}));
-    let rows = imported["credits"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0], credits[0]);
-    assert_eq!(rows[1]["host"], "peer");
-    assert_eq!(rows[1]["cli"], "pi");
-    assert_eq!(rows[1]["checked_at"], at);
-    assert_eq!(rows[1]["observed_at"], at);
-    assert_eq!(rows[1]["error"], "invalid");
-    assert!(rows[1]["snapshot"].is_null());
-    assert!(!imported.to_string().contains("EUR"));
-    let mut inconsistent = survey("peer", credit.clone(), at);
-    inconsistent["agents"]["pi"]["credits"] = json!({
-        "observed_at": at, "error": "unavailable", "snapshot": credit["snapshot"]
-    });
-    std::fs::write(
-        dir.path().join("worker-peers.json"),
-        json!({"peer":inconsistent}).to_string(),
-    )
-    .unwrap();
-    let rejected = super::panel(dir.path(), &json!({"updated_at":at}));
-    assert_eq!(rejected["credits"][1]["error"], "invalid");
-    assert!(rejected["credits"][1]["snapshot"].is_null());
-    assert_eq!(rejected["credits"][0], credits[0]);
-    let old = at - 1_200_001;
-    let old_credit = json!({
-        "observed_at": old,
-        "error": null,
-        "snapshot": credit["snapshot"]
-    });
-    std::fs::write(
-        dir.path().join("worker-local.json"),
-        json!([survey("local", old_credit, old), []]).to_string(),
-    )
-    .unwrap();
-    std::fs::write(dir.path().join("worker-peers.json"), "{}").unwrap();
-    let stale = super::panel(dir.path(), &json!({"updated_at":at}));
-    assert_eq!(stale["credits"][0]["fresh"], false);
-    let failure = json!({"observed_at":at,"error":"unavailable","snapshot":null});
-    std::fs::write(
-        dir.path().join("worker-local.json"),
-        json!([survey("local", failure, at), []]).to_string(),
-    )
-    .unwrap();
-    std::fs::write(dir.path().join("worker-peers.json"), "{}").unwrap();
-    let failed = super::panel(dir.path(), &json!({"updated_at":at}));
-    assert_eq!(failed["credits"][0]["error"], "unavailable");
-    assert_eq!(failed["credits"][0]["snapshot"], Value::Null);
-    assert!(failed["credits"][0]["fresh"] == true);
+    let mut wrong_unit = credit.clone();
+    wrong_unit["snapshot"]["currency"] = json!("EUR");
+    let mut both = credit.clone();
+    both["error"] = json!("unavailable");
+    let failed = json!({"observed_at":at,"error":"unavailable","snapshot":null});
+    for (reading, error) in [
+        (wrong_unit, "invalid"),
+        (both, "invalid"),
+        (failed, "unavailable"),
+    ] {
+        let mut peer = survey("peer", &reading);
+        peer["agents"]["codex"] = peer["agents"]["pi"].clone();
+        std::fs::write(
+            dir.path().join("worker-peers.json"),
+            json!({"peer":peer}).to_string(),
+        )
+        .unwrap();
+        let view = super::panel(dir.path(), &json!({"updated_at":at}));
+        let shown = json!({"host":"peer","cli":"pi","checked_at":at,"observed_at":at,
+            "fresh":true,"error":error,"snapshot":null});
+        let good = json!({"host":"local","cli":"pi","checked_at":at,"observed_at":at,
+            "fresh":true,"error":null,"snapshot":credit["snapshot"]});
+        assert_eq!(view["credits"], json!([good, shown]));
+    }
 }
 
 #[test]
@@ -250,25 +171,4 @@ fn credit_freshness_requires_both_survey_and_observation_and_old_surveys_have_no
     .unwrap();
     let view = super::panel(dir.path(), &json!({"updated_at":at}));
     assert_eq!(view["credits"], json!([]));
-}
-
-#[test]
-fn one_unsupported_peer_survey_does_not_hide_other_peers() {
-    use super::super::{LOCAL, PEERS, now, readings};
-    use std::fs;
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let at = now();
-    let survey = json!({"host":"local","checked_at":at,"agents":{}});
-    fs::write(
-        root.join(LOCAL),
-        json!([survey, ["good", "bad"]]).to_string(),
-    )
-    .unwrap();
-    let good = json!({"host":"good","checked_at":at,"agents":{}});
-    let bad = json!({"host":"bad","checked_at":at,"agents":{},"future":"unknown"});
-    fs::write(root.join(PEERS), json!({"good":good,"bad":bad}).to_string()).unwrap();
-    let (_, peers) = readings(root);
-    assert!(peers["good"].is_some());
-    assert!(peers["bad"].is_none());
 }

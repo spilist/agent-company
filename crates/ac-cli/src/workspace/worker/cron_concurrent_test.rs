@@ -207,35 +207,6 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
     }
 }
 
-#[test]
-fn a_wake_without_a_selection_answer_starts_nothing_even_with_ready_tasks() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    fs::create_dir_all(root.join("repo")).unwrap();
-    fs::create_dir(root.join("bin")).unwrap();
-    fs::write(root.join("key"), "secret").unwrap();
-    let port = serve_with(|_| {
-        json!({"actor": "cron", "threads": [],
-            "journal": {"tasks": [{"id": "ws-state-build-0", "state": {"phase": "ready"}}]}})
-        .to_string()
-        .into_bytes()
-    });
-    let result = answer(wake(root, port));
-    assert_eq!(result["act"], "unreadable", "{result}");
-    assert!(
-        result["reason"].as_str().unwrap().contains("selection"),
-        "{result}"
-    );
-    let turns = fs::read_dir(root.join("state")).map_or(0, |dir| {
-        dir.filter(|e| {
-            e.as_ref()
-                .is_ok_and(|e| e.file_name().to_string_lossy().starts_with("turn-"))
-        })
-        .count()
-    });
-    assert_eq!(turns, 0, "no turn may start without a selection answer");
-}
-
 fn turns(root: &Path) -> usize {
     fs::read_dir(root.join("state")).map_or(0, |dir| {
         dir.filter(|e| {
@@ -261,7 +232,12 @@ fn bare(root: &Path) {
 }
 
 #[test]
-fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing() {
+fn a_missing_or_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing() {
+    unreadable(serve_with(|_| {
+        json!({"actor": "cron", "threads": [], "journal": {"tasks": []}})
+            .to_string()
+            .into_bytes()
+    }));
     let candidate = serde_json::from_slice::<Value>(&board(1)).unwrap()["selection"].take();
     let selection = candidate.clone();
     let port = serve_with(move |_| {

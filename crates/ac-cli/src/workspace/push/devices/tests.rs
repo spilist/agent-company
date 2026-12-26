@@ -11,79 +11,51 @@ fn device(route: Route, endpoint: Option<&str>) -> Device {
     }
 }
 
-#[test]
-fn dispatch_can_list_devices_while_the_board_counts_them() {
-    let dir = tempfile::tempdir().unwrap();
-    let id = "device_1234567890";
-    let ac = device(Route::Ac, Some("https://push.example/ac"));
-    put(dir.path(), id, &ac).unwrap();
-
-    let board = storage::read_database(&dir.path().join("push-devices.sqlite3")).unwrap();
-    board
-        .execute_batch("BEGIN; SELECT decisions FROM devices")
-        .unwrap();
-    assert_eq!(all(dir.path()).unwrap(), vec![(id.into(), ac.clone())]);
-    assert_eq!(get(dir.path(), id).unwrap(), Some(ac));
+fn state(dir: &tempfile::TempDir) -> (u32, u32, String) {
+    let state = readonly_state(dir.path()).unwrap();
+    (state.registered, state.enabled, state.fingerprint)
 }
 
 #[test]
-fn readonly_fingerprint_tracks_configuration_and_absence() {
+fn readonly_state_follows_each_setting_and_tells_absence_from_an_unreadable_file() {
     let dir = tempfile::tempdir().unwrap();
-    let missing = readonly_state(dir.path()).unwrap();
-    assert_eq!((missing.registered, missing.enabled), (0, 0));
-    assert_eq!(missing.fingerprint, storage::digest(b""));
-    assert!(!dir.path().join("push-devices.sqlite3").exists());
+    let path = dir.path().join("push-devices.sqlite3");
+    let nothing = (0, 0, storage::digest(b""));
+    assert_eq!(state(&dir), nothing);
+    assert!(!path.exists());
 
     let id = "device_1234567890";
-    let ac = device(Route::Ac, Some("https://push.example/ac"));
-    put(dir.path(), id, &ac).unwrap();
-    let first = readonly_state(dir.path()).unwrap();
-    assert_eq!((first.registered, first.enabled), (1, 1));
+    let mut current = device(Route::Ac, Some("https://push.example/ac"));
+    put(dir.path(), id, &current).unwrap();
+    let mut before = state(&dir);
+    assert_eq!((before.0, before.1), (1, 1));
+    let changes: [fn(&mut Device); 4] = [
+        |device| device.comments = true,
+        |device| device.endpoint = Some("https://push.example/other".into()),
+        |device| device.decision_after = 7,
+        |device| {
+            device.route = Route::Overlord;
+            device.endpoint = Some("https://push.example/overlord".into());
+        },
+    ];
+    for change in changes {
+        change(&mut current);
+        put(dir.path(), id, &current).unwrap();
+        let after = state(&dir);
+        assert_eq!((after.0, after.1), (1, 1));
+        assert_ne!(after.2, before.2, "{current:?}");
+        before = after;
+    }
 
-    let mut comments = ac.clone();
-    comments.comments = true;
-    put(dir.path(), id, &comments).unwrap();
-    let second = readonly_state(dir.path()).unwrap();
-    assert_eq!((second.registered, second.enabled), (1, 1));
-    assert_ne!(second.fingerprint, first.fingerprint);
-
-    let mut endpoint = comments.clone();
-    endpoint.endpoint = Some("https://push.example/other".into());
-    put(dir.path(), id, &endpoint).unwrap();
-    let third = readonly_state(dir.path()).unwrap();
-    assert_eq!((third.registered, third.enabled), (1, 1));
-    assert_ne!(third.fingerprint, second.fingerprint);
-
-    let mut cutoff = endpoint.clone();
-    cutoff.decision_after = 7;
-    put(dir.path(), id, &cutoff).unwrap();
-    let fourth = readonly_state(dir.path()).unwrap();
-    assert_eq!((fourth.registered, fourth.enabled), (1, 1));
-    assert_ne!(fourth.fingerprint, third.fingerprint);
-
-    let mut route = cutoff.clone();
-    route.route = Route::Overlord;
-    route.endpoint = Some("https://push.example/overlord".into());
-    put(dir.path(), id, &route).unwrap();
-    let fifth = readonly_state(dir.path()).unwrap();
-    assert_eq!((fifth.registered, fifth.enabled), (1, 1));
-    assert_ne!(fifth.fingerprint, fourth.fingerprint);
-
-    let zero = tempfile::tempdir().unwrap();
-    let path = zero.path().join("push-devices.sqlite3");
     std::fs::write(&path, b"").unwrap();
-    assert_eq!(readonly_state(zero.path()), None);
-    assert_eq!(counts_readonly(zero.path()), None);
-    assert_eq!(get(zero.path(), id).unwrap(), None);
-    let empty = readonly_state(zero.path()).unwrap();
-    assert_eq!((empty.registered, empty.enabled), (0, 0));
-    assert_eq!(empty.fingerprint, storage::digest(b""));
+    assert_eq!(readonly_state(dir.path()), None);
+    assert_eq!(get(dir.path(), id).unwrap(), None);
+    assert_eq!(state(&dir), nothing);
 
     std::fs::write(&path, b"unreadable").unwrap();
-    assert_eq!(readonly_state(zero.path()), None);
-    assert_eq!(counts_readonly(zero.path()), None);
-    assert!(all(zero.path()).is_err());
-    assert!(get(zero.path(), id).is_err());
+    assert_eq!(readonly_state(dir.path()), None);
+    assert!(all(dir.path()).is_err());
+    assert!(get(dir.path(), id).is_err());
 }
 
 #[test]
@@ -167,40 +139,29 @@ fn incomplete_base_schema_propagates_error_instead_of_migrating() {
 }
 
 #[test]
-fn switch_replaces_target_and_preserves_independent_flags() {
+fn switch_replaces_target_and_preserves_independent_flags_while_the_board_reads() {
     let dir = tempfile::tempdir().unwrap();
     let id = "device_1234567890";
     let ac = device(Route::Ac, Some("https://push.example/ac"));
     put(dir.path(), id, &ac).unwrap();
+    let board = storage::read_database(&dir.path().join("push-devices.sqlite3")).unwrap();
+    board
+        .execute_batch("BEGIN; SELECT decisions FROM devices")
+        .unwrap();
+    assert_eq!(all(dir.path()).unwrap(), vec![(id.into(), ac.clone())]);
     assert_eq!(get(dir.path(), id).unwrap(), Some(ac));
+    drop(board);
     let mut overlord = device(Route::Overlord, Some("https://push.example/overlord"));
     overlord.decisions = false;
     overlord.comments = true;
     put(dir.path(), id, &overlord).unwrap();
     assert_eq!(all(dir.path()).unwrap(), vec![(id.into(), overlord)]);
+    let muted = state(&dir);
+    assert_eq!((muted.0, muted.1), (1, 0));
     put(dir.path(), id, &device(Route::Off, None)).unwrap();
     assert!(get(dir.path(), id).unwrap().unwrap().endpoint.is_none());
-}
-
-#[test]
-fn read_only_counts_distinguish_registration_from_decision_routes() {
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(counts_readonly(dir.path()), Some((0, 0)));
-    assert!(!dir.path().join("push-devices.sqlite3").exists());
-    put(
-        dir.path(),
-        "device_1234567890",
-        &device(Route::Ac, Some("https://push.example/ac")),
-    )
-    .unwrap();
-    assert_eq!(counts_readonly(dir.path()), Some((1, 1)));
-    let mut muted = device(Route::Overlord, Some("https://push.example/overlord"));
-    muted.decisions = false;
-    put(dir.path(), "device_1234567890", &muted).unwrap();
-    put(dir.path(), "device_1234567891", &device(Route::Off, None)).unwrap();
-    assert_eq!(counts_readonly(dir.path()), Some((2, 0)));
-    std::fs::write(dir.path().join("push-devices.sqlite3"), b"unreadable").unwrap();
-    assert_eq!(counts_readonly(dir.path()), None);
+    let off = state(&dir);
+    assert_eq!((off.0, off.1), (1, 0));
 }
 
 #[test]
