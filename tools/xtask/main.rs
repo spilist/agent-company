@@ -404,7 +404,7 @@ fn dispatch(args: &[&str]) -> Result {
                 rust_parts::local(verify_run::suite_budget().1, rust_parts::built()?, named)
             })
         }),
-        ["web-verify"] => web::verify(false),
+        ["web-verify"] => web::verify(),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
@@ -439,7 +439,7 @@ fn dispatch(args: &[&str]) -> Result {
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
         ["ci-docs"] => pins::ci_docs().and_then(|()| verify_run::verify_docs(true)),
-        ["ci-web"] => web::verify(true),
+        ["ci-web"] => web::hosted(),
         ["--help" | "-h"] => {
             println!(
                 "cargo xtask [verify | test DOMAIN | rust-test ARGS... | docs-verify | web-verify | bootstrap | doctor | formal | generate | model-check | install [PREFIX] | upgrade]\nSee docs/Development.md for all focused checks."
