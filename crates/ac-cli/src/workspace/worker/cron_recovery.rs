@@ -86,7 +86,9 @@ pub(super) fn record(slot: &Value) -> Option<Value> {
 pub(super) fn holding(slot: &Value) -> BTreeSet<String> {
     let mut tasks = named(slot);
     if !tasks.is_empty() {
-        let gone = turn(slot, &Host).is_ok_and(|(_, gone)| gone);
+        let gone = turn(slot)
+            .and_then(|(boot, _, group)| ended(&Host, &boot, group))
+            .is_ok_and(|(_, _, gone)| gone);
         tasks.retain(|_| super::generated::cron_covers(gone, true, true, false, false, false));
     }
     tasks
@@ -365,6 +367,16 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
     Ok(recovery)
 }
 
+fn ended(observe: &dyn Observe, boot: &str, group: Option<i32>) -> Result<(bool, bool, bool)> {
+    let same_boot = boot == observe.boot()?;
+    let group_busy = match group {
+        Some(group) if same_boot => observe.group_live(group)?,
+        _ => false,
+    };
+    let gone = !group_busy && (!same_boot || group.is_some());
+    Ok((same_boot, group_busy, gone))
+}
+
 fn busy(
     observe: &dyn Observe,
     tree: &Path,
@@ -372,19 +384,12 @@ fn busy(
     start: u64,
     group: Option<i32>,
 ) -> Result<(bool, bool)> {
-    let same_boot = boot == observe.boot()?;
-    let group_busy = match group {
-        Some(group) if same_boot => observe.group_live(group)?,
-        _ => false,
-    };
+    let (same_boot, group_busy, gone) = ended(observe, boot, group)?;
     let tree_busy = !group_busy && observe.tree_busy(tree, if same_boot { start } else { 0 })?;
-    Ok((
-        !super::generated::cron_release(group_busy, tree_busy),
-        !group_busy && (!same_boot || group.is_some()),
-    ))
+    Ok((!super::generated::cron_release(group_busy, tree_busy), gone))
 }
 
-fn turn(slot: &Value, observe: &dyn Observe) -> Result<(bool, bool)> {
+fn turn(slot: &Value) -> Result<(String, u64, Option<i32>)> {
     let owner = slot["owner"].as_str().ok_or("Cron slot has no owner")?;
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
@@ -428,14 +433,15 @@ fn turn(slot: &Value, observe: &dyn Observe) -> Result<(bool, bool)> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    busy(observe, tree, boot, start, process_group)
+    Ok((boot.to_owned(), start, process_group))
 }
 
 fn recover_slot(slot: &Value, observe: &dyn Observe) -> Result<Disposition> {
-    let (held, gone) = turn(slot, observe)?;
+    let (boot, start, process_group) = turn(slot)?;
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
     let path = marker(tree)?;
+    let (held, gone) = busy(observe, tree, &boot, start, process_group)?;
     if held {
         let pending = fs::metadata(&path)
             .and_then(|meta| meta.modified())
