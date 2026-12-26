@@ -303,6 +303,26 @@ test('level 0 offers enrollment before the first decision and preserves existing
   } finally { await f.closeRouted(page); }
 });
 
+test('a later check of this device that fails keeps the last answer and shows no notice', async ({ page }) => {
+  const f = new Fixture();
+  let broken = false;
+  try {
+    await f.start();
+    await pushBrowser(page);
+    await page.route('**/api/push/settings/*', route => broken ? route.abort() : route.fulfill({ json: { route: 'ac', registered: true, decisions: true, comments: false } }));
+    await f.connect(page);
+    const area = page.locator('main.workspace').getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    await expect(area).toContainText('need a new subscription');
+    broken = true;
+    const failed = page.waitForEvent('requestfailed', request => request.url().includes('/api/push/settings/'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await failed;
+    await page.waitForTimeout(200);
+    await expect(area).toContainText('need a new subscription');
+    await expect(area).not.toContainText('Could not check decision alerts');
+  } finally { await f.closeRouted(page); }
+});
+
 async function pushPath(f: Fixture, thread: string) {
   const view = await f.state();
   const board = view.boards.list.find(b => b.threads.includes(thread));

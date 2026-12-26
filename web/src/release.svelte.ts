@@ -175,7 +175,7 @@ export class PageRelease {
   watch() {
     const events = new AbortController();
     const options = { signal: events.signal, capture: true };
-    const wake = () => { if (document.hidden) this.pressing = false; void this.check(); };
+    const wake = () => { void this.check(); };
     const edit = (event: Event) => {
       const field = event.target;
       if (!(field instanceof Element)) return;
@@ -196,7 +196,7 @@ export class PageRelease {
     document.addEventListener('pointerup', () => setTimeout(release, 0), options);
     document.addEventListener('pointercancel', release, options);
     document.addEventListener('focusout', () => { if (!this.pressing) this.settled(); }, options);
-    document.addEventListener('visibilitychange', wake, options);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pressing = false; }, options);
     window.addEventListener('pageshow', wake, options);
     window.addEventListener('online', wake, options);
     const timer = setInterval(wake, 3000);
