@@ -5,17 +5,12 @@ use super::{
 };
 use crate::{
     journal::{self, generated::Phase, types::Task},
-    workspace::{
-        server::{ApiResult, App, blocking},
-        types::{Target, Thread},
-    },
+    workspace::types::{Target, Thread},
 };
-use axum::extract::State;
 use rusqlite::Connection;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::Arc,
 };
 
 pub fn markdown(body: &str) -> String {
@@ -103,7 +98,7 @@ pub fn markdown_grounds(body: &str) -> String {
         .to_string()
 }
 
-pub(super) fn render(content: &str, published: bool) -> Result<String> {
+pub(in crate::workspace) fn render(content: &str, published: bool) -> Result<String> {
     let (_, body) = crate::frontmatter::parse::<serde_json::Value>(content)?;
     Ok(sanitized_markdown(body, published))
 }
@@ -313,26 +308,6 @@ pub fn download(root: &Path, id: &str) -> Result<String> {
     )?;
     let publication = published(&db, id)?;
     files::observe(root,&publication.path,&publication.digest)?.content.ok_or_else(|| "The published file is missing or changed; inspect it before using it as verified knowledge".into())
-}
-
-pub(in crate::workspace) async fn read_proposal(
-    State(app): State<Arc<App>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || {
-        let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
-        let proposal = super::load(&db, &id)?;
-        let html = render(&proposal.content, false)?;
-        Ok(serde_json::json!({"id": proposal.id, "thread": proposal.thread, "digest": proposal.digest, "content": proposal.content, "html": html}))
-    }).await
-}
-
-/// GET handler: one published page's text as JSON.
-pub(in crate::workspace) async fn read(
-    State(app): State<Arc<App>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || Ok(serde_json::json!({"content":download(&app.root,&id)?}))).await
 }
 
 pub(in crate::workspace) fn published(db: &Connection, id: &str) -> Result<Publication> {

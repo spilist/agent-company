@@ -1,4 +1,4 @@
-use super::{Observation, Selection, SnapshotKind, project, tag};
+use super::{Observation, Selection, SnapshotKind, View, project, tag};
 use crate::storage;
 use crate::workspace::{Result, delivery, store::schema, types::*};
 use rusqlite::Connection;

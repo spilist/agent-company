@@ -304,14 +304,7 @@ pub fn execute(
             )?;
             Ok(serde_json::to_value(grant)?)
         }
-        Command::Revoke {
-            grant,
-            reason,
-            cancelled_peer,
-        } => {
-            if let Some(name) = cancelled_peer {
-                super::worker::machines::retire::check_recall(db, root, name, grant)?;
-            }
+        Command::Revoke { grant, reason, .. } => {
             nonblank(reason, "Revocation rationale")?;
             let changed = db.execute("UPDATE workspace_grants SET revoked_at=?2,revocation_reason=?3 WHERE id=?1 AND revoked_at IS NULL", params![grant,at,reason])?;
             if changed != 1 {

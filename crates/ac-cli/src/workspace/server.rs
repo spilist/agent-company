@@ -235,9 +235,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/evidence/{id}/table", get(super::evidence::table))
         .route(
             "/proposals/{id}",
-            get(super::wiki::read_proposal).layer(CompressionLayer::new()),
+            get(reading::read_proposal).layer(CompressionLayer::new()),
         )
-        .route("/wiki/{id}", get(super::wiki::read))
+        .route("/wiki/{id}", get(reading::read))
         .route("/wiki/{id}/read", put(reading::record))
         .route(
             "/images",

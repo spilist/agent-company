@@ -67,7 +67,7 @@ fn scoped(mut value: Value, selected: Option<&str>) -> Value {
         let thread = threads.iter().find(|thread| thread["id"] == row["thread"]);
         let done = thread.unwrap()["done"] == true;
         let id = row["thread"].as_str().unwrap();
-        crate::workspace::wiki::sent(id, done, false, selected, Some(&board))
+        crate::workspace::wiki::preview::sent(id, done, false, selected, Some(&board))
     });
     let labels = json!({
         "threads": [],

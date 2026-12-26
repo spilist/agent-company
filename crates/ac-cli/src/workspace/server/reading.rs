@@ -1,5 +1,8 @@
 use super::{Actor, ApiResult, App, Arc, Extension, Json, State, blocking, json};
-use crate::{journal, storage, workspace::Result};
+use crate::{
+    journal, storage,
+    workspace::{Result, wiki},
+};
 use axum::extract::Path as Route;
 use serde::Deserialize;
 use std::path::Path;
@@ -25,6 +28,23 @@ pub(super) async fn seen(
         Ok(json!({}))
     })
     .await
+}
+
+pub(super) async fn read_proposal(
+    State(app): State<Arc<App>>,
+    Route(id): Route<String>,
+) -> ApiResult {
+    blocking(move || {
+        let db = storage::read_database(&app.root.join("journal.sqlite3"))?;
+        let proposal = wiki::load(&db, &id)?;
+        let html = wiki::render(&proposal.content, false)?;
+        Ok(json!({"id": proposal.id, "thread": proposal.thread, "digest": proposal.digest, "content": proposal.content, "html": html}))
+    }).await
+}
+
+/// GET handler: one published page's text as JSON.
+pub(super) async fn read(State(app): State<Arc<App>>, Route(id): Route<String>) -> ApiResult {
+    blocking(move || Ok(json!({"content":wiki::download(&app.root,&id)?}))).await
 }
 
 pub(super) async fn record(

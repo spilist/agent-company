@@ -3,7 +3,7 @@ pub(crate) mod support;
 mod take;
 pub(crate) use super::authority::decision_authority;
 use super::{
-    Result, authority,
+    Result, authority, conversation,
     generated::{self, Facts},
     store, threads,
     types::*,
@@ -69,7 +69,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     wiki::authority(db, request, &mut facts)?;
     super::lifecycle::authority(db, request, &mut facts)?;
     facts.lifecycle &= commander || session;
-    super::conversation::authority(db, request, &mut facts)?;
+    conversation::authority(db, request, &mut facts)?;
     super::amendments::authority(db, request, &mut facts)?;
     super::promises::authority(db, request, &mut facts)?;
     if !generated::allowed(request.command.action(), &facts) {
@@ -90,15 +90,46 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Commission { .. } | Command::RevokeCommission { .. } | Command::Bind { .. } => {
             super::lifecycle::execute(db, root, request, at)
         }
+        Command::Question { .. } => {
+            let asked = conversation::execute(db, root, request, at)?;
+            super::tailscale::record_plan(db, &request.key, &asked, at)?;
+            Ok(asked)
+        }
+        Command::Answer { question, .. } | Command::RecognizeAnswer { question, .. } => {
+            let answered = conversation::execute(db, root, request, at)?;
+            super::tailscale::record_choice(db, question)?;
+            Ok(answered)
+        }
+        Command::Work {
+            mission,
+            requirements,
+            consumer,
+            repository,
+            ..
+        } => {
+            conversation::require_destination(db, &request.actor, mission, Capability::Create)?;
+            super::repositories::require(db, repository)?;
+            validate_consumer(db, consumer)?;
+            if request.key.strip_prefix("next-").is_some_and(|digest| {
+                digest.len() == 48 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }) {
+                super::worker::next::open_once(db, mission, requirements)?;
+            }
+            conversation::execute(db, root, request, at)
+        }
         Command::Frame { .. }
-        | Command::Question { .. }
-        | Command::Answer { .. }
-        | Command::RecognizeAnswer { .. }
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
-        | Command::Work { .. }
         | Command::Reconcile { .. }
-        | Command::ConcludeGoal { .. } => super::conversation::execute(db, root, request, at),
+        | Command::ConcludeGoal { .. } => conversation::execute(db, root, request, at),
+        Command::Revoke {
+            grant,
+            cancelled_peer: Some(name),
+            ..
+        } => {
+            super::worker::machines::retire::check_recall(db, root, name, grant)?;
+            authority::execute(db, root, request, at)
+        }
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
         Command::Propose { .. }
         | Command::Review { .. }
@@ -370,7 +401,16 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 },
             )
         }
-        Command::ReturnThread { .. } => threads::return_to_main(db, root, request),
+        Command::ReturnThread {
+            thread,
+            session,
+            peer_recall: Some(true),
+            ..
+        } => {
+            super::worker::machines::retire::check_return(db, root, session, thread)?;
+            threads::return_to_main(db, request)
+        }
+        Command::ReturnThread { .. } => threads::return_to_main(db, request),
         Command::Assign {
             thread,
             generation,

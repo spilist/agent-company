@@ -64,17 +64,8 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
             )?;
             if let Some(body) = comment {
                 let result_key = key("ts-comment", &[&candidate.question, &format!("{status:?}")]);
-                let request = comment_request(&candidate.thread, body, result_key);
-                append_comment(
-                    &tx,
-                    &request,
-                    &candidate.thread,
-                    match &request.command {
-                        Command::Comment { body, .. } => body,
-                        _ => unreachable!(),
-                    },
-                    &at,
-                )?;
+                let request = comment_request(&candidate.thread, body.clone(), result_key);
+                append_comment(&tx, &request, &candidate.thread, &body, &at)?;
             }
         }
         Action::Retry { attempts } => {
@@ -101,17 +92,8 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 "ts-comment",
                 &[&candidate.question, &format!("{status:?}"), &question.key],
             );
-            let result = comment_request(&candidate.thread, comment, result_key);
-            append_comment(
-                &tx,
-                &result,
-                &candidate.thread,
-                match &result.command {
-                    Command::Comment { body, .. } => body,
-                    _ => unreachable!(),
-                },
-                &at,
-            )?;
+            let result = comment_request(&candidate.thread, comment.clone(), result_key);
+            append_comment(&tx, &result, &candidate.thread, &comment, &at)?;
             let basis = threads::basis(&tx, &candidate.thread)?;
             let command = Command::Question {
                 thread: candidate.thread.clone(),
@@ -134,7 +116,8 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 command,
             };
             let before = super::super::push::outbox::start(&tx, root, &request.command);
-            conversation::execute(&tx, root, &request, &at)?;
+            let asked = conversation::execute(&tx, root, &request, &at)?;
+            super::record_plan(&tx, &request.key, &asked, &at)?;
             super::super::push::outbox::finish(&tx, root, before, &at);
         }
     }

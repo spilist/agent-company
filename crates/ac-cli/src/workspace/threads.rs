@@ -252,24 +252,17 @@ fn running(db: &Connection, thread: &str, session: &str) -> Result<bool> {
 }
 
 /// Returns the observed route to main without revising the task or invalidating its report.
-pub fn return_to_main(
-    db: &Connection,
-    root: &std::path::Path,
-    request: &Request,
-) -> Result<serde_json::Value> {
+pub fn return_to_main(db: &Connection, request: &Request) -> Result<serde_json::Value> {
     let Command::ReturnThread {
         thread,
         session,
         generation,
-        peer_recall,
+        ..
     } = &request.command
     else {
         return Err("A conversation return is required".into());
     };
     let generation = *generation;
-    if *peer_recall == Some(true) {
-        super::worker::machines::retire::check_return(db, root, session, thread)?;
-    }
     let main = super::lifecycle::main_session(db)?;
     let (current_session, current_generation): (Option<String>, i64) = db.query_row(
         "SELECT session,generation FROM workspace_threads WHERE id=?1",

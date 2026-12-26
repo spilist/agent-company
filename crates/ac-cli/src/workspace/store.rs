@@ -33,7 +33,7 @@ pub use recent::Recent;
 use replay::replay;
 pub(super) use scope::scope_value;
 pub use screen::ScreenProgress;
-pub(super) use screen::{amendment_cursors, comment_cursors, screen_value};
+pub(super) use screen::{amendment_cursors, comment_cursors};
 pub(super) use seat_view::seat_view;
 pub(super) use selection_view::selection_view;
 pub use session_list::load_session;
@@ -53,6 +53,76 @@ pub use uncertain::ReceiptUncertain;
 pub(super) use wake_view::WakeReads;
 pub(super) use workers_view::{WorkerRows, worker_rows, workers_view};
 
+#[derive(serde::Serialize)]
+pub struct View {
+    #[serde(skip)]
+    pub screen_progress: Option<ScreenProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(flatten)]
+    pub history: Option<history::History>,
+    pub schema: &'static str,
+    pub actor: Option<String>,
+    pub journal: journal::Journal,
+    pub sessions: Vec<super::lifecycle::NamedSession>,
+    pub grants: Vec<GrantView>,
+    pub commissions: Vec<CommissionView>,
+    pub frames: Vec<Frame>,
+    pub questions: Vec<QuestionView>,
+    /// The questions waiting for the viewer's decision, longest waiting first.
+    pub decisions: Vec<super::board::Decision>,
+    pub waiting: Vec<super::board::Wait>,
+    pub interpretations: Vec<Value>,
+    pub threads: Vec<super::board::ThreadView>,
+    pub goals: Vec<super::board::Goal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent: Option<Recent>,
+    /// The whiteboards of level 0 and which conversation is on which.
+    pub boards: super::board::Boards,
+    /// Every main address, listed from what exists.
+    pub links: Vec<super::links::Link>,
+    /// The repositories of the company and what this host reads of each checkout.
+    pub repositories: Vec<super::repositories::Shown>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<super::worker::next::NextWork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncovered: Option<super::worker::next::Uncovered>,
+    pub schedules: Vec<super::schedule::ScheduleView>,
+    pub comments: Vec<Comment>,
+    pub wiki: wiki::Wiki,
+    pub delivery: super::delivery::Projection,
+    /// What the viewer wrote and has not sent; nobody else is shown it.
+    pub drafts: Vec<super::drafts::Draft>,
+    pub conditions: Vec<Condition>,
+    /// Latest committed observe by this viewer, even if every subject was retracted.
+    pub own_report_sequence: Option<u64>,
+    pub occurrences: super::duty::Count,
+    /// Where an occurrence without an owner, and a reporter's outage, are raised.
+    pub main_conversation: Option<String>,
+    /// The open-goal WIP limit and the current open count.
+    pub wip: Wip,
+    /// The bounded facts the commander's home shows and `look` reads from the same object.
+    pub home: super::board::Home,
+    /// Idle workers offered independent work, held work with grounds, and idle time.
+    pub idle_offer: super::idle_offer::IdleOffer,
+    pub selection: Vec<Value>,
+    /// The daily retro schedule and the latest retro on the board.
+    pub retro: Retro,
+    pub seat: super::worker::machines::SeatStatus,
+    /// The returning main's one-place briefing: valid, superseded and uncertain
+    /// commander instructions, with open work, promises and waiting reports.
+    pub main_brief: super::brief::Brief,
+    /// The registered notification device count, or unknown when the device
+    /// store is unreadable. A read never creates the file.
+    pub push_devices: Option<u32>,
+    pub push_decisions: Option<u32>,
+    pub push_delivery: Option<Value>,
+    /// Installed state-build timing (one metric, live board only).
+    pub perf: super::perf::Perf,
+    /// The installed build, stated apart from acceptance.
+    pub installed: Option<super::perf::Installed>,
+}
+
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(
@@ -67,6 +137,81 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         },
         &mut |_| {},
     )
+}
+
+pub(super) fn screen_value(shown: View, selected: Option<&str>, scoped: bool) -> Result<Value> {
+    let progress = shown.screen_progress.clone();
+    let mut value = serde_json::to_value(&shown)?;
+    value["screen"] = json!(true);
+    let pending = progress.as_ref().is_some_and(|row| row.pending);
+    if !scoped && value["actor"] == "commander" {
+        value["own_messages"] = json!(!pending);
+    }
+    value["screen_pending"] = json!(pending);
+    if let Some(thread) = selected
+        && let Some(progress) = progress
+            .as_ref()
+            .filter(|row| row.selected.as_deref() == Some(thread))
+    {
+        value["message_state"] = json!({
+            "thread": thread,
+            "readers": progress.readers,
+            "uncovered": progress.uncovered,
+            "recent": progress.recent,
+        });
+        if let Some(cursor) = progress.comment_cursor {
+            value["comment_cursors"] = json!({thread: cursor.to_string()});
+        }
+        if let Some(cursor) = progress.amendment_cursor {
+            value["amendment_cursors"] = json!({thread: cursor.to_string()});
+        }
+    }
+    if let Some(brief) = value["main_brief"].as_object_mut() {
+        let possible = brief.remove("possible_answers");
+        let main = brief.remove("main_session");
+        brief.clear();
+        if let Some(possible) = possible {
+            brief.insert("possible_answers".into(), possible);
+        }
+        if let Some(main) = main {
+            brief.insert("main_session".into(), main);
+        }
+    }
+    if let Some(journal) = value["journal"].as_object_mut() {
+        journal.remove("entries");
+        if let Some(missions) = journal.get("missions").and_then(Value::as_array) {
+            journal.insert(
+                "missions".into(),
+                Value::Array(
+                    missions
+                        .iter()
+                        .map(|mission| {
+                            let revisions: Vec<Value> = mission["revisions"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|revision| json!({"title": revision["title"]}))
+                                .collect();
+                            json!({"id": mission["id"], "revisions": revisions})
+                        })
+                        .collect(),
+                ),
+            );
+        }
+    }
+    if let Some(row) = value.as_object_mut() {
+        row.remove("work_sources");
+    }
+    screen::trim(
+        &mut value,
+        selected,
+        &shown
+            .screen_progress
+            .map(|row| row.recent_reports)
+            .unwrap_or_default(),
+    );
+    screen::narrow_to_open_work(&mut value, selected, scoped);
+    Ok(value)
 }
 
 pub fn initialize(root: &Path) -> Result<()> {
