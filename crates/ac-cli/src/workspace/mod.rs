@@ -271,7 +271,6 @@ pub fn run(args: &[String]) -> Result<()> {
                 &request,
             );
             if receipt.as_ref().is_err_and(|e| e.is::<client::Refused>()) {
-                // A failed retraction only keeps the hold; the refusal is what the caller needs.
                 let _ = worker::retracted(&request);
             }
             print(&receipt?)?;
