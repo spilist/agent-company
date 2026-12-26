@@ -37,12 +37,13 @@ def outputs : List (String × String) := [
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource),
   ("docs/Concept Map.md", AcConcepts.mapSource),
-  ("crates/ac-cli/src/company/concepts_generated.rs", AcConcepts.conceptsRust)]
+  ("crates/ac-docs/src/company/concepts_generated.rs", AcConcepts.conceptsRust)]
 
 def artifacts : List (String × String) :=
-  let path := "crates/ac-cli/src/journal/generated.rs"
+  let path := "crates/ac-docs/src/docs/outputs_generated.rs"
+  let outputs := ("crates/ac-cli/src/journal/generated.rs", rustSource) :: outputs
   let paths := (toJson (path :: outputs.map Prod.fst)).compress
-  (path, rustSource ++ "\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
+  (path, "// Generated from journal/spec/Main.lean.\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
 
 def main (args : List String) : IO UInt32 := do
   match args with

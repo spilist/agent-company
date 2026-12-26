@@ -30,7 +30,7 @@ rust_module rules where
   emit_fn checkNote
 
 def main (args : List String) : IO UInt32 := do
-  let outputs := [("crates/ac-cli/src/issues/generated.rs", rustSource ++ rules.rust),
+  let outputs := [("crates/ac-docs/src/issues/generated.rs", rustSource ++ rules.rust),
     (".github/ISSUE_TEMPLATE/Design.md", designTemplate)]
   match args with
   | ["generate"] => Translate.generate outputs

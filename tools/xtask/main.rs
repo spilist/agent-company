@@ -144,11 +144,11 @@ fn docs() -> Result<String> {
 fn document_checks(binary: &str) -> Result {
     for args in [
         "sources",
-        "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
+        "check docs .github .agents AGENTS.md README.md crates/ac-cli/src crates/ac-docs/src",
         "check --profile adr",
         "check --profile design docs/design",
         "check --profile files --lengths docs",
-        "graph docs .github AGENTS.md README.md crates/ac-cli/src",
+        "graph docs .github AGENTS.md README.md crates/ac-cli/src crates/ac-docs/src",
     ] {
         run(command(binary).arg("docs").args(args.split_whitespace()))?;
     }

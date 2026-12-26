@@ -22,6 +22,7 @@ name = "ac-cli"
 version = "0.1.0"
 dependencies = [
  "ac-agents",
+ "ac-docs",
  "aes-gcm",
  "ammonia",
  "axum",
@@ -48,6 +49,24 @@ dependencies = [
  "tokio",
  "tower-http",
  "ureq",
+]
+
+[[package]]
+name = "ac-docs"
+version = "0.1.0"
+dependencies = [
+ "ac-agents",
+ "getrandom 0.4.3",
+ "pulldown-cmark",
+ "ra-ap-rustc_lexer",
+ "regex",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]

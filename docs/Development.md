@@ -71,7 +71,7 @@ After a repair, run the affected checks again.
 | You changed | Run |
 |---|---|
 | Markdown | `cargo xtask format-docs`, then `cargo xtask docs-verify` |
-| One domain under `crates/ac-cli/src` | `cargo xtask test DOMAIN`, such as `slots` or `workspace/duty` |
+| One domain under `crates/*/src` | `cargo xtask test DOMAIN`, such as `slots` or `workspace/duty` |
 | A Lean contract | `cargo xtask generate`, then `cargo xtask test DOMAIN` |
 | A TLA+ model | `cargo xtask model-check` |
 | How a screen looks | Its area in the [design atlas](<design/Workspace Visual Language.md>) at desktop and phone width |
@@ -102,8 +102,9 @@ A pass on the second run does not explain the first.
 
 ### Source rules
 
+- Product code has eight layers: base, docs, sessions, records, delivery, worker, landing, application. Each uses only those before it. `crates/ac-agents` is base and `crates/ac-docs` is docs, so the compiler refuses a wrong reference there; `crates/ac-cli` still holds the other six.
 - A handwritten Rust, Lean or web source file has at most 500 lines, or no more than it had at the merge base.
-- A change adds or rewords no explanatory comment. Put the reason in the contract beside the code. The [document contract](<../crates/ac-cli/src/docs/Document Contract.md>) says what is read.
+- A change adds or rewords no explanatory comment. Put the reason in the contract beside the code. The [document contract](<../crates/ac-docs/src/docs/Document Contract.md>) says what is read.
 - `generated.rs` and `spec/generated/` come from Lean and are never edited by hand.
 - One comparison per spec covers every translated rule in its `rust_module` list.
 - A new rule is added to that list, not typed into an emitter, and needs no test of its own.
@@ -190,7 +191,7 @@ Remove version 6 when that tooling supports 7.
 ## Writing work
 
 Scale detail to the decision, and link a reason instead of repeating it.
-The [issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) checks drafts written through ac.
+The [issue contract](<../crates/ac-docs/src/issues/Issue Contract.md>) checks drafts written through ac.
 
 The design template is generated with its checks; update the Lean source and run `cargo xtask generate`.
 Start a design with `ac docs template design` and check it with `ac docs check --profile design docs/design`.
@@ -217,7 +218,7 @@ Use the shared [process fixture](../tools/landing-fixture.rs) when a test needs 
 `ac docs sources` refuses growth in any other language, and `cargo xtask docs-verify` runs it.
 Review changes within existing files, dynamic commands and imports for intent.
 Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.
-The [document contract](<../crates/ac-cli/src/docs/Document Contract.md#implementation-language>) owns what it reads and exempts.
+The [document contract](<../crates/ac-docs/src/docs/Document Contract.md#implementation-language>) owns what it reads and exempts.
 
 ## Working
 
@@ -258,7 +259,7 @@ Run `pnpm store prune` to drop package versions that no checkout uses.
 | Cargo-shear | Fails on unused or misplaced dependencies. |
 | Cargo-deny | Fails on advisories and undeclared sources. A failed fetch is not a pass. It neither audits all source code nor sets a license policy. Keep `--all-features`, because with default features it passed an optional dependency that had an advisory. |
 
-Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
+Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries.
 
 Deferred tools, and when to reconsider each:
 

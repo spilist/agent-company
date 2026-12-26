@@ -56,6 +56,6 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
-            crates/ac-cli/src/**/spec/.lake
+            crates/*/src/**/spec/.lake
             crates/ac-cli/spec/.lake
           key: ${{ steps.setup.outputs.lean_cache_primary_key }}

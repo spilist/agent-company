@@ -58,7 +58,7 @@ rust_module buildRules where
 
 def buildPath := "tools/xtask/generated.rs"
 
-def generatedPath := "crates/ac-cli/src/docs/generated.rs"
+def generatedPath := "crates/ac-docs/src/docs/generated.rs"
 
 def artifacts := [(buildPath, buildRules.rust), (generatedPath, generatedSource ++ "\n" ++ translated.rust)]
 

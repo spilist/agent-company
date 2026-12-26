@@ -231,8 +231,10 @@ fn differences(found: &Sites, listed: &Sites) -> Vec<String> {
 fn controller_code_reads_subprocess_output_only_at_reviewed_sites() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = audit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
-    for (path, sites) in audit(&crates.join("ac-agents/src")) {
-        found.insert(format!("ac-agents/{path}"), sites);
+    for name in ["ac-agents", "ac-docs"] {
+        for (path, sites) in audit(&crates.join(name).join("src")) {
+            found.insert(format!("{name}/{path}"), sites);
+        }
     }
     let gaps = differences(&found, &reviewed());
     assert!(

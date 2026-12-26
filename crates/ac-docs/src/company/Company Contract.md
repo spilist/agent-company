@@ -26,9 +26,9 @@ The model proves no runtime authority, task ownership, completion or event-deliv
 ## Concept map
 
 The [concept map](<../../../../docs/Concept Map.md>) describes each core concept by name, purpose, state, actions and operational principle, which concepts each one needs, and the synchronizations between concepts.
-Its single source is [Concepts.lean](../journal/spec/Concepts.lean); the map and the reference list in `concepts_generated.rs` are generated from it by the journal generator, so `cargo xtask verify` fails when either is edited by hand or falls behind the source.
-The task concept's phases and actions are computed from the journal's [Contract.lean](../journal/spec/Contract.lean) and every Lean evidence is a name the compiler must resolve; a renamed definition, a new journal action without a description or a synchronization that names an unknown concept action stops the build.
-The Cron wake principle renders the same [Worker/Observation.lean](../journal/spec/Worker/Observation.lean) predicate that generates the Rust continuation guard. Slot observation and cleanup remain outside that proof.
+Its single source is [Concepts.lean](../../../ac-cli/src/journal/spec/Concepts.lean); the map and the reference list in `concepts_generated.rs` are generated from it by the journal generator, so `cargo xtask verify` fails when either is edited by hand or falls behind the source.
+The task concept's phases and actions are computed from the journal's [Contract.lean](../../../ac-cli/src/journal/spec/Contract.lean) and every Lean evidence is a name the compiler must resolve; a renamed definition, a new journal action without a description or a synchronization that names an unknown concept action stops the build.
+The Cron wake principle renders the same [Worker/Observation.lean](../../../ac-cli/src/journal/spec/Worker/Observation.lean) predicate that generates the Rust continuation guard. Slot observation and cleanup remain outside that proof.
 A Rust test checks that each vocabulary id the source gives exists in the catalogue and that each cited file exists.
 Each concept must state its needs; an unknown name, a cycle or a need already implied by another stops the build, while the needs and their reasons remain human judgement.
 The source may say a concept has no Lean backing; the map shades those concepts and labels unverified synchronizations instead of implying proof.

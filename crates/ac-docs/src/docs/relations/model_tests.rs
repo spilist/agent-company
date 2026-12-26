@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 #[test]
 fn generated_inference_matches_lean_and_every_result_retains_its_declarations() {
-    let cases: Vec<Value> = crate::test_lean::evaluate_operation("docs", "relation-cases", &());
+    let cases: Vec<Value> = crate::test_lean::evaluate_args("docs", &["relation-cases"], &());
     assert_eq!(cases.len(), 219);
     for raw in cases {
         let (base, expected): (Vec<RelationEdge>, Vec<RelationEdge>) =

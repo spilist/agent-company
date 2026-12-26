@@ -37,7 +37,7 @@ The common metadata profile checks frontmatter declarations; `ac docs graph` als
 
 ## Derived views
 
-Run `ac docs graph --json docs crates/ac-cli/src` to inspect the repository's authored declarations and their consequences.
+Run `ac docs graph --json docs crates/ac-cli/src crates/ac-docs/src` to inspect the repository's authored declarations and their consequences.
 Inputs select source documents; target files can be referenced without being selected as sources.
 The command reports only consequences of the selected declarations, not a complete account of every possible relation in the repository.
 Frontmatter origins include a YAML pointer and byte span; inline origins include a line and byte span.

@@ -1,11 +1,12 @@
 mod notices;
-pub(crate) mod public;
+pub mod public;
 mod sources;
 mod styles;
 pub(crate) use generated::{mutation_failed, mutation_succeeded, publish_mutation};
 mod comments;
 mod generated;
 mod length;
+mod outputs_generated;
 pub mod relations;
 
 use serde::Serialize;

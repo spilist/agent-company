@@ -6,14 +6,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-pub fn evaluate_operation<T: Serialize, R: DeserializeOwned>(
-    domain: &str,
-    operation: &str,
-    cases: &T,
-) -> R {
-    evaluate_args(domain, &[operation], cases)
-}
-
 pub fn evaluate_args<T: Serialize, R: DeserializeOwned>(
     domain: &str,
     arguments: &[&str],

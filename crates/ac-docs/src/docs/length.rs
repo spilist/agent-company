@@ -97,7 +97,7 @@ pub fn check(root: &Path, base_flag: Option<&str>, list: bool) -> io::Result<Vec
 
 pub(super) fn generated(name: &str) -> bool {
     name.rsplit('/').next() == Some("generated.rs")
-        || crate::journal::generated::OUTPUTS.contains(&name)
+        || super::outputs_generated::OUTPUTS.contains(&name)
         || (name.ends_with(".tla") && name.contains("/spec/generated/"))
 }
 

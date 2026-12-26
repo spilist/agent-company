@@ -21,8 +21,11 @@ fn item(name: &str, kind: &'static str, text: &str, from: &str, to: &str) -> ite
             module: "m".into(),
             rule: "r".into(),
             file: "generated.rs".into(),
-            test: format!("{}::a_chosen_mutant_decides_this_fixture", module_path!())
-                .replacen("ac_cli::", "", 1),
+            test: format!("{}::a_chosen_mutant_decides_this_fixture", module_path!()).replacen(
+                "ac_docs::",
+                "",
+                1,
+            ),
         },
         kind,
         name: name.into(),
@@ -188,7 +191,10 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
         spec: "journal",
         module: module.into(),
         rule: "granted".into(),
-        file: format!("{}/src/{path}/generated.rs", env!("CARGO_MANIFEST_DIR")),
+        file: format!(
+            "{}/../ac-cli/src/{path}/generated.rs",
+            env!("CARGO_MANIFEST_DIR")
+        ),
         test: String::new(),
     });
     let both: Vec<_> = items::build(&rules, None)

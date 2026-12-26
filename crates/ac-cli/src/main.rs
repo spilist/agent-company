@@ -1,4 +1,5 @@
-use ac_cli::{company, conversations, docs, issues, journal, slots, workspace};
+use ac_cli::{conversations, journal, slots, workspace};
+use ac_docs::{company, docs, issues, mutation};
 use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -15,7 +16,7 @@ fn run() -> Result<bool, String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let usage = "usage: ac company|docs|conversations|issues|journal|slot|vault|tailscale|worker|workspace|mutation COMMAND ...\n\n  vault           Manage encrypted deployment settings by repository and destination.\n  tailscale       Propose Tailscale access rules and print fixed farm-name MCP URLs.\n  mutation        Run translated-rule mutation checks in a disposable slot.\n  workspace       Serve browser intake and durable session inboxes.\n  worker          Start one agent session for a task in a work slot and follow it to its report.\n  slot            Claim one of the machine's fixed work slots: a Git worktree and a scratch folder.\n  journal         Trace missions, sorties, evidence and consumer acceptance.\n  company         Describe the company vocabulary and structure.\n  docs            Check document metadata and typed relations.\n  conversations   Preserve agent sessions' messages and hand sessions over.\n  issues          Check drafts and record recoverable GitHub writes.\n\nUse ac COMMAND --help for inputs, effects and recovery instructions.\nExit status: 0 success, 1 rejected checks, 2 unavailable input or an operation error.";
     if args.first().is_some_and(|a| a == "mutation") {
-        return ac_cli::mutation::run(&args[1..]).map_err(|e| e.to_string());
+        return mutation::run(&args[1..]).map_err(|e| e.to_string());
     }
     if args.first().is_some_and(|arg| arg == "vault") {
         return workspace::vault::run(&args[1..]).map_err(|error| error.to_string());

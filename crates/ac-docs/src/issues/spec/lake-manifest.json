@@ -6,7 +6,7 @@
    "name": "ac_translate",
    "manifestFile": "lake-manifest.json",
    "inherited": false,
-   "dir": "../../../spec",
+   "dir": "../../../../ac-cli/spec",
    "copy": false,
    "configFile": "lakefile.toml"}],
  "name": "ac_issue_contract",

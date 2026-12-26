@@ -1,10 +1,6 @@
-pub mod company;
 pub mod conversations;
 pub mod decisions;
-pub mod docs;
-pub mod issues;
 pub mod journal;
-pub mod mutation;
 pub mod slots;
 pub mod workspace;
 

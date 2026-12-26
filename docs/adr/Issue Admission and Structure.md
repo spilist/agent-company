@@ -46,7 +46,7 @@ Owned code uses names, structure, contracts, and necessary machine annotations i
 - A generated file, called `generated.rs` or listed in its generator's outputs, is not owned code.
 - Rule names in a directive are not checked to exist, so review rejects a directive its tool does not use.
 
-The [document contract](<../../crates/ac-cli/src/docs/Document Contract.md>) owns the accepted directives, their exact form, and how verification finds comments and refuses new ones.
+The [document contract](<../../crates/ac-docs/src/docs/Document Contract.md>) owns the accepted directives, their exact form, and how verification finds comments and refuses new ones.
 
 Intent stays beside the code, in the contract of its folder or the document that owns the behaviour, and links the declaration it explains, as in `[refresh](store/prior.rs#refresh)`.
 awiki resolves such a link for Rust and TypeScript and fails verification when the declaration is gone.
@@ -66,5 +66,5 @@ Preserve legal notices and upstream attribution, and reuse proven tools, SDKs, l
 
 Design credentials, supported write paths, and reconciliation before claiming CLI-only enforcement over external edits.
 An administrator's GitHub change must not silently become an admitted ac decision.
-The [local ADR checker](<../../crates/ac-cli/src/docs/Document Contract.md>) does not enforce external issue admission.
+The [local ADR checker](<../../crates/ac-docs/src/docs/Document Contract.md>) does not enforce external issue admission.
 Revisit adapter choices when observed API cost, capability gaps, or maintenance burden warrants it.

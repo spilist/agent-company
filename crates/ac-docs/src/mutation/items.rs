@@ -25,6 +25,7 @@ pub(super) struct Item {
 pub(super) fn package(module: &str) -> &'static str {
     match module {
         "provider" => "ac-agents",
+        "docs" | "build" | "issues" | "company" => "ac-docs",
         _ => "ac-cli",
     }
 }

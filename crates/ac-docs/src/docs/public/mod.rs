@@ -276,7 +276,7 @@ pub(super) fn verify(base: &str) -> Result<bool> {
         .validate("worktree", &check.allowance("HEAD")?)
 }
 
-pub(crate) fn push(root: &Path, tip: &str) -> Result<bool> {
+pub fn push(root: &Path, tip: &str) -> Result<bool> {
     let mut check = Check::new(root)?;
     if !matches!(tip.len(), 40 | 64)
         || !tip.bytes().all(|b| b.is_ascii_hexdigit())

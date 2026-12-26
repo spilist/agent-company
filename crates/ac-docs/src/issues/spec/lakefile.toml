@@ -13,4 +13,4 @@ root = "Main"
 
 [[require]]
 name = "ac_translate"
-path = "../../../spec"
+path = "../../../../ac-cli/spec"
