@@ -11,16 +11,12 @@ use std::path::Path;
 /// The words every delivery notification starts with, followed by the delivery identity.
 pub const NOTICE: &str = "Agent Company delivery";
 
-/// The first line of the unanswered-message reminder, which names no delivery identity.
 pub(super) const REMINDER: &str =
     "Unanswered messages on the workspace page. Reply on each conversation:";
-/// Its earlier wording, still in archived conversations.
 const EARLIER_REMINDER: &str =
     "Unanswered commander messages on the workspace page. Reply on each conversation:";
 
-/// Whether a text is a reminder and nothing else. A person who adds words to a pasted one keeps
-/// the message as theirs.
-fn reminder(text: &str) -> bool {
+fn is_reminder_alone(text: &str) -> bool {
     let mut lines = text
         .lines()
         .map(str::trim)
@@ -83,8 +79,7 @@ pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<(bool, V
         .iter()
         .enumerate()
         .map(|(at, text)| {
-            // ac typed it, as its words show; the key is its own so that it counts for this row.
-            let reminded = reminder(text).then(|| {
+            let reminded = is_reminder_alone(text).then(|| {
                 Ok(Mention {
                     standing: standing(true, true, true),
                     delivery: format!("reminder-{at}"),

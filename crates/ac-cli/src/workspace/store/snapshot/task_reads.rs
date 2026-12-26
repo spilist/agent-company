@@ -53,9 +53,7 @@ pub(in crate::workspace) fn conditional_snapshot(
     revision: Option<i64>,
     matches: impl FnOnce(&str) -> bool,
 ) -> Result<(String, Option<View>)> {
-    if selection.kind != SnapshotKind::Look {
-        super::super::sync_terminal(root);
-    }
+    super::super::sync_terminal(root, selection.kind);
     let path = root.join("journal.sqlite3");
     let paged = selection.kind == SnapshotKind::First || selection.screen.is_some();
     let (db, beside) = match paged && selection.session.is_none() {

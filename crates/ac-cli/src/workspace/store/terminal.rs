@@ -15,8 +15,6 @@ mod reach;
 pub use reach::Reach;
 #[path = "terminal_sync.rs"]
 mod sync;
-/// Terminal words have one conversation for each main session. They reached that session as they
-/// were typed, so neither the reminder nor the brief hands them over again.
 pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
 
 pub(in crate::workspace) fn said_there(thread: &str) -> bool {

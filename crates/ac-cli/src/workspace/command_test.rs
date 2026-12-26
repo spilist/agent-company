@@ -598,5 +598,3 @@ mod wiki_completion;
 mod look;
 #[path = "command_test/next_result.rs"]
 mod next_result;
-#[path = "command_test/one_thread_test.rs"]
-mod one_thread_test;

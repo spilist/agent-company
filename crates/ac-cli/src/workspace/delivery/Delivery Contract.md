@@ -222,6 +222,14 @@ A refusal dates it 30 seconds back so it holds up no other message, and the next
 
 The same `expect_session_id` and `expect_idle` guards ordinary delivery and the reminder including Overlord's empty-input check.
 The reminder follows an ended turn and does not itself prevent ending.
+It names no delivery, so a message that holds the reminder and nothing else is read as sent by ac, and one with added words stays the person's.
+
+## Terminal words
+
+Each main session's terminal words and closing replies are copied into one conversation of its own, as ordinary commander messages and answers.
+A reply answers only the message whose turn it closed, and anything else said stays open until someone answers it.
+The words reached main as they were typed, so they start acknowledged and neither the reminder nor the brief hands them over again.
+An answer copied this way starts read, because the commander saw it in the terminal.
 
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn with a configurable consecutive-continuation limit.
 OpenCode documents [plugin subscriptions to `session.idle`](https://opencode.ai/docs/build/plugins/migrate-v1/) and other hooks, which alone does not establish a blocking Stop hook; neither is an installed integration or qualification.

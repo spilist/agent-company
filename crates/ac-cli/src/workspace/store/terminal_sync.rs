@@ -320,15 +320,12 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
             changed += 1;
         }
         record(&tx, &thread, actor, &event.id, &event.body, time)?;
-        // Only the message a reply closed is answered by it. Anything else said on the way stays
-        // open until someone answers it.
         if let Some(source) = event.reply_to.as_deref() {
             if !answered_already(&tx, source)? {
                 tx.execute(
                     "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
                     params![event.id, thread, source],
                 )?;
-                // The commander saw it in the terminal, so it is not new to them.
                 tx.execute(
                     "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
                      SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",

@@ -1,6 +1,7 @@
 use super::*;
 use crate::journal::generated::Phase;
 use crate::journal::types::Task;
+use crate::workspace::{conversation, types::Thread};
 use rusqlite::Connection;
 use std::collections::{HashMap, HashSet};
 
@@ -21,7 +22,7 @@ struct Outcome {
     digest: Option<String>,
 }
 
-pub(crate) struct Completion {
+struct Completion {
     outcomes: HashMap<String, Vec<Outcome>>,
     comments: HashMap<String, Vec<Stored>>,
     by_id: HashMap<String, (String, String)>,
@@ -76,7 +77,7 @@ fn applies(comment: &Stored, outcome: &Outcome) -> bool {
 }
 
 impl Completion {
-    pub(crate) fn load(db: &Connection, tasks: &[Task]) -> Result<Self> {
+    fn load(db: &Connection, tasks: &[Task]) -> Result<Self> {
         let mut outcomes = HashMap::<String, Vec<Outcome>>::new();
         let mut query = db.prepare(
             "SELECT o.source,o.kind,o.reference,o.reason,
@@ -186,7 +187,7 @@ impl Completion {
             }
     }
 
-    pub(crate) fn taskless(&self, thread: &str, questions: &[QuestionView]) -> bool {
+    fn taskless(&self, thread: &str, questions: &[QuestionView]) -> bool {
         let Some(comments) = self.comments.get(thread) else {
             return false;
         };
@@ -287,5 +288,33 @@ impl Completion {
             });
         }
         false
+    }
+}
+
+pub(crate) fn taskless_done(
+    db: &Connection,
+    tasks: &[Task],
+    visible: &[Thread],
+    every: &[Thread],
+    viewer: Option<&str>,
+) -> Result<HashMap<String, bool>> {
+    let taskless = |thread: &&Thread| !matches!(thread.target, Target::Task { .. });
+    if viewer != Some("commander") || !visible.iter().any(|thread| taskless(&thread)) {
+        return Ok(HashMap::new());
+    }
+    let asked = conversation::questions(db, every, None)?;
+    let completion = Completion::load(db, tasks)?;
+    Ok(visible
+        .iter()
+        .filter(taskless)
+        .map(|thread| (thread.id.clone(), completion.taskless(&thread.id, &asked)))
+        .collect())
+}
+
+pub(crate) fn mark_done(threads: &mut [ThreadView], done: &HashMap<String, bool>) {
+    for view in threads {
+        if let Some(done) = done.get(&view.thread.id) {
+            view.done = Some(*done);
+        }
     }
 }

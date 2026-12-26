@@ -1,5 +1,5 @@
 mod complete;
-pub(crate) use complete::Completion;
+pub(crate) use complete::{mark_done, taskless_done};
 mod derived;
 pub(super) mod generated;
 mod stops;

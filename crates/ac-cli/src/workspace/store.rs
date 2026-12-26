@@ -46,8 +46,10 @@ pub(super) fn said_in_terminal(thread: &str) -> bool {
     terminal::said_there(thread)
 }
 
-pub(super) fn sync_terminal(root: &Path) {
-    if let Err(error) = terminal::sync(root) {
+pub(super) fn sync_terminal(root: &Path, kind: SnapshotKind) {
+    if kind != SnapshotKind::Look
+        && let Err(error) = terminal::sync(root)
+    {
         use std::io::Write;
         let _ = writeln!(std::io::stderr(), "ac terminal sync failed: {error}");
     }
