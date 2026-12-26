@@ -206,7 +206,7 @@
     if (!stopped && !document.hidden) h.timer = setTimeout(() => { void poll(h); }, pollInterval(h));
   }
   async function lookupTailnet(): Promise<void> {
-    if (stopped || Date.now() - tailnetAt < 15000 || !hosts.some((h) => h.error)) return;
+    if (stopped || Date.now() - tailnetAt < 15000 || !hosts.some(isHostFailed)) return;
     for (const h of hosts.filter(isHostOnline)) {
       try { tailnetAt = Date.now(); const value = parseTailnet(await api(h.url, '/api/tailnet')); if (!stopped) tailnet = value; return; }
       catch { tailnetAt = 0; }

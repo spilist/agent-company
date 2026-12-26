@@ -592,6 +592,7 @@ Before the first decision the page shows when no device is enabled or count is u
 On an unregistered device, **Enable decision alerts on this device** starts Agent Company enrollment directly.
 Allow the browser’s permission request if prompted.
 On iPhone or iPad, add the page to the Home Screen and open it there first.
+Coming back to the page checks this device again; if that later check fails, the last answer stays without a notice.
 Agent Company sends no comment/report/wait alerts; Overlord manages its own notifications.
 
 ## Publish a conclusion

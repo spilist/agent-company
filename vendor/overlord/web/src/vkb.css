@@ -53,7 +53,8 @@
 .vkb.vkb-arc-mode .vkb-key:not(.vkb-cube-key) {
   opacity: 0.2;
 }
-.vkb-hide {
+.vkb-hide,
+.vkb-paste {
   display: none;
 }
 @media (max-width: 739px) {
@@ -69,6 +70,20 @@
     border: 0;
     background: none;
     color: var(--dim);
+  }
+  /* The number row shows its paste key only after a slide, so one stands in the strip from the start. */
+  .vkb-dock .vkb-paste {
+    display: block;
+    position: absolute;
+    left: var(--sl);
+    bottom: 0;
+    width: 72px;
+    height: max(34px, calc(var(--sb) + 24px));
+    padding: 3px 0 0;
+    border: 0;
+    background: none;
+    color: var(--dim);
+    font: 400 var(--fs-ui) var(--mono);
   }
 }
 .vkb-hide svg {

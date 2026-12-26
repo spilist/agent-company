@@ -31,6 +31,7 @@ Without a board that path answers 404.
 On a phone a Hide keyboard button fills the empty strip under the terminal's virtual keyboard; upstream only hides it with a downward swipe.
 The paste key reads the clipboard on touchend or click with this frame focused, and sends the text as one paste; upstream reads on pointerup, which a framed terminal and Safari refuse, and types each line break as Enter.
 iOS refuses that read inside a frame. The paste box then opens without the system keyboard, which would cover it, and takes the paste by a long press; upstream's box raises the keyboard and has a second Paste button.
+On a phone the same strip holds a second paste key, because the one in the number row shows only after a slide.
 
 The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
 Overlord leaves this quota option off by default.
@@ -45,7 +46,8 @@ The design page's sample agents live in `web/src/design-agents.ts`, so the works
 
 Returning to the page forgets unconfirmed session poll failures from before it slept, so short looks at a phone do not add up to "not answering" with the terminal input disabled. A confirmed outage stays until a poll succeeds.
 A failed key send is reported as reconnecting only once its immediate retry has also failed.
-Upstream does neither.
+The tailnet is asked about a host only once its outage is confirmed, the one time its answer is shown.
+Upstream does none of these.
 
 ## Daily exchange
 
