@@ -140,13 +140,7 @@ fn ordinary_text_becomes_source_linked_work_without_forms_and_sibling_threads_re
     correction["mission"] = json!(mission);
     correction["mission_revision"] = json!(1);
     correction["intent"] = json!("Installation only");
-    correction["source"] = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "correction")
-        .unwrap()["source"]
-        .clone();
+    correction["source"] = found(&w.show(), "comments", "id", "correction")["source"].clone();
     w.apply("correct-goal", "worker-a", correction);
     assert_eq!(w.show()["comments"][0], original);
     assert_eq!(

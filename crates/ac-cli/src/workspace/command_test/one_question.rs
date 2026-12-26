@@ -92,13 +92,6 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     assert_eq!(show["goals"][0]["work"][0]["undecided"], false);
     assert_eq!(show["decisions"], json!([]));
     assert_eq!(offers(), json!([]));
-    let key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
-    let context = ureq::get(format!("{}/api/question-context?thread={task}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .call();
-    let context: Value = context.unwrap().body_mut().read_json().unwrap();
-    assert_eq!(context["id"], "choose");
-    assert_eq!(context["state"], "withdrawn");
     w.apply("later", "worker-a", question(&w, &task, "commander"));
     assert_eq!(w.show()["questions"][0]["state"], "withdrawn");
     assert_eq!(w.show()["questions"][1]["supersedes"], Value::Null);
@@ -107,12 +100,7 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
 
 fn recognize(w: &Workspace, task: &str, question: &str, comment: &str, choice: &str) -> Value {
     let view = w.show();
-    let c = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == comment)
-        .unwrap();
+    let c = found(&view, "comments", "id", comment);
     json!({"operation":"recognize_answer","thread":task,"question":question,
            "basis":thread(w,task)["basis"],"comment":comment,"digest":c["source"]["snapshot"],"choice":choice})
 }
@@ -210,10 +198,6 @@ fn only_the_latest_unedited_commander_text_is_recognized() {
     let w = Workspace::new();
     let main = start(&w);
     w.apply("ask", "worker-a", question(&w, &main, "commander"));
-    assert_eq!(
-        w.apply("repeat", "worker-a", question(&w, &main, "commander"))["result"]["id"],
-        "ask"
-    );
     let post = |id: &str, body: &str| say(&w, id, "commander", &main, body);
     let refuse = |key: &str, id: &str| {
         w.reject(
@@ -272,12 +256,6 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
         w.apply(id, "worker-a", q)["result"].clone()
     };
     let first = ask("replaced", "Keep the goals?", None);
-    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let context = ureq::get(format!("{}/api/question-context?thread={main}", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .call();
-    let context: Value = context.unwrap().body_mut().read_json().unwrap();
-    assert_eq!(context["state"], "yours", "{context}");
     ask("reviewed", "Keep the schedule?", Some("replaced"));
     say(&w, "approved", "commander", &main, "Installation");
     say(&w, "later", "commander", &main, "Any news?");

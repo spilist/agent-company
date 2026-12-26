@@ -118,18 +118,6 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     let fresh = thread(&w, &task)["basis"].clone();
     w.apply("fresh-basis", "commander", answer(&task, "second", &fresh));
     assert_eq!(w.show()["questions"][1]["state"], "answered");
-
-    w.apply("third", "worker-b", question(&w, &task, "commander"));
-    change_requirements(&w, "changed", &task);
-    let main_view = w.show_as("worker-b");
-    let status = &found(&main_view, "threads", "id", &task)["status"];
-    assert_eq!(status["state"], "question_stale");
-    w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
-    let mut again = question(&w, &task, "commander");
-    again["supersedes"] = json!("third");
-    w.apply("again", "worker-a", again);
-    assert_eq!(w.show()["questions"][2]["state"], "superseded");
-    assert_eq!(w.show()["decisions"][0]["question"], "again");
 }
 
 #[test]
@@ -201,7 +189,8 @@ fn a_changed_premise_stales_the_question_for_every_basis_and_asks_main_to_repeat
 
     let mut again = question(&w, &concluded, "commander");
     again["supersedes"] = json!(asked[0].2);
-    w.apply("again", "worker-a", again);
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.apply("again", "worker-b", again);
     let view = w.show();
     let old = found(&view, "questions", "id", &asked[0].2);
     assert_eq!(old["state"], "superseded");

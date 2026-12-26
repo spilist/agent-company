@@ -281,12 +281,7 @@ fn handoff_moves_the_judging_seat_of_a_former_main_to_its_successor() {
     assert_eq!(basis(&w), reported, "the report stands on its revision");
     w.apply("successor-accept", "worker-b", accept(&w));
     let view = w.show();
-    let record = view["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap();
+    let record = found(&view["journal"], "tasks", "id", task);
     assert_eq!(record["state"]["phase"], "accepted");
     assert_eq!(record["state"]["revision"], reported["revision"]);
     assert_eq!(record["revisions"].as_array().unwrap().len(), 1);

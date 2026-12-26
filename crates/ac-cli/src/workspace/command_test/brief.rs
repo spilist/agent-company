@@ -11,6 +11,11 @@ fn instruction(view: &serde_json::Value, id: &str) -> serde_json::Value {
         .unwrap()
 }
 
+fn listed(view: &serde_json::Value, list: &str, id: &str) -> bool {
+    let rows = view["main_brief"][list].as_array().unwrap();
+    rows.iter().any(|row| row["id"] == id)
+}
+
 #[test]
 fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     let w = Workspace::new();
@@ -74,20 +79,8 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         view["main_brief"]["superseded_texts"][0]["body"],
         "sonnet 금지, no Codex outside main"
     );
-    assert!(
-        view["main_brief"]["open_work"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|t| t["id"] == open_id)
-    );
-    assert!(
-        view["main_brief"]["open_promises"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["id"] == "brief-promise")
-    );
+    assert!(listed(&view, "open_work", &open_id));
+    assert!(listed(&view, "open_promises", "brief-promise"));
     // Interrupt: another enrolled session takes the post.
     w.apply(
         "brief-bind-b",
@@ -115,21 +108,8 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         .map(|i| i["body"].as_str().unwrap())
         .collect();
     assert_eq!(valid, vec!["sonnet 금지, no Codex outside main (final)"]);
-    assert!(
-        view["main_brief"]["open_work"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|t| t["id"] == open_id),
-        "open work survives the takeover"
-    );
-    assert!(
-        view["main_brief"]["open_promises"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["id"] == "brief-promise")
-    );
+    assert!(listed(&view, "open_work", &open_id));
+    assert!(listed(&view, "open_promises", "brief-promise"));
     assert!(
         !view["main_brief"]["waiting_delivery"]
             .as_array()

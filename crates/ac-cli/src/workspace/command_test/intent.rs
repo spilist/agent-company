@@ -67,13 +67,7 @@ fn an_amended_request_is_citable_and_intent_read_from_an_earlier_text_shows_the_
         "commander",
         amend("ws-elsewhere-thread", "elsewhere", "Another, amended"),
     );
-    let other = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "elsewhere")
-        .unwrap()["amended"]["digest"]
-        .clone();
+    let other = found(&w.show(), "comments", "id", "elsewhere")["amended"]["digest"].clone();
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.reject("not-here", "worker-b", cite("fix-elsewhere", &other));
 
@@ -85,12 +79,7 @@ fn an_amended_request_is_citable_and_intent_read_from_an_earlier_text_shows_the_
         amend(&main, "note", "An agent's corrected note"),
     );
     let view = w.show();
-    let noted = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "note")
-        .unwrap();
+    let noted = found(&view, "comments", "id", "note");
     w.reject(
         "agent-amendment-as-human",
         "worker-b",
