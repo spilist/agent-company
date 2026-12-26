@@ -322,6 +322,16 @@ fn words_nothing_replied_to_stay_open_until_someone_answers_them() {
         json!({"operation":"comment","thread":terminal,"body":"The queue is fine too.","in_reply_to":open}),
     );
     assert!(folds(&w, terminal));
+    w.apply(
+        "typed-on-the-page",
+        "commander",
+        json!({"operation":"comment","thread":terminal,"body":"Then clear it."}),
+    );
+    let view = w.show();
+    for list in [&view["owed_replies"], &view["main_brief"]["instructions"]] {
+        assert!(list.to_string().contains("typed-on-the-page"), "{view}");
+    }
+    assert!(!folds(&w, terminal));
 }
 
 #[test]

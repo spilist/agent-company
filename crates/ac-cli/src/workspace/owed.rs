@@ -93,7 +93,8 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
 }
 
 /// The conversations still waiting on somebody: a message without a reply, an open question or an
-/// open promise. Words said in the terminal count here, though no web reply is demanded for them.
+/// open promise. Words said in the terminal and messages with nobody assigned count here, though no
+/// session is reminded of them.
 pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String>> {
     let mut waiting: HashSet<String> = owed(db, None, true, true)?
         .into_iter()
@@ -132,7 +133,7 @@ fn owed(
     db: &Connection,
     only: Option<&str>,
     commander: bool,
-    terminal: bool,
+    every: bool,
 ) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
@@ -156,19 +157,24 @@ fn owed(
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
-        if (!peer && !terminal && super::store::said_in_terminal(&thread))
+        let comment: String = row.get(2)?;
+        if (!peer && !every && super::store::copied_from_terminal(&thread, &comment))
             || (peer && main.as_deref() == Some(actor.as_str()))
         {
             continue;
         }
         let follows_main = peer || row.get::<_, bool>(8)?;
-        let Some(session) = (if peer { &main } else { &assigned }) else {
+        // Nobody to remind still leaves the message unanswered.
+        let nobody = String::new();
+        let Some(session) = (if peer { &main } else { &assigned })
+            .as_ref()
+            .or(every.then_some(&nobody))
+        else {
             continue;
         };
-        if only.is_some_and(|only| only != session) {
+        if only.is_some_and(|only| only != session.as_str()) {
             continue;
         }
-        let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
         let reply_order: i64 = if !peer {
             replies.query_row(params![thread, session, follows_main], |r| r.get(0))?

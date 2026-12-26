@@ -223,10 +223,11 @@ pub fn project(
     let mut superseded_texts = Vec::new();
     let main = main_session.as_deref();
     for thread in every {
-        if !is_main_thread(thread, main) || super::store::said_in_terminal(&thread.id) {
+        if !is_main_thread(thread, main) {
             continue;
         }
-        let rows = commander_rows(db, &thread.id)?;
+        let mut rows = commander_rows(db, &thread.id)?;
+        rows.retain(|row| !super::store::copied_from_terminal(&thread.id, &row.id));
         let last_sequence = rows.last().map(|row| row.sequence);
         // Every instruction sees the same ordered rows and the coverage
         // already computed by threads::all in this read transaction.

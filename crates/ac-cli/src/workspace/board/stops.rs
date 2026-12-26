@@ -172,6 +172,7 @@ pub fn requests(
         "WITH said AS (SELECT c.id,max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
              FROM workspace_amendments a WHERE a.comment=c.id),'')) AS at
              FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'
+             AND NOT (c.thread GLOB 'terminal-thread-*' AND c.id GLOB 'terminal-*')
              AND NOT EXISTS(SELECT 1 FROM workspace_answers a
                  JOIN workspace_questions q ON q.id=a.question
                  JOIN json_each(q.document,'$.options') choice ON choice.value=trim(c.body)
@@ -193,10 +194,7 @@ pub fn requests(
         let id = &thread.id;
         let asked =
             |q: &super::QuestionView| q.current && q.answer.is_none() && &q.question.thread == id;
-        if matches!(thread.target, Target::Task { .. })
-            || questions.iter().any(asked)
-            || crate::workspace::store::said_in_terminal(id)
-        {
+        if matches!(thread.target, Target::Task { .. }) || questions.iter().any(asked) {
             continue;
         }
         let latest: Option<(String, String)> = said

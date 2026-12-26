@@ -108,6 +108,8 @@ fn unheld(
     for one in said {
         let id = key("terminal", &[session, &one.event]);
         let reply = replies.remove(&one.event);
+        let typed = timestamp(&one.time);
+        let time = one.time.clone();
         if !known(db, &id)? {
             events.push(Event {
                 time: normalize(&one.time),
@@ -120,7 +122,11 @@ fn unheld(
             let answer = key("terminal-reply", &[session, &reply.event]);
             if !known(db, &answer)? {
                 events.push(Event {
-                    time: normalize(&reply.timestamp),
+                    // Never written ahead of the words it answers.
+                    time: match timestamp(&reply.timestamp) < typed {
+                        true => normalize(&time),
+                        false => normalize(&reply.timestamp),
+                    },
                     id: answer,
                     body: reply.text,
                     reply_to: Some(id),
@@ -207,6 +213,10 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<()> {
         db.busy_timeout(Duration::from_secs(1))?;
         db.execute_batch("PRAGMA foreign_keys = ON;")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // The seat may have changed hands while the log was read.
+        if seat(&tx)?.is_none_or(|now| (now.0, now.2) != (session.clone(), since.clone())) {
+            return Ok(());
+        }
         for event in &events {
             write(&tx, &session, event)?;
         }

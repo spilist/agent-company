@@ -51,7 +51,7 @@
     {@render card(row)}
   {/each}
   {#if done.length}<details class="done"><summary>{done.length} accepted</summary>{#each done as row (row.id)}{@render card(row)}{/each}</details>{/if}
-  {#if finished.length}<details class="done"><summary>{tasklessThreads.size} done</summary>{#each finished as row (row.id)}{@render card(row)}{/each}</details>{/if}
+  {#if finished.length}<details class="done"><summary>{new Set(finished.map(row => row.thread)).size} done</summary>{#each finished as row (row.id)}{@render card(row)}{/each}</details>{/if}
   {#if data.recent}<p class="muted">{empty ? 'No messages from you yet.' : 'Up to 50 of your newest messages are shown, and up to 50 relayed ones. Search above for older ones.'}</p>
   {:else if failed}<Notice id="recent-unavailable" class="muted">Your messages could not be loaded. Trying again…</Notice>
   {:else}<p class="muted">Loading your messages…</p>{/if}

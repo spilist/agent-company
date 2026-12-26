@@ -24,7 +24,10 @@ fn a_failed_import_and_a_new_statement_each_wait_for_the_interval_and_then_reach
     let mode = fs::metadata(&archive).unwrap().permissions().mode();
     fs::set_permissions(&archive, fs::Permissions::from_mode(mode & !0o222)).unwrap();
     let admission = UnixDatagram::bind(directory.join("terminal-admission.sock")).unwrap();
-    admission.set_nonblocking(true).unwrap();
+    // The server's own pass asks for the import, so the signal is waited for.
+    admission
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
     let admitted = || {
         let mut signal = [0; 128];
         let length = admission.recv(&mut signal).expect("an admitted import");
@@ -40,11 +43,13 @@ fn a_failed_import_and_a_new_statement_each_wait_for_the_interval_and_then_reach
     let due = directory.join("terminal-admission.due");
     let expires = |tag: String, before: &[&str], after: &[&str]| {
         assert_eq!(state(&w, Some(&tag)).0, 304);
+        admission.set_nonblocking(true).unwrap();
         assert_eq!(
             admission.recv(&mut [0; 128]).unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock,
             "unexpected earlier retry admission"
         );
+        admission.set_nonblocking(false).unwrap();
         fs::write(&due, "").unwrap();
         state(&w, Some(&tag));
         admitted();
@@ -56,6 +61,11 @@ fn a_failed_import_and_a_new_statement_each_wait_for_the_interval_and_then_reach
             |body| current(&body["terminal"], after),
         );
         fs::remove_file(&due).unwrap();
+        // A pass while the interval was open may have asked again.
+        std::thread::sleep(Duration::from_millis(500));
+        admission.set_nonblocking(true).unwrap();
+        while admission.recv(&mut [0; 128]).is_ok() {}
+        admission.set_nonblocking(false).unwrap();
         tag
     };
 

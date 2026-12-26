@@ -17,6 +17,11 @@ pub use reach::Reach;
 mod sync;
 pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
 
+/// A comment copied from the terminal, not one posted on the page in the same conversation.
+pub(in crate::workspace) fn copied(thread: &str, comment: &str) -> bool {
+    said_there(thread) && comment.starts_with("terminal-")
+}
+
 pub(in crate::workspace) fn said_there(thread: &str) -> bool {
     thread.starts_with(THREADS)
 }
@@ -97,10 +102,6 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
         .iter()
         .try_fold(0u64, |sum, r| r.captured_later.map(|n| sum + n));
     Ok(terminal)
-}
-
-pub(in crate::workspace) fn catch_up(root: &Path) {
-    reach::catch_up(root);
 }
 
 pub(in crate::workspace) fn sync(root: &Path) -> Result<()> {

@@ -110,7 +110,8 @@ fn project(
     let mains = lifecycle::Mains::read(tx)?;
     let rows = first || screen.is_some_and(|screen| !screen.opening);
     let speech = (kind != SnapshotKind::Look
-        && (rows || screen.is_none())
+        && !rows
+        && screen.is_none()
         && (viewer, session, task) == (Some("commander"), None, None))
         .then(|| history::terminal::hear(root, &mains, &sessions));
     let mut grants = match &narrowed {
