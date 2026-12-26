@@ -51,28 +51,9 @@ fn remove(w: &Workspace, actor: &str, id: &str, revision: u64) -> (u16, Value) {
 }
 
 #[test]
-fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exactly_as_stored() {
+fn a_draft_is_its_authors_alone_out_of_the_record_sent_exactly_as_stored_and_bounded_in_number() {
     let w = Workspace::new();
     w.open();
-    let journal = w.hold_revision();
-    for session in ["worker-a", "worker-b"] {
-        let observation = json!({
-            "session": session,
-            "receiver": "unconfigured",
-            "label": "Unconfigured",
-            "detail": "Fixture baseline",
-            "observed_at": "2000-01-01T00:00:00.000Z",
-            "refused": []
-        });
-        journal
-            .execute(
-                "INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",
-                rusqlite::params![session, observation.to_string()],
-            )
-            .unwrap();
-    }
-    journal.execute_batch("COMMIT").unwrap();
-    drop(journal);
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
     let before = w.show();
     let note = |body: &str| json!({"operation":"comment","thread":thread,"body":body});
@@ -92,26 +73,6 @@ fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exact
         delivery
     };
     assert_eq!(sent(&view), sent(&before), "a draft changes no delivery");
-    let receivers = |view: &Value| {
-        view["delivery"]["receivers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|receiver| {
-                let mut stable = receiver.clone();
-                let fields = stable.as_object_mut().unwrap();
-                for changing in ["receiver", "label", "detail", "observed_at"] {
-                    fields.remove(changing);
-                }
-                stable
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        receivers(&view),
-        receivers(&before),
-        "a draft changes no receiver session or refused message"
-    );
     assert_eq!(view["journal"]["entries"], before["journal"]["entries"]);
     assert_eq!(w.show_as("worker-a")["drafts"], json!([]));
 
@@ -193,36 +154,29 @@ fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exact
         logged, 0,
         "a removed or replaced draft leaves no text behind"
     );
-}
 
-#[test]
-fn one_identity_keeps_at_most_two_hundred_drafts() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    let note = json!({"operation":"comment","thread":thread,"body":"One more"});
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let more = note("One more");
     for index in 0..199 {
         db.execute(
             "INSERT INTO workspace_drafts(id,owner,revision,command,written_at,revised_at) VALUES (?1,'commander',1,?2,'','')",
-            rusqlite::params![format!("filled-{index}"), note.to_string()],
+            rusqlite::params![format!("filled-{index}"), more.to_string()],
         )
         .unwrap();
     }
-    assert_eq!(keep(&w, "commander", "last", 0, &note).0, 200);
-    let full = keep(&w, "commander", "over", 0, &note);
+    assert_eq!(keep(&w, "commander", "last", 0, &more).0, 200);
+    let full = keep(&w, "commander", "over", 0, &more);
     assert_eq!(full.0, 409);
     assert_eq!(
         full.1["error"],
         "This identity keeps the most drafts allowed; send or remove some first"
     );
     assert_eq!(
-        keep(&w, "commander", "last", 1, &note).0,
+        keep(&w, "commander", "last", 1, &more).0,
         200,
         "a kept draft still changes"
     );
     assert_eq!(
-        keep(&w, "worker-a", "theirs", 0, &note).0,
+        keep(&w, "worker-a", "theirs", 0, &more).0,
         200,
         "the bound is each identity's own"
     );

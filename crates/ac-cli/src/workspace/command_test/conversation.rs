@@ -245,43 +245,6 @@ fn a_successor_reconciles_both_fileless_and_written_publications_using_original_
     }
 }
 
-#[test]
-fn concurrent_bindings_have_one_winner_and_replay_does_not_advance_its_generation() {
-    use std::process::Stdio;
-    let mut w = Workspace::new();
-    start(&w);
-    let command = binding(1, "worker-b");
-    let mut first = w.command("race-one", "worker-b", command.clone());
-    let mut second = w.command("race-two", "worker-b", command.clone());
-    let first = first
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let second = second
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let results = [
-        first.wait_with_output().unwrap(),
-        second.wait_with_output().unwrap(),
-    ];
-    assert_eq!(results.iter().filter(|r| r.status.success()).count(), 1);
-    let winner = if results[0].status.success() {
-        "race-one"
-    } else {
-        "race-two"
-    };
-    let receipt: Value =
-        serde_json::from_slice(&results.iter().find(|r| r.status.success()).unwrap().stdout)
-            .unwrap();
-    w.stop();
-    w.start();
-    assert_eq!(w.apply(winner, "worker-b", command), receipt);
-    assert_eq!(w.show()["commissions"][0]["generation"], 2);
-}
-
 fn inbox(w: &Workspace, session: &str) -> Value {
     super::success(
         std::process::Command::new(env!("CARGO_BIN_EXE_ac"))

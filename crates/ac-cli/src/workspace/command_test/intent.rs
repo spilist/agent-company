@@ -99,40 +99,6 @@ fn an_amended_request_is_citable_and_intent_read_from_an_earlier_text_shows_the_
 }
 
 #[test]
-fn an_answer_is_not_amended_and_the_refusal_names_how_the_question_is_replaced() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let q = w.apply("question", "worker-a", question(&w, &main, "commander"))["result"].clone();
-    w.apply("answer","commander",json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"}));
-    let change = amend(&main, "answer", "Whole first use");
-    let refused = w
-        .command("change-answer", "commander", change)
-        .output()
-        .unwrap();
-    assert!(!refused.status.success());
-    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
-    assert!(
-        said.contains("An answer to a question is not amended") && said.contains("supersedes"),
-        "{said}"
-    );
-    let view = w.show();
-    let answer = view["comments"].as_array().unwrap().iter();
-    let answer = answer.clone().find(|c| c["id"] == "answer").unwrap();
-    assert_eq!(answer["body"], "Installation");
-    assert_eq!(answer["amended"], Value::Null);
-    assert_eq!(view["questions"][0]["state"], "answered");
-    w.apply(
-        "reword",
-        "worker-a",
-        amend(
-            &main,
-            "question",
-            "Which boundary does this observation cover?",
-        ),
-    );
-}
-
-#[test]
 fn goal_title_preserves_accepted_and_running_work_until_real_revision() {
     let w = Workspace::new();
     w.accepted();

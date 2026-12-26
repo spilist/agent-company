@@ -105,23 +105,6 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     assert_eq!(offers(), json!([]));
 }
 
-#[test]
-fn reviewed_later_comments_keep_their_order() {
-    let w = Workspace::new();
-    let main = start(&w);
-    w.apply("ask", "worker-a", question(&w, &main, "commander"));
-    for (id, body) in [("a", "Installation"), ("b", "Any news?"), ("c", "Done?")] {
-        say(&w, id, "commander", &main, body);
-    }
-    let mut cmd = recognize(&w, &main, "ask", "a", "Installation");
-    cmd["rationale"] = json!("Follow-up.");
-    cmd["reviewed"] = json!(["c", "b"]);
-    w.reject("unordered", "worker-a", cmd.clone());
-    cmd["reviewed"] = json!(["b", "c"]);
-    w.apply("ordered", "worker-a", cmd);
-    assert_eq!(w.show()["questions"][0]["state"], "answered");
-}
-
 fn recognize(w: &Workspace, task: &str, question: &str, comment: &str, choice: &str) -> Value {
     let view = w.show();
     let c = view["comments"]
@@ -298,10 +281,14 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     ask("reviewed", "Keep the schedule?", Some("replaced"));
     say(&w, "approved", "commander", &main, "Installation");
     say(&w, "later", "commander", &main, "Any news?");
+    say(&w, "last", "commander", &main, "Done?");
     let mut cmd = recognize(&w, &main, "reviewed", "approved", "Installation");
-    cmd["reviewed"] = json!(["later"]);
+    cmd["reviewed"] = json!(["later", "last"]);
     w.reject("literal-followup-needs-reason", "worker-a", cmd.clone());
-    cmd["rationale"] = json!("The later message asks for progress.");
+    cmd["rationale"] = json!("The later messages ask for progress.");
+    let mut unordered = cmd.clone();
+    unordered["reviewed"] = json!(["last", "later"]);
+    w.reject("unordered", "worker-a", unordered);
     w.apply("record", "worker-a", cmd);
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
