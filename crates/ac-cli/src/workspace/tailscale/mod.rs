@@ -63,22 +63,17 @@ pub fn tick(root: &std::path::Path) -> Result<Option<std::time::Duration>> {
 
 pub(in crate::workspace) fn record_plan(
     db: &Connection,
-    question: &str,
-    effect: Option<&Effect>,
+    key: &str,
+    asked: &serde_json::Value,
+    at: &str,
 ) -> Result<()> {
-    let Some(effect) = effect else {
+    let asked = Question::deserialize(asked)?;
+    let new = asked.id == key && asked.recorded_at == at;
+    let Some(effect) = asked.tailscale.as_ref().filter(|_| new) else {
         return Ok(());
     };
-    let stored: Question = journal::store::load(
-        db,
-        "SELECT document FROM workspace_questions WHERE id=?1",
-        question,
-    )?;
-    if stored.tailscale.as_ref() != Some(effect) {
-        return Err("The Tailscale plan is not the effect carried by its question".into());
-    }
-    policy::validate_question_effect(effect, &stored.respondent, &stored.options)?;
-    policy::validate_presentation(effect, &stored.body, &stored.grounds)?;
+    policy::validate_question_effect(effect, &asked.respondent, &asked.options)?;
+    policy::validate_presentation(effect, &asked.body, &asked.grounds)?;
     let plan = PlanRecord {
         effect: None,
         status: PlanStatus::Pending,
@@ -86,7 +81,7 @@ pub(in crate::workspace) fn record_plan(
     };
     db.execute(
         "INSERT INTO workspace_tailscale_plans(question, document) VALUES (?1, ?2)",
-        rusqlite::params![question, serde_json::to_string(&plan)?],
+        rusqlite::params![key, serde_json::to_string(&plan)?],
     )?;
     Ok(())
 }
