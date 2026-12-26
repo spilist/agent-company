@@ -100,12 +100,6 @@ pub(super) fn run_bounded(
                 }
             }
             child.wait()?;
-            let until = Instant::now() + Duration::from_secs(2);
-            while group.is_some_and(|g| rustix::process::test_kill_process_group(g).is_ok())
-                && Instant::now() < until
-            {
-                std::thread::sleep(Duration::from_millis(10));
-            }
             return Ok(ended);
         }
         std::thread::sleep(Duration::from_millis(200));

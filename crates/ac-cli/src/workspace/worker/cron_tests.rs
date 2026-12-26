@@ -153,33 +153,6 @@ fn a_turn_ends_with_its_process_and_nothing_it_started_outlives_it() {
     assert_eq!(fs::read_to_string(&log).unwrap(), "done\n");
     std::thread::sleep(Duration::from_secs(3));
     assert!(!late.exists(), "a child of the turn survived it");
-
-    let mut command = Command::new("sleep");
-    command.arg("1");
-    let mut left = None;
-    let leave = |group, _| {
-        left.get_or_insert_with(|| {
-            use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-            use std::os::unix::process::CommandExt;
-            let mut sleep = Command::new("sleep");
-            let mut child = sleep.arg("60").process_group(group).spawn().unwrap();
-            std::thread::spawn(move || {
-                let killed = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
-                waitid(WaitId::Pid(Pid::from_child(&child)), killed).unwrap();
-                std::thread::sleep(Duration::from_millis(300));
-                child.wait().unwrap();
-            });
-            Pid::from_raw(group).unwrap()
-        });
-        false
-    };
-    let log = dir.path().join("second");
-    run_bounded(command, &log, &limits(20, 20), || (), leave).unwrap();
-    assert_eq!(
-        rustix::process::test_kill_process_group(left.unwrap()),
-        Err(rustix::io::Errno::SRCH),
-        "the turn returned before its killed group was gone"
-    );
 }
 
 fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + use<> {

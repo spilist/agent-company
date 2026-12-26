@@ -23,6 +23,20 @@ fn start_ticks(stat: &str) -> Result<u64> {
         .parse()?)
 }
 
+#[cfg(target_os = "linux")]
+fn runs_in(process: &Path, group: i32) -> Result<bool> {
+    let stat = match fs::read_to_string(process.join("stat")) {
+        Ok(stat) => stat,
+        Err(gone) if disappeared(&gone) => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let tail = stat.rsplit_once(')').ok_or("Unreadable process stat")?.1;
+    let mut fields = tail.split_whitespace();
+    let state = fields.next().ok_or("Missing process state")?;
+    let member: i32 = fields.nth(1).ok_or("Missing process group")?.parse()?;
+    Ok(member == group && state != "Z" && state != "X")
+}
+
 pub(super) trait Observe {
     fn boot(&self) -> Result<String>;
     fn start(&self) -> Result<u64>;
@@ -65,12 +79,23 @@ impl Observe for Host {
     }
 
     fn group_live(&self, group: i32) -> Result<bool> {
-        let group = rustix::process::Pid::from_raw(group).ok_or("No process group")?;
-        match rustix::process::test_kill_process_group(group) {
-            Ok(()) | Err(rustix::io::Errno::PERM) => Ok(true),
-            Err(rustix::io::Errno::SRCH) => Ok(false),
-            Err(error) => Err(error.into()),
+        let probed = rustix::process::Pid::from_raw(group).ok_or("No process group")?;
+        match rustix::process::test_kill_process_group(probed) {
+            Ok(()) | Err(rustix::io::Errno::PERM) => (),
+            Err(rustix::io::Errno::SRCH) => return Ok(false),
+            Err(error) => return Err(error.into()),
         }
+        if runs_in(&Path::new("/proc").join(group.to_string()), group)? {
+            return Ok(true);
+        }
+        for entry in fs::read_dir("/proc")? {
+            let entry = entry?;
+            let process = entry.file_name().to_string_lossy().parse::<u32>().is_ok();
+            if process && runs_in(&entry.path(), group)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn tree_busy(&self, tree: &Path, since: u64) -> Result<bool> {
