@@ -65,7 +65,7 @@ fn every_landing_runner_has_a_raw_output_case() {
     let mut covered: BTreeSet<String> = runners().iter().map(|r| r.0.to_owned()).collect();
     covered.extend(REACHED_OTHERWISE.map(str::to_owned));
     assert_eq!(
-        crate::host_output::audit_tests::raw_producers(),
+        crate::audit_tests::raw_producers(),
         covered,
         "Give each runner in landing/bounded.rs a case below; its errors must keep child output \
          on the host through host_output::HostFailure"

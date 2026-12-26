@@ -37,9 +37,9 @@ pub fn cases() -> Result {
     let code = commit("src/new.rs", "code")?;
     let docs = commit("docs/design/reviews/Plain Notes.md", "text")?;
     let input = commit("docs/design/reviews/input.md", "contract")?;
-    let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
+    let spec = commit("crates/ac-docs/src/docs/spec/Rules.lean", "rules")?;
     let toolchain = commit("lean-toolchain", "toolchain")?;
-    let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
+    let other = commit("crates/ac-docs/src/docs/spec/readme.txt", "other")?;
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
     let merge = |base: &str, branch: &str| -> Result<String> {
         git(&["checkout", "--detach", base])?;
@@ -225,7 +225,7 @@ pub fn cases() -> Result {
     }
     assert_eq!(scope(&["docs/design/reviews/Plain Notes.md"]), "none");
     assert_eq!(
-        scope(&["crates/ac-cli/src/docs/spec/Rules.lean", "lean-toolchain"]),
+        scope(&["crates/ac-docs/src/docs/spec/Rules.lean", "lean-toolchain"]),
         "none"
     );
     assert_eq!(
@@ -249,7 +249,7 @@ pub fn cases() -> Result {
         "pnpm-workspace.yaml",
         "web/Workspace.md",
         "crates/ac-cli/src/workspace/board/view.rs",
-        "crates/ac-cli/src/docs/mod.rs",
+        "crates/ac-docs/src/docs/mod.rs",
         "Cargo.lock",
         "tools/xtask/ci.rs",
         ".github/workflows/verify.yml",

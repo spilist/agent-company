@@ -68,7 +68,7 @@ The draft overlapped in three places, and each was settled by moving a border, n
 | Mutants that survive the tests, 13 carried in one review | How we know rules hold | Correctness |
 | Agents wrote under the commander's name | A rule about who may act was broken or missing | Correctness |
 | Hosted CI takes 6m34s to 9m0s | One change on its way to merged | Developer experience |
-| A file above 500 lines, or how many tests are enough ([growth gate](<../../crates/ac-cli/src/docs/Document Contract.md>)) | A rule about the shape of source, not behaviour | Developer experience |
+| A file above 500 lines, or how many tests are enough ([growth gate](<../../crates/ac-docs/src/docs/Document Contract.md>)) | A rule about the shape of source, not behaviour | Developer experience |
 | The first worker session ended after two minutes with "cannot take it", because main had not assigned its conversation | How work is given and started | The company's work |
 | An observation nobody owns wakes main | An automatic device and whom it reaches | The company's work |
 | Overlord opened by a link with a way back and the same look ([end picture](<End Picture.md>)) | What a reader sees and where he can go | The board |

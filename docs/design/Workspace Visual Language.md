@@ -82,7 +82,7 @@ On 2026-12-12 the commander asked why the new request sat on a coloured band and
   A width for a rail, pane, draggable note, media preview or tool belongs in a named `--width-*` token.
   Normal rows fill their container without a width limit.
 
-The [style check](../../crates/ac-cli/src/docs/styles.rs) checks declarations and dynamic styles from the [Svelte parser](../../web/render.ts) during web lint.
+The [style check](../../crates/ac-docs/src/docs/styles.rs) checks declarations and dynamic styles from the [Svelte parser](../../web/render.ts) during web lint.
 It checks backgrounds, width and inline size (including limits), padding, margins and gaps, rejects local overrides of shared tokens and keeps those properties out of inline styles.
 The standalone journal export and vendored controls have separate layouts.
 Grid tracks, positioning, heights, styles written by scripts and the meaning of a chosen colour still need rendered review.

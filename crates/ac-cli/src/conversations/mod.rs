@@ -26,7 +26,7 @@ pub use sources::{Stored, open_snapshot};
 pub use statements::{Found, Statement, statements};
 pub use store::import;
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use ac_agents::Result;
 
 #[derive(Debug, Serialize)]
 pub struct Source {

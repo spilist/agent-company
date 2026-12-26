@@ -25,7 +25,7 @@ fn provider_exit_and_pipe_eof_are_independent() {
     let kept = |mode: &str| {
         let error = run(mode).unwrap_err().to_string();
         assert!(!error.contains("dependency"), "{error}");
-        crate::host_output::kept_text(&error)
+        crate::audit_tests::kept_text(&error)
     };
     assert!(kept("diagnostic").contains("missing browser"));
     let diagnostic = kept("diagnostic-tail");

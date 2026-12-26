@@ -147,7 +147,7 @@ fn review_prose_only(paths: &[String]) -> bool {
 
 fn lean(path: &str) -> bool {
     path == "lean-toolchain"
-        || (path.starts_with("crates/ac-cli/")
+        || (path.starts_with("crates/")
             && path.contains("/spec/")
             && (path.ends_with(".lean")
                 || path.ends_with("/lakefile.toml")

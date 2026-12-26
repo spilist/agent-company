@@ -420,8 +420,8 @@ A conversation is drawn only when `covers` in [boardScope.ts](../../../../web/sr
 Only unsettled summaries carry their own words (`text_preview`, `body_preview`, `cut`, `content_omitted`, `html_omitted`), while `labels` names left-out items by ID and title only.
 
 `ac workspace look STORE [OUTDIR]` runs a disposable server with private HOME and runtime directory so the live controller keeps routes and markers.
-[`ac workspace copy STORE -- COMMAND`](copy.rs) lends a private copy and removes it afterwards; `look` keeps its copy in the same place.
-A copy takes only [named databases](copy.rs#DATABASES), because the store also holds keys, credentials, push devices and peer settings.
+[`ac workspace copy STORE -- COMMAND`](../../../ac-agents/src/copy.rs) lends a private copy and removes it afterwards; `look` keeps its copy in the same place.
+A copy takes only [named databases](../../../ac-agents/src/copy.rs#DATABASES), because the store also holds keys, credentials, push devices and peer settings.
 An exclusion list would leak the next secret.
 
 A lock on each copy folder releases however the owner ends.
@@ -555,7 +555,7 @@ No comment, board row, decision or notice carries a child's stdout or stderr or 
 The one declared exception is a watch check, whose single summary line is its published reading.
 A check that cannot start or finish is reported in fixed words without its command.
 
-A failure that needs diagnosis becomes a [`HostFailure`](../host_output.rs) carrying a step named in code, a kind from the installer's closed vocabulary (missing, denied, space, memory, network, other), exit code and host log name.
+A failure that needs diagnosis becomes a [`HostFailure`](../../../ac-agents/src/host_output.rs) carrying a step named in code, a kind from the installer's closed vocabulary (missing, denied, space, memory, network, other), exit code and host log name.
 The log lives in `agent-company/host-output` under an absolute `XDG_STATE_HOME` or `~/.local/state`.
 
 The directory is created 0700 and opened without following a symlink.

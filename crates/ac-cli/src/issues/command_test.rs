@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-#[path = "../testing/process.rs"]
+#[path = "../../../ac-agents/src/testing/process.rs"]
 mod process_support;
 use process_support::json as success;
 

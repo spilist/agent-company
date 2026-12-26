@@ -49,7 +49,7 @@ The daily job is the smallest form of that audit that can run every day.
 ## One build for every mutant
 
 Until 2026-12-23 each mutant changed one line, rebuilt the library test and ran one test, one after another.
-The [switch](../../crates/ac-cli/src/mutation/switch.rs) now writes every mutant into the slot's generated files, builds once and starts one test process per mutant. `AC_MUTANT` chooses the mutant when the process starts.
+The [switch](../../crates/ac-docs/src/mutation/switch.rs) now writes every mutant into the slot's generated files, builds once and starts one test process per mutant. `AC_MUTANT` chooses the mutant when the process starts.
 
 Measured on the same 36-core machine with other work running:
 
@@ -77,7 +77,7 @@ Most of the remaining time is each process reading the 40 MB of journal samples.
 ## Recommendation
 
 The [timer](../../deploy/agent-company-mutation.timer) starts the [service](../../deploy/agent-company-mutation.service) daily on the controller host.
-It and `cargo xtask mutation` share a nonblocking lock and [Rust launcher](../../crates/ac-cli/src/mutation/daily.rs).
+It and `cargo xtask mutation` share a nonblocking lock and [Rust launcher](../../crates/ac-docs/src/mutation/daily.rs).
 Each run claims a disposable slot as `daily-mutation` at the local merged `main` revision for the service or committed `HEAD` for a manual check.
 The launcher builds the Lean specs there with `cargo xtask formal`, runs that revision’s `ac mutation run` with Cargo and releases that claim even on failure.
 The installed service and manual launcher both take the existing runtime file lock from Rust.

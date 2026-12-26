@@ -20,7 +20,7 @@ def outputs : List (String × String) := [
   ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/promise_generated.rs", AcPromise.rustSource),
-  ("crates/ac-cli/src/workspace/provider/generated.rs", AcProvider.rustSource),
+  ("crates/ac-agents/src/provider/generated.rs", AcProvider.rustSource),
   ("crates/ac-cli/src/workspace/board/generated.rs", AcBoard.rustSource),
   ("crates/ac-cli/src/workspace/repositories/generated.rs", AcRepository.rustSource),
   ("web/src/repository.generated.ts", AcRepository.tsSource),
@@ -37,12 +37,13 @@ def outputs : List (String × String) := [
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource),
   ("docs/Concept Map.md", AcConcepts.mapSource),
-  ("crates/ac-cli/src/company/concepts_generated.rs", AcConcepts.conceptsRust)]
+  ("crates/ac-docs/src/company/concepts_generated.rs", AcConcepts.conceptsRust)]
 
 def artifacts : List (String × String) :=
-  let path := "crates/ac-cli/src/journal/generated.rs"
+  let path := "crates/ac-docs/src/docs/outputs_generated.rs"
+  let outputs := ("crates/ac-cli/src/journal/generated.rs", rustSource) :: outputs
   let paths := (toJson (path :: outputs.map Prod.fst)).compress
-  (path, rustSource ++ "\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
+  (path, "// Generated from journal/spec/Main.lean.\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
 
 def main (args : List String) : IO UInt32 := do
   match args with

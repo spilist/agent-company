@@ -14,7 +14,7 @@ pub use types::{
     Request, Source, Verdict,
 };
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use ac_agents::Result;
 
 const HELP: &str = "usage: ac journal apply STORE REQUEST.json
        ac journal show STORE [TASK]
