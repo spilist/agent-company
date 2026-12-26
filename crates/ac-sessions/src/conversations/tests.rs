@@ -1,5 +1,6 @@
 use super::{
     Receipt, Result, history as read, import, preserved,
+    snapshot::EXTENTS,
     test_support::{SESSION, containers, counts, message, stored, write_log},
 };
 use rusqlite::Connection;
@@ -8,6 +9,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::{Arc, Barrier},
+    time::Instant,
 };
 
 struct Archive {
@@ -420,5 +422,60 @@ fn a_known_import_restores_missing_lines_and_other_versions_are_refused() {
             .unwrap();
         assert!(archive.try_import("codex").is_err());
         assert!(read(&archive.store, SESSION, None).is_err());
+    }
+}
+
+#[test]
+fn a_grown_log_is_read_from_its_last_import_until_a_check_finds_another_file() {
+    for (case, action) in [
+        ("edited unseen", "extend"),
+        ("whole read due", "apart"),
+        ("end edited", "apart"),
+        ("file replaced", "apart"),
+        ("imported elsewhere", "extend"),
+        ("container tail differs", "apart"),
+    ] {
+        let archive = Archive::new();
+        let filler = message(1, "user", &"x".repeat(70_000));
+        let [start, end] = ["start", "end"].map(|at| json!({"type": at, "n": 1}));
+        let first = write_log(&archive.log, &[start, filler, end]);
+        archive.import();
+        let log = archive.log.canonicalize().unwrap();
+        let key = ("codex".to_owned(), log.to_str().unwrap().to_owned());
+        let extents = || EXTENTS.lock().unwrap();
+        let mut prior = extents()[&key].clone();
+        let first = String::from_utf8(first).unwrap();
+        let edited = first.replacen("\"n\":1", "\"n\":2", 1 + usize::from(case == "end edited"));
+        let next = format!("{}\n", message(2, "user", "next"));
+        let grown = [&edited, &next[..]].concat();
+        let mut kept = grown.clone();
+        match case {
+            "edited unseen" => kept = [&first, &next[..]].concat(),
+            "whole read due" => {
+                prior.whole_due = Some(Instant::now());
+                extents().insert(key, prior);
+            }
+            "file replaced" => fs::rename(&log, log.with_extension("old")).unwrap(),
+            "imported elsewhere" => {
+                extents().remove(&key);
+                fs::write(&log, &edited).unwrap();
+                assert_eq!(archive.import().stored, "apart");
+                extents().insert(key, prior);
+            }
+            "container tail differs" => {
+                let container = archive.store.join("sources/1.container");
+                fs::write(container, format!("{first}other")).unwrap();
+            }
+            _ => (),
+        }
+        fs::write(&log, &grown).unwrap();
+        let receipt = archive.import();
+        assert_eq!(
+            (receipt.stored, receipt.inserted, receipt.replayed),
+            (action, 1, 1),
+            "{case}"
+        );
+        let read = stored(&archive.store, &receipt.snapshot).unwrap();
+        assert!(read == kept.as_bytes(), "{case}");
     }
 }

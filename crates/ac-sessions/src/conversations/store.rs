@@ -8,17 +8,16 @@ use std::{
 };
 
 pub fn import(agent: &str, root: &Path, paths: &[PathBuf]) -> Result<Vec<Receipt>> {
-    ingest(root, &read_snapshots(agent, paths)?)
+    let resumed = paths.iter().map(|path| Snapshot::resumed(agent, path));
+    let resumed = resumed.collect::<Option<Vec<_>>>();
+    if let Some(Ok(receipts)) = resumed.map(|snapshots| ingest(root, snapshots)) {
+        return Ok(receipts);
+    }
+    let whole = |path: &PathBuf| Snapshot::read(agent, path, Default::default());
+    ingest(root, paths.iter().map(whole).collect::<Result<_>>()?)
 }
 
-fn read_snapshots(agent: &str, paths: &[PathBuf]) -> Result<Vec<Snapshot>> {
-    paths
-        .iter()
-        .map(|path| Snapshot::read(agent, path))
-        .collect()
-}
-
-fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
+fn ingest(root: &Path, snapshots: Vec<Snapshot>) -> Result<Vec<Receipt>> {
     create_directory(root)?;
     let archive = root.join("sources");
     create_directory(&archive)?;
@@ -28,9 +27,9 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
     prepare(&transaction)?;
     let mut receipts = Vec::new();
     let mut created = sources::Created::default();
-    for snapshot in snapshots {
+    for snapshot in &snapshots {
         let mut inserted = 0;
-        let mut replayed = 0;
+        let mut replayed = snapshot.prior.selected;
         let mut lines = Vec::new();
         for (line, event) in &snapshot.events {
             let encoded = serde_json::to_string(event)?;
@@ -73,7 +72,7 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
         transaction.execute(
             "INSERT INTO snapshots (digest, original_path, session_id, source_bytes, consumed_bytes, records, selected_events, agent)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(digest) DO UPDATE SET agent = excluded.agent WHERE agent IS NULL",
-            params![snapshot.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.bytes.len())?, i64::try_from(snapshot.consumed)?, i64::try_from(snapshot.records)?, i64::try_from(snapshot.events.len())?, snapshot.agent],
+            params![snapshot.extent.digest, snapshot.path, snapshot.session, i64::try_from(snapshot.extent.source_bytes)?, i64::try_from(snapshot.extent.consumed)?, i64::try_from(snapshot.extent.records)?, i64::try_from(snapshot.extent.selected)?, snapshot.agent],
         )?;
         if placement.action != generated::StoreAction::Known
             || adds_only_here(&transaction, placement.container, snapshot, &lines)?
@@ -82,17 +81,17 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
                 transaction.execute(
                     "INSERT INTO event_lines (event_sequence, container, line, since) VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT DO UPDATE SET since = excluded.since WHERE excluded.since < since",
-                    params![sequence, placement.container, line, i64::try_from(snapshot.records)?],
+                    params![sequence, placement.container, line, i64::try_from(snapshot.extent.records)?],
                 )?;
             }
         }
         receipts.push(Receipt {
             session: snapshot.session.clone(),
-            snapshot: snapshot.digest.clone(),
-            source_bytes: snapshot.bytes.len(),
-            consumed_bytes: snapshot.consumed,
-            deferred_bytes: snapshot.bytes.len() - snapshot.consumed,
-            selected_events: snapshot.events.len(),
+            snapshot: snapshot.extent.digest.clone(),
+            source_bytes: snapshot.extent.source_bytes,
+            consumed_bytes: snapshot.extent.consumed,
+            deferred_bytes: snapshot.extent.source_bytes - snapshot.extent.consumed,
+            selected_events: snapshot.extent.selected,
             inserted,
             replayed,
             stored: sources::action_name(placement.action),
@@ -102,7 +101,7 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
         });
         transaction.execute(
             "INSERT INTO source_heads (path, snapshot) VALUES (?1, ?2) ON CONFLICT(path) DO UPDATE SET snapshot = excluded.snapshot",
-            params![snapshot.path, snapshot.digest],
+            params![snapshot.path, snapshot.extent.digest],
         )?;
     }
     created.keep();
@@ -111,6 +110,7 @@ fn ingest(root: &Path, snapshots: &[Snapshot]) -> Result<Vec<Receipt>> {
             "SQLite commit outcome is unknown ({error}); inspect the store or retry the same inputs"
         )
     })?;
+    snapshots.into_iter().for_each(Snapshot::remember);
     Ok(receipts)
 }
 
@@ -140,16 +140,38 @@ fn place(
             |row| row.get(0),
         )
         .optional()?
-        .map(|id| Result::Ok((id, listings_hold(db, id, snapshot, lines)?)))
+        .map(|id| match snapshot.prior.source_bytes {
+            0 => Ok((id, listings_hold(db, id, snapshot, lines)?)),
+            _ => Result::Ok((id, ends_at_prior(db, id, snapshot)?)),
+        })
         .transpose()?;
+    if snapshot.prior.source_bytes > 0 && !target.is_some_and(|(_, joins)| joins) {
+        return Err("The container does not end where the last import did".into());
+    }
     sources::store(
         db,
         archive,
         target,
-        &snapshot.digest,
-        &snapshot.bytes,
+        &snapshot.extent.digest,
+        snapshot.prior.source_bytes,
+        &snapshot.added,
         created,
     )
+}
+
+fn ends_at_prior(db: &Connection, container: i64, snapshot: &Snapshot) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM containers c JOIN snapshots s ON s.digest = c.digest
+         WHERE c.id = ?1 AND c.digest = ?2 AND s.agent = ?3
+         AND (SELECT count(*) FROM event_lines WHERE container = c.id) = ?4)",
+        params![
+            container,
+            snapshot.prior.digest,
+            snapshot.agent,
+            i64::try_from(snapshot.prior.selected)?
+        ],
+        |row| row.get(0),
+    )?)
 }
 
 fn listings_hold(
@@ -158,9 +180,9 @@ fn listings_hold(
     snapshot: &Snapshot,
     lines: &[(i64, i64)],
 ) -> Result<bool> {
-    let records = i64::try_from(snapshot.records)?;
+    let records = i64::try_from(snapshot.extent.records)?;
     let mut listed = listed_since(db, container)?;
-    let next = next_records(db, container, &snapshot.digest, records)?;
+    let next = next_records(db, container, &snapshot.extent.digest, records)?;
     let others_keep = lines.iter().all(|line| {
         let since = listed.remove(line);
         next.is_none_or(|next| since.is_some_and(|since| since <= next))
@@ -176,11 +198,11 @@ fn adds_only_here(
 ) -> Result<bool> {
     let same_adapter: bool = db.query_row(
         "SELECT agent = ?2 FROM snapshots WHERE digest = ?1",
-        params![snapshot.digest, snapshot.agent],
+        params![snapshot.extent.digest, snapshot.agent],
         |row| row.get(0),
     )?;
-    let records = i64::try_from(snapshot.records)?;
-    let Some(next) = next_records(db, container, &snapshot.digest, records)? else {
+    let records = i64::try_from(snapshot.extent.records)?;
+    let Some(next) = next_records(db, container, &snapshot.extent.digest, records)? else {
         return Ok(same_adapter);
     };
     let listed = listed_since(db, container)?;

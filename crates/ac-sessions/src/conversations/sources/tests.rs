@@ -24,7 +24,7 @@ fn a_container_is_read_only_to_the_recorded_length() {
     .unwrap();
     let digest = crate::storage::digest(b"recorded");
     let mut created = Created::default();
-    let placed = store(&db, &archive, None, &digest, b"recorded", &mut created).unwrap();
+    let placed = store(&db, &archive, None, &digest, 0, b"recorded", &mut created).unwrap();
     created.keep();
     assert_eq!((placed.action, placed.added), (StoreAction::Open, 8));
     #[cfg(unix)]

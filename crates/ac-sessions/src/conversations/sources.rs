@@ -16,7 +16,7 @@ pub fn container_path(archive: &Path, id: i64) -> PathBuf {
     archive.join(format!("{id}.container"))
 }
 
-fn hex(hash: Sha256) -> String {
+pub fn hex(hash: Sha256) -> String {
     hash.finalize()
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -247,6 +247,7 @@ pub fn store(
     archive: &Path,
     target: Option<(i64, bool)>,
     digest: &str,
+    skipped: usize,
     incoming: &[u8],
     created: &mut Created,
 ) -> Result<Placement> {
@@ -259,7 +260,8 @@ pub fn store(
             apart_from: None,
         });
     }
-    let length = incoming.len() as u64;
+    let length = (skipped + incoming.len()) as u64;
+    let after = |at: u64| Result::Ok(usize::try_from(at)? - skipped);
     let held = target
         .map(|(id, joins)| container(db, id).map(|(stored, digest)| (id, stored, digest, joins)))
         .transpose()?;
@@ -270,18 +272,19 @@ pub fn store(
             let end = on_disk.min(length);
             let tail = end <= *stored
                 || range_digest(&path, *stored, end)?
-                    == crate::storage::digest(
-                        &incoming[usize::try_from(*stored)?..usize::try_from(end)?],
-                    );
+                    == crate::storage::digest(&incoming[after(*stored)?..after(end)?]);
             let past = generated::past_of(on_disk, *stored, tail);
             let agreed = *joins
                 && past != Past::Missing
-                && agrees(archive, *id, *stored, stored_digest, digest, incoming)?;
+                && (skipped > 0 || agrees(archive, *id, *stored, stored_digest, digest, incoming)?);
             (*stored, agreed, past, on_disk)
         }
         None => (0, false, Past::Nothing, 0),
     };
     let action = generated::store_action(false, held.is_some(), stored, length, agreed, past);
+    if skipped > 0 && action == StoreAction::Apart {
+        return Err("Only a whole read can be stored apart".into());
+    }
     let record = |container: i64| {
         db.execute(
             "INSERT INTO stored_snapshots (digest, container, length) VALUES (?1, ?2, ?3)",
@@ -300,7 +303,7 @@ pub fn store(
                 .write(true)
                 .open(container_path(archive, id))?;
             file.seek(SeekFrom::Start(start))?;
-            file.write_all(&incoming[usize::try_from(start)?..])?;
+            file.write_all(&incoming[after(start)?..])?;
             file.sync_all()?;
             db.execute(
                 "UPDATE containers SET length = ?2, digest = ?3 WHERE id = ?1",

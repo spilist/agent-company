@@ -108,16 +108,22 @@ Lean derives `agrees` from file content where the implementation uses the databa
 
 An import decides whether a source continues its container without reading the container.
 It keeps the container's length and the SHA-256 of that length from the previous import, hashes the same length of the incoming source, and compares the two digests.
-The cost is one pass over the source in memory and a write of only the bytes past the recorded length; the container is read only when the incoming bytes are shorter than it, and then only for their length.
+The cost of a whole read is one pass over the source in memory and a write of only the bytes past the recorded length; the container is read only when the incoming bytes are shorter than it, and then only for their length.
 Equal digests prove, as far as SHA-256 does, that the source still starts with the bytes that were stored.
 They do not prove that the container file still holds those bytes: damage inside the recorded length is found when a snapshot is read, and by `ac conversations migrate-sources STORE --check`, which reads every snapshot back.
 An import does refuse to use a container file that is shorter than its record.
 An extension of a container damaged inside its recorded length succeeds and records a snapshot that will never verify.
 The `history` read is served from the database and never touches a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
 A failed read names the container file and the remedy.
-No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
+A process that imports a log again reads it [from where its last import ended](snapshot.rs#Snapshot::resumed), so a grown log costs its new bytes.
+It keeps the hash state, the counts and the last 64 KiB of that import in memory, and reads on only if the file has the same device and inode and still holds those 64 KiB at the same offset.
+Inside the write transaction the container must [end at that import](store.rs#ends_at_prior), with its digest, adapter and number of listed lines; any refusal or error, or bytes that would be stored apart, discards the attempt and reads the whole source.
+A same-length edit in place before the last 64 KiB passes these checks, because size, inode and modification time cannot show it.
+Until it is noticed, a snapshot names the earlier bytes as first stored followed by the new ones; it verifies by digest, but the source never held exactly those bytes.
+The first import in a new process, and the first one [ten minutes](snapshot.rs#WHOLE_READ) after the last whole read, reads and hashes everything, and stores the edited source apart.
+An edit that moves the last 64 KiB, a shorter file and a replaced file are noticed by the next import.
 The existing filesystem does not enforce immutability against an uncooperative process with the same OS identity; metadata checks alone cannot prove its absence.
-The adapter still reads and decodes the whole source and replays every event on each import; only storage is proportional to the new bytes.
+A whole read decodes the source and replays every event; only its storage is proportional to the new bytes.
 The import does not bound memory for decoded event content, record count or one exceptionally large record.
 A rewrite that changes a received event under the same identity is still rejected as an event conflict, and that import records nothing.
 
