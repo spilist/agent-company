@@ -1,7 +1,7 @@
 const small = 300 * 1024, longest = 2048;
 
 export async function smallerPicture(file: File): Promise<Blob> {
-  if (file.size <= small || !/^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  if (file.size <= small || !/^image\/(png|jpeg)$/.test(file.type)) return file;
   try {
     const picture = await createImageBitmap(file), scale = Math.min(1, longest / Math.max(picture.width, picture.height));
     const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });

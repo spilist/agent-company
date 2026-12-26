@@ -110,7 +110,7 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
   } finally { await context.close(); await f.close(); }
 });
 
-test('a large picture arrives smaller although the phone drops the connection twice', async ({ browser }) => {
+test('a large picture arrives smaller although the phone drops the request, then its answer', async ({ browser }) => {
   const { context, page, f } = await keyboardContext(browser, 'light');
   try {
     const noise = await page.evaluate(() => {
@@ -122,7 +122,8 @@ test('a large picture arrives smaller although the phone drops the connection tw
     const large = Buffer.from(noise, 'base64'), sent: number[] = [];
     await page.route('**/images', route => {
       sent.push(route.request().postDataBuffer()!.length);
-      return sent.length < 3 ? route.abort('connectionreset') : route.continue();
+      if (sent.length === 1) return route.abort('connectionreset');
+      return sent.length === 2 ? route.fulfill({ contentType: 'application/json', body: '{"id":' }) : route.continue();
     });
     await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: large });
     await expect(pane(page).locator('.thumb img')).toBeVisible();

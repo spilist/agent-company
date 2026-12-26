@@ -113,11 +113,13 @@ export class PageRelease {
     try {
       const body = await smallerPicture(file);
       if (body.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
-      const send = () => fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: AbortSignal.timeout(45000) });
+      const send = async () => {
+        const response = await fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: AbortSignal.timeout(45000) });
+        return { ok: response.ok, result: await response.json() };
+      };
       const afterDrop = async () => { await new Promise(next => setTimeout(next, 1500)); return send(); };
-      const response = await send().catch(afterDrop).catch(afterDrop).catch(() => { throw new TypeError('The image did not arrive.'); });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
+      const { ok, result } = await send().catch(afterDrop).catch(afterDrop).catch(() => { throw new TypeError('The image did not arrive.'); });
+      if (!ok) throw new Error(result.error ?? 'The image could not be preserved.');
       return { ...result, client_release: this.version };
     } finally { --this.uploads; }
   }
