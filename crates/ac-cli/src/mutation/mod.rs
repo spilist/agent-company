@@ -3,6 +3,7 @@ mod items;
 mod report;
 mod switch;
 
+use ac_agents::Result;
 use items::Item;
 use serde_json::{Value, json};
 use std::{
@@ -16,7 +17,6 @@ use std::{
     time::{Duration, Instant},
 };
 use switch::Built;
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn output(cmd: &mut Command) -> Result<Vec<u8>> {
     let out = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;

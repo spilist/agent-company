@@ -12,7 +12,7 @@ use std::{
     process::Command,
 };
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use ac_agents::Result;
 type Inventory = BTreeMap<String, u64>;
 type Hits = Vec<(usize, &'static str, String)>;
 const FILE: &str = "tools/public-exceptions.txt";

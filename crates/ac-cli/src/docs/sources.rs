@@ -12,7 +12,7 @@ use std::{
 mod meta_command;
 use meta_command::MetaCommand;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use ac_agents::Result;
 type Counts = BTreeMap<String, u64>;
 fn git(args: &[&str]) -> Result<Vec<u8>> {
     let out = Command::new("git").args(args).output()?;

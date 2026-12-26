@@ -91,6 +91,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     );
 }
 
+use ac_agents::Result;
 #[cfg(test)]
 pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
 pub(crate) use delivery::ask as ask_hook;
@@ -104,7 +105,6 @@ use std::{
 };
 pub use store::show;
 pub use types::{Command, Request};
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exit-on-stdin-close]
        ac workspace rules
