@@ -48,6 +48,7 @@ A turn that an earlier build launched by hand has no bit, so its detached non-du
 An untracked `.worker` folder does not keep a release from succeeding, as the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) already drops it.
 Once the turn's process group is proven empty, a process it left behind still holds the slot but covers no sortie.
 While the group may be alive, the slot covers the task it was handed and every task `ac workspace apply` recorded from inside the turn before sending it (`AC_CRON_TASKS`).
+A request the server clearly refused is taken back from that record, so a member who lost a take does not hold the task; a lost reply or a server error keeps it.
 It also covers the task whose handoff branch is checked out in its tree, or is being rebased there by a rebase begun after the turn's launch.
 When no such rebase is found the wake reads `HEAD` again, because Git restores the branch before it removes its rebase state.
 Until the turn has been seen recording, the slot also covers a sortie that did not exist when it was launched, but only until 20 minutes after that sortie's take, so a turn that lost the variable or runs an older `ac` has time to reach its handoff branch and a silent member does not hold back a task cut off elsewhere.
