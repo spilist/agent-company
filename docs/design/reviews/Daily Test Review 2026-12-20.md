@@ -14,8 +14,8 @@ With one cargo test filter over the landing screen, look-rule, supervisor and se
 
 | Path | Outcome still to establish |
 | --- | --- |
-| `crates/ac-cli/src/docs/model_tests.rs` | Detect an omitted decision record even if the product and its test share the same path selector. |
-| `crates/ac-cli/src/docs/tests.rs` | Detect a missing directive independently of the surrounding prose. |
+| `crates/ac-docs/src/docs/model_tests.rs` | Detect an omitted decision record even if the product and its test share the same path selector. |
+| `crates/ac-docs/src/docs/tests.rs` | Detect a missing directive independently of the surrounding prose. |
 | `crates/ac-cli/src/workspace/client.rs` and `crates/ac-cli/src/workspace/command_test/response_limits.rs` | Use a small injected limit and read plain and compressed bodies at the limit and one byte over. |
 | `crates/ac-cli/src/workspace/command_test/migration.rs` | Share the schema-version expectation while retaining each migration's content checks. |
 | `crates/ac-cli/src/workspace/command_test/worker.rs` | Detect missing instructions in a worker launch while allowing wording changes. |

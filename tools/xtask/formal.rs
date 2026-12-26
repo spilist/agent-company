@@ -23,8 +23,16 @@ const DOMAINS: &[&str] = &[
 ];
 const GROUPS: &[&str] = &["push", "duty", "conversations", "journal", "schedule"];
 
+fn source(domain: &str) -> &'static str {
+    match domain {
+        "docs" | "issues" | "company" | "mutation" => "crates/ac-docs/src",
+        "provider" => "crates/ac-agents/src",
+        _ => "crates/ac-cli/src",
+    }
+}
+
 fn spec(domain: &str) -> String {
-    format!("crates/ac-cli/src/{domain}/spec")
+    format!("{}/{domain}/spec", source(domain))
 }
 
 fn lake(domain: &str) -> Result {
@@ -51,7 +59,10 @@ fn uncovered(root: &Path, kind: &str, covered: &[String]) -> Result<Vec<String>>
 }
 
 fn cover(kind: &str, covered: &[String]) -> Result {
-    let left = uncovered(Path::new("crates/ac-cli/src"), kind, covered)?;
+    let mut left = Vec::new();
+    for root in ["crates/ac-cli/src", "crates/ac-docs/src"] {
+        left.extend(uncovered(Path::new(root), kind, covered)?);
+    }
     if left.is_empty() {
         return Ok(());
     }
@@ -332,7 +343,7 @@ pub fn focused(domain: &str) -> Result {
     if domain
         .split('/')
         .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        || !Path::new("crates/ac-cli/src").join(domain).is_dir()
+        || !Path::new(source(domain)).join(domain).is_dir()
     {
         return Err("Expected a domain such as slots or workspace/duty".into());
     }

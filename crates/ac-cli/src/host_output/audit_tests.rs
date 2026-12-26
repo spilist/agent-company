@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const TOKEN: &str = "ghp_HostOutputSecret0123456789abcdefABCD";
+
 fn significant(source: &str) -> Vec<(TokenKind, &str)> {
     let mut offset = 0;
     let mut tokens = Vec::new();
@@ -229,8 +231,10 @@ fn differences(found: &Sites, listed: &Sites) -> Vec<String> {
 fn controller_code_reads_subprocess_output_only_at_reviewed_sites() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = audit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
-    for (path, sites) in audit(&crates.join("ac-agents/src")) {
-        found.insert(format!("ac-agents/{path}"), sites);
+    for name in ["ac-agents", "ac-docs"] {
+        for (path, sites) in audit(&crates.join(name).join("src")) {
+            found.insert(format!("{name}/{path}"), sites);
+        }
     }
     let gaps = differences(&found, &reviewed());
     assert!(
@@ -323,4 +327,54 @@ fn a_new_swapped_or_republished_read_fails_the_audit() {
     write("latest.rs", "fn f() { let o = c.output()?; }\n");
     write("worker/old_tests.rs", "fn f() { let o = c.output()?; }\n");
     assert_eq!(changed(), ["latest.rs", "worker/new.rs"]);
+}
+
+pub(crate) fn kept_text(message: &str) -> String {
+    let (_, name) = message
+        .split_once("raw output stays on this host as ")
+        .expect(message);
+    let name = name.split_inclusive(".log").next().unwrap();
+    std::fs::read_to_string(ac_agents::host_output::directory().join(name)).unwrap()
+}
+
+#[test]
+fn an_uncommitted_slot_reading_counts_entries_without_naming_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(repo.success());
+    fs::write(dir.path().join(TOKEN), "").unwrap();
+    fs::write(dir.path().join("other"), "").unwrap();
+    assert!(
+        crate::slots::uncommitted(dir.path())
+            .unwrap()
+            .contains(TOKEN)
+    );
+    assert_eq!(crate::slots::uncommitted_count(dir.path()).unwrap(), 2);
+    let reading = crate::workspace::worker::reclaim::dirty_summary("w", dir.path()).unwrap();
+    assert_eq!(
+        reading,
+        "Worker w ended with 2 uncommitted changes in its slot"
+    );
+}
+
+#[test]
+fn a_failed_slot_git_call_shares_no_stderr_path_or_arguments() {
+    let dir = tempfile::Builder::new().prefix(TOKEN).tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let absent = dir.path().join("absent");
+    let error = crate::slots::git::git_logged(&logs, &absent, &["rev-parse", "--verify", "HEAD"])
+        .unwrap_err()
+        .to_string();
+    assert!(!error.contains(TOKEN), "{error}");
+    assert!(error.starts_with("git rev-parse failed, a file or directory was missing, exit 128; raw output stays on this host as host-output-"), "{error}");
+    let log = fs::read_dir(&logs).unwrap().next().unwrap().unwrap().path();
+    let kept = fs::read_to_string(log).unwrap();
+    assert!(
+        kept.starts_with("git rev-parse --verify HEAD in ") && kept.contains(TOKEN),
+        "{kept}"
+    );
 }

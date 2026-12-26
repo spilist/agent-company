@@ -81,7 +81,7 @@ fn a_setup_error_keeps_host_paths_in_the_local_log() {
     };
     fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(!reason.contains(repo.to_str().unwrap()), "{reason}");
-    let detail = crate::host_output::kept_text(&reason);
+    let detail = crate::audit_tests::kept_text(&reason);
     assert!(detail.contains(work.to_str().unwrap()), "{detail}");
 }
 

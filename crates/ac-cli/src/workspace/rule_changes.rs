@@ -16,10 +16,10 @@ type Samples = BTreeMap<String, Box<RawValue>>;
 const LONG_VALUE: usize = 80;
 const SHARED: &str = "crates/ac-cli/spec";
 const SUITES: &[(&str, &str)] = &[
-    ("crates/ac-cli/src/company/spec", "companyspec"),
+    ("crates/ac-docs/src/company/spec", "companyspec"),
     ("crates/ac-cli/src/conversations/spec", "conversationspec"),
-    ("crates/ac-cli/src/docs/spec", "docspec"),
-    ("crates/ac-cli/src/issues/spec", "issuespec"),
+    ("crates/ac-docs/src/docs/spec", "docspec"),
+    ("crates/ac-docs/src/issues/spec", "issuespec"),
     ("crates/ac-cli/src/journal/spec", "journalspec"),
     ("crates/ac-cli/src/slots/spec", "slotspec"),
     ("crates/ac-cli/src/workspace/duty/spec", "dutyspec"),

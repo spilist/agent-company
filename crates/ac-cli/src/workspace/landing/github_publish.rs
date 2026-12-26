@@ -209,7 +209,7 @@ fn push_report(
     before_effect: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     if repo.eq_ignore_ascii_case("spilist/agent-company")
-        && !crate::docs::public::push(checkout, commit)?
+        && !ac_docs::docs::public::push(checkout, commit)?
     {
         return Err("Report commit failed public repository admission".into());
     }
