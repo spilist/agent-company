@@ -46,7 +46,6 @@ struct Fixture {
     w: Workspace,
     stand: Overlord,
     root: PathBuf,
-    name: String,
     tree: PathBuf,
     files: PathBuf,
     child: u64,
@@ -60,45 +59,55 @@ impl Drop for Fixture {
     }
 }
 
-fn record_free_limit_today(root: &Path) {
-    let db = rusqlite::Connection::open(root.join(".local/share/opencode/opencode.db")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);",
-    )
-    .unwrap();
-    let now = now_ms() as i64;
-    db.execute(
-        "INSERT INTO session_message VALUES('m-free','s-free','idle',1,?1,?1,?2)",
-        rusqlite::params![
-            now,
-            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}})
-                .to_string()
-        ],
-    )
-    .unwrap();
-}
-
-fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixture {
+fn world() -> (Workspace, Overlord, PathBuf) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
     let stand = Overlord::start(&w, vec![]);
     discovery::install(&root, &stand, "opencode");
-    if exhausted_select {
-        stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
-    }
     wait_script(&root);
     w.start();
     seat_loop::ready_task(&w);
-    let tree = root.join("slots/1/tree");
-    let files = tree.join(".worker/.ac");
-    stand.set(vec![pane(
+    (w, stand, root)
+}
+
+fn automatic(w: &Workspace) -> Command {
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    let args = ["start", store, &w.endpoint, key.to_str().unwrap(), "w5", TASK, "%1"];
+    worker(w, "", &args)
+}
+
+fn shell(tree: &Path) -> Value {
+    pane(
         "%5",
         "shell",
         "",
         "running",
         json!({"session_id":null,"pid":77,"started":5,"cwd":tree}),
-    )]);
+    )
+}
+
+fn succeeded(output: std::process::Output) {
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn says(result: &Value) -> &str {
+    result["says"].as_str().unwrap()
+}
+
+fn entered(exhaust_entry: bool) -> Fixture {
+    let (w, stand, root) = world();
+    let tree = root.join("slots/1/tree");
+    let files = tree.join(".worker/.ac");
+    stand.set(vec![shell(&tree)]);
     let (stand2, files2, tree2) = (stand.clone(), files.clone(), tree.clone());
     stand.on_create(move || {
         std::thread::spawn(move || {
@@ -113,60 +122,23 @@ fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixtu
             )]);
         });
     });
-    let name = "w5".to_owned();
-    let store = w.store.to_str().unwrap().to_owned();
-    let endpoint = w.endpoint.clone();
-    let key = w.credential(STARTER).to_str().unwrap().to_owned();
-    let mut start = if named {
-        worker(
-            &w,
-            "",
-            &[
-                "start",
-                &store,
-                &endpoint,
-                &key,
-                &name,
-                TASK,
-                "opencode",
-                "%1",
-            ],
-        )
-    } else {
-        worker(
-            &w,
-            "",
-            &["start", &store, &endpoint, &key, &name, TASK, "%1"],
-        )
-    };
-    start.env("HOME", &root);
-    let started = start.output().unwrap();
-    assert!(
-        started.status.success(),
-        "{}",
-        String::from_utf8_lossy(&started.stderr)
-    );
+    succeeded(automatic(&w).output().unwrap());
     if exhaust_entry {
         stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
     }
     fs::remove_file(files.join("agent")).unwrap();
-    let mut entering = worker(&w, "%5", &["enter", &name]);
-    entering.env("HOME", &root);
-    let entering = entering.spawn().unwrap();
+    let entering = worker(&w, "%5", &["enter", "w5"]).spawn().unwrap();
     let child = until("the entered child", || {
         let pid = fs::read_to_string(files.join("agent")).ok()?.parse::<u64>().ok()?;
         (pid != 123).then_some(pid)
     });
-    if !named {
-        until("the entered configuration", || {
-            fs::read(tree.join(".worker/config")).ok().map(|_| ())
-        });
-    }
+    until("the entered configuration", || {
+        tree.join(".worker/config").exists().then_some(())
+    });
     Fixture {
         w,
         stand,
         root,
-        name,
         tree,
         files,
         child,
@@ -174,8 +146,17 @@ fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixtu
     }
 }
 
-fn setup() -> Fixture {
-    setup_with(false, false, false)
+fn taken(exhaust_entry: bool) -> Fixture {
+    let f = entered(exhaust_entry);
+    f.working();
+    let output = f.pass();
+    assert_eq!(output["act"], "register", "{output}");
+    f.w.apply(
+        "take",
+        "w5",
+        json!({"operation":"take","task":TASK,"expected":f.w.basis()}),
+    );
+    f
 }
 
 impl Fixture {
@@ -191,45 +172,43 @@ impl Fixture {
     fn working(&self) {
         self.stand.set(vec![self.pane("working", json!({"finished_at":null}))]);
     }
-    fn limit_pane(&self, kind: &str, now: u64) -> Value {
-        self.pane(
+    fn show_limit(&self, kind: &str, after_seq: u64) {
+        let now = now_ms();
+        self.stand.set(vec![self.pane(
             "idle",
-            json!({"finished_at":now,"terminal":{"kind":kind,"after_seq":0,"failed_at":now,"retry_after_ms":1000}}),
-        )
+            json!({"finished_at":now,"terminal":{"kind":kind,"after_seq":after_seq,"failed_at":now,"retry_after_ms":1000}}),
+        )]);
+    }
+    fn limit(&self, kind: &str, after_seq: u64) -> Value {
+        self.show_limit(kind, after_seq);
+        self.pass()
     }
     fn pass(&self) -> Value {
-        let store = self.w.store.to_str().unwrap().to_owned();
-        let endpoint = self.w.endpoint.clone();
-        let key = self.w.credential(STARTER).to_str().unwrap().to_owned();
-        let mut cmd = worker(
-            &self.w,
-            "",
-            &["pass", &store, &endpoint, &key, &self.name],
-        );
-        cmd.env("HOME", &self.root);
-        let output = cmd.output().unwrap();
-        let parsed: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        assert!(
-            parsed.is_object(),
-            "status {:?}, stdout {:?}, stderr {:?}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        parsed
+        let output = pass_command(&self.w).output().unwrap();
+        serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)))
     }
-    fn register(&self) {
-        self.working();
-        let output = self.pass();
-        assert_eq!(output["act"], "register", "{output}");
-        assert!(self.w.credential(&self.name).exists());
+    fn go_credit(&self, remaining: f64) {
+        self.stand.quotas(quota(ACCOUNT, "go", now_ms(), remaining, None));
     }
-    fn take(&self) {
-        self.w.apply(
-            "take",
-            &self.name,
-            json!({"operation":"take","task":TASK,"expected":self.w.basis()}),
-        );
+    fn saved(&self) -> Value {
+        read_json(&self.files.join("free-limit.json"))
+    }
+    fn hold_limit_lock(&self) -> fs::File {
+        let guard = fs::File::create(self.files.join("free-limit.lock")).unwrap();
+        guard.try_lock().unwrap();
+        guard
+    }
+    fn blocks(&self, reason: &str) {
+        let output = self.limit("free_limit", 0);
+        assert_eq!(output["standing"], "stalled", "{reason}: {output}");
+        assert!(says(&output).contains(reason), "{reason}: {output}");
+        let row = self.condition().unwrap_or_else(|| panic!("{reason}: no condition"));
+        assert_eq!(row["session"], "w5");
+        assert_eq!(row["level"], "attention");
+        let summary = row["summary"].as_str().unwrap();
+        assert!(summary.contains(reason) && summary.contains("claim:"), "{reason}: {summary}");
+        assert!(self.model_posts().is_empty(), "{reason}: {:?}", self.model_posts());
     }
     fn model_posts(&self) -> Vec<Value> {
         let mut posts = Vec::new();
@@ -250,123 +229,127 @@ impl Fixture {
             .find(|row| row["subject"] == "Worker w5 free limit")
             .cloned()
     }
-    fn limit(&self, kind: &str, now: u64) -> Value {
-        self.stand.set(vec![self.limit_pane(kind, now)]);
-        self.pass()
-    }
-    fn reset_quota(&self, feed: Value) {
-        self.stand.quotas(feed);
-    }
 }
 
 #[test]
-fn a_free_limit_switches_once_to_the_verified_go_model_and_shows_no_board_reason() {
-    let f = setup();
-    f.register();
-    f.take();
+fn only_a_free_limit_with_its_lock_free_switches_once_to_the_verified_go_model() {
+    let f = taken(false);
+    for kind in ["rate_limit", "go_limit"] {
+        let output = f.limit(kind, 0);
+        assert_eq!(output["standing"], "stalled", "{output}");
+        assert!(!says(&output).contains("OpenCode free limit (429)"), "{output}");
+        assert!(f.model_posts().is_empty(), "{kind}: {:?}", f.model_posts());
+        assert!(f.condition().is_none(), "{kind}: {:?}", f.condition());
+    }
+    let guard = f.hold_limit_lock();
+    let locked = f.limit("free_limit", 0);
+    assert_eq!(locked["standing"], "stalled", "{locked}");
+    assert!(!says(&locked).contains("OpenCode free limit (429)"), "{locked}");
+    assert!(f.model_posts().is_empty());
+    assert!(f.condition().is_none());
+    drop(guard);
+
     fs::write(f.files.join("free-limit.json"), b"{not json").unwrap();
-    let now = now_ms();
-    let output = f.limit("free_limit", now);
+    let output = f.pass();
     assert_eq!(output["standing"], "stalled", "{output}");
-    let says = output["says"].as_str().unwrap_or_default();
-    assert!(
-        says.contains("switched to opencode-go/custom and queued continuation"),
-        "{says}"
-    );
+    let switched = "switched to opencode-go/custom and queued continuation";
+    assert!(says(&output).contains(switched), "{output}");
     let posts = f.model_posts();
     assert_eq!(posts.len(), 1, "{posts:?}");
-    assert_eq!(posts[0]["pane"], "%5");
-    assert_eq!(posts[0]["expect_session_id"], "native-free");
-    assert_eq!(posts[0]["expect_idle"], true);
-    assert_eq!(posts[0]["delivery"], true);
-    assert_eq!(
-        posts[0]["model"],
-        json!({"providerID":"opencode-go","id":"custom"})
-    );
-    assert_eq!(
-        posts[0]["restore_model"],
-        json!({"providerID":"opencode","id":"custom-free"})
-    );
-    assert_eq!(posts[0]["text"], CONTINUE);
     let id = posts[0]["id"].as_str().unwrap();
     assert!(id.starts_with("worker-limit-"), "{id}");
-    let record: Value =
-        serde_json::from_slice(&fs::read(f.files.join("worker.json")).unwrap()).unwrap();
-    assert_eq!(record["entry_go_fallback"], true);
-    let saved: Value =
-        serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    for (field, sent) in [
+        ("pane", json!("%5")),
+        ("expect_session_id", json!("native-free")),
+        ("expect_idle", json!(true)),
+        ("model", json!({"providerID":"opencode-go","id":"custom"})),
+        ("restore_model", json!({"providerID":"opencode","id":"custom-free"})),
+        ("text", json!(CONTINUE)),
+    ] {
+        assert_eq!(posts[0][field], sent, "{field}");
+    }
+    assert_eq!(read_json(&f.files.join("worker.json"))["entry_go_fallback"], true);
+    let saved = f.saved();
     assert_eq!(saved["episode"], id);
     assert_eq!(saved["state"], "done");
     assert!(f.condition().is_none(), "{:?}", f.condition());
     let second = f.pass();
     assert_eq!(f.model_posts().len(), 1, "a completed episode never posts twice");
-    assert!(second["says"].as_str().unwrap_or_default().contains("switched to opencode-go/custom"));
+    assert!(says(&second).contains(switched), "{second}");
 }
 
 #[test]
-fn negative_or_unreliable_go_credit_blocks_switch_and_shows_the_reason() {
-    let f = setup();
-    f.register();
-    f.take();
+fn each_missing_ground_blocks_the_switch_and_its_reason_leaves_with_the_worker() {
+    let f = taken(true);
+    let config = read_json(&f.tree.join(".worker/config"));
+    assert_eq!(config["enabled_providers"], json!(["opencode"]));
+    f.go_credit(70.0);
+    f.blocks("Go was not enabled at entry");
+    let path = f.files.join("worker.json");
+    let mut enabled = read_json(&path);
+    enabled["entry_go_fallback"] = json!(true);
+    for (field, value, reason) in [
+        ("entry_go_fallback", None, "Go was not recorded at entry"),
+        ("go_fallback", Some(false), "Go fallback was not selected for this start"),
+        ("go_fallback", None, "no automatic Go fallback is recorded for this start"),
+    ] {
+        let mut record = enabled.clone();
+        match value {
+            Some(value) => record[field] = json!(value),
+            None => drop(record.as_object_mut().unwrap().remove(field)),
+        }
+        fs::write(&path, record.to_string()).unwrap();
+        f.blocks(reason);
+    }
+    fs::write(&path, enabled.to_string()).unwrap();
+
     let now = now_ms();
-    let stale = now.saturating_sub(1_300_000);
     let mut failed = quota(ACCOUNT, "go", now, 70.0, None);
     failed["accounts"][0]["error"] = json!("upstream failed");
-    let mut overflow = quota(ACCOUNT, "go", u64::MAX, 70.0, None);
-    overflow["accounts"][0]["updated_at"] = json!(u64::MAX);
-    let cases = [
-        ("exhausted", quota(ACCOUNT, "go", now, 0.0, None), "Go balance is exhausted"),
-        ("stale", quota(ACCOUNT, "go", stale, 70.0, None), "the Go reading is stale"),
-        ("overflow", overflow, "the Go reading is stale"),
-        (
-            "reset",
-            quota(ACCOUNT, "go", now, 70.0, Some(now / 1000)),
-            "the Go quota reset has passed",
-        ),
-        (
-            "other account",
-            quota("go:other", "go", now, 70.0, None),
-            "no matching Go account in the quota feed",
-        ),
-        (
-            "provider",
-            quota(ACCOUNT, "codex", now, 70.0, None),
-            "the Go account provider does not match",
-        ),
-        ("failed read", failed, "the Go quota read failed"),
-    ];
-    for (label, feed, needle) in cases {
-        f.reset_quota(feed);
-        let output = f.limit("free_limit", now);
-        assert_eq!(output["standing"], "stalled", "{label}: {output}");
-        let says = output["says"].as_str().unwrap_or_default();
-        assert!(says.contains(needle), "{label}: {says}");
-        let row = f.condition().unwrap_or_else(|| panic!("{label}: no condition"));
-        assert_eq!(row["session"], "w5");
-        assert_eq!(row["level"], "attention");
-        let summary = row["summary"].as_str().unwrap();
-        assert!(summary.contains(needle), "{label}: {summary}");
-        assert!(summary.contains("claim:"), "{label}: {summary}");
-        assert!(f.model_posts().is_empty(), "{label}: {:?}", f.model_posts());
+    for (feed, reason) in [
+        (quota(ACCOUNT, "go", now, 0.0, None), "Go balance is exhausted"),
+        (quota(ACCOUNT, "go", now - 1_300_000, 70.0, None), "the Go reading is stale"),
+        (quota(ACCOUNT, "go", u64::MAX, 70.0, None), "the Go reading is stale"),
+        (quota(ACCOUNT, "go", now, 70.0, Some(now / 1000)), "the Go quota reset has passed"),
+        (quota("go:other", "go", now, 70.0, None), "no matching Go account in the quota feed"),
+        (quota(ACCOUNT, "codex", now, 70.0, None), "the Go account provider does not match"),
+        (failed, "the Go quota read failed"),
+    ] {
+        f.stand.quotas(feed);
+        f.blocks(reason);
     }
-    let look = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look", &f.w.endpoint])
-        .arg(f.w.credential("commander"))
-        .env("AC_SLOTS", f.root.join("slots"))
-        .output()
-        .unwrap();
-    assert!(look.status.success());
-    assert!(
-        String::from_utf8_lossy(&look.stdout)
-            .contains("condition Worker w5 free limit attention"),
-        "{}",
-        String::from_utf8_lossy(&look.stdout)
-    );
+    f.stand.quota_feed(|| None);
+    f.blocks("Go quota feed is unavailable");
+    f.go_credit(70.0);
+    let db = rusqlite::Connection::open(f.root.join(".local/share/opencode/opencode.db")).unwrap();
+    db.execute(
+        "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
+        [json!({"type":"key","key":"another"}).to_string()],
+    )
+    .unwrap();
+    f.blocks("the OpenCode login no longer matches the start");
+    f.stand.extensions(vec![]);
+    f.blocks("does not support OpenCode model switches");
+    assert_eq!(f.saved()["state"], "blocked");
+
+    fs::write(f.files.join("free-limit.json"), b"{broken").unwrap();
     f.working();
     let clean = f.pass();
-    assert_ne!(clean["act"], "look", "{clean}");
+    assert_eq!(clean["act"], "wait", "{clean}");
     assert!(f.condition().is_none(), "{:?}", f.condition());
-    assert!(f.model_posts().is_empty());
+    let saved = f.saved();
+    assert_eq!((&saved["condition"], &saved["clean"]), (&json!(false), &json!(true)));
+
+    f.blocks("does not support OpenCode model switches");
+    let slots = f.root.join("slots");
+    let token = super::worker_roots_test::token_at(&slots, "w5");
+    let mut release = Command::new(env!("CARGO_BIN_EXE_ac"));
+    release.args(["slot", "release", &token, "--discard"]).env("AC_SLOTS", slots);
+    succeeded(release.output().unwrap());
+    let ended = pass_command(&f.w).output().unwrap();
+    assert!(!ended.status.success(), "the slot is gone, so the pass itself fails");
+    assert!(f.condition().is_none(), "the sweep removes the ended reading: {:?}", f.condition());
+    assert!(!f.w.credential("w5").exists(), "the sweep removes the ended worker key");
 }
 
 #[path = "worker_limit_guard_test.rs"]

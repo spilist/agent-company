@@ -86,6 +86,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     let record: Value =
         serde_json::from_str(stand.posts(201)[0]["record"].as_str().unwrap()).unwrap();
     assert_eq!(record["agent"], json!("opencode"));
+    assert!(record.get("go_fallback").is_none(), "a named start opens no Go fallback");
     // Simulate a held worker from before the directory split. An unrelated
     // .ac directory and a saved snapshot must not hide the record or live PID.
     for entry in std::fs::read_dir(format!("{files}/.ac")).unwrap() {

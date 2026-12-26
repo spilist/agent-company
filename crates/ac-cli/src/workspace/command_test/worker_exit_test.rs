@@ -1,4 +1,5 @@
 use super::*;
+use super::worker_roots_test as roots;
 use rusqlite::Connection;
 use std::{
     fs,
@@ -8,12 +9,12 @@ use std::{
 const BLOCKED: &str = "Worker w5 exit blocked";
 const LIVE: &str = "Worker w5 live agent in slot";
 
-struct Worker {
-    w: Workspace,
-    stand: Overlord,
-    home: PathBuf,
-    files: PathBuf,
-    shell: Value,
+pub(super) struct Worker {
+    pub(super) w: Workspace,
+    pub(super) stand: Overlord,
+    pub(super) home: PathBuf,
+    pub(super) files: PathBuf,
+    pub(super) shell: Value,
     agent: Value,
     entered: Child,
 }
@@ -23,22 +24,7 @@ impl Worker {
         let (w, stand, root) = fixture();
         let home = root.join("slots/1");
         let files = home.join("tree/.worker/.ac");
-        let (project, bin) = (root.join("project"), root.join("bin"));
-        fs::create_dir_all(&project).unwrap();
-        fs::create_dir_all(&bin).unwrap();
-        git(&project, &["init", "--quiet"]);
-        git(
-            &project,
-            &["commit", "--quiet", "--allow-empty", "--message", "First"],
-        );
-        crate::fixture::executable::script(bin.join("codex"), AGENT);
-        w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
-        register_starter(&w);
-        let source = w.show()["comments"][0]["source"].clone();
-        w.apply("z-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"The starter manages this task"}));
-        w.apply("main-commission", "commander", json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}));
-        w.apply("main-bind", STARTER, json!({"operation":"bind","commission":"main-commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}));
-
+        roots::project(&w, &root);
         let shell = pane(
             "%5",
             "shell",
@@ -87,14 +73,19 @@ impl Worker {
         )]);
     }
 
-    fn reported() -> Self {
+    pub(super) fn taken() -> Self {
         let worker = Self::registered();
-        let w = &worker.w;
-        w.apply(
+        worker.w.apply(
             "take",
             "w5",
-            json!({"operation":"take","task":TASK,"expected":w.basis()}),
+            json!({"operation":"take","task":TASK,"expected":worker.w.basis()}),
         );
+        worker
+    }
+
+    fn reported() -> Self {
+        let worker = Self::taken();
+        let w = &worker.w;
         w.apply("report","w5",json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
         worker.agent_state("idle");
         worker
@@ -148,9 +139,13 @@ impl Worker {
         assert!(self.warning(BLOCKED).is_none());
     }
 
-    fn close(&mut self) {
+    pub(super) fn quit(&mut self) {
         fs::write(self.home.join("go"), "").unwrap();
         assert!(self.entered.wait().unwrap().success());
+    }
+
+    fn close(&mut self) {
+        self.quit();
         self.stand.set(vec![self.shell.clone()]);
         self.step("close");
         self.stand.set(vec![]);
@@ -270,8 +265,9 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
 }
 
 #[test]
-fn a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_into() {
-    let mut worker = Worker::reported();
+fn a_never_taken_worker_with_an_unreadable_composer_is_closed_and_a_live_agent_keeps_its_slot() {
+    let mut worker = Worker::registered();
+    worker.agent_state("idle");
     worker.stand.draft("u");
     assert_eq!(worker.step("exit")["standing"], "finished");
     assert!(worker.files.join("exit").exists());
@@ -281,23 +277,6 @@ fn a_pane_whose_composer_cannot_be_read_is_closed_after_the_report_not_typed_int
     assert!(posts.iter().all(|post| post["text"] != "/exit"), "no exit text: {posts:?}");
     let tail: Vec<_> = posts[posts.len() - 2..].iter().map(|post| (post["key"].as_str(), post["text"].as_str())).collect();
     assert_eq!(tail, [(Some("C-b"), None), (None, Some("x"))], "the pane is closed: {posts:?}");
-    worker.close();
-    worker.release();
-}
-
-#[test]
-fn a_never_taken_rested_worker_closes_without_a_report() {
-    let mut worker = Worker::registered();
-    worker.agent_state("idle");
-    worker.exit();
-    worker.close();
-    worker.release();
-}
-
-#[test]
-fn a_live_agent_appearing_before_release_keeps_the_slot_and_one_warning() {
-    let mut worker = Worker::reported();
-    worker.exit();
     worker.close();
 
     // Only pass uses this listener, so the controller cannot consume the first observation.
@@ -324,7 +303,6 @@ fn a_live_agent_appearing_before_release_keeps_the_slot_and_one_warning() {
 
 #[test]
 fn reused_slot_worker_record_survives_old_pass() {
-    use super::worker_roots_test as roots;
     let mut old = Worker::reported();
     let root = old.w.directory.path();
     let slots = root.join("slots");
