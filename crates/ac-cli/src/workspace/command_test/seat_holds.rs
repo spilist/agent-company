@@ -84,41 +84,12 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
     assert!(!lines.contains("Report summary differs"), "{lines}");
 }
 
-fn queued_report(evidence: serde_json::Value, snapshot: &serde_json::Value) -> serde_json::Value {
-    let mut w = Workspace::new();
-    w.open();
-    let task = "ws-request-task";
-    let take = w.apply(
-        "pick",
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":w.basis()}),
-    );
-    w.apply("deliver", "worker-a", json!({"operation":"report","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"summary":"Done","commit":"b".repeat(40),"evidence":evidence,"gate":{"status":"pass","observation":"cargo xtask verify passed"}}));
-    w.stop();
-    std::fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT); CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
-        INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks;").unwrap();
-    db.execute(
-        "INSERT INTO landing_checks SELECT report,?1 FROM landing_progress",
-        [snapshot.to_string()],
-    )
-    .unwrap();
-    w.start();
-    let row = blocked(&w, task);
-    assert_eq!(w.show()["waiting"][0]["standing"], row["reason"]);
-    w.stop();
-    row
-}
-
 #[test]
 fn home_shows_queue_steps_and_reports_the_queue_refuses() {
     let row = |mode: &str| json!({"reference":"ac:queue","observation":mode});
-    let fixture = json!({"reference":"fixture","observation":"x"});
     let publishing = json!({"publishing":true});
-    let (ready, held) = (json!({"ready":true}), json!({"blocked":"older hold"}));
-    let twice = json!([row("routine"), row("routine")]);
-    for (evidence, snapshot, state, reason) in [
+    let outside = "Not in the landing queue";
+    let cases = [
         (
             json!([row("routine")]),
             &publishing,
@@ -127,13 +98,13 @@ fn home_shows_queue_steps_and_reports_the_queue_refuses() {
         ),
         (
             json!([row("decision")]),
-            &ready,
+            &json!({"ready":true}),
             "queued",
             "Check final verification",
         ),
         (
             json!([row("routine")]),
-            &held,
+            &json!({"blocked":"older hold"}),
             "queue_blocked",
             "older hold",
         ),
@@ -144,25 +115,65 @@ fn home_shows_queue_steps_and_reports_the_queue_refuses() {
             "Not in the landing queue · the report has no valid queue request",
         ),
         (
-            twice,
+            json!([row("routine"), row("routine")]),
             &publishing,
             "queue_blocked",
-            "Not in the landing queue",
+            outside,
         ),
         (
-            json!([fixture]),
+            json!([{"reference":"fixture","observation":"x"}]),
             &publishing,
             "queue_blocked",
-            "Not in the landing queue",
+            outside,
         ),
-    ] {
-        let shown = queued_report(evidence, snapshot);
-        assert_eq!(shown["state"], state, "{shown}");
+    ];
+    let mut w = Workspace::new();
+    w.open();
+    w.apply(
+        "wip",
+        "commander",
+        json!({"operation":"wip","limit":9,"reason":"One goal per case"}),
+    );
+    for (n, (evidence, ..)) in cases.iter().enumerate() {
+        let task = format!("ws-case-{n}-task");
+        w.apply(&format!("case-{n}"), "commander", json!({"operation":"open","title":"Queue","body":"Work","requirements":"Done","session":"worker-a","consumer":"commander"}));
+        let take = w.apply(
+            &format!("take-{n}"),
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+        );
+        w.apply(&format!("deliver-{n}"), "worker-a", json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":take["result"]["key"],"summary":"Done","commit":"b".repeat(40),"evidence":evidence,"gate":{"status":"pass","observation":"cargo xtask verify passed"}}));
+    }
+    w.stop();
+    std::fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT); CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
+        INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks WHERE json_extract(document,'$.latest_report') IS NOT NULL;").unwrap();
+    for (n, (_, snapshot, ..)) in cases.iter().enumerate() {
+        let task = format!("ws-case-{n}-task");
+        db.execute(
+            "INSERT INTO landing_checks SELECT report,?1 FROM landing_progress WHERE task=?2",
+            [snapshot.to_string(), task],
+        )
+        .unwrap();
+    }
+    w.start();
+    let view = w.show();
+    let find = |rows: &serde_json::Value, task: &str| {
+        let mut rows = rows.as_array().unwrap().iter();
+        rows.find(|row| row["task"] == task).unwrap().clone()
+    };
+    for (n, (_, _, state, reason)) in cases.iter().enumerate() {
+        let task = format!("ws-case-{n}-task");
+        let shown = find(&view["home"]["blocked"], &task);
+        assert_eq!(shown["state"], *state, "{shown}");
         assert!(
             shown["reason"].as_str().unwrap().contains(reason),
             "{shown}"
         );
+        assert_eq!(find(&view["waiting"], &task)["standing"], shown["reason"]);
     }
+    w.stop();
 }
 
 #[test]

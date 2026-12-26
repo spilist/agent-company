@@ -57,6 +57,9 @@ impl Probe {
         self.set(status);
         assert!(self.watch(w).arg("--once").status().unwrap().success());
     }
+    fn observe(&self, w: &Workspace, key: &str) -> Value {
+        w.apply(key,"probe",json!({"operation":"observe","valid_seconds":22,"unknown_seconds":1,"settle_seconds":300,"readings":[{"subject":"probe unit","level":"attention","summary":"probing"}]}))["result"]["occurrences"].clone()
+    }
     fn start(&mut self, w: &Workspace) {
         self.reporter = Some(self.watch(w).stderr(Stdio::null()).spawn().unwrap());
     }
@@ -137,7 +140,7 @@ pub(super) fn main(w: &Workspace) -> String {
 #[test]
 fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_controller() {
     let mut w = Workspace::new();
-    let mut probe = Probe::new(&w, Some("worker-b"));
+    let mut probe = Probe::settling(&w, Some("worker-b"), 12);
     // Follow a single occurrence from no destination to an eligible owner.
     probe.report(&w, 1);
     let waiting = w.show();
@@ -167,7 +170,7 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     assert_eq!(posts(&w), [first], "one occurrence is told once");
     assert_eq!(restarted["occurrence"]["id"], shown["occurrence"]["id"]);
     probe.start(&w);
-    flap_then_settle(&w, &probe, 7, "unknown", 20);
+    flaps_then_settle(&w, &probe);
     probe.set(1);
     until("the second occurrence is told", 20, || posts(&w).len() == 2);
     probe.stop();
@@ -182,32 +185,60 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
 }
 
 /// Until the final settled OK, Duty.lean's an_open_occurrence_stays_the_same_one applies.
-fn flap_then_settle(w: &Workspace, probe: &Probe, status: u8, level: &str, timeout: u64) {
+fn flaps_then_settle(w: &Workspace, probe: &Probe) {
     let id = condition(w)["occurrence"]["id"].clone();
-    probe.set(status);
-    until("level changes", 20, || condition(w)["level"] == level);
-    // Cross the unknown limit but stay inside the long fine-settling window.
-    std::thread::sleep(Duration::from_millis(3500));
-    probe.set(1);
-    until("attention", 20, || condition(w)["level"] == "attention");
-    assert_eq!(condition(w)["occurrence"]["id"], id);
+    for (status, level) in [(7, "unknown"), (0, "ok")] {
+        probe.set(status);
+        until("level changes", 20, || condition(w)["level"] == level);
+        // Cross the unknown limit but stay inside the long fine-settling window.
+        std::thread::sleep(Duration::from_millis(3500));
+        probe.set(1);
+        until("attention", 20, || condition(w)["level"] == "attention");
+        assert_eq!(condition(w)["occurrence"]["id"], id);
+    }
     assert_eq!(w.show()["occurrences"]["began"], 1);
+    assert_eq!(posts(w).len(), 1);
     probe.set(0);
-    until("fine has settled", timeout, || {
+    until("fine has settled", 40, || {
         let row = condition(w);
         row["level"] == "ok" && row["occurrence"].is_null()
     });
 }
 
 #[test]
-fn an_opted_in_check_reaches_main_once_across_restarts_and_only_while_failing() {
+fn a_check_without_an_eligible_owner_waits_until_it_opts_in_to_telling_main_once() {
     let mut w = Workspace::new();
-    let probe = Probe::settling(&w, None, 300);
+    let probe = Probe::settling(&w, Some("worker-a"), 300);
+    let thread = main(&w);
+    conversation(&w, "main-session", "worker-a");
+    w.read_message(
+        "worker-a",
+        "main-session",
+        "Standing conversation for this session's conditions",
+    );
+    conversation(&w, "other-session", "worker-b");
+    let before = w.show()["comments"].clone();
+    probe.report(&w, 1);
+    let view = w.show();
+    let shown = &view["conditions"][0];
+    assert_eq!(view["comments"], before);
+    assert_ne!(view["main_conversation"], thread.as_str());
+    assert_eq!(shown["occurrence"]["placement"], "waiting");
+    assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
+    assert_eq!(shown["occurrence"]["cause"], "attention");
+    assert_eq!(shown["occurrence"]["began_at"], shown["since"]);
+    let counts = |view: &Value| {
+        ["began", "untold", "told_main", "told_owner"].map(|key| view["occurrences"][key].clone())
+    };
+    assert_eq!(counts(&view), [1, 1, 0, 0]);
+    let untold = probe.observe(&w, "untold");
+    assert_eq!(untold["open"][0]["told"], false);
+    assert_eq!(untold["sessions"], json!(["worker-a", "worker-b"]));
+
     let mut checks: Value = serde_json::from_slice(&std::fs::read(&probe.checks).unwrap()).unwrap();
+    checks["checks"][0]["owner"] = Value::Null;
     checks["checks"][0]["notify_main_if_unowned"] = json!(true);
     std::fs::write(&probe.checks, checks.to_string()).unwrap();
-    probe.report(&w, 1);
-    main(&w);
     probe.report(&w, 0);
     assert!(posts(&w).is_empty(), "no fallback while fine");
     probe.report(&w, 1);
@@ -217,7 +248,10 @@ fn an_opted_in_check_reaches_main_once_across_restarts_and_only_while_failing() 
     probe.report(&w, 1);
     delivered_once(&stand, "probe unit");
     assert_eq!(posts(&w).len(), 1);
-    assert_eq!(w.show()["occurrences"]["told_main"], 1);
+    assert_eq!(counts(&w.show()), [1, 0, 1, 0]);
+    let told = probe.observe(&w, "told");
+    assert_eq!(told["open"][0]["told"], true);
+    assert!(told.get("sessions").is_none() && told.get("conversations").is_none());
 }
 
 fn restart_with_main(w: &mut Workspace) -> delivery::Overlord {
@@ -439,19 +473,12 @@ fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
     }
     w.apply("begin","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new","level":"attention","summary":"wai\u{2028}ting \u{202e}70\u{200b} minutes"}]}));
     assert_eq!(w.show()["conditions"][0]["summary"], "waiting 70 minutes");
-    let hidden = w
-        .command("hidden-subject","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new\u{202e}","level":"ok","summary":""}]}))
-        .output()
-        .unwrap();
-    assert!(!hidden.status.success());
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let count = |filter: &str| -> i64 {
-        db.query_row(
+    w.reject("hidden-subject","worker-a",json!({"operation":"observe","valid_seconds":600,"readings":[{"subject":"new\u{202e}","level":"ok","summary":""}]}));
+    let count = |filter: &str| {
+        stored(
+            &w,
             &format!("SELECT COUNT(*) FROM workspace_occurrences WHERE {filter}"),
-            [],
-            |r| r.get(0),
         )
-        .unwrap()
     };
     assert_eq!(count("subject='old'"), 0, "older than the kept days");
     assert_eq!(
@@ -462,39 +489,4 @@ fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
     assert_eq!(count("subject='filler 2'"), 1);
     assert_eq!(count("1"), 1999);
     assert_eq!(count("subject='new' AND ended_at IS NULL"), 1);
-}
-
-#[test]
-fn a_flap_to_fine_shorter_than_the_settle_time_is_the_same_occurrence() {
-    let w = Workspace::new();
-    let thread = conversation(&w, "owner-conversation", "worker-b");
-    let mut probe = Probe::settling(&w, Some("worker-b"), 12);
-    probe.report(&w, 1);
-    only_post_to(&w, "probe", &thread);
-    probe.start(&w);
-    flap_then_settle(&w, &probe, 0, "ok", 40);
-    assert_eq!(posts(&w).len(), 1);
-}
-
-#[test]
-fn an_ownerless_occurrence_waits_without_telling_main() {
-    let w = Workspace::new();
-    let thread = main(&w);
-    conversation(&w, "main-session", "worker-a");
-    let before = w.show()["comments"].clone();
-    // Duty.lean covers repeated sights and acts with the same ineligible owner.
-    let probe = Probe::new(&w, Some("worker-a"));
-    probe.report(&w, 1);
-    let view = w.show();
-    let shown = &view["conditions"][0];
-    assert_eq!(view["comments"], before);
-    assert_ne!(view["main_conversation"], thread.as_str());
-    assert_eq!(shown["occurrence"]["placement"], "waiting");
-    assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
-    assert_eq!(shown["occurrence"]["cause"], "attention");
-    assert_eq!(shown["occurrence"]["began_at"], shown["since"]);
-    assert_eq!(view["occurrences"]["began"], 1);
-    assert_eq!(view["occurrences"]["untold"], 1);
-    assert_eq!(view["occurrences"]["told_main"], 0);
-    assert_eq!(view["occurrences"]["told_owner"], 0);
 }

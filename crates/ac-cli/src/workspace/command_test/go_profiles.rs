@@ -1,4 +1,4 @@
-use super::discovery::pickup_with;
+use super::discovery::{pickup_with, probe};
 use super::*;
 use std::fs;
 
@@ -8,7 +8,7 @@ const OPEN_CODE: &str = "go:1a40d318853e04e906f7";
 #[test]
 #[ignore = "run cargo xtask worker-observers to build the vendored daemon"]
 fn distinct_go_profiles_reach_the_seat_selector() {
-    pickup_with("opencode", true, |w, stand| {
+    pickup_with("opencode", |w, stand| {
         let root = w.directory.path();
         fs::create_dir_all(root.join(".pi/agent")).unwrap();
         fs::write(
@@ -109,25 +109,9 @@ printf '{{"usage":{{"rolling":{{"percent":%s}},"weekly":{{"percent":1}},"monthly
 /// Selects with the installation's pair and returns the providers the start would enable, as the
 /// model check before the slot recorded them; the probe task has no checkout, so nothing starts.
 fn route(w: &Workspace) -> Value {
-    let root = w.directory.path();
-    let config = root.join("model-config");
+    let config = w.directory.path().join("model-config");
     let _ = fs::remove_file(&config);
-    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["worker", "start"])
-        .arg(&w.store)
-        .arg(&w.endpoint)
-        .arg(w.credential(STARTER))
-        .args(["probe", TASK, "%1"])
-        .env_clear()
-        .env(
-            "AC_OVERLORD",
-            fs::read_to_string(root.join("overlord")).unwrap(),
-        )
-        .env("AC_SLOTS", root.join("slots"))
-        .env("HOME", root)
-        .env("PATH", root.join("bin"))
-        .output()
-        .unwrap();
+    let output = probe(w);
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("no checkout"), "{error}");
     let config: Value = serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
@@ -135,23 +119,7 @@ fn route(w: &Workspace) -> Value {
 }
 
 fn refused(w: &Workspace, reason: &str) {
-    let root = w.directory.path();
-    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["worker", "start"])
-        .arg(&w.store)
-        .arg(&w.endpoint)
-        .arg(w.credential(STARTER))
-        .args(["probe", TASK, "%1"])
-        .env_clear()
-        .env(
-            "AC_OVERLORD",
-            fs::read_to_string(root.join("overlord")).unwrap(),
-        )
-        .env("AC_SLOTS", root.join("slots"))
-        .env("HOME", root)
-        .env("PATH", root.join("bin"))
-        .output()
-        .unwrap();
+    let output = probe(w);
     assert_eq!(output.status.code(), Some(2));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains(reason), "{error}");
@@ -194,7 +162,7 @@ fn refresh_with_path(root: &Path, path: &Path) -> Value {
 #[test]
 #[ignore = "run cargo xtask worker-observers to build the vendored daemon"]
 fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
-    pickup_with("muse", true, |w, stand| {
+    pickup_with("muse", |w, stand| {
         let root = w.directory.path();
         let cli = root.join("bin/muse");
         let good = fs::read_to_string(&cli).unwrap();

@@ -36,55 +36,34 @@ fn look(store: &Path, out: Option<&Path>) -> std::process::Output {
     command.output().unwrap()
 }
 
-#[test]
-fn look_refuses_a_store_without_an_installed_build_and_writes_nothing() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = directory.path().join("store");
-    std::fs::create_dir_all(&store).unwrap();
-    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
-    let before = digest(&store);
-    let done = look(&store, None);
-    assert!(
-        !done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stdout)
-    );
-    assert!(
-        String::from_utf8_lossy(&done.stderr).contains("runtime/current"),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
-    assert_eq!(digest(&store), before);
-}
-
-#[test]
-fn look_refuses_a_capture_folder_inside_the_store() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = directory.path().join("store");
+fn install(store: &Path) {
     let current = store.join("runtime/current");
     std::fs::create_dir_all(current.join("workspace")).unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
     std::fs::write(current.join("workspace/index.html"), "page").unwrap();
-    let before = digest(&store);
-    let done = look(&store, Some(&store.join("captured-here")));
-    assert!(
-        !done.status.success(),
-        "{}",
-        String::from_utf8_lossy(&done.stdout)
-    );
-    assert!(
-        String::from_utf8_lossy(&done.stderr).contains("inside the store"),
-        "{}",
-        String::from_utf8_lossy(&done.stderr)
-    );
-    assert_eq!(digest(&store), before);
-    assert!(!store.join("captured-here").exists());
+}
+
+#[test]
+fn look_refuses_a_store_without_an_installed_build_or_a_capture_folder_inside_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = directory.path().join("store");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let refused = |out: Option<&Path>, reason: &str| {
+        let before = digest(&store);
+        let done = look(&store, out);
+        let error = String::from_utf8_lossy(&done.stderr);
+        assert!(!done.status.success() && error.contains(reason), "{error}");
+        assert_eq!(digest(&store), before);
+    };
+    refused(None, "runtime/current");
+    install(&store);
     let alias = directory.path().join("store-alias");
     std::os::unix::fs::symlink(&store, &alias).unwrap();
-    let done = look(&store, Some(&alias.join("captured-via-alias")));
-    assert!(!done.status.success());
-    assert!(String::from_utf8_lossy(&done.stderr).contains("inside the store"));
-    assert!(!store.join("captured-via-alias").exists());
+    for inside in [store.join("captured"), alias.join("captured")] {
+        refused(Some(&inside), "inside the store");
+        assert!(!inside.exists());
+    }
 }
 
 fn copy(home: &Path, args: &[&str]) -> Command {
@@ -232,7 +211,7 @@ fn a_stopped_copy_is_removed_and_a_killed_owners_copy_by_the_next_run() {
 }
 
 #[test]
-fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
+fn installed_capture_names_a_missing_script_and_keeps_the_callers_reply_routes() {
     use std::fs;
     let mut w = Workspace::new();
     let thread = super::conversation::start(&w);
@@ -243,13 +222,37 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     let before = digest(&run);
     w.stop();
     let root = w.directory.path();
-    let current = w.store.join("runtime/current");
-    fs::create_dir_all(current.join("workspace")).unwrap();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
-    fs::write(current.join("workspace/index.html"), "page").unwrap();
+    install(&w.store);
     let web = root.join("builtin-checkout/web");
     fs::create_dir_all(&web).unwrap();
-    fs::create_dir(root.join("photos")).unwrap();
+    // An earlier configuration only exports settings, so node exits 0 and measures nothing.
+    fs::write(web.join("playwright.config.ts"), "").unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", root.join("node")).unwrap();
+    let capture = || {
+        let mut look = Command::new(env!("CARGO_BIN_EXE_ac"));
+        look.args(["workspace", "look"]).arg(&w.store);
+        look.arg(root.join("photos"))
+            .env("AC_REPOSITORIES", root.join("repositories.json"))
+            .env("AC_LOOK_WEB_DIR", &web)
+            .env("SERIAL_FIXTURE", root)
+            .env("PATH", root)
+            .env("HOME", root)
+            .env("XDG_RUNTIME_DIR", &run);
+        look.output().unwrap()
+    };
+    let done = capture();
+    let error = String::from_utf8_lossy(&done.stderr);
+    let script = web.join("playwright.config.ts");
+    let missing = format!("{} exited without measurements", script.display());
+    assert!(
+        !done.status.success() && error.contains(&missing),
+        "{error}"
+    );
+    assert!(!root.join("photos/rules.json").exists());
+    assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
+    let made = fs::metadata(root.join("photos")).unwrap();
+    assert_eq!(made.permissions().mode(), 0o40700);
+
     let source = root.join("photo-source");
     fs::create_dir(&source).unwrap();
     let template = root.join("photo-template");
@@ -284,20 +287,9 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         )
         .unwrap();
     }
-    fs::write(web.join("playwright.config.ts"), "").unwrap();
+    fs::remove_file(root.join("node")).unwrap();
     super::upgrade_test::fixture_link(&root.join("node"));
-    let done = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look"])
-        .arg(&w.store)
-        .arg(root.join("photos"))
-        .env("AC_REPOSITORIES", root.join("repositories.json"))
-        .env("AC_LOOK_WEB_DIR", web)
-        .env("SERIAL_FIXTURE", root)
-        .env("PATH", root)
-        .env("HOME", root)
-        .env("XDG_RUNTIME_DIR", &run)
-        .output()
-        .unwrap();
+    let done = capture();
     assert!(
         done.status.success(),
         "{}",
@@ -317,45 +309,4 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     );
     assert_eq!(digest(&run), before);
     assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
-}
-
-#[test]
-fn a_checkout_without_the_capture_script_is_named() {
-    use std::fs;
-    let mut w = Workspace::new();
-    w.stop();
-    let root = w.directory.path();
-    let current = w.store.join("runtime/current");
-    fs::create_dir_all(current.join("workspace")).unwrap();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
-    fs::write(current.join("workspace/index.html"), "page").unwrap();
-    let web = root.join("old/web");
-    fs::create_dir_all(&web).unwrap();
-    // An earlier configuration only exports settings, so node exits 0 and measures nothing.
-    fs::write(web.join("playwright.config.ts"), "").unwrap();
-    std::os::unix::fs::symlink("/usr/bin/true", root.join("node")).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look"])
-        .arg(&w.store)
-        .arg(root.join("photos"))
-        .env("AC_REPOSITORIES", root.join("repositories.json"))
-        .env("AC_LOOK_WEB_DIR", &web)
-        .env("PATH", root)
-        .env("HOME", root)
-        .env("XDG_RUNTIME_DIR", root.join("run"))
-        .output()
-        .unwrap();
-    let error = String::from_utf8_lossy(&done.stderr);
-    assert!(!done.status.success());
-    assert!(
-        error.contains(&format!(
-            "{} exited without measurements",
-            web.join("playwright.config.ts").display()
-        )),
-        "{error}"
-    );
-    assert!(!root.join("photos/rules.json").exists());
-    assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
-    let made = fs::metadata(root.join("photos")).unwrap();
-    assert_eq!(std::os::unix::fs::MetadataExt::mode(&made), 0o40700);
 }

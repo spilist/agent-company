@@ -52,7 +52,7 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     let build = &reading["hosts"][1];
     assert_eq!((&build["name"], &build["reached"], &build["panes"]), (&json!("build"), &json!(false), &Value::Null));
     assert!(build["error"].is_string(), "{build}");
-    assert!(build["settings"].is_null(), "no survey of the peer is a missing reading: {build}");
+    assert!(build["settings"]["checked_at"].is_null(), "no survey of the peer is a missing reading: {build}");
     let mine = row(&reading, "fixture", "%1");
     assert_eq!((&mine["sessions"], &mine["input"], &mine["receiver"]), (&json!(["worker-a"]), &json!(true), &json!("ready")));
     assert!(mine["problem"].is_null(), "a pane ac types into has no problem: {mine}");

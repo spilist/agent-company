@@ -5,6 +5,20 @@ mod worker_view;
 #[path = "worker_view_screen.rs"]
 mod worker_view_screen;
 
+fn get(
+    w: &Workspace,
+    actor: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> ureq::http::Response<ureq::Body> {
+    let request = w.http.get(format!("{}/api/{path}", w.endpoint));
+    let request = request.header("Authorization", w.authorization(actor));
+    let request = headers.iter().fold(request, |request, (name, value)| {
+        request.header(*name, *value)
+    });
+    request.call().unwrap()
+}
+
 #[test]
 fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_the_rows_they_name()
 {
@@ -18,31 +32,23 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     w.apply("first", "worker-a", grounded);
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
     w.apply("second", "worker-a", question(&w, &main, "commander"));
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
     let read = |actor: &str, view: &str, tag: &str, query: &str| {
-        let key = fs::read_to_string(w.credential(actor)).unwrap();
-        let mut response = crate::fixture::current(|| {
-            agent
-                .get(format!("{}/api/state{query}", w.endpoint))
-                .header("authorization", format!("Bearer {}", key.trim()))
-                .header("accept-encoding", "identity")
-                .header("ac-view", view)
-                .header("if-none-match", tag)
-                .call()
-                .unwrap()
-        });
+        let sent = [
+            ("accept-encoding", "identity"),
+            ("ac-view", view),
+            ("if-none-match", tag),
+        ];
+        let state = format!("state{query}");
+        let mut response = crate::fixture::current(|| get(&w, actor, &state, &sent));
         let tag = response.headers()["etag"].to_str().unwrap().to_owned();
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
     };
     let state = |actor: &str, view: &str, tag: &str| read(actor, view, tag, "");
-    let key = fs::read_to_string(w.credential("commander")).unwrap();
-    let kept = agent
+    let kept = w
+        .http
         .put(format!("{}/api/drafts/0f8fad5b-d9cb-469f-a165-70867728950e", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("Authorization", w.authorization("commander"))
         .send_json(json!({"revision":0,"command":{"operation":"comment","thread":main,"body":"Not sent yet"}}))
         .unwrap();
     assert_eq!(kept.status().as_u16(), 200);
@@ -366,24 +372,12 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     );
 
     // The first read carries the same pulse and nothing of the reports behind it.
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let key = fs::read_to_string(w.credential("commander")).unwrap();
     let read_first = || {
-        crate::fixture::current(|| {
-            agent
-                .get(format!("{}/api/state", w.endpoint))
-                .header("authorization", format!("Bearer {}", key.trim()))
-                .header("accept-encoding", "identity")
-                .header("ac-view", "first")
-                .call()
-                .unwrap()
-        })
-        .body_mut()
-        .read_to_string()
-        .unwrap()
+        let sent = [("accept-encoding", "identity"), ("ac-view", "first")];
+        crate::fixture::current(|| get(&w, "commander", "state", &sent))
+            .body_mut()
+            .read_to_string()
+            .unwrap()
     };
     let body = read_first();
     let first: Value = serde_json::from_str(&body).unwrap();

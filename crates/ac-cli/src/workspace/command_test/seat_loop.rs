@@ -82,8 +82,8 @@ fn setting(w: &Workspace, key: &str) -> i64 {
 }
 
 #[test]
-fn only_the_commander_sets_the_seat_switch_and_skip_list() {
-    let w = Workspace::new();
+fn only_the_commander_sets_the_seat_switch_skips_and_models_and_a_restart_keeps_them() {
+    let mut w = Workspace::new();
     assert_eq!(setting(&w, "seat_loop_enabled"), 0);
     for list in [json!(["gemini-neon"]), json!(["a", "b", "a"])] {
         w.reject(
@@ -168,15 +168,11 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     assert_eq!(setting(&w, "seat_loop_enabled"), 1);
     assert_eq!(setting(&w, "seat_loop_skip_muse"), 0);
     assert_eq!(setting(&w, "seat_loop_version"), 3);
-}
 
-#[test]
-fn a_changed_model_list_survives_a_restart_and_leaves_the_other_seeded_lists() {
-    let mut w = Workspace::new();
     w.apply(
         "models",
         "commander",
-        json!({"operation":"seat_loop","enabled":false,"skip":[],"models":{"claude":["opus","sonnet"],"agy":["gemini-helium-high"]},"reason":"Choose models","expected":0}),
+        json!({"operation":"seat_loop","enabled":false,"skip":[],"models":{"claude":["opus","sonnet"],"agy":["gemini-helium-high"]},"reason":"Choose models","expected":3}),
     );
     w.stop();
     w.start();

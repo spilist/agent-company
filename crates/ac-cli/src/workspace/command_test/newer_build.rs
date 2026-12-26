@@ -2,8 +2,16 @@ use super::Workspace;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
+fn read(w: &Workspace) -> (u16, String) {
+    let request = w.http.get(format!("{}/api/state?select=true", w.endpoint));
+    let request = request.header("Authorization", w.authorization("worker-b"));
+    let mut answer = request.call().unwrap();
+    let body = answer.body_mut().read_to_string().unwrap();
+    (answer.status().as_u16(), body)
+}
+
 #[test]
-fn what_a_newer_build_stores_for_an_officer_stand_in_is_kept_and_gives_no_authority() {
+fn a_newer_builds_officer_stand_in_is_kept_without_authority_and_unreadable_authority_is_said() {
     let mut w = Workspace::new();
     w.open();
     let source = w.show()["comments"][0]["source"].clone();
@@ -25,13 +33,34 @@ fn what_a_newer_build_stores_for_an_officer_stand_in_is_kept_and_gives_no_author
     let switch = |expected: u64| json!({"operation":"seat_loop","enabled":false,"skip":["codex"],"reason":"Fixture","expected":expected});
     w.apply("switch", "commander", switch(0));
 
-    w.stop();
     let path = w.store.join("journal.sqlite3");
     let open = || {
         let db = Connection::open(&path).unwrap();
         db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
         db
     };
+    assert_eq!(read(&w).0, 200);
+    let intact: String = open()
+        .query_row(
+            "SELECT document FROM workspace_grants WHERE id='wide'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let write = |document: &str| {
+        let update = "UPDATE workspace_grants SET document=?1 WHERE id='wide'";
+        assert_eq!(open().execute(update, [document]), Ok(1));
+    };
+    write(r#"{"stand_in":0}"#);
+    let (status, body) = read(&w);
+    assert_eq!(status, 503, "{body}");
+    assert!(
+        body.contains("could not be checked") && !body.contains("stand_in"),
+        "{body}"
+    );
+    write(&intact);
+
+    w.stop();
     open()
         .execute_batch(
             r#"UPDATE workspace_grants SET document=json_set(document,'$.capabilities',json('["stand_in","create"]')) WHERE id='officer';
@@ -98,15 +127,7 @@ fn what_a_newer_build_stores_for_an_officer_stand_in_is_kept_and_gives_no_author
             "{key} {error}"
         );
     }
-    let read = w
-        .http
-        .get(format!("{}/api/state?select=true", w.endpoint))
-        .header("authorization", w.authorization("worker-b"))
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .call();
-    assert_eq!(read.unwrap().status(), 403, "it reads nothing either");
+    assert_eq!(read(&w).0, 403, "it reads nothing either");
     let again = json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["stand_in"],"source":source,"reason":"Fixture"});
     w.reject("again", "commander", again);
     w.apply("switch-again", "commander", switch(1));
@@ -127,43 +148,4 @@ fn what_a_newer_build_stores_for_an_officer_stand_in_is_kept_and_gives_no_author
     let out = w.command("still", "worker-b", discuss).output().unwrap();
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(error.contains("serves the session nothing"), "{error}");
-}
-
-#[test]
-fn a_session_whose_authority_cannot_be_read_is_told_so_and_not_called_a_stand_in() {
-    let mut w = Workspace::new();
-    w.open();
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("wide", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture"}));
-    let read = |w: &Workspace| {
-        let mut answer = w
-            .http
-            .get(format!("{}/api/state?select=true", w.endpoint))
-            .header("authorization", w.authorization("worker-b"))
-            .config()
-            .http_status_as_error(false)
-            .build()
-            .call()
-            .unwrap();
-        (
-            answer.status().as_u16(),
-            answer.body_mut().read_to_string().unwrap(),
-        )
-    };
-    assert_eq!(read(&w).0, 200);
-    let broken = Connection::open(w.store.join("journal.sqlite3"))
-        .unwrap()
-        .execute(
-            "UPDATE workspace_grants SET document='{\"stand_in\":0}' WHERE id='wide'",
-            [],
-        )
-        .unwrap();
-    assert_eq!(broken, 1);
-    let (status, body) = read(&w);
-    assert_eq!(status, 503, "{body}");
-    assert!(
-        body.contains("could not be checked") && !body.contains("stand_in"),
-        "{body}"
-    );
-    w.stop();
 }
