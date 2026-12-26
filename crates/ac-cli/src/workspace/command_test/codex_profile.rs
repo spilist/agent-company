@@ -55,13 +55,18 @@ fn told(root: &Path, setting: Option<&str>) -> (Value, Value) {
     (row, surveyed["agents"]["codex"].clone())
 }
 
-fn named(w: &Workspace, setting: Option<&str>, change: impl Fn(&mut Command)) -> String {
+fn start(w: &Workspace, setting: Option<&str>, args: &[&str]) -> Command {
     let mut start = ac(w.directory.path(), setting, &["worker", "start"]);
     start
         .arg(&w.store)
         .arg(&w.endpoint)
         .arg(w.credential(STARTER))
-        .args(["probe", TASK, "codex", "%1"]);
+        .args(args);
+    start
+}
+
+fn named(w: &Workspace, setting: Option<&str>, change: impl Fn(&mut Command)) -> String {
+    let mut start = start(w, setting, &["probe", TASK, "codex", "%1"]);
     change(&mut start);
     let output = start.output().unwrap();
     assert!(!output.status.success());
@@ -101,14 +106,10 @@ fn starts_nothing_by_itself(w: &Workspace, stand: &Overlord) {
     let shell = json!({"pid":77,"started":5,"cwd":root.join("slots/1")});
     stand.set(vec![pane("%5", "shell", "", "running", shell)]);
     let setting = root.join("codex-profile").exists().then_some("og");
-    let mut start = ac(root, setting, &["worker", "start"]);
-    start
-        .arg(&w.store)
-        .arg(&w.endpoint)
-        .arg(w.credential(STARTER))
-        .args(["probe", TASK, "%1"])
-        .env("AC_REPOSITORIES", root.join("repositories.json"));
-    let output = start.output().unwrap();
+    let output = start(w, setting, &["probe", TASK, "%1"])
+        .env("AC_REPOSITORIES", root.join("repositories.json"))
+        .output()
+        .unwrap();
     assert!(
         !output.status.success(),
         "{}",
@@ -180,13 +181,8 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     start_refused(&w, &stand, profile, unread, |start| {
         start.env_remove("AC_WORKER_AGENTS");
     });
-    let mut discovering = ac(&root, profile, &["worker", "start"]);
-    discovering
-        .arg(&w.store)
-        .arg(&w.endpoint)
-        .arg(w.credential(STARTER))
-        .args(["probe", TASK, "%1"])
-        .env_remove("AC_WORKER_AGENTS");
+    let mut discovering = start(&w, profile, &["probe", TASK, "%1"]);
+    discovering.env_remove("AC_WORKER_AGENTS");
     let said = String::from_utf8(discovering.output().unwrap().stderr).unwrap();
     assert!(said.contains("No enabled worker CLI"), "{said}");
     start_refused(
@@ -226,14 +222,10 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     assert_eq!(listed["configured"], true);
     w.start();
     assert_eq!(board(&w, true), "Fit");
-    let mut start = ac(&root, profile, &["worker", "start"]);
-    start
-        .arg(&w.store)
-        .arg(&w.endpoint)
-        .arg(w.credential(STARTER))
-        .args(["w5", TASK, "%1"])
-        .env("AC_REPOSITORIES", root.join("repositories.json"));
-    let started = start.output().unwrap();
+    let started = start(&w, profile, &["w5", TASK, "%1"])
+        .env("AC_REPOSITORIES", root.join("repositories.json"))
+        .output()
+        .unwrap();
     assert!(
         started.status.success(),
         "{}",
@@ -251,13 +243,21 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
 }
 
 #[test]
-fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
+fn a_skipped_cli_or_a_login_ac_cannot_bind_is_named_and_never_started() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     fixture(&root);
     let stand = Overlord::start(&w, vec![]);
     w.start();
     seat_loop::ready_task(&w);
+    let skip = |skip: Value, expected: u64| {
+        let command = json!({"operation":"seat_loop","enabled":true,"skip":skip,"reason":"Fixture skip","expected":expected});
+        w.apply(&format!("skip-{expected}"), "commander", command);
+    };
+    skip(json!(["codex"]), 0);
+    let skipped = "codex is skipped on this machine in Settings";
+    start_refused(&w, &stand, None, skipped, |_| {});
+    skip(json!([]), 1);
     let codex_home = root.join("codex-home");
     fs::write(root.join(".zshenv"), format!("export GATE_KEY={KEY}\n")).unwrap();
     fs::write(codex_home.join("og.config.toml"), GATE).unwrap();

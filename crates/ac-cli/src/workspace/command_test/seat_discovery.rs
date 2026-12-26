@@ -2,30 +2,19 @@ use super::*;
 use std::fs;
 #[path = "open_code_entry.rs"]
 pub(crate) mod entry;
-pub(super) fn pickup(cli: &str, discover: bool) {
-    pickup_with(cli, discover, |_, _| {});
-}
-pub(super) fn pickup_with(
-    cli: &str,
-    discover: bool,
-    before: impl FnOnce(&mut Workspace, &Overlord),
-) {
-    pickup_through(cli, discover, before, |_, _, _| {});
+pub(super) fn pickup_with(cli: &str, before: impl FnOnce(&mut Workspace, &Overlord)) {
+    pickup_through(cli, before, |_, _, _| {});
 }
 /// The free form of `opencode-go/custom`, which the fixture service sets as its pair.
 const FREE: &str = "opencode/custom-free";
 #[test]
 fn agy_is_discovered_and_entered_by_hand() {
-    pickup("agy", true);
+    pickup_with("agy", |_, _| {});
 }
 
 #[test]
-fn open_code_go_is_discovered_and_entered_by_hand() {
-    pickup("opencode", true);
-}
-#[test]
 fn open_code_starts_free_only_while_go_is_exhausted() {
-    pickup_with("opencode", true, |w, stand| {
+    pickup_with("opencode", |w, stand| {
         let root = w.directory.path();
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
         let mut windows = go_windows();
@@ -36,7 +25,7 @@ fn open_code_starts_free_only_while_go_is_exhausted() {
 }
 #[test]
 fn muse_uses_the_daemon_allowance_without_a_local_probe() {
-    pickup("muse", true);
+    pickup_with("muse", |_, _| {});
 }
 
 pub(crate) fn install(root: &Path, stand: &Overlord, cli: &str) {
@@ -167,19 +156,11 @@ fn try_enter(root: &Path, name: &str) -> std::process::Output {
 pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     let tree = root.join("slots/1/tree");
     let files = tree.join(".worker");
-    let store = home.join(".local/share/opencode/opencode.db");
-    if cli == "opencode" && store.exists() {
-        let db = rusqlite::Connection::open(&store).unwrap();
-        let change = |key: &str| {
-            db.execute(
-                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
-                [json!({"type":"key","key":key}).to_string()],
-            )
-            .unwrap();
-        };
-        change("another");
+    let login = home.join(".local/share/opencode/opencode.db");
+    if cli == "opencode" {
+        entry::set_go_key(&login, "another");
         entry::assert_login_refused(root, name);
-        change("account-private");
+        entry::set_go_key(&login, "account-private");
     }
     let output = try_enter(root, name);
     assert!(
@@ -198,13 +179,9 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
         // The pinned models were listed before the slot was claimed, standalone as the start
         // runs only for a database login.
         let checks = fs::read_to_string(home.join("model-checks")).unwrap();
-        let wanted = if store.exists() {
-            "models --standalone"
-        } else {
-            "models"
-        };
+        let mut listings = checks.lines();
         assert!(
-            checks.lines().all(|l| l.ends_with(&format!(" {wanted}"))),
+            listings.all(|l| l.ends_with(" models --standalone")),
             "{checks}"
         );
         let config: Value =
@@ -213,8 +190,7 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     }
     let flags = match cli {
         "agy" => "--model\ngemini-helium-high\n--dangerously-skip-permissions\n-i".to_owned(),
-        "opencode" if store.exists() => "--auto\n--standalone\n--prompt".to_owned(),
-        "opencode" => format!("--model\n{FREE}\n--auto\n--prompt"),
+        "opencode" => "--auto\n--standalone\n--prompt".to_owned(),
         "muse" => {
             assert!(!root.join("checks").exists());
             format!("--yolo\n--workspace\n{}", tree.display())
@@ -237,67 +213,32 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     );
 }
 
-#[test]
-fn inventory_uses_the_callers_login_and_path_without_starting_a_worker() {
-    let w = Workspace::empty();
+/// An automatic start of the task, which has no checkout here, so a choice ends before its slot.
+pub(super) fn probe(w: &Workspace) -> std::process::Output {
     let root = w.directory.path();
-    let stand = Overlord::start(&w, vec![]);
-    fs::create_dir(root.join("bin")).unwrap();
-    fs::write(root.join("agents.json"), "[]").unwrap();
-    install(root, &stand, "opencode");
-    let list = |path: &Path| {
-        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "list"])
-            .env_clear()
-            .env("HOME", root)
-            .env("PATH", path)
-            .env(
-                "AC_OVERLORD",
-                fs::read_to_string(root.join("overlord")).unwrap(),
-            )
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-        rows.into_iter().find(|r| r["agent"] == "opencode").unwrap()
-    };
-    let bin = root.join("bin");
-    let row = list(&bin);
-    assert_eq!(row["recognized"], true);
-    assert_eq!(row["observer"], true);
-    assert_eq!(row["delivery"], true);
-    assert_eq!(list(root)["recognized"], false);
-    stand.extensions(vec![json!({"id":"opencode","kind":"agent","builtin":false,"enabled":true,"missing_requires":[]})]);
-    assert_eq!(list(&bin)["observer"], false);
-    fs::remove_file(root.join(".local/share/opencode/opencode.db")).unwrap();
-    assert_eq!(list(&bin)["recognized"], false);
-    assert!(!w.store.join("worker-rotation.sqlite").exists());
-    assert!(stand.posts(201).is_empty());
+    Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "start"])
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "%1"])
+        .env_clear()
+        .env(
+            "AC_OVERLORD",
+            fs::read_to_string(root.join("overlord")).unwrap(),
+        )
+        .env("AC_SLOTS", root.join("slots"))
+        .env("HOME", root)
+        .env("PATH", root.join("bin"))
+        .env("CODEX_HOME", root.join("codex-home"))
+        .output()
+        .unwrap()
 }
 
 #[test]
 fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
-    pickup_with("opencode", true, |w, stand| {
+    pickup_with("opencode", |w, stand| {
         let root = w.directory.path();
-        let attempt = || {
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["worker", "start"])
-                .arg(&w.store)
-                .arg(&w.endpoint)
-                .arg(w.credential(STARTER))
-                .args(["probe", TASK, "%1"])
-                .env_clear()
-                .env(
-                    "AC_OVERLORD",
-                    fs::read_to_string(root.join("overlord")).unwrap(),
-                )
-                .env("AC_SLOTS", root.join("slots"))
-                .env("HOME", root)
-                .env("PATH", root.join("bin"))
-                .env("CODEX_HOME", root.join("codex-home"))
-                .output()
-                .unwrap()
-        };
         let rotation = rusqlite::Connection::open(w.store.join("worker-rotation.sqlite")).unwrap();
         rotation.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);").unwrap();
         // Start the walk after muse, so OpenCode comes first and codex only after it.
@@ -325,7 +266,7 @@ fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
         )
         .unwrap();
         after_muse();
-        let first = attempt();
+        let first = probe(w);
         assert!(
             String::from_utf8_lossy(&first.stderr).contains("no checkout"),
             "{}",
@@ -344,7 +285,7 @@ fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
         assert!(!checks.contains("/slots/"));
         // With OpenCode alone, nothing starts and the refusal names the missing model.
         stand.extensions(vec![caps("opencode")]);
-        let alone = String::from_utf8_lossy(&attempt().stderr).into_owned();
+        let alone = String::from_utf8_lossy(&probe(w).stderr).into_owned();
         assert!(
             alone.contains("No enabled worker CLI")
                 && alone.contains("opencode model check: model mismatch: opencode/custom-free"),
@@ -356,7 +297,7 @@ fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
 }
 
 #[test]
-fn stored_go_login_cannot_borrow_legacy_usage() {
+fn the_callers_go_login_and_path_decide_what_the_inventory_and_survey_report() {
     let w = Workspace::empty();
     let root = w.directory.path();
     let stand = Overlord::start(&w, vec![]);
@@ -364,7 +305,7 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
     fs::create_dir(&bin).unwrap();
     fs::write(root.join("agents.json"), "[]").unwrap();
     install(root, &stand, "opencode");
-    let probe = |verb: &str, path: &Path| {
+    let read = |verb: &str, path: &Path| {
         let result = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", verb])
             .env_clear()
@@ -394,7 +335,16 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
                 .clone()
         }
     };
-    assert_eq!(probe("survey", &bin)["quota"]["positive"], true);
+    let extension = |builtin: bool| json!({"id":"opencode","kind":"agent","builtin":builtin,"enabled":true,"missing_requires":[]});
+    assert_eq!(read("survey", &bin)["quota"]["positive"], true);
+    let row = read("list", &bin);
+    for field in ["recognized", "observer", "delivery"] {
+        assert_eq!(row[field], true, "{field}: {row}");
+    }
+    assert_eq!(read("list", root)["recognized"], false);
+    stand.extensions(vec![extension(false)]);
+    assert_eq!(read("list", &bin)["observer"], false);
+    stand.extensions(vec![extension(true)]);
     let data = root.join(".local/share/opencode");
     let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
     db.execute_batch(
@@ -403,10 +353,10 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
         INSERT INTO credential VALUES ('other-private',1,'{}'),('opencode-go',0,'{}');",
     )
     .unwrap();
-    assert_eq!(probe("survey", &bin)["profile"], "unverified");
+    assert_eq!(read("survey", &bin)["profile"], "unverified");
     db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1,'bad')")
         .unwrap();
-    assert_eq!(probe("survey", root)["profile"], "missing");
+    assert_eq!(read("survey", root)["profile"], "missing");
     let set = |value: Value| {
         db.execute(
             "UPDATE credential SET value=?1 WHERE active=1 AND integration_id='opencode-go'",
@@ -416,26 +366,28 @@ fn stored_go_login_cannot_borrow_legacy_usage() {
     };
     for invalid in [json!({"type":"key","key":" "}), json!({"type":"other"})] {
         set(invalid);
-        let invalid_read = probe("survey", &bin);
+        let invalid_read = read("survey", &bin);
         assert_eq!(invalid_read["profile"], "unverified");
         assert_eq!(invalid_read["quota"], Value::Null);
     }
     set(json!({"type":"oauth"}));
-    assert_eq!(probe("survey", &bin)["profile"], "go_login");
+    assert_eq!(read("survey", &bin)["profile"], "go_login");
     set(json!({"type":"key","key":"different-private"}));
-    let login = probe("survey", &bin);
+    let login = read("survey", &bin);
     assert_eq!(login["profile"], "recognized");
     assert_eq!(login["quota"], Value::Null);
     let _ = fs::remove_file(data.join("auth.json"));
-    assert_eq!(probe("survey", &bin), login);
-    let listed = probe("list", &bin);
+    assert_eq!(read("survey", &bin), login);
+    let listed = read("list", &bin);
     assert_eq!(listed["recognized"], true);
     assert_eq!(listed["problem"], Value::Null);
     set(json!({"type":"key","key":"account-private"}));
-    assert_eq!(probe("survey", &bin)["quota"]["positive"], true);
+    assert_eq!(read("survey", &bin)["quota"]["positive"], true);
     db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1,'{}')")
         .unwrap();
-    assert_eq!(probe("survey", &bin)["profile"], "unverified");
+    assert_eq!(read("survey", &bin)["profile"], "unverified");
+    fs::remove_file(data.join("opencode.db")).unwrap();
+    assert_eq!(read("list", &bin)["recognized"], false);
     assert!(!w.store.join("worker-rotation.sqlite").exists());
     assert!(stand.posts(201).is_empty());
 }
