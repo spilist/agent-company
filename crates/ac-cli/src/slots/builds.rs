@@ -25,9 +25,7 @@ fn busy(checkout: &Path) -> Option<Vec<PathBuf>> {
     )
 }
 
-/// macOS has no `/proc`. Anything that may be a partial read gives `None`.
 fn listed_by_lsof(checkout: &Path) -> Option<Vec<PathBuf>> {
-    // `unescaped` cannot recover these from lsof's notation.
     let mut bytes = checkout.as_os_str().as_bytes().iter();
     if bytes.any(|byte| *byte == b'\\' || byte.is_ascii_control()) {
         return None;
@@ -53,7 +51,6 @@ fn listed_by_lsof(checkout: &Path) -> Option<Vec<PathBuf>> {
     own.iter().all(|path| paths.contains(path)).then_some(paths)
 }
 
-/// A name that is not a path is lsof's account of what it could not read.
 fn unescaped(mut name: &[u8]) -> Option<PathBuf> {
     if !name.starts_with(b"/") {
         return None;
