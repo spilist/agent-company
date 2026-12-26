@@ -1,6 +1,6 @@
 //! Who may talk to the daemon over loopback. On Linux the owner of the connecting
-//! socket is read from `/proc/net/tcp`; other systems publish no such table, so
-//! every connection there is treated as it was before this check existed.
+//! socket is asked of the kernel with `sock_diag`; other systems publish no such
+//! lookup, so every connection there is treated as it was before this check existed.
 
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::MetadataExt;
@@ -17,12 +17,13 @@ enum Peer {
     Proxy,
     /// Another local user.
     Other,
-    /// Not a loopback connection, or a system without a socket table.
+    /// Not a loopback connection, or a system without this lookup.
     Unknown,
 }
 
 pub(super) struct Access {
-    port: u16,
+    /// Where the server really listens, not the configured text: a name may resolve to either family.
+    bound: SocketAddr,
     own_uid: u32,
     /// `OVERLORD_PROXY_UID`; the owner of the tailscaled socket when unset.
     proxy_uid: Option<u32>,
@@ -30,38 +31,208 @@ pub(super) struct Access {
     logins: Vec<String>,
 }
 
-/// An address as the kernel prints it in `/proc/net/tcp` and `/proc/net/tcp6`.
-fn cell(addr: SocketAddr) -> String {
-    let words = |bytes: &[u8]| -> String {
-        let (words, _) = bytes.as_chunks::<4>();
-        words
-            .iter()
-            .map(|w| format!("{:08X}", u32::from_ne_bytes(*w)))
-            .collect()
-    };
-    let ip = match addr.ip() {
-        IpAddr::V4(ip) => words(&ip.octets()),
-        IpAddr::V6(ip) => words(&ip.octets()),
-    };
-    format!("{ip}:{:04X}", addr.port())
+#[cfg(target_os = "linux")]
+mod sock_diag {
+    use std::mem::size_of;
+    use std::net::{IpAddr, SocketAddr};
+
+    const NETLINK_SOCK_DIAG: i32 = 4;
+    const SOCK_DIAG_BY_FAMILY: u16 = 20;
+    const NLMSG_ERROR: u16 = 2;
+    const NLM_F_REQUEST: u16 = 1;
+
+    #[repr(C)]
+    struct Header {
+        len: u32,
+        kind: u16,
+        flags: u16,
+        seq: u32,
+        pid: u32,
+    }
+
+    #[repr(C)]
+    struct LinkAddress {
+        family: u16,
+        pad: u16,
+        pid: u32,
+        groups: u32,
+    }
+
+    #[repr(C)]
+    struct SocketId {
+        sport: u16,
+        dport: u16,
+        src: [u8; 16],
+        dst: [u8; 16],
+        link: u32,
+        cookie: [u32; 2],
+    }
+
+    #[repr(C)]
+    struct Request {
+        family: u8,
+        protocol: u8,
+        ext: u8,
+        pad: u8,
+        states: u32,
+        id: SocketId,
+    }
+
+    #[repr(C)]
+    struct Packet {
+        header: Header,
+        request: Request,
+    }
+
+    const _: () = assert!(size_of::<Packet>() == 72);
+
+    fn socket_id(client: SocketAddr, server: SocketAddr) -> Option<SocketId> {
+        let (src, dst) = match (client.ip(), server.ip()) {
+            (IpAddr::V4(c), IpAddr::V4(s)) => {
+                let mut src = [0; 16];
+                src[..4].copy_from_slice(&c.octets());
+                let mut dst = [0; 16];
+                dst[..4].copy_from_slice(&s.octets());
+                (src, dst)
+            }
+            (IpAddr::V6(c), IpAddr::V6(s)) => (c.octets(), s.octets()),
+            _ => return None,
+        };
+        Some(SocketId {
+            sport: client.port().to_be(),
+            dport: server.port().to_be(),
+            src,
+            dst,
+            link: 0,
+            cookie: [u32::MAX; 2],
+        })
+    }
+
+    fn set_timeout(fd: i32) -> bool {
+        let timeout = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 100_000,
+        };
+        unsafe {
+            libc::setsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_RCVTIMEO,
+                (&timeout as *const libc::timeval).cast(),
+                size_of::<libc::timeval>() as libc::socklen_t,
+            ) == 0
+        }
+    }
+
+    fn send_query(fd: i32, packet: &Packet, out: &mut [u8]) -> Option<usize> {
+        let link = LinkAddress {
+            family: libc::AF_NETLINK as u16,
+            pad: 0,
+            pid: 0,
+            groups: 0,
+        };
+        let bytes: &[u8] = unsafe { std::slice::from_raw_parts((packet as *const Packet).cast(), size_of::<Packet>()) };
+        let sent = unsafe {
+            libc::sendto(
+                fd,
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                0,
+                (&link as *const LinkAddress).cast(),
+                size_of::<LinkAddress>() as libc::socklen_t,
+            )
+        };
+        if sent != bytes.len() as isize || !set_timeout(fd) {
+            return None;
+        }
+        let mut from = LinkAddress {
+            family: 0,
+            pad: 0,
+            pid: u32::MAX,
+            groups: 0,
+        };
+        let mut from_len = size_of::<LinkAddress>() as libc::socklen_t;
+        let got = unsafe {
+            libc::recvfrom(
+                fd,
+                out.as_mut_ptr().cast(),
+                out.len(),
+                0,
+                (&mut from as *mut LinkAddress).cast(),
+                &mut from_len,
+            )
+        };
+        // Port 0 is the kernel; another process may send to this socket too.
+        (got > 0 && from.pid == 0).then_some(got as usize)
+    }
+
+    fn answer_uid(reply: &[u8]) -> Option<u32> {
+        if reply.len() < 16 {
+            return None;
+        }
+        let len = u32::from_ne_bytes(reply[0..4].try_into().ok()?);
+        let kind = u16::from_ne_bytes(reply[4..6].try_into().ok()?);
+        if kind == NLMSG_ERROR || kind != SOCK_DIAG_BY_FAMILY || len < 16 + 72 || len as usize > reply.len() {
+            return None;
+        }
+        if reply[16 + 1] != 1 {
+            return None;
+        }
+        Some(u32::from_ne_bytes(reply[16 + 64..16 + 68].try_into().ok()?))
+    }
+
+    pub(super) fn owner(client: SocketAddr, server: SocketAddr) -> Option<u32> {
+        let id = socket_id(client, server)?;
+        let family = match client.ip() {
+            IpAddr::V4(_) => libc::AF_INET as u8,
+            IpAddr::V6(_) => libc::AF_INET6 as u8,
+        };
+        let packet = Packet {
+            header: Header {
+                len: size_of::<Packet>() as u32,
+                kind: SOCK_DIAG_BY_FAMILY,
+                flags: NLM_F_REQUEST,
+                seq: 0,
+                pid: 0,
+            },
+            request: Request {
+                family,
+                protocol: 6,
+                ext: 0,
+                pad: 0,
+                states: u32::MAX,
+                id,
+            },
+        };
+        let fd = unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, NETLINK_SOCK_DIAG) };
+        if fd < 0 {
+            return None;
+        }
+        let mut reply = [0u8; 256];
+        let got = send_query(fd, &packet, &mut reply);
+        unsafe { libc::close(fd) };
+        answer_uid(&reply[..got?])
+    }
 }
 
-/// The state column of a connected socket. A closing one, such as TIME_WAIT, shows uid 0
-/// whatever user owned it, and must not answer for a new connection that reuses its address.
-const ESTABLISHED: &str = "01";
+#[cfg(not(target_os = "linux"))]
+mod sock_diag {
+    use std::net::SocketAddr;
 
-/// Uid owning the socket connected from `client` to our port. Anything but
-/// exactly one such socket is no answer.
-fn owner(table: &str, client: SocketAddr, port: u16) -> Option<u32> {
-    let (local, remote) = (cell(client), format!(":{port:04X}"));
-    let mut found = table.lines().filter_map(|line| {
-        let fields: Vec<&str> = line.split_ascii_whitespace().collect();
-        (fields.len() > 7 && fields[1] == local && fields[2].ends_with(&remote) && fields[3] == ESTABLISHED)
-            .then(|| fields[7].parse::<u32>().ok())
-    });
-    match (found.next(), found.next()) {
-        (Some(uid), None) => uid,
-        _ => None,
+    pub(super) fn owner(_: SocketAddr, _: SocketAddr) -> Option<u32> {
+        None
+    }
+}
+
+/// Where the server really listens. Every address at once is refused: it opens the panes
+/// to the network, and nothing then says which address a local connection came through.
+pub(super) fn bound(server: &tiny_http::Server) -> Result<SocketAddr, &'static str> {
+    match server.server_addr().to_ip() {
+        Some(address) if address.ip().is_unspecified() => {
+            Err("listening on every address is refused; use 127.0.0.1 and tailscale serve")
+        }
+        Some(address) => Ok(address),
+        None => Err("not an IP address"),
     }
 }
 
@@ -100,7 +271,7 @@ fn parse_logins(list: &str) -> Vec<String> {
 }
 
 impl Access {
-    pub(super) fn from_env(listen: &str) -> Self {
+    pub(super) fn from_env(bound: SocketAddr) -> Self {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         // An unusable setting admits no proxy rather than falling back to the default one.
         let proxy_uid = var("OVERLORD_PROXY_UID").map(|v| {
@@ -110,7 +281,7 @@ impl Access {
             })
         });
         Self {
-            port: listen.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0),
+            bound,
             own_uid: unsafe { libc::getuid() },
             proxy_uid,
             logins: parse_logins(&var("OVERLORD_ALLOWED_LOGINS").unwrap_or_default()),
@@ -127,13 +298,7 @@ impl Access {
         let Some(client) = client.filter(|c| cfg!(target_os = "linux") && c.ip().is_loopback()) else {
             return Peer::Unknown;
         };
-        let table = if client.is_ipv4() {
-            "/proc/net/tcp"
-        } else {
-            "/proc/net/tcp6"
-        };
-        let table = std::fs::read_to_string(table).unwrap_or_default();
-        self.peer_of(owner(&table, client, self.port))
+        self.peer_of(sock_diag::owner(client, self.bound))
     }
 
     fn peer_of(&self, uid: Option<u32>) -> Peer {
@@ -185,44 +350,13 @@ impl Access {
 mod tests {
     use super::*;
 
-    const TABLE: &str =
-        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 0100007F:1CDE 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 0 0
-   1: 0100007F:1CDE 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 2 1 0 0 0
-   2: 0100007F:C350 0100007F:1CDE 01 00000000:00000000 00:00000000 00000000  1001        0 3 1 0 0 0
-   3: 0100007F:C351 0100007F:1CDE 01 00000000:00000000 00:00000000 00000000     0        0 4 1 0 0 0
-   4: 0100007F:C352 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 5 1 0 0 0
-   5: 0100007F:C353 0100007F:1CDE 01 00000000:00000000 00:00000000 00000000  1000        0 6 1 0 0 0
-   6: 0100007F:C353 0200007F:1CDE 01 00000000:00000000 00:00000000 00000000  1002        0 7 1 0 0 0
-";
-
     fn access(logins: &str) -> Access {
         Access {
-            port: 7390,
+            bound: "127.0.0.1:7390".parse().unwrap(),
             own_uid: 1000,
             proxy_uid: Some(0),
             logins: parse_logins(logins),
         }
-    }
-
-    #[test]
-    fn socket_owner_is_the_uid_of_the_one_connection_to_our_port() {
-        let client = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
-        assert_eq!(owner(TABLE, client(50000), 7390), Some(1001));
-        assert_eq!(owner(TABLE, client(50001), 7390), Some(0));
-        assert_eq!(owner(TABLE, client(50002), 7390), None, "connected to another port");
-        assert_eq!(owner(TABLE, client(50003), 7390), None, "two candidates are no answer");
-        assert_eq!(owner(TABLE, client(50009), 7390), None);
-        assert_eq!(owner("", client(50000), 7390), None);
-        let closing =
-            "   0: 0100007F:C35A 0100007F:1CDE 06 00000000:00000000 00:00000000 00000000     0        0 9 1 0 0 0";
-        assert_eq!(
-            owner(closing, client(50010), 7390),
-            None,
-            "TIME_WAIT answers for no user"
-        );
-        let v6 = "   0: 00000000000000000000000001000000:C350 00000000000000000000000001000000:1CDE 01 00000000:00000000 00:00000000 00000000  1001        0 8 1 0 0 0";
-        assert_eq!(owner(v6, "[::1]:50000".parse().unwrap(), 7390), Some(1001));
     }
 
     #[test]
@@ -356,26 +490,38 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_real_loopback_connection_from_this_process_is_its_own() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let me = Access {
-            port,
-            own_uid: unsafe { libc::getuid() },
-            proxy_uid: Some(u32::MAX),
-            logins: Vec::new(),
-        };
-        assert_eq!(me.classify(stream.local_addr().ok()), Peer::Own);
-        assert_eq!(me.refusal(stream.local_addr().ok(), None, None), None);
-        let stranger = Access {
-            own_uid: u32::MAX - 1,
-            ..me
-        };
-        assert_eq!(
-            stranger.refusal(stream.local_addr().ok(), None, None),
-            Some("local user not allowed")
-        );
-        assert_eq!(stranger.classify(Some("192.0.2.1:9".parse().unwrap())), Peer::Unknown);
+    fn a_real_loopback_connection_is_its_owners_however_the_server_was_told_to_listen() {
+        for (listen, client) in [
+            ("127.0.0.1:0", "127.0.0.1"),
+            ("[::1]:0", "::1"),
+            ("localhost:0", "localhost"),
+            ("127.0.0.2:0", "127.0.0.2"),
+        ] {
+            let server = tiny_http::Server::http(listen).unwrap();
+            let bound = bound(&server).unwrap();
+            let stream = std::net::TcpStream::connect((client, bound.port())).unwrap();
+            let from = stream.local_addr().ok();
+            let me = Access {
+                bound,
+                own_uid: unsafe { libc::getuid() },
+                proxy_uid: Some(u32::MAX),
+                logins: Vec::new(),
+            };
+            assert_eq!(me.classify(from), Peer::Own, "{listen}");
+            assert_eq!(me.refusal(from, None, None), None, "{listen}");
+            let stranger = Access {
+                own_uid: u32::MAX - 1,
+                ..me
+            };
+            assert_eq!(
+                stranger.refusal(from, None, None),
+                Some("local user not allowed"),
+                "{listen}"
+            );
+            assert_eq!(stranger.classify(Some("192.0.2.1:9".parse().unwrap())), Peer::Unknown);
+        }
+        for every in ["0.0.0.0:0", "[::]:0"] {
+            assert!(bound(&tiny_http::Server::http(every).unwrap()).is_err(), "{every}");
+        }
     }
 }
