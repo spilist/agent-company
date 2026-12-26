@@ -82,7 +82,7 @@ fn stale_claims_never_substitute_a_task_even_on_the_same_host() {
 }
 
 #[test]
-fn a_peer_skips_its_held_task_and_nominates_only_one_from_the_shared_list() {
+fn a_peer_nominates_past_unmapped_and_held_work_and_shows_the_shared_holdings() {
     let w = controller(&["fixture","other"], &["second"]);
     let peer = Peer::new(&w);
     switch(&w, "on", true, &[], 0);
@@ -90,65 +90,43 @@ fn a_peer_skips_its_held_task_and_nominates_only_one_from_the_shared_list() {
     let saved = fs::read(&map).unwrap();
     fs::write(&map,"{}").unwrap();
     assert_eq!(peer.step(&w)["reserve"]["reason"],"unmapped");
+    fs::write(&map,saved).unwrap();
     let list = || answer(&w, "fixture", discover("fixture"));
     let before = list();
-    w.apply("progress","commander",json!({"operation":"comment","thread":TASK,"body":"Private progress."}));
+    w.apply("progress",MAIN,json!({"operation":"comment","thread":TASK,"body":"Private progress."}));
     assert_eq!(list(), before, "conversation content must stay out of discovery");
-    fs::write(&map,saved).unwrap();
     hold_slot(&peer, &peer.root.join("slots"));
+    let reserved = answer(&w,"other",nominate(discover("other"),&before["offers"][1]));
+    assert_eq!(reserved["task"],SECOND);
+    w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
+    w.apply("third","commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
+    for unmapped in [1, 0] {
+        if unmapped == 0 {
+            w.apply("asked","commander",json!({"operation":"comment","thread":THIRD,"body":"Do this one first."}));
+        }
+        let list = list();
+        assert_eq!(list["offers"][unmapped]["repository"],"other-repo");
+        assert_eq!(list["offers"][1-unmapped]["task"],TASK);
+        let output = peer.tick(&w);
+        assert!(!output.status.success());
+        let tick: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let wait = &tick["reserve"];
+        assert_eq!((&wait["reason"], &wait["task"]), (&json!("held"), &json!(TASK)), "{tick}");
+        assert_eq!(wait["held"], list["held"]);
+        assert_eq!(wait["held"][0]["task"], SECOND);
+        assert_eq!(ledger(&w).len(),1);
+    }
+    assert_eq!(answer(&w,"other",json!({"op":"finish","name":reserved["name"],"gone":true}))["act"], "finished");
     peer.stand.set(vec![pane("%5","shell","","running",json!({"pid":77,"started":5,"cwd":peer.root.join("slots/2")}))]);
     let tick = peer.step(&w);
     assert_eq!(tick["reserve"]["task"],SECOND,"{tick}");
-    assert_eq!(ledger(&w).len(), 1);
+    assert_eq!(ledger(&w).len(), 2);
     assert_eq!(answer(&w, "other", nominate(discover("other"), &before["offers"][0]))["task"], TASK);
 }
 
 #[test]
-fn empty_discovery_excludes_closed_work() {
-    let w = controller(&["fixture"], &[]);
-    switch(&w,"on",true,&[],0);
-    w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Done"}));
-    let empty = answer(&w,"fixture",discover("fixture"));
-    assert_eq!(empty["act"], "idle");
-    assert_eq!(empty["reason"], "empty");
-}
-
-#[test]
-fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence() {
-    for key in ["before","third"] {
-        let w = controller(&["fixture","other"], &["second"]);
-        switch(&w,"on",true,&[],0);
-        let peer = Peer::new(&w);
-        hold_slot(&peer,&peer.root.join("slots"));
-        let other = answer(&w,"other",discover("other"));
-        let reserved = answer(&w,"other",nominate(discover("other"),&other["offers"][1]));
-        assert_eq!(reserved["task"],SECOND);
-        w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
-        w.apply(key,"commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
-        if key=="before" {
-            w.apply("asked","commander",json!({"operation":"comment","thread":"ws-before-task","body":"Do this one first."}));
-        }
-        let list = answer(&w,"fixture",discover("fixture"));
-        let index = usize::from(key=="third");
-        assert_eq!(list["offers"][index]["repository"],"other-repo");
-        assert_eq!(list["offers"][1-index]["task"],TASK);
-        let output=peer.tick(&w);
-        assert!(!output.status.success());
-        let tick:Value=serde_json::from_slice(&output.stdout).unwrap();
-        let wait=&tick["reserve"];
-        assert_eq!(wait["reason"],"held","{tick}");
-        assert_eq!(wait["task"],TASK);
-        assert_eq!(wait["held"],list["held"]);
-        assert_eq!(wait["held"][0]["task"],SECOND);
-        assert_eq!(ledger(&w).len(),1);
-    }
-}
-
-/// How a host's latest request ended is kept for the reach reading, so a refused or stopped
-/// peer loop is seen on the controller.
-#[test]
-fn the_controller_keeps_how_each_hosts_latest_request_ended() {
-    let w = controller(&["peer-b"], &[]);
+fn each_survey_and_the_switch_decide_what_a_host_is_offered_and_reserves() {
+    let w = controller(&["peer-b", "peer-c"], &[]);
     let kept = || -> Value {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
         let text: String = db
@@ -156,52 +134,57 @@ fn the_controller_keeps_how_each_hosts_latest_request_ended() {
             .unwrap();
         serde_json::from_str(&text).unwrap()
     };
+    let ask = |request: Value| answer(&w, "peer-c", request);
     answer(&w, "peer-b", discover("peer-b"));
     assert_eq!((kept()["ok"].clone(), kept()["problem"].clone()), (json!(true), Value::Null));
-    assert_eq!(kept()["act"], "idle");
-    assert_eq!(kept()["reason"], "disabled");
+    assert_eq!((kept()["act"].clone(), kept()["reason"].clone()), (json!("idle"), json!("disabled")));
     refused(&w, "peer-b", discover("peer-c"));
     assert_eq!(kept()["ok"], false);
     assert!(kept()["problem"].is_string() && kept()["at"].is_u64(), "{}", kept());
-}
 
-/// A CLI skipped on one host makes that host unfit for the task while another host reserves it.
-#[test]
-fn a_skip_naming_one_host_leaves_the_task_to_the_other() {
-    let w = controller(&["peer-b", "peer-c"], &[]);
     switch(&w, "on", true, &["codex@peer-b"], 0);
-    let list = answer(&w, "peer-c", discover("peer-c"));
-    let claim = |host| nominate(discover(host), &list["offers"][0]);
-    let skipped = answer(&w, "peer-b", claim("peer-b"));
-    assert_eq!((&skipped["act"], &skipped["fit"]), (&json!("idle"), &json!(false)), "{skipped}");
-    assert_eq!(answer(&w, "peer-c", claim("peer-c"))["act"], "reserved");
-}
-
-#[test]
-fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
-    let w = controller(&["fixture"], &[]);
-    switch(&w, "on", true, &[], 0);
-    let mut hot = discover("fixture");
+    let mut hot = discover("peer-c");
     let at = hot["survey"]["checked_at"].as_u64().unwrap();
     hot["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":3486,"cpus":36});
-    assert_eq!(answer(&w, "fixture", hot.clone())["reason"], "overloaded");
+    assert_eq!(ask(hot.clone())["reason"], "overloaded");
     let mut stale = hot.clone();
     stale["survey"]["machine"]["observed_at"] = json!(at.saturating_sub(120_000));
-    assert_eq!(answer(&w, "fixture", stale)["act"], "offers");
-    let mut cool = discover("fixture");
-    cool["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":555,"cpus":36});
-    assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
-    let offer = answer(&w, "fixture", discover("fixture"))["offers"][0].clone();
-    let mut spent = nominate(discover("fixture"), &offer);
+    assert_eq!(ask(stale)["act"], "offers");
+    hot["survey"]["machine"]["load_per_mille"] = json!(555);
+    let offer = ask(hot)["offers"][0].clone();
+    let mut spent = nominate(discover("peer-c"), &offer);
     spent["survey"]["agents"]["codex"]["quota"]["positive"] = json!(false);
-    let refused = answer(&w, "fixture", spent);
-    assert_eq!(
-        (&refused["act"], &refused["reason"], &refused["fit"]),
-        (&json!("idle"), &json!("ineligible"), &json!(false)),
-        "{refused}"
-    );
+    for unfit in [ask(spent), answer(&w, "peer-b", nominate(discover("peer-b"), &offer))] {
+        assert_eq!(
+            (&unfit["act"], &unfit["reason"], &unfit["fit"]),
+            (&json!("idle"), &json!("ineligible"), &json!(false)),
+            "{unfit}"
+        );
+    }
     assert!(ledger(&w).is_empty());
-    let reserved = answer(&w, "fixture", nominate(discover("fixture"), &offer));
-    assert_eq!(reserved["act"], "reserved", "{reserved}");
-    assert!(!reserved["skip"].as_array().unwrap().contains(&json!("codex")), "{reserved}");
+
+    // An older peer: Codex fits, and OpenCode reports a positive Go balance but no free route.
+    let mut old = discover("peer-c");
+    old["survey"]["agents"]["opencode"] = old["survey"]["agents"]["codex"].clone();
+    let reply = ask(nominate(old.clone(), &offer));
+    assert_eq!(reply["act"], "reserved", "{reply}");
+    let skips = |reply: &Value, agent: &str| reply["skip"].as_array().unwrap().contains(&json!(agent));
+    assert!(!skips(&reply, "codex"), "{reply}");
+    assert!(skips(&reply, "opencode"), "the peer's own rotation must not reach its Kimi default: {reply}");
+    let again = ask(old.clone());
+    assert_eq!((&again["name"], skips(&again, "opencode")), (&reply["name"], true));
+    // A replay follows the survey sent with it: once OpenCode reports its free route, it is no
+    // longer skipped. A free route claimed for codex is ignored here; the fit test covers quota.
+    let agents = &mut old["survey"]["agents"];
+    agents["codex"]["free"] = json!(true);
+    agents["codex"]["quota"]["positive"] = json!(false);
+    agents["opencode"]["free"] = json!(true);
+    let current = ask(old);
+    assert_eq!(current["name"], reply["name"]);
+    assert!(!skips(&current, "opencode"), "a peer reporting the free route may choose OpenCode: {current}");
+
+    assert_eq!(ask(json!({"op":"finish","name":reply["name"],"gone":true}))["act"], "finished");
+    w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Done"}));
+    let empty = ask(discover("peer-c"));
+    assert_eq!((&empty["act"], &empty["reason"]), (&json!("idle"), &json!("empty")), "closed work: {empty}");
 }

@@ -14,6 +14,13 @@ fn expected(w: &Workspace, task: &str) -> Value {
         .unwrap();
     thread["basis"]["task"]["expected"].clone()
 }
+pub(super) fn row(view: &Value, list: &str, id: &str) -> Value {
+    let mut rows = view[list].as_array().unwrap().iter();
+    rows.find(|row| row["id"] == id).unwrap().clone()
+}
+pub(super) fn task(w: &Workspace, id: &str) -> Value {
+    row(&w.show()["journal"], "tasks", id)
+}
 pub(super) fn take(w: &Workspace, key: &str, actor: &str, task: &str) -> Value {
     w.apply(
         key,
@@ -37,13 +44,7 @@ pub(super) fn accept(
     task: &str,
     counterexample: &str,
 ) -> Value {
-    let view = w.show();
-    let row = view["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap();
+    let row = self::task(w, task);
     let report = row["latest_report"].as_str().unwrap();
     w.apply(
         key,
@@ -112,13 +113,7 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         A,
         "the first condition is hidden.",
     );
-    let before_a = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == A)
-        .unwrap()
-        .clone();
+    let before_a = task(&w, A);
     let before_grant = w.show()["grants"].clone();
     let requirements_b =
         "1. Counterexample: the follow-up task is hidden.\nRuled out by the next condition.";
@@ -129,15 +124,7 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         .find(|t| t["target"] == json!({"kind":"task","id":A}))
         .unwrap()
         .clone();
-    let mission = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == A)
-        .unwrap()["mission"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let mission = &before_a["mission"];
     let followed = w.apply(
         "follow-b",
         "commander",
@@ -201,20 +188,14 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         d.status.success(),
         "exactly one take wins"
     );
-    let (winner, winner_key, receipt) = if c.status.success() {
-        ("worker-c", "take-c", c)
+    let (winner, receipt) = if c.status.success() {
+        ("worker-c", c)
     } else {
-        ("worker-d", "take-d", d)
+        ("worker-d", d)
     };
     let taken: Value = serde_json::from_slice(&receipt.stdout).unwrap();
     let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    let row_b = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == b)
-        .unwrap()
-        .clone();
+    let row_b = task(&w, &b);
     assert_eq!(
         row_b["sorties"].as_array().unwrap().len(),
         1,
@@ -223,7 +204,6 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     assert_eq!(row_b["sorties"][0]["owner"], winner);
     assert_eq!(row_b["sorties"][0]["id"], sortie);
     assert_eq!(row_b["state"]["phase"], "running");
-    let _ = winner_key;
     report(&w, "report-b", winner, &b, &sortie);
     grant(
         &w,
@@ -242,10 +222,7 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     );
     let text = look(&w);
     assert!(text.contains(&format!("next assess {b} ")), "{text}");
-    let reports_b = |view: &Value| {
-        let tasks = view["journal"]["tasks"].as_array().unwrap();
-        tasks.iter().find(|t| t["id"] == b).unwrap()["reports"].clone()
-    };
+    let reports_b = task(&w, &b)["reports"].clone();
     accept(
         &w,
         "accept-b",
@@ -254,14 +231,8 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         "the follow-up task is hidden.",
     );
     let after = w.show();
-    assert_eq!(reports_b(&after), reports_b(&shown));
-    let after_a = after["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == A)
-        .unwrap()
-        .clone();
+    assert_eq!(task(&w, &b)["reports"], reports_b);
+    let after_a = task(&w, A);
     assert_eq!(
         before_a, after_a,
         "past A report and assessment stay byte-identical"

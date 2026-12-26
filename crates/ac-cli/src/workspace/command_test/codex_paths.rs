@@ -83,7 +83,7 @@ fn enter(root: &Path, name: &str) -> Output {
         .unwrap()
 }
 
-fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str, &str)) {
+fn started_and_entered(start: Start, setting: Option<&str>, changes: &[(&str, &str, &str)]) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let label = format!("{start:?} {setting:?}");
@@ -121,34 +121,25 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
     seat_loop::ready_task(&w);
     let shell = json!({"pid":77,"started":5,"cwd":root.join("slots/1")});
     stand.set(vec![pane("%5", "shell", "", "running", shell)]);
-    let child = match start {
-        Start::Rotation => {
-            let mut start = starter(&root, setting, &["worker", "start"]);
-            start
-                .arg(&w.store)
-                .arg(&w.endpoint)
-                .arg(w.credential(STARTER))
-                .args(["probe", TASK, "%1"]);
-            Some(start.spawn().unwrap())
-        }
-        Start::Peer => {
-            let mut peer = starter(&root, setting, &["worker", "peer"]);
-            peer.arg(root.join("peer-store"))
-                .arg(&w.endpoint)
-                .args(["%1", "--", "/bin/sh"])
-                .args(["-c", PEER]);
-            Some(peer.spawn().unwrap())
-        }
-        Start::Named => {
-            let mut named = starter(&root, setting, &["worker", "start"]);
-            named
-                .arg(&w.store)
-                .arg(&w.endpoint)
-                .arg(w.credential(STARTER))
-                .args(["probe", TASK, "codex", "%1"]);
-            Some(named.spawn().unwrap())
-        }
+    let mut command = if start == Start::Peer {
+        let mut peer = starter(&root, setting, &["worker", "peer"]);
+        peer.arg(root.join("peer-store"))
+            .arg(&w.endpoint)
+            .args(["%1", "--", "/bin/sh"])
+            .args(["-c", PEER]);
+        peer
+    } else {
+        let mut command = starter(&root, setting, &["worker", "start"]);
+        command
+            .arg(&w.store)
+            .arg(&w.endpoint)
+            .arg(w.credential(STARTER))
+            .args(["probe", TASK])
+            .args((start == Start::Named).then_some("codex"))
+            .arg("%1");
+        command
     };
+    let child = command.spawn().unwrap();
     let typed = until("typed enter", || {
         stand.posts(200).into_iter().find_map(|post| {
             let (_, name) = post["text"].as_str()?.split_once(" worker enter ")?;
@@ -180,33 +171,34 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
         assert_eq!(record["account_binding"], bound, "{label}");
     }
 
-    let (file, text, refusal) = change;
-    let path = codex_home.join(file);
-    let saved = fs::read(&path).ok();
-    if file == "vault" {
-        vault(&root, text);
-    } else {
-        fs::write(&path, text).unwrap();
-    }
-    let refused = enter(&root, &typed);
-    let said = String::from_utf8_lossy(&refused.stderr);
-    assert!(
-        !refused.status.success() && said.contains(refusal),
-        "{label}: {said}"
-    );
-    let status = fs::read_to_string(files.join("status")).unwrap();
-    for private in [KEY, &root.display().to_string()] {
+    for (file, text, refusal) in changes {
+        let path = codex_home.join(file);
+        let saved = fs::read(&path).ok();
+        if *file == "vault" {
+            vault(&root, text);
+        } else {
+            fs::write(&path, text).unwrap();
+        }
+        let refused = enter(&root, &typed);
+        let said = String::from_utf8_lossy(&refused.stderr);
         assert!(
-            !said.contains(private) && !status.contains(private),
+            !refused.status.success() && said.contains(refusal),
             "{label}: {said}"
         );
-    }
-    assert!(!root.join("slots/1/seen").exists(), "{label}: launched");
-    assert!(!files.join("entered").exists(), "{label}: marked entered");
-    match saved {
-        Some(bytes) => fs::write(&path, bytes).unwrap(),
-        None if file == "vault" => vault(&root, &format!("GATE_KEY={KEY}\n")),
-        None => fs::remove_file(&path).unwrap(),
+        let status = fs::read_to_string(files.join("status")).unwrap();
+        for private in [KEY, &root.display().to_string()] {
+            assert!(
+                !said.contains(private) && !status.contains(private),
+                "{label}: {said}"
+            );
+        }
+        assert!(!root.join("slots/1/seen").exists(), "{label}: launched");
+        assert!(!files.join("entered").exists(), "{label}: marked entered");
+        match saved {
+            Some(bytes) => fs::write(&path, bytes).unwrap(),
+            None if *file == "vault" => vault(&root, &format!("GATE_KEY={KEY}\n")),
+            None => fs::remove_file(&path).unwrap(),
+        }
     }
     let entered = enter(&root, &typed);
     assert!(entered.status.success(), "{label}: {entered:?}");
@@ -225,10 +217,8 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
         ),
         "{label}"
     );
-    if let Some(child) = child {
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success(), "{label}: {output:?}");
-    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{label}: {output:?}");
     w.stop();
 }
 
@@ -238,33 +228,30 @@ fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
     let another = r#"{"tokens":{"account_id":"another"}}"#;
     let forced = "forced_login_method = \"api\"\n";
     let overridden = "own login route is overridden";
+    let vault = "GATE_KEY=another-key\n";
     let elsewhere =
         "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://else.test/v1\"\n";
-    for (start, setting, change) in [
-        (Start::Rotation, None, ("auth.json", another, mismatch)),
-        (Start::Peer, None, ("config.toml", forced, overridden)),
+    for (start, setting, changes) in [
         (
             Start::Rotation,
-            Some("og"),
-            ("vault", "GATE_KEY=another-key\n", mismatch),
-        ),
-        (
-            Start::Named,
-            Some("og"),
-            ("vault", "GATE_KEY=another-key\n", mismatch),
-        ),
-        (
-            Start::Named,
-            Some("og"),
-            ("og.config.toml", elsewhere, mismatch),
-        ),
-        (Start::Named, Some("-"), ("auth.json", another, mismatch)),
-        (
-            Start::Named,
             None,
-            ("og.config.toml", "model = \"p\"\n", "names none"),
+            &[
+                ("auth.json", another, mismatch),
+                ("og.config.toml", "model = \"p\"\n", "names none"),
+            ][..],
         ),
+        (Start::Peer, None, &[("config.toml", forced, overridden)]),
+        (Start::Rotation, Some("og"), &[("vault", vault, mismatch)]),
+        (
+            Start::Named,
+            Some("og"),
+            &[
+                ("vault", vault, mismatch),
+                ("og.config.toml", elsewhere, mismatch),
+            ],
+        ),
+        (Start::Named, Some("-"), &[("auth.json", another, mismatch)]),
     ] {
-        started_and_entered(start, setting, change);
+        started_and_entered(start, setting, changes);
     }
 }

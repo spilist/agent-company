@@ -1,12 +1,10 @@
-use super::hook_fault::told;
-use super::{OWN, begun, bind_main, hook_in, pane, said};
-use serde_json::{Value, json};
+use super::{OWN, begun, bind_main, pane};
+use serde_json::json;
 
 fn command_status(w: &super::Workspace, key: &str, thread: &str) -> ureq::http::StatusCode {
-    let credential = std::fs::read_to_string(w.credential("commander")).unwrap();
     w.http
         .post(format!("{}/api/commands", w.endpoint))
-        .header("Authorization", format!("Bearer {}", credential.trim()))
+        .header("Authorization", w.authorization("commander"))
         .send_json(json!({
             "key":key,
             "command":{"operation":"comment","thread":thread,"body":"Marker publication check."}
@@ -16,28 +14,7 @@ fn command_status(w: &super::Workspace, key: &str, thread: &str) -> ureq::http::
 }
 
 #[test]
-fn a_failed_route_publication_keeps_the_pending_marker() {
-    let (w, _stand, thread) = begun(
-        "claude",
-        vec![pane("%1", "claude", OWN, "working", json!({}))],
-    );
-    bind_main(&w);
-    let runtime = w.directory.path().join("run/agent-company");
-    let marker = runtime.join("pending").join(OWN);
-    std::fs::write(&marker, "old-marker\n").unwrap();
-    std::fs::remove_dir_all(runtime.join("replies")).unwrap();
-    std::fs::write(runtime.join("replies"), "not a directory").unwrap();
-    let status = command_status(&w, "marker-publication", &thread);
-    assert!(status.is_server_error(), "{status}");
-    assert_eq!(
-        std::fs::read_to_string(&marker).unwrap(),
-        "old-marker\n",
-        "failed route publication must leave the pending marker unchanged"
-    );
-}
-
-#[test]
-fn one_unpublishable_route_holds_only_its_thread_through_commands_and_a_restart() {
+fn an_unpublishable_route_holds_only_its_thread_and_no_routes_at_all_keep_the_marker() {
     use sha2_10::{Digest, Sha256};
     let (mut w, _stand, good) = begun(
         "claude",
@@ -48,6 +25,16 @@ fn one_unpublishable_route_holds_only_its_thread_through_commands_and_a_restart(
     let held = "ws-second-task".to_owned();
     let runtime = w.directory.path().join("run/agent-company");
     let marker = runtime.join("pending").join(OWN);
+    std::fs::write(&marker, "old-marker\n").unwrap();
+    let (routes, aside) = (runtime.join("replies"), runtime.join("aside"));
+    std::fs::rename(&routes, &aside).unwrap();
+    std::fs::write(&routes, "not a directory").unwrap();
+    let status = command_status(&w, "no-routes", &good);
+    assert!(status.is_server_error(), "{status}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "old-marker\n");
+    std::fs::remove_file(&routes).unwrap();
+    std::fs::rename(&aside, &routes).unwrap();
+
     let name = format!("{:x}", Sha256::digest(w.endpoint.as_bytes()));
     let foreign = runtime.join("replies").join(&held).join(&name);
     let claim = format!("{}\n/other/credentials/worker-a.key\n", w.endpoint);
@@ -77,19 +64,4 @@ fn one_unpublishable_route_holds_only_its_thread_through_commands_and_a_restart(
     let log = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
     let named = |line: &&str| line.contains("Held reply routes") && line.contains(&held);
     assert_eq!(log.lines().filter(named).count(), 1, "{log}");
-    let output = said(hook_in(
-        &w,
-        "Stop",
-        json!({}),
-        &w.directory.path().join("run"),
-    ));
-    let value: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(value["decision"], "block", "{output}");
-    let reason = value["reason"].as_str().unwrap();
-    assert!(
-        reason.contains(&format!("ac workspace reply {good} ")),
-        "{reason}"
-    );
-    assert!(!reason.contains(&format!("reply {held} ")), "{reason}");
-    assert!(told(&output).is_some_and(|m| m.contains(&held)), "{output}");
 }

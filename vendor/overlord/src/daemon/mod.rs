@@ -106,7 +106,7 @@ fn build_allowed_sets(cfg: &Config) -> (HashSet<String>, HashSet<String>) {
     (hosts, origins)
 }
 
-fn build_http(cfg: Config, states: States) -> Arc<Http> {
+fn build_http(cfg: Config, states: States, bound: std::net::SocketAddr) -> Arc<Http> {
     let (allowed_hosts, allowed_origins) = build_allowed_sets(&cfg);
     let quota_peers = cfg
         .peers
@@ -116,7 +116,7 @@ fn build_http(cfg: Config, states: States) -> Arc<Http> {
         .collect();
     let board = http_util::configured_board();
     Arc::new(Http {
-        access: peer::Access::from_env(&cfg.listen),
+        access: peer::Access::from_env(bound),
         cfg,
         states,
         scan_cache: Mutex::new(ScanCache::default()),
@@ -189,6 +189,13 @@ pub fn run(cfg: Config) {
             std::process::exit(1);
         }
     };
+    let bound = match peer::bound(&server) {
+        Ok(address) => address,
+        Err(e) => {
+            eprintln!("overlord: cannot listen on {}: {e}", cfg.listen);
+            std::process::exit(1);
+        }
+    };
     crate::viewport::recover();
     crate::metrics::start();
     eprintln!("overlord: {} listening on http://{}", cfg.name, cfg.listen);
@@ -199,7 +206,7 @@ pub fn run(cfg: Config) {
         .cloned()
         .collect();
     let push_self = cfg.name.clone();
-    let http = build_http(cfg, states);
+    let http = build_http(cfg, states, bound);
     let push_http = Arc::clone(&http);
     crate::push::spawn_watcher(
         push_self,

@@ -57,6 +57,23 @@ fn commission(apply: &impl Fn(&str, Value) -> Value, source: &Value, id: &str, s
     );
 }
 
+fn stamp() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap()
+}
+
+fn codex(root: &Path, edges: &str) -> Result<Connection> {
+    fs::create_dir(root.join(".codex"))?;
+    let threads = storage::database(&root.join(".codex/state_5.sqlite"))?;
+    threads.execute_batch(&format!(
+        "CREATE TABLE threads(id,rollout_path);
+        CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id);
+        INSERT INTO thread_spawn_edges VALUES {edges};"
+    ))?;
+    Ok(threads)
+}
+
 mod accounts;
 
 #[test]
@@ -81,15 +98,8 @@ fn registered_sources_replay_and_partial_tail() -> Result<()> {
     grant(&apply, &source, "worker");
     grant(&apply, &source, "registered");
     std::thread::sleep(std::time::Duration::from_millis(5));
-    fs::create_dir(root.join(".codex"))?;
-    let threads = storage::database(&root.join(".codex/state_5.sqlite"))?;
-    threads.execute_batch(
-        "CREATE TABLE threads(id,rollout_path);
-      CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id);
-      INSERT INTO thread_spawn_edges VALUES ('parent','child');",
-    )?;
-    let stamp =
-        time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?;
+    let threads = codex(root, "('parent','child')")?;
+    let stamp = stamp();
     let count = |input: u64| json!({"timestamp":stamp,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":input,"cached_input_tokens":60,"cache_write_input_tokens":10,"output_tokens":7}}}});
     for id in ["parent", "child"] {
         let path = root.join(id);
@@ -237,8 +247,7 @@ fn roles_follow_bindings_and_grants_at_each_event() -> Result<()> {
     let mut say = |file: &Path, session: &str, output: u64| -> Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(3));
         n += 1;
-        let stamp = time::OffsetDateTime::now_utc()
-            .format(&time::format_description::well_known::Rfc3339)?;
+        let stamp = stamp();
         let line = json!({"timestamp":stamp,"sessionId":session,"requestId":format!("r{n}"),"type":"assistant",
             "message":{"id":format!("m{n}"),"model":"b","usage":{"input_tokens":0,"output_tokens":output}}});
         let mut log = fs::OpenOptions::new()
@@ -350,17 +359,9 @@ fn nested_children_use_only_the_root_authority_even_on_a_locked_read() -> Result
     grant(&apply, &source, "middle");
     commission(&apply, &source, "main", &["leaf"]);
     bind(&apply, "main", 0, "leaf");
-    fs::create_dir(root.join(".codex"))?;
-    let threads = storage::database(&root.join(".codex/state_5.sqlite"))?;
-    threads.execute_batch(
-        "CREATE TABLE threads(id,rollout_path);
-        CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id);
-        INSERT INTO thread_spawn_edges VALUES ('z','b'),('a','z');",
-    )?;
+    let threads = codex(root, "('z','b'),('a','z')")?;
     let event = |input| {
-        let stamp = time::OffsetDateTime::now_utc()
-            .format(&time::format_description::well_known::Rfc3339)
-            .unwrap();
+        let stamp = stamp();
         json!({"timestamp":stamp,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":input,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":0}}}})
     };
     for id in ["z", "b"] {

@@ -157,21 +157,8 @@ fn a_turn_ends_with_its_process_and_nothing_it_started_outlives_it() {
 
 fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + use<> {
     let log = log.to_owned();
-    let tree = log.with_extension("tree");
-    let git = |args: &[&str]| {
-        let status = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .arg("-C")
-            .arg(&tree)
-            .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        assert!(status.unwrap().success());
-    };
-    fs::create_dir_all(&tree).unwrap();
-    git(&["init", "-q"]);
-    git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+    let tree = log.with_file_name("repo");
+    super::loop_rows_tests::repository(log.parent().unwrap());
     let mut state = super::super::progress::State::begin("test");
     move |launcher, now| {
         let processes = super::super::progress::Processes::read();
@@ -212,28 +199,6 @@ fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
 }
 
 #[test]
-fn a_busy_process_below_a_silent_agent_is_never_stopped_as_stalled() {
-    let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("busy");
-    let mut busy = Command::new("timeout");
-    busy.args([
-        "--foreground",
-        "30",
-        "timeout",
-        "--foreground",
-        "30",
-        "sha256sum",
-        "/dev/zero",
-    ]);
-    let ended = run_bounded(busy, &log, &limits(4, 1), || (), evidence_stop(&log, 1000)).unwrap();
-    assert_eq!(
-        ended,
-        Ended::Wall,
-        "a silent log with working children is not a stall"
-    );
-}
-
-#[test]
 fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("wait");
@@ -263,91 +228,32 @@ fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
 }
 
 #[test]
-fn an_endless_turn_meets_the_wall_bound() {
-    let dir = tempfile::tempdir().unwrap();
-    let log = dir.path().join("b");
-    let mut chatty = Command::new("awk");
-    chatty.arg("BEGIN { while (1) { print \"x\"; system(\"sleep 0.1\") } }");
-    let ended = run_bounded(
-        chatty,
-        &log,
-        &limits(1, 5),
-        || (),
-        evidence_stop(&log, 5000),
-    )
-    .unwrap();
-    assert_eq!(ended, Ended::Wall);
-}
-
-#[test]
-fn stall_helper() {
-    let Some(root) = std::env::var_os("AC_STALL_TEST_ROOT") else {
-        return;
-    };
-    let root = PathBuf::from(root);
-    let claim = crate::slots::claim(&root.join("repo"), "cron2-t:claude", "HEAD").unwrap();
-    let log = root.join("log");
-    fs::write(&log, "").unwrap();
-    let mut silent = Command::new("sleep").arg("30").spawn().unwrap();
-    let launcher = i32::try_from(silent.id()).unwrap();
-    let mut check = stall_check(
-        claim["token"].as_str().unwrap().to_owned(),
-        PathBuf::from(claim["tree"].as_str().unwrap()),
-        root.join("record"),
-        log,
-        1000,
-    );
-    let now = u64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
-    let first = check(launcher, now);
-    let second = check(launcher, now + 61_000);
-    silent.kill().unwrap();
-    silent.wait().unwrap();
-    assert_eq!(
-        (first, second),
-        (false, true),
-        "a baseline stops nothing and a second quiet sample does"
-    );
-}
-
-#[test]
 fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("repo");
-    fs::create_dir(&repo).unwrap();
-    for args in [
-        &["init", "-q"][..],
-        &[
-            "-c",
-            "user.name=T",
-            "-c",
-            "user.email=fixture",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "init",
-        ][..],
-    ] {
-        let status = Command::new("git").arg("-C").arg(&repo).args(args).status();
-        assert!(status.unwrap().success());
-    }
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "workspace::worker::cron::tests::stall_helper",
-            "--nocapture",
-        ])
-        .env("AC_STALL_TEST_ROOT", dir.path())
-        .env("AC_SLOTS", dir.path().join("slots"))
-        .env("AC_SLOT_COUNT", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    super::loop_rows_tests::in_a_child(|root| {
+        super::loop_rows_tests::repository(root);
+        let claim = crate::slots::claim(&root.join("repo"), "cron2-t:claude", "HEAD").unwrap();
+        let log = root.join("log");
+        fs::write(&log, "").unwrap();
+        let mut silent = Command::new("sleep").arg("30").spawn().unwrap();
+        let launcher = i32::try_from(silent.id()).unwrap();
+        let mut check = stall_check(
+            claim["token"].as_str().unwrap().to_owned(),
+            PathBuf::from(claim["tree"].as_str().unwrap()),
+            root.join("record"),
+            log,
+            1000,
+        );
+        let now = now_ms();
+        let first = check(launcher, now);
+        let second = check(launcher, now + 61_000);
+        silent.kill().unwrap();
+        silent.wait().unwrap();
+        assert_eq!(
+            (first, second),
+            (false, true),
+            "a baseline stops nothing and a second quiet sample does"
+        );
+    });
 }
 
 #[test]

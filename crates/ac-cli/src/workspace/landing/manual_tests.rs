@@ -154,6 +154,39 @@ fn fake(dir: &Path) {
     );
 }
 
+fn github(executable: &Path) -> GitHub<'_> {
+    GitHub {
+        repository: REPO,
+        executable,
+    }
+}
+
+fn site() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    fake(dir.path());
+    let gh = dir.path().join("gh");
+    (dir, gh)
+}
+
+fn queued() -> crate::workspace::landing::Work {
+    crate::workspace::landing::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    }
+}
+
+fn candidate(work: &crate::workspace::landing::Work, final_check: bool) -> Integration<'_> {
+    Integration {
+        final_check,
+        resumed: false,
+        work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    }
+}
+
 #[test]
 fn unchanged_head_requires_the_base_tested_by_verify() {
     let mut view = workspace();
@@ -221,13 +254,8 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
         ("jobs", "/jobs/1/run_attempt", json!(2), "successful docs"),
         ("pr", "/base/sha", json!(MERGED), "base verified=false"),
     ] {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        fake(dir);
-        let gh = GitHub {
-            repository: REPO,
-            executable: &dir.join("gh"),
-        };
+        let (tmp, gh) = site();
+        let (dir, gh) = (tmp.path(), github(&gh));
         let hold = dir.join("hold");
         let mut data: Value = serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap();
         *data.pointer_mut(pointer).unwrap() = value;
@@ -245,15 +273,10 @@ mod review_tests;
 
 #[test]
 fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     let run = |v: &Value| attempt(&gh, &dir.join("hold"), "task", 7, true, || Ok(v.clone()));
     let mut view = workspace();
-    fake(dir);
     assert!(
         run(&view)
             .unwrap_err()
@@ -348,14 +371,9 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
 
 #[test]
 fn unavailable_merge_confirmation_holds_the_next_invocation() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     fs::remove_file(dir.join("merged")).unwrap();
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
     let mut view = workspace();
     approve(&mut view);
     let hold = dir.join("hold");
@@ -411,13 +429,8 @@ fn install_comment_requires_a_recognized_choice_and_the_same_source() {
 
 #[test]
 fn only_the_requested_pull_request_can_trigger_repair() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     let red = dir.join("red");
     for result in ["failure", "success"] {
         store(

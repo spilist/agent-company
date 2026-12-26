@@ -6,49 +6,10 @@ import { readerLinks } from '../src/readerLinks.ts';
 import type { Workspace } from '../src/workspace.ts';
 import { Fixture, pauseClock } from './workspace-fixture.ts';
 
-test('a goal names other repositories and can return from their work', async ({ browser }) => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'The terminal belongs to another repository.' });
-    const title = 'Reach a running worker';
-    await f.apply('commander', { operation: 'open', title, body: 'Follow the board link to the terminal.', requirements: 'Show the link.', session: null, consumer: 'fixture-claude' });
-    await f.enroll();
-    const initial = await f.state();
-    const thread = initial.comments[0].thread;
-    const mission = initial.goals[0].mission;
-    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, repository: 'overlord', title: 'Open the terminal', requirements: 'Select the right pane.', consumer: 'fixture-claude', session: null })).result.object;
-    const view = await f.state();
-    expect(view.goals.map(g => g.repository)).toEqual(['ac']);
-    expect(view.goals[0].work.map(w => w.repository)).toEqual(['ac', 'overlord']);
-    const workThread = view.threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id;
-    await f.apply('fixture-codex', {
-      operation: 'frame', thread: workThread, basis: (await f.thread(workThread)).basis, title: 'Terminal handoff',
-      summary: 'The terminal opens from the board.', next: 'Check the return trip.', attention: 'none',
-      links: [{ kind: 'task', id: initial.goals[0].work[0].task }], evidence: [],
-    });
-    await f.connect(page);
-    const goal = page.locator(`[data-goal="${mission}"]`);
-    // The goal pulse names the repository of work that runs outside the goal's own.
-    await goal.locator('button.counts').click();
-    await expect(goal.locator(`[data-turn="${task}"]`)).toContainText('in\u00a0overlord');
-    await expect(goal.locator(`[data-turn="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\bin\s(?:ac|overlord)\b/);
-    await goal.locator('.title').click();
-    const row = page.locator('.work').filter({ hasText: 'Open the terminal' });
-    await expect(row).toContainText('overlord');
-    await expect(row).toBeInViewport();
-    await row.getByRole('button').click();
-    await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}/${workThread}`);
-    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await pane.getByText('Related context · 1').click();
-    const related = pane.getByRole('button', { name: /^Open .* board/ });
-    await expect(related).toBeVisible();
-    expect((await related.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await related.tap();
-    await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}`);
-  } finally { await page.close(); await f.close(); }
-});
+async function publish(f: Fixture, thread: string, title: string, markdown: string) {
+  const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
+  return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
+}
 
 test('the company gathers every repository, a repository zooms in at its own address and an old board address lands on the same place under its repository', async ({ page, browser }) => {
   test.setTimeout(120000);
@@ -133,15 +94,13 @@ test.describe('document folders on a phone', () => {
       await f.connect(page);
       const thread = await f.say(page, 'Read this conversation.');
       await f.enroll();
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-        title: 'Reader guide', markdown: 'Read this guide.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      const wiki = await publish(f, thread, 'Reader guide', 'Read this guide.');
       const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis,
         body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
       // A page or decision names its conversation only through the board, so its text takes one read more.
       for (const [query, content, needed] of [
         [`read=thread&id=${thread}`, 'Read this conversation.', 1],
-        [`wiki=${wiki.key}`, 'Read this guide.', 2],
+        [`wiki=${wiki}`, 'Read this guide.', 2],
         [`read=decision&id=${question.key}`, 'Read this decision?', 2], ['read=decision&id=missing', 'Record not found.', 1],
       ] as const) {
         const url = f.origin + '/agent-company/?' + query, credentials: string[] = [];
@@ -166,7 +125,7 @@ test.describe('document folders on a phone', () => {
     } finally { await f.close(); }
   });
 
-  test('open a nested design and return to its row', async ({ page }, info) => {
+  test('open a nested design and return to its row', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -188,7 +147,6 @@ test.describe('document folders on a phone', () => {
       await expect(decision).toHaveAccessibleDescription(/SQLite owns/);
       await expect(guide).toBeHidden();
       expect(await tree.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
-      await page.screenshot({ path: info.outputPath('folders.png') });
       await design.click();
       await expect(guide).toBeVisible();
       // A stored change redraws the folders and a new version reloads the page; the reader keeps the open lists and the row.
@@ -216,7 +174,6 @@ test.describe('document folders on a phone', () => {
       await expect(guide).toBeFocused();
       // Back can load the page again; the other folder the reader opened stays open too.
       await expect(decision).toBeVisible();
-      await page.screenshot({ path: info.outputPath('return.png') });
       // A folder closed after coming back stays closed when the reader leaves again by Forward.
       await tree.getByText('adr', { exact: true }).click();
       await expect(decision).toBeHidden();
@@ -227,6 +184,12 @@ test.describe('document folders on a phone', () => {
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
       await expect(decision).toBeHidden();
+      // A link activated without taking the focus is found again too.
+      await guide.evaluate((link: HTMLElement) => { link.blur(); link.click(); });
+      await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      await page.goBack();
+      await expect(guide).toBeInViewport();
+      await expect(guide).toBeFocused();
     } finally { await f.close(); }
   });
 });
@@ -252,9 +215,7 @@ test.describe('checkout reader', () => {
       await f.connect(page);
       const thread = await f.say(page, 'Review the reading list.');
       await f.enroll();
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-        title: 'Reading list', markdown: '[Panes](' + path + ')', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-      await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      await publish(f, thread, 'Reading list', '[Panes](' + path + ')');
       let reads = 0;
       page.on('request', request => { if (request.url().includes('/api/repo-file?')) reads++; });
       await page.route('**/api/state', async route => { await board.promise; await route.continue(); });
@@ -368,7 +329,7 @@ async function skewed(f: Fixture) {
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
-test('the company shows each product with its decisions, owners, linked work and latest acceptances without entering it', async ({ browser }, info) => {
+test('the company shows each product with its decisions, owners, linked work and latest acceptances without entering it', async ({ browser }) => {
   test.setTimeout(180000);
   const f = new Fixture();
   try {
@@ -469,7 +430,6 @@ test('the company shows each product with its decisions, owners, linked work and
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
       await expect(pane).toContainText('Terminal contrast in light mode');
       await expect(pane).toContainText('accept · Inspected.');
-      await page.screenshot({ path: info.outputPath(`conversation-${width}.png`) });
       // Inside a product the rows of the work run there are listed, and not inside the goal's product.
       await page.goto(`${f.origin}/agent-company/overlord`);
       await expect(page.locator('[data-decision]')).toHaveCount(1);
@@ -508,7 +468,6 @@ test('the company shows each product with its decisions, owners, linked work and
       for (const item of [earlier, later]) await expect(kit.locator(`[data-accepted] [data-task="${item.work.task}"] a`)).toHaveAttribute('href', new RegExp(`/${item.work.task}$`));
       await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"]`)).toContainText(/accepted .* by You/);
       await expect(kit.locator(`[data-accepted] [data-task="${later.work.task}"]`)).toContainText('acceptance time not recorded');
-      await kit.screenshot({ path: info.outputPath(`mixed-all-${width}.png`) });
       await kit.locator(`[data-accepted] [data-task="${later.work.task}"] a`).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText(later.work.title);
       await page.goto(`${f.origin}/agent-company/overlord`);
@@ -585,13 +544,9 @@ test.describe('conversation document links on a phone', () => {
     await f.connect(page);
     const thread = await f.say(page, 'Where is the guide?');
     await f.enroll();
-    const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-      title: 'Reading guide', markdown: 'Read this guide. See [development](docs/Development.md).', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-    const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+    const wiki = await publish(f, thread, 'Reading guide', 'Read this guide. See [development](docs/Development.md).');
     // A published title inside another site's address is not a mention of that page.
-    const architecture = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-      title: 'Architecture', markdown: 'How it fits together.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-    await f.apply('fixture-codex', { operation: 'publish', thread, proposal: architecture.key, digest: architecture.result.digest });
+    await publish(f, thread, 'Architecture', 'How it fits together.');
     const missing = f.origin + '/agent-company/?read=file&repo=ac&path=docs/Missing.md';
     const said = await f.apply('fixture-codex', { operation: 'comment', thread,
       body: `See docs/Development.md, docs/Architecture.md, ${missing} and the Reading guide. Development stays a word, as does ${thread}. ` +
@@ -599,7 +554,7 @@ test.describe('conversation document links on a phone', () => {
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const message = pane.locator('.message').filter({ hasText: 'See docs/' });
     await expect(message.getByRole('link', { name: 'Reading guide', exact: true })).toBeVisible();
-    return { thread, wiki: wiki.key as string, comment: said.result.comment as string, pane, message, missing };
+    return { thread, wiki: wiki, comment: said.result.comment as string, pane, message, missing };
   }
 
   test('company conversations link only unique listed paths and repository addresses', async ({ page }) => {
@@ -632,13 +587,11 @@ test.describe('conversation document links on a phone', () => {
       await f.connect(page);
       const thread = await f.say(page, 'Where are the rules?');
       await f.enroll();
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-        title: 'Long guide', markdown: 'Intro.\n\n' + 'Filler paragraph.\n\n'.repeat(80) + '## Far section\n\nThe evidence.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      const wiki = await publish(f, thread, 'Long guide', 'Intro.\n\n' + 'Filler paragraph.\n\n'.repeat(80) + '## Far section\n\nThe evidence.');
       const cited = 'https://github.com/spilist/agent-company/blob/main/docs/Development.md';
       const reader = f.origin + '/agent-company/?';
       const file = reader + new URLSearchParams({ read: 'file', repo: 'ac', path: 'docs/Development.md', source: cited, section: 'structural-review' });
-      const page2 = reader + new URLSearchParams({ wiki: wiki.key, section: 'far-section' });
+      const page2 = reader + new URLSearchParams({ wiki: wiki, section: 'far-section' });
       const addresses = [file, page2, file.slice(file.indexOf('?')), page2.slice(page2.indexOf('?'))];
       await f.apply('fixture-codex', { operation: 'comment', thread, body: `The rule is at ${file} and the evidence at ${page2} ; in short ${addresses[2]} and ${addresses[3]}.` });
       const message = page.locator('.message').filter({ hasText: 'The rule is at' });
@@ -661,9 +614,9 @@ test.describe('conversation document links on a phone', () => {
     } finally { await f.close(); }
   });
 
-  test('open, copy, follow and return while the board is held', async ({ page, context }) => {
+  test('open, copy, follow and return while the board is held, and leave no reader behind when leaving early', async ({ page, context }) => {
     const f = new Fixture();
-    const board = Promise.withResolvers<void>();
+    const board = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();
     try {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       const { wiki, comment, message, missing } = await conversation(f, page);
@@ -732,38 +685,31 @@ test.describe('conversation document links on a phone', () => {
       await expect(amended.getByRole('link')).toHaveText(['docs/Landing.md', 'docs/Development.md']);
       await expect(amended.getByRole('link', { name: 'docs/Development.md', exact: true })).toBeFocused();
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
-    } finally { board.resolve(); await f.close(); }
-  });
 
-  test('leaving before the file arrives and modified clicks leave no reader behind', async ({ page, context }) => {
-    const f = new Fixture();
-    const read = Promise.withResolvers<void>();
-    try {
-      const { message } = await conversation(f, page);
-      const doc = message.getByRole('link', { name: 'docs/Development.md', exact: true });
-      const started = Promise.withResolvers<void>();
-      await page.route('**/api/repo-file?**', async route => { started.resolve(); await read.promise; await route.continue().catch(() => {}); });
+      const open = amended.getByRole('link', { name: 'docs/Development.md', exact: true });
+      const asked = Promise.withResolvers<void>();
+      await page.route('**/api/repo-file?**', async route => { asked.resolve(); await read.promise; await route.continue().catch(() => {}); });
       const cancelled = page.waitForEvent('requestfailed', request => request.url().includes('/api/repo-file?'));
-      await doc.click();
-      await started.promise;
-      await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Loading…');
+      await open.click();
+      await asked.promise;
+      await expect(file).toContainText('Loading…');
       await page.goBack();
-      await expect(doc).toBeFocused();
+      await expect(open).toBeFocused();
       // Leaving aborts the read itself.
       await cancelled;
       read.resolve();
-      await expect(page.getByRole('article', { name: 'Repository document' })).toHaveCount(0);
+      await expect(file).toHaveCount(0);
       expect(new URL(page.url()).searchParams.has('read')).toBe(false);
 
       const opened = context.waitForEvent('page');
-      await doc.click({ modifiers: ['ControlOrMeta'] });
+      await open.click({ modifiers: ['ControlOrMeta'] });
       await (await opened).close();
-      await expect(page.getByRole('article', { name: 'Repository document' })).toHaveCount(0);
+      await expect(file).toHaveCount(0);
       expect(new URL(page.url()).searchParams.has('read')).toBe(false);
-    } finally { read.resolve(); await f.close(); }
+    } finally { board.resolve(); read.resolve(); await f.close(); }
   });
 
-  test('a conversation about work in another repository opens that checkout, and wiki copy recovers from a failed read', async ({ page, context }) => {
+  test('a goal names work in another repository, whose conversation opens that checkout, and wiki copy recovers from a failed read', async ({ page, context }) => {
     const f = new Fixture();
     try {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -786,13 +732,28 @@ test.describe('conversation document links on a phone', () => {
         evidence: [{ reference: 'docs/Development.md:1', observation: 'Read the notes.' }] });
       const reply = (await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Reply: docs/Development.md', report: reported.result.key })).result.comment as string;
       await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Read docs/Development.md and docs/Panes.md here. Also docs/guides/Setup.md.' });
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis,
-        title: 'Terminal guide', markdown: 'Open the pane.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread: work, proposal: proposal.key, digest: proposal.result.digest });
+      const wiki = await publish(f, work, 'Terminal guide', 'Open the pane.');
       await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Then the Terminal guide.' });
+      const own = initial.goals[0].work[0].task;
+      await f.apply('fixture-codex', { operation: 'frame', thread: work, basis: (await f.thread(work)).basis, title: 'Terminal handoff', summary: 'The terminal opens from the board.', next: 'Check the return trip.', attention: 'none', links: [{ kind: 'task', id: own }], evidence: [] });
       await f.connect(page);
-      await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
+      const goal = page.locator(`[data-goal="${mission}"]`);
+      await goal.locator('button.counts').click();
+      await expect(goal.locator(`[data-turn="${task}"]`)).toContainText('in\u00a0overlord');
+      await expect(goal.locator(`[data-turn="${own}"]`)).not.toContainText(/\bin\s(?:ac|overlord)\b/);
+      await goal.locator('.title').click();
+      const row = page.locator('.work').filter({ hasText: 'Open the terminal' });
+      await expect(row).toContainText('overlord');
+      await expect(row).toBeInViewport();
+      await row.getByRole('button').click();
+      await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+      await pane.getByText('Related context · 1').click();
+      const related = pane.getByRole('button', { name: /^Open .* board/ });
+      expect((await related.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await related.tap();
+      await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}`);
+      await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
       const file = page.getByRole('article', { name: 'Repository document' });
       const said = pane.locator('.message').filter({ hasText: 'Read docs/Development.md and' });
       await expect(said.getByRole('link', { name: 'docs/guides/Setup.md' })).toHaveAttribute('href', /repo=overlord&path=docs%2Fguides%2FSetup.md/);
@@ -841,7 +802,7 @@ test.describe('conversation document links on a phone', () => {
       await expect.poll(() => reads).toBe(1);
       await article.getByRole('button', { name: 'Copy Markdown' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
-      const published = (await f.state()).wiki.publications.find(p => p.id === wiki.key)!;
+      const published = (await f.state()).wiki.publications.find(p => p.id === wiki)!;
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await readFile(join(f.store, published.path), 'utf8'));
       await page.goBack();
 
@@ -878,8 +839,7 @@ test.describe('conversation document links on a phone', () => {
       const path = '/checkout/My Project/Architecture.md';
       const reference = `${path}:12`;
       await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: 'Reported against the architecture.', evidence: [{ reference, observation: 'Read the relevant section.' }] });
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis, title: 'Architecture', markdown: 'How it fits together.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-      await f.apply('fixture-codex', { operation: 'publish', thread: work, proposal: proposal.key, digest: proposal.result.digest });
+      await publish(f, work, 'Architecture', 'How it fits together.');
       const document = await f.apply('commander', { operation: 'discuss', target: { kind: 'document', id: 'architecture-rule', reference, version: 'fixture-v1', anchor: null }, body: 'One shared rule.', session: 'fixture-codex' });
       await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
       await f.connect(page);

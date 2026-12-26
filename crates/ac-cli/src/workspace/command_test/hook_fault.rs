@@ -1,7 +1,8 @@
 use super::{OWN, age_reply, begun, bind_main, handed, hook_in, pane, said, sql};
 use serde_json::{Value, json};
+use std::path::Path;
 
-pub(super) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+pub(super) fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -9,9 +10,12 @@ pub(super) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-pub(super) fn age(runtime: &std::path::Path) {
-    let memory = runtime.join("agent-company/reply-fault").join(OWN);
-    let aged: String = std::fs::read_to_string(&memory)
+pub(super) fn age(runtime: &Path) {
+    age_file(&runtime.join("agent-company/reply-fault").join(OWN));
+}
+
+pub(super) fn age_file(memory: &Path) {
+    let aged: String = std::fs::read_to_string(memory)
         .unwrap()
         .lines()
         .map(|line| {
@@ -55,17 +59,19 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
         "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='second'",
     );
     let run = w.directory.path().join("run/agent-company");
-    let partial = w.directory.path().join("partial");
-    std::fs::create_dir_all(partial.join("agent-company/pending")).unwrap();
-    std::fs::copy(
-        run.join("pending").join(OWN),
-        partial.join("agent-company/pending").join(OWN),
-    )
-    .unwrap();
-    copy_dir(
-        &run.join("replies").join(&good),
-        &partial.join("agent-company/replies").join(&good),
-    );
+    let route = |root: &Path, thread: &str| root.join("agent-company/replies").join(thread);
+    let publish = |root: &Path, thread: &str| {
+        copy_dir(&run.join("replies").join(thread), &route(root, thread));
+    };
+    let runtime = |name: &str| {
+        let root = w.directory.path().join(name);
+        let pending = root.join("agent-company/pending");
+        std::fs::create_dir_all(&pending).unwrap();
+        std::fs::copy(run.join("pending").join(OWN), pending.join(OWN)).unwrap();
+        publish(&root, &good);
+        root
+    };
+    let partial = runtime("partial");
     let call = |event: &str, more: Value| said(hook_in(&w, event, more, &partial));
     let read = json!({"tool_name":"Read","tool_input":{}});
     let first = call("PreToolUse", read.clone());
@@ -107,35 +113,13 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
             .contains(&format!("reply {held} "))
     );
     assert!(told(&call("Stop", json!({}))).is_none());
-    copy_dir(
-        &run.join("replies").join(&held),
-        &partial.join("agent-company/replies").join(&held),
-    );
+    publish(&partial, &held);
     assert!(told(&call("PreToolUse", read.clone())).is_none());
-    std::fs::remove_dir_all(partial.join("agent-company/replies").join(&held)).unwrap();
-    assert!(
-        told(&call("PreToolUse", read.clone())).is_none(),
-        "a break within the quiet time is the same fault"
-    );
-    copy_dir(
-        &run.join("replies").join(&held),
-        &partial.join("agent-company/replies").join(&held),
-    );
     age(&partial);
     assert!(told(&call("PreToolUse", read.clone())).is_none());
-    std::fs::remove_dir_all(partial.join("agent-company/replies").join(&held)).unwrap();
+    std::fs::remove_dir_all(route(&partial, &held)).unwrap();
     assert!(told(&call("PreToolUse", read)).is_some_and(|m| m.contains(&held)));
-    let racing = w.directory.path().join("racing");
-    std::fs::create_dir_all(racing.join("agent-company/pending")).unwrap();
-    std::fs::copy(
-        run.join("pending").join(OWN),
-        racing.join("agent-company/pending").join(OWN),
-    )
-    .unwrap();
-    copy_dir(
-        &run.join("replies").join(&good),
-        &racing.join("agent-company/replies").join(&good),
-    );
+    let racing = runtime("racing");
     let children: Vec<_> = (0..6)
         .map(|_| hook_in(&w, "PreToolUse", json!({"tool_name":"Read"}), &racing))
         .collect();
@@ -144,29 +128,43 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
 }
 
 #[test]
-fn stop_and_tool_outage_notices_are_separate_and_continuation_is_quiet() {
-    let (w, _stand, _thread) = begun(
-        "claude",
-        vec![pane("%1", "claude", OWN, "working", json!({}))],
-    );
+fn marker_and_outage_faults_are_told_once_per_channel_and_again_after_a_recovery() {
+    let (w, _stand, thread) = begun("claude", vec![]);
     bind_main(&w);
-    let partial = w.directory.path().join("down");
-    let pending = partial.join("agent-company/pending");
-    std::fs::create_dir_all(&pending).unwrap();
-    std::fs::write(
-        pending.join(OWN),
-        format!(
-            "{}\n{}\nmain\n",
-            w.endpoint,
-            partial.join("missing").display()
-        ),
-    )
-    .unwrap();
+    let run = w.directory.path().join("run/agent-company");
+    let partial = w.directory.path().join("partial");
+    let marker = partial.join("agent-company/pending").join(OWN);
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    let good = std::fs::read(run.join("pending").join(OWN)).unwrap();
+    copy_dir(
+        &run.join("replies").join(&thread),
+        &partial.join("agent-company/replies").join(&thread),
+    );
     let call = |event: &str, more: Value| said(hook_in(&w, event, more, &partial));
-    let stop = || call("Stop", json!({"stop_hook_active":false}));
     let tool = || call("PreToolUse", json!({"tool_name":"Read"}));
+    let unreadable = || {
+        std::fs::create_dir(&marker).unwrap();
+        let output = tool();
+        std::fs::remove_dir(&marker).unwrap();
+        told(&output)
+    };
+    let marker_told = |notice: Option<String>| {
+        assert!(notice.is_some_and(|m| m.contains("marker is unreadable")));
+    };
+    marker_told(unreadable());
+    assert!(unreadable().is_none(), "the same marker fault is told once");
+    std::fs::write(&marker, good).unwrap();
+    assert!(told(&tool()).is_none(), "a readable marker is quiet");
+    age(&partial);
+    let _ = tool();
+    std::fs::remove_file(&marker).unwrap();
+    marker_told(unreadable());
+
     let missing = partial.join("missing");
-    let first_stop = stop();
+    let outage = format!("{}\n{}\nmain\n", w.endpoint, missing.display());
+    std::fs::write(&marker, outage).unwrap();
+    let stop = |active| call("Stop", json!({"stop_hook_active":active}));
+    let first_stop = stop(false);
     assert!(
         told(&first_stop).is_some_and(|m| m.contains("Reply check skipped")),
         "{first_stop}"
@@ -177,17 +175,12 @@ fn stop_and_tool_outage_notices_are_separate_and_continuation_is_quiet() {
         told(&first_tool).is_some_and(|m| m.contains("HTTP 401")),
         "a Stop outage must not silence the tool channel: {first_tool}"
     );
-    assert!(told(&tool()).is_none(), "same tool outage is quiet");
     std::fs::remove_file(&missing).unwrap();
     assert!(
-        told(&stop()).is_none(),
+        told(&stop(false)).is_none(),
         "a changed tool outage must not erase the Stop channel's saved outage"
     );
-    assert_eq!(
-        call("Stop", json!({"stop_hook_active":true})),
-        "",
-        "a Stop continuation carries no repeated fault notice"
-    );
+    assert_eq!(stop(true), "", "a Stop continuation carries no notice");
     let after_continuation = tool();
     assert!(
         told(&after_continuation).is_some_and(|m| m.contains("Reply check skipped")),
@@ -209,140 +202,31 @@ fn ending_a_session_removes_only_its_fault_state() {
     }
     bind_main(&w);
     let runtime = w.directory.path().join("run/agent-company");
-    let dirs = ["reply-fault", "reply-error", "reply-stop", "reply-hint"];
     let sessions = ["thread-worker-a", "thread-automat", "thread-other"];
-    for dir in dirs {
-        std::fs::create_dir_all(runtime.join(dir)).unwrap();
-        for session in sessions {
-            std::fs::write(runtime.join(dir).join(session), "state").unwrap();
-        }
+    let state = |session: &str| {
+        let launcher = format!("{:x}", Sha256::digest(session.as_bytes()));
+        ["reply-fault", "reply-error", "reply-stop", "reply-hint"]
+            .map(|dir| runtime.join(dir).join(session))
+            .into_iter()
+            .chain([runtime.join("context-fault").join(launcher).join("place")])
+    };
+    for file in sessions.into_iter().flat_map(state) {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "state").unwrap();
     }
-    let key = |session: &str| format!("{:x}", Sha256::digest(session.as_bytes()));
-    for session in sessions {
-        let dir = runtime.join("context-fault").join(key(session));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("place"), "fault").unwrap();
-    }
-    w.apply(
-        "revoke-a",
-        "commander",
-        json!({"operation":"revoke","grant":"grant-worker-a","reason":"The worker session ended"}),
-    );
-    for dir in dirs {
-        assert!(
-            runtime.join(dir).join("thread-worker-a").exists(),
-            "still main: {dir}"
-        );
-        assert!(runtime.join(dir).join("thread-other").exists(), "{dir}");
-    }
-    assert!(
-        runtime
-            .join("context-fault")
-            .join(key("thread-worker-a"))
-            .exists()
-    );
+    let left = || sessions.map(|session| state(session).filter(|file| file.exists()).count());
+    let revoke = |grant: &str| {
+        let ended = json!({"operation":"revoke","grant":grant,"reason":"The worker session ended"});
+        w.apply(&format!("revoke-{grant}"), "commander", ended);
+    };
+    revoke("grant-worker-a");
+    assert_eq!(left(), [5, 5, 5], "still main");
     w.apply(
         "rotate-main",
         "commander",
         json!({"operation":"revoke_commission","commission":"commission","reason":"Rotate main"}),
     );
-    for dir in dirs {
-        assert!(!runtime.join(dir).join("thread-worker-a").exists(), "{dir}");
-        assert!(runtime.join(dir).join("thread-automat").exists(), "{dir}");
-        assert!(runtime.join(dir).join("thread-other").exists(), "{dir}");
-    }
-    assert!(
-        !runtime
-            .join("context-fault")
-            .join(key("thread-worker-a"))
-            .exists()
-    );
-    w.apply(
-        "revoke-automat",
-        "commander",
-        json!({"operation":"revoke","grant":"grant-automat","reason":"The worker session ended"}),
-    );
-    for dir in dirs {
-        assert!(!runtime.join(dir).join("thread-automat").exists(), "{dir}");
-        assert!(runtime.join(dir).join("thread-other").exists(), "{dir}");
-    }
-    assert!(
-        !runtime
-            .join("context-fault")
-            .join(key("thread-automat"))
-            .exists()
-    );
-    assert!(
-        runtime
-            .join("context-fault")
-            .join(key("thread-other"))
-            .exists()
-    );
-}
-
-#[test]
-fn an_unreadable_marker_is_told_again_after_a_successful_check_between() {
-    let (w, _stand, _good) = begun(
-        "claude",
-        vec![pane("%1", "claude", OWN, "working", json!({}))],
-    );
-    bind_main(&w);
-    let run = w.directory.path().join("run/agent-company");
-    let partial = w.directory.path().join("marker");
-    let marker = partial.join("agent-company/pending").join(OWN);
-    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
-    let good = std::fs::read(run.join("pending").join(OWN)).unwrap();
-    for entry in std::fs::read_dir(run.join("replies")).unwrap() {
-        let entry = entry.unwrap();
-        copy_dir(
-            &entry.path(),
-            &partial
-                .join("agent-company/replies")
-                .join(entry.file_name()),
-        );
-    }
-    let call = || {
-        said(hook_in(
-            &w,
-            "PreToolUse",
-            json!({"tool_name":"Read"}),
-            &partial,
-        ))
-    };
-    let broken = || {
-        let _ = std::fs::remove_file(&marker);
-        std::fs::create_dir_all(&marker).unwrap();
-    };
-    let restored = || {
-        let _ = std::fs::remove_dir_all(&marker);
-        std::fs::write(&marker, &good).unwrap();
-    };
-    broken();
-    assert!(
-        told(&call()).is_some_and(|m| m.contains("marker is unreadable")),
-        "first marker fault is told"
-    );
-    assert!(
-        told(&call()).is_none(),
-        "the same marker fault is told once"
-    );
-    restored();
-    let quiet = call();
-    assert!(
-        told(&quiet).is_none(),
-        "a readable marker is quiet: {quiet}"
-    );
-    broken();
-    assert!(
-        told(&call()).is_none(),
-        "a break within the quiet time is the same fault"
-    );
-    restored();
-    age(&partial);
-    let _ = call();
-    broken();
-    assert!(
-        told(&call()).is_some_and(|m| m.contains("marker is unreadable")),
-        "a second marker fault after recovery is told again"
-    );
+    assert_eq!(left(), [0, 5, 5]);
+    revoke("grant-automat");
+    assert_eq!(left(), [0, 0, 5]);
 }

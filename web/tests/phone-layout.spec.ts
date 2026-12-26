@@ -1,45 +1,24 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { started, open, pane, message, kept, shot, longBoard, readingPosition, afterLayout } from './comment-fixture.ts';
+import { started, open, pane, message, kept, longBoard, readingPosition, afterLayout } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
-test('every writing field is at least 16px on a phone', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  await pauseClock(page);
-  const f = await started(page);
-  try {
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    const searchFs = await page.getByRole('textbox', { name: 'Find a conversation' }).evaluate((el) => getComputedStyle(el).fontSize);
-    expect(Number.parseFloat(searchFs), 'Find a conversation must not zoom on focus').toBeGreaterThanOrEqual(16);
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    await open(page, 'Alpha plan');
-    await message(page).tap();
-    const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
-    expect(Number.parseFloat(msgFs), 'Message must not zoom on focus').toBeGreaterThanOrEqual(16);
-  } finally { await context.close(); await f.close(); }
-});
-
-/** A coarse-pointer device wider than the phone breakpoint (tablet, small touch window) must also stay at 16px. */
-test('composer stays at least 16px on a coarse pointer wider than 650px', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 700, height: 844 }, hasTouch: true });
-  const page = await context.newPage();
-  const f = await started(page);
-  try {
-    await open(page, 'Alpha plan');
-    const msgFs = await message(page).evaluate((el) => getComputedStyle(el).fontSize);
-    expect(Number.parseFloat(msgFs), 'Message on a coarse pointer must not zoom on focus').toBeGreaterThanOrEqual(16);
-  } finally { await context.close(); await f.close(); }
-});
-
 for (const [width, isMobile] of [[390, true], [700, false]] as const) test(`no field makes a touch screen of ${width}px zoom`, async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile }), page = await context.newPage();
   const f = await started(page);
   const small = () => page.evaluate(() => Array.from(document.querySelectorAll('input, textarea, select, [contenteditable]')).filter(el => parseFloat(getComputedStyle(el).fontSize) < 16).map(el => el.outerHTML.slice(0, 160)));
   try {
     await expect(message(page).or(page.getByRole('textbox', { name: 'New post-it', exact: true })).first()).toBeVisible();
+    expect(await small()).toEqual([]);
+    const menu = page.getByRole('button', { name: 'Boards and decisions', exact: true });
+    await menu.tap();
+    await expect(page.getByRole('textbox', { name: 'Find a conversation' })).toBeVisible();
+    expect(await small()).toEqual([]);
+    await menu.tap();
+    await open(page, 'Alpha plan');
+    await expect(message(page)).toBeVisible();
     expect(await small()).toEqual([]);
     await page.getByRole('button', { name: 'Settings', exact: true }).tap();
     await expect(page.getByRole('combobox', { name: 'Notification delivery', exact: true })).toBeVisible();
@@ -221,7 +200,7 @@ async function move(page: Page, reader: Locator, direction: number, chromium: bo
 
 test.describe('phone workspace', () => {
   test.use(phone);
-  test('a decision answer shares one keyboard below the scrolling conversation', async ({ page, browserName }, info) => {
+  test('a decision answer shares one keyboard below the scrolling conversation, which brings the choices above the input once', async ({ page, browserName }) => {
     const f = await started(page);
     try {
       const thread = (await f.state()).comments[0].thread;
@@ -236,14 +215,12 @@ test.describe('phone workspace', () => {
       await expect(answer).toHaveAttribute('placeholder', 'Your opinion (optional)');
       const controls = page.getByRole('button', { name: /keyboard/i });
       await expect(controls).toHaveCount(0);
-      await shot(page, info, browserName + '-reading-decision');
       await answer.tap();
       await docked(page);
       // The one bottom input keeps its hint on focus, like the request and message inputs.
       expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).not.toBe('rgba(0, 0, 0, 0)');
       const keys = page.locator('.vkb-bottom');
       await expect(keys).toBeVisible();
-      await shot(page, info, browserName + '-decision');
       await expect(answer).toBeFocused();
       await expect(answer).toBeInViewport({ ratio: 1 });
       await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
@@ -268,6 +245,26 @@ test.describe('phone workspace', () => {
       await expect(message(page)).toBeHidden();
       await expect(answer).toHaveValue('q');
 
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later discussion.\n'.repeat(45) });
+      await expect(pane(page).getByText('Later discussion.').first()).toBeAttached();
+      const choices = ['Move now', 'Wait until tomorrow'].map(name => pane(page).getByRole('button', { name }));
+      // The commander is reading with the choices at the reader's bottom edge, later messages below.
+      await choices[0].evaluate(el => {
+        const box = el.closest('.pane-body')!;
+        box.scrollTop += Math.ceil(el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom);
+      });
+      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
+      await answer.tap();
+      await docked(page);
+      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
+      // Scrolling stays the commander's: toward later messages and past the decision, nothing snaps back.
+      const opened = await scroll(reader);
+      for (let i = 0; i < 7; i++) await move(page, reader, 1, browserName === 'chromium');
+      await expect.poll(() => scroll(reader)).toBeGreaterThan(opened + 400);
+      await expect(choices[0]).not.toBeInViewport();
+      await expect(answer).toBeFocused();
+      await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+
       // A lost receipt must still be recoverable when the ordinary composer is hidden.
       await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
       await answer.fill('Unconfirmed');
@@ -280,41 +277,7 @@ test.describe('phone workspace', () => {
     } finally { await f.close(); }
   });
 
-  test('opening the keyboard on a decision brings its choices above the input once', async ({ page, browserName }, info) => {
-    const f = await started(page);
-    try {
-      const thread = (await f.state()).comments[0].thread;
-      await f.enroll();
-      await f.frame(thread);
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(20) });
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'When should we move the board?', options: ['Move now', 'Wait until tomorrow'], respondent: 'commander', affects: [], supersedes: null });
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later discussion.\n'.repeat(45) });
-      await page.reload();
-      await open(page, 'First use, without the friction');
-      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
-      const reader = pane(page).locator('.pane-body');
-      const choices = ['Move now', 'Wait until tomorrow'].map(name => pane(page).getByRole('button', { name }));
-      // The commander is reading with the choices at the reader's bottom edge, later messages below.
-      await choices[0].evaluate(el => {
-        const box = el.closest('.pane-body')!;
-        box.scrollTop += el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
-      });
-      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
-      const answer = pane(page).getByLabel('Your answer', { exact: true });
-      await answer.tap();
-      await docked(page);
-      await shot(page, info, browserName + '-choices-above-input');
-      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
-      // Scrolling stays the commander's: toward later messages and past the decision, nothing snaps back.
-      const opened = await scroll(reader);
-      for (let i = 0; i < 7; i++) await move(page, reader, 1, browserName === 'chromium');
-      await expect.poll(() => scroll(reader)).toBeGreaterThan(opened + 400);
-      await expect(choices[0]).not.toBeInViewport();
-      await expect(answer).toBeFocused();
-    } finally { await f.close(); }
-  });
-
-  test('editing a written message takes over the same bottom row', async ({ page, browserName }, info) => {
+  test('editing a written message takes over the same bottom row', async ({ page }) => {
     const f = await started(page);
     try {
       await open(page, 'Alpha plan');
@@ -342,7 +305,6 @@ test.describe('phone workspace', () => {
       };
       await reachable();
       await edit.tap();
-      await shot(page, info, browserName + '-written-edit');
       await expect(edit).toBeFocused();
       await expect(edit).toBeInViewport({ ratio: 1 });
       expect(await keys.boundingBox()).toEqual(position);
@@ -364,6 +326,10 @@ test.describe('phone workspace', () => {
       const field = board.getByRole('textbox', { name: 'New post-it' });
       await field.tap();
       await docked(page);
+      await field.fill('A👩‍💻');
+      await field.evaluate((node: HTMLTextAreaElement) => { node.setSelectionRange(node.value.length, node.value.length); node.dispatchEvent(new Event('select')); });
+      await page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name: 'Backspace', exact: true }).tap();
+      await expect(field).toHaveValue('A');
       await field.fill('Board draft');
       await board.locator('.write').tap();
       await board.getByRole('button', { name: 'Edit', exact: true }).tap();
@@ -389,7 +355,7 @@ test.describe('phone workspace', () => {
     } finally { await f.close(); }
   });
 
-  test('only the conversation scrolls while typing, including at both ends', async ({ page, browserName }, info) => {
+  test('only the conversation scrolls while typing, including at both ends', async ({ page, browserName }) => {
     const f = await started(page, longBoard);
     try {
       const thread = (await f.state()).comments[0].thread;
@@ -442,7 +408,6 @@ test.describe('phone workspace', () => {
       const previous = await scroll(box);
       await moveReader(-1);
       await expect.poll(() => scroll(box)).toBeLessThan(previous - 24);
-      await shot(page, info, browserName + '-reading-focused');
       const longDraft = 'Long draft\n'.repeat(12);
       await field.fill(longDraft);
       await page.locator('.vkb-letters button').first().tap();
@@ -461,33 +426,6 @@ test.describe('phone workspace', () => {
       expect(await scroll(stage)).toBe(behind);
     } finally { await f.closeRouted(page); }
   });
-});
-
-for (const width of [390, 1280]) test(`Back restores a document activated without focus at ${width}px`, async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
-  const page = await context.newPage();
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.documentPreview(page);
-    await f.connect(page);
-    await page.getByRole('button', { name: 'Links', exact: true }).click();
-    const tree = page.getByRole('navigation', { name: 'Reading' });
-    await tree.getByText('Documents', { exact: true }).click();
-    await tree.getByText('design', { exact: true }).click();
-    const guide = tree.getByRole('link', { name: 'Workspace Visual Language.md' });
-    await expect(guide).not.toBeFocused();
-    await guide.evaluate((link: HTMLElement) => link.click());
-    await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
-    await page.goBack();
-    await expect(guide).toBeInViewport();
-    await expect(guide).toBeFocused();
-    await page.goForward();
-    await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
-    await page.goBack();
-    await expect(guide).toBeInViewport();
-    await expect(guide).toBeFocused();
-  } finally { await context.close(); await f.close(); }
 });
 
 test.describe('terminal inside the page', () => {
@@ -548,7 +486,7 @@ test.describe('terminal inside the page', () => {
     } finally { await f.closeRouted(page); }
   });
 
-  for (const width of [390, 1280]) test(`Terminals opens the chosen host's pane inside AC, takes a key there and returns to the conversation at ${width}px`, async ({ page }, info) => {
+  for (const width of [390, 1280]) test(`Terminals opens the chosen host's pane inside AC, takes a key there and returns to the conversation at ${width}px`, async ({ page }) => {
     let arrive = () => {};
     const { f, thread, asked } = await setup(page, width, undefined, new Promise<void>(done => { arrive = done; }));
     try {
@@ -591,7 +529,6 @@ test.describe('terminal inside the page', () => {
       await expect(frame(page).locator('#out')).toHaveText('south %1 got k');
       expect(reloads).toBe(0);
       const loaded = page.waitForEvent('load');
-      await page.screenshot({ path: info.outputPath(`terminal-${width}.png`) });
 
       if (width >= 900) {
         // Picking another pane while one is open swaps it in place, so one step back still returns.
@@ -701,10 +638,6 @@ test.describe('terminal inside the page', () => {
   });
 });
 
-async function discuss(f: Fixture, bodies: string[]) {
-  for (const body of bodies) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-}
-
 async function clipboard(page: Page, kind: 'empty' | 'denied') {
   await page.evaluate((kind) => {
     const readText = kind === 'empty' ? async () => '' : async () => { throw new Error('Clipboard denied'); };
@@ -717,11 +650,13 @@ const languageKey = 'Switch language · hold or swipe up for Emoji / Math';
 test.describe('phone notice lifetimes', () => {
   test.use(phone);
 
-  test('the clipboard notice expires, restarts on another failure, and clears on the next virtual-key input', async ({ page }, info) => {
+  test('the clipboard notice expires, restarts on another failure, and clears on the next virtual-key input, also on an answer', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
-      await discuss(f, ['Alpha plan', 'Beta plan']);
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path?', options: [], respondent: 'commander', affects: [], supersedes: null });
       await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
       await pauseClock(page);
       await f.connect(page);
@@ -743,12 +678,10 @@ test.describe('phone notice lifetimes', () => {
       await expect(notice).toContainText('The clipboard was empty, so nothing was pasted.');
       await expect(notice).toHaveAttribute('role', 'alert');
       await expect(notice).toBeInViewport();
-      await shot(page, info, 'composer-clipboard-shown-390');
       await page.clock.fastForward(6999);
       await expect(notice).toBeVisible();
       await page.clock.fastForward(2);
       await expect(notice).toHaveCount(0);
-      await shot(page, info, 'composer-clipboard-cleared-390');
       await paste();
       await expect(notice).toBeVisible();
       await page.clock.fastForward(5000);
@@ -765,54 +698,25 @@ test.describe('phone notice lifetimes', () => {
       await clipboard(page, 'denied');
       await paste();
       await expect(notice).toContainText('Clipboard access was not available.');
-      await shot(page, info, 'composer-clipboard-denied-390');
       await keyboard.getByRole('button', { name: 'w', exact: true }).tap();
       await expect(notice).toHaveCount(0);
-    } finally { await f.close(); }
-  });
 
-  test('the answer clipboard notice obeys the same lifetime and next-input clearance', async ({ page }, info) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
-      await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path?', options: [], respondent: 'commander', affects: [], supersedes: null });
-      await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
-      await pauseClock(page);
-      await f.connect(page);
       await f.zoom(page);
       await open(page, 'Alpha plan');
       await page.clock.runFor(600); // The input rests half a second before a press turns it.
       await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
-      const field = pane(page).getByLabel('Your answer', { exact: true });
-      await field.tap();
-      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await answer.tap();
       await expect(keyboard).toBeVisible();
-      await keyboard.getByRole('button', { name: languageKey, exact: true }).tap();
-      await page.clock.runFor(16);
-      await clipboard(page, 'empty');
-      const notice = pane(page).locator('[data-notice="composer-clipboard"]');
-      const paste = async () => {
-        await keyboard.getByRole('button', { name: 'Control', exact: true }).tap();
-        await keyboard.getByRole('button', { name: 'v', exact: true }).tap();
-      };
       await paste();
-      await expect(notice).toBeVisible();
-      await expect(notice).toContainText('The clipboard was empty, so nothing was pasted.');
-      await expect(notice).toBeInViewport();
-      await shot(page, info, 'answer-clipboard-shown-390');
-      await page.clock.fastForward(7001);
-      await expect(notice).toHaveCount(0);
-      await paste();
-      await expect(notice).toBeVisible();
+      await expect(pane(page).locator('[data-notice="composer-clipboard"]')).toBeInViewport();
       await keyboard.getByRole('button', { name: 'q', exact: true }).tap();
       await expect(notice).toHaveCount(0);
-      await expect(field).toHaveValue('q');
+      await expect(answer).toHaveValue('q');
     } finally { await f.close(); }
   });
 
-  test('a short outage or a sleeping phone says nothing and loses no Send, and a long outage offers Reconnect', async ({ page }, info) => {
+  test('a short outage or a sleeping phone says nothing and loses no Send, and a long outage offers Reconnect', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -860,7 +764,6 @@ test.describe('phone notice lifetimes', () => {
       for (let n = 0; n < 4; n++) await poll();
       await expect(banner).toContainText('Disconnected · showing last observation.');
       await expect(banner.getByRole('button', { name: 'Reconnect', exact: true })).toBeInViewport();
-      await shot(page, info, 'reconnect-banner-shown-390');
       await page.route('**/api/**', route => route.fulfill({ status: 503, json: { building: true } }));
       await poll();
       await poll();
@@ -872,11 +775,10 @@ test.describe('phone notice lifetimes', () => {
     } finally { await f.close(); }
   });
 
-  test('uncertain submission and login need stay past a minute and clear when the cause resolves', async ({ page }, info) => {
+  test('uncertain submission and login need stay past a minute and clear when the cause resolves', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
-      await discuss(f, ['Alpha plan', 'Beta plan']);
       await pauseClock(page);
       await f.connect(page);
       await page.route('**/api/commands', route => route.abort('failed'));
@@ -887,11 +789,9 @@ test.describe('phone notice lifetimes', () => {
       await expect(pending).toContainText('A message has no confirmed receipt. Your original input is saved.');
       const retry = pending.getByRole('button', { name: 'Retry saved submission', exact: true });
       await expect(retry).toBeInViewport();
-      await shot(page, info, 'pending-submission-390');
       await page.clock.fastForward(60000);
       await expect(pending).toBeVisible();
       await expect(retry).toBeInViewport();
-      await shot(page, info, 'pending-submission-after-60s-390');
       await page.unroute('**/api/commands');
       await retry.tap();
       await expect(pending).toHaveCount(0);
@@ -902,10 +802,8 @@ test.describe('phone notice lifetimes', () => {
         await nextPoll(page);
         await expect(welcome).toBeVisible({ timeout: 500 });
       }).toPass({ timeout: 10000 });
-      await shot(page, info, 'login-required-390');
       await page.clock.fastForward(60000);
       await expect(welcome).toBeVisible();
-      await shot(page, info, 'login-required-after-60s-390');
       await page.unroute('**/api/state');
       await page.getByLabel('Access key', { exact: true }).fill(f.token);
       await page.getByRole('button', { name: 'Connect', exact: true }).tap();

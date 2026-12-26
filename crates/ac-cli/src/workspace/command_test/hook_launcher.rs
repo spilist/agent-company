@@ -3,7 +3,6 @@ use sha2_10::{Digest, Sha256};
 use std::{
     io::Read,
     os::{fd::OwnedFd, unix::net::UnixStream},
-    path::Path,
     process::{Child, Command, Stdio},
 };
 
@@ -90,74 +89,53 @@ fn until_answered(runtime: &Path) {
     }
 }
 
-fn refusing(w: &super::super::super::super::Workspace) -> PathBuf {
+fn refusing(w: &super::super::super::super::Workspace, name: &str) -> PathBuf {
     let endpoint = controller_whose_claims_answer(
         Arc::new(AtomicU16::new(409)),
         Arc::new(AtomicUsize::new(0)),
         Arc::new(AtomicU16::new(200)),
     );
-    slow_runtime(w, &endpoint).0
+    slow_runtime(w, &endpoint, name).0
 }
 
 #[test]
-fn a_fault_the_launcher_could_not_write_out_is_told_by_the_next_call() {
-    let (w, _stand, _thread) = begun("claude", vec![]);
-    let (root, runtime) = (checkout(&w), refusing(&w));
-    let call = || read(&root, &runtime, "PostToolBatch", json!({}));
-    unread(&root, &runtime, "PostToolBatch", json!({}));
-    let next = call();
-    assert!(
-        told(&next).is_some_and(|text| text.contains("HTTP 409")),
-        "{next}"
-    );
-    assert_eq!(call(), "");
-}
-
-#[test]
-fn a_stop_limit_name_the_launcher_could_not_write_out_is_told_by_the_next_call() {
+fn a_notice_the_launcher_could_not_write_out_is_told_by_the_next_call() {
     let (w, _stand, _thread) = begun("claude", vec![]);
     super::super::bind_main(&w);
     let _ = super::super::handed(&w);
-    let (root, runtime) = (checkout(&w), w.directory.path().join("run"));
-    let active = json!({"stop_hook_active":true});
-    let call = || read(&root, &runtime, "Stop", active.clone());
-    for _ in 0..3 {
-        let output: Value = serde_json::from_str(&call()).unwrap();
-        assert_eq!(output["decision"], "block", "{output}");
-    }
-    unread(&root, &runtime, "Stop", active.clone());
-    let next = call();
-    assert!(
-        told(&next).is_some_and(|text| text.contains("Stop limit reached")),
-        "{next}"
-    );
-    assert_eq!(call(), "");
-}
-
-#[test]
-fn a_fault_is_not_recorded_when_the_launcher_has_no_receipt_to_offer() {
-    let (w, _stand, _thread) = begun("claude", vec![]);
-    let (root, runtime) = (checkout(&w), refusing(&w));
-    std::fs::write(runtime.join("agent-company/receipts"), "in the way").unwrap();
-    unread(&root, &runtime, "PostToolBatch", json!({}));
-    let next = read(&root, &runtime, "PostToolBatch", json!({}));
-    assert!(
-        told(&next).is_some_and(|text| text.contains("HTTP 409")),
-        "{next}"
-    );
-}
-
-#[test]
-fn a_receipt_left_for_more_than_a_day_is_removed() {
-    let (w, _stand, _thread) = begun("claude", vec![]);
-    let (root, runtime) = (checkout(&w), refusing(&w));
-    let receipts = runtime.join("agent-company/receipts");
-    std::fs::create_dir_all(&receipts).unwrap();
-    let left = std::fs::File::create(receipts.join("left")).unwrap();
+    let root = checkout(&w);
+    let lost_then_told = |runtime: &Path, event: &str, more: Value, notice: &str| {
+        unread(&root, runtime, event, more.clone());
+        let next = read(&root, runtime, event, more.clone());
+        assert!(
+            told(&next).is_some_and(|text| text.contains(notice)),
+            "{next}"
+        );
+        read(&root, runtime, event, more)
+    };
+    let refused = refusing(&w, "refused");
+    let receipts = |runtime: &Path| runtime.join("agent-company/receipts");
+    std::fs::create_dir_all(receipts(&refused)).unwrap();
+    let left = std::fs::File::create(receipts(&refused).join("left")).unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(90_000);
     left.set_modified(old).unwrap();
-    read(&root, &runtime, "PostToolBatch", json!({}));
-    assert!(!receipts.join("left").exists());
+    let after = lost_then_told(&refused, "PostToolBatch", json!({}), "HTTP 409");
+    assert_eq!(after, "");
+    assert!(!receipts(&refused).join("left").exists());
+
+    let unreceipted = refusing(&w, "unreceipted");
+    std::fs::write(receipts(&unreceipted), "in the way").unwrap();
+    lost_then_told(&unreceipted, "PostToolBatch", json!({}), "HTTP 409");
+
+    let runtime = w.directory.path().join("run");
+    let active = json!({"stop_hook_active":true});
+    for _ in 0..3 {
+        let output = read(&root, &runtime, "Stop", active.clone());
+        let output: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(output["decision"], "block", "{output}");
+    }
+    let after = lost_then_told(&runtime, "Stop", active, "Stop limit reached");
+    assert_eq!(after, "");
 }
 
 fn seal_sources(root: &Path) {
@@ -185,20 +163,7 @@ fn age_notices(runtime: &Path) {
     let memory = runtime.join("agent-company/context-fault");
     for session in std::fs::read_dir(memory).unwrap() {
         for file in std::fs::read_dir(session.unwrap().path()).unwrap() {
-            let path = file.unwrap().path();
-            let aged: String = std::fs::read_to_string(&path)
-                .unwrap()
-                .lines()
-                .map(|line| {
-                    let mut words = line.splitn(4, ' ');
-                    let [channel, kind, seen, detail] = [(); 4].map(|()| words.next().unwrap());
-                    let quiet = seen.trim_end_matches('+');
-                    let mark = &seen[quiet.len()..];
-                    let seen = quiet.parse::<u64>().unwrap() - 600;
-                    format!("{channel} {kind} {seen}{mark} {detail}\n")
-                })
-                .collect();
-            std::fs::write(path, aged).unwrap();
+            super::super::hook_fault::age_file(&file.unwrap().path());
         }
     }
 }
@@ -206,7 +171,7 @@ fn age_notices(runtime: &Path) {
 #[test]
 fn a_held_fresh_delivery_records_nothing_after_a_later_stale_notice() {
     let (w, _stand, _thread) = begun("claude", vec![]);
-    let (root, runtime) = (checkout(&w), refusing(&w));
+    let (root, runtime) = (checkout(&w), refusing(&w, "slow"));
     seal_sources(&root);
     let (to, mut reader) = blocked();
     let mut fresh = launch(&root, &runtime, "PostToolBatch", json!({}), to);

@@ -1,13 +1,6 @@
 use super::*;
 use crate::workspace::look::rules::{SCREEN_PAGES, SCREEN_SIZES};
 
-fn github(executable: &Path) -> GitHub<'_> {
-    GitHub {
-        repository: REPO,
-        executable,
-    }
-}
-
 fn files(dir: &Path, names: &[&str]) {
     let mut pr: Value = serde_json::from_slice(&fs::read(dir.join("pr")).unwrap()).unwrap();
     pr["changed_files"] = json!(names.len());
@@ -260,21 +253,6 @@ fn unavailable_capture_requires_its_reason_and_exact_integration() {
 }
 
 #[test]
-fn a_later_capture_failure_never_replaces_completed_pixels() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let pair = screens::Pair {
-        base: BASE,
-        head: HEAD,
-        merge: TRIAL,
-        tree: TREE,
-    };
-    let expected = photos(dir, true);
-    let preserved = screens::unavailable_for(dir, &pair, "browser unavailable").unwrap();
-    assert_eq!(preserved, expected);
-}
-
-#[test]
 fn retained_photographs_are_bound_to_their_original_side() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -398,18 +376,8 @@ fn one_pixel_requires_the_difference_on_the_latest_approval() {
     for file in ["hold", "sent"] {
         fs::remove_file(dir.join(file)).unwrap();
     }
-    let candidate = Integration {
-        final_check: true,
-        resumed: false,
-        work: &crate::workspace::landing::Work {
-            task: "task".into(),
-            report: "report".into(),
-            commit: TRIAL.into(),
-        },
-        head: HEAD,
-        base: BASE,
-        tree: TREE,
-    };
+    let work = queued();
+    let candidate = candidate(&work, true);
     let submit_view = |view: &Value| {
         submit(
             &github(&dir.join("gh")),

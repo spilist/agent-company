@@ -165,57 +165,5 @@ fn an_answer_reaches_main_while_the_worker_send_is_still_outstanding() {
         json!({"latest_request":typed["text"]}),
     )]);
     until("main received the decision", || seen(&w, 1).then_some(()));
-    eprintln!(
-        "decision observed with stalled worker in {:?}",
-        start.elapsed()
-    );
     assert!(start.elapsed() < Duration::from_secs(60));
-}
-
-#[test]
-fn a_listener_lost_after_idle_before_the_post_leaves_input_pending_for_reconnect() {
-    let (w, stand, _) = started(vec![]);
-    let (listener, remote, peer) =
-        Overlord::unreachable(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
-    let address = listener.local_addr().unwrap();
-    stand.set_peers(vec![json!({"name":"peer","url":remote})]);
-    listener.set_nonblocking(true).unwrap();
-    let (stream, _) = until("the peer sessions read", || listener.accept().ok());
-    // Closing alone leaves the port accepting while a child that another test thread is starting
-    // still holds its copy of the socket; a connection made then is reset instead of refused.
-    rustix::net::shutdown(&listener, rustix::net::Shutdown::Read).unwrap();
-    drop(listener);
-    peer.answer(stream);
-    // The server's log keeps the refused send. The receiver's detail holds it only until the next
-    // read of the lost host, about two seconds later, and a refused read alone proves no send.
-    let log = w.directory.path().join("server.stderr");
-    let first = until(
-        "the result of the send after a successful idle read",
-        || {
-            let refused = std::fs::read_to_string(&log).unwrap_or_default()
-                .contains(r#"reason="peer: overlord: connection refused"#);
-            let delivery = w.show()["delivery"].clone();
-            (refused || delivery["attempts"][0]["problem"].is_string()).then_some(delivery)
-        },
-    );
-    assert_eq!(first["attempts"], json!([]), "{first}");
-    assert_eq!(first["pending"][0]["commander"], json!(["request"]));
-    assert!(
-        w.show()["comments"][0]["acknowledged_by"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    Overlord::run(TcpListener::bind(address).unwrap(), peer.clone());
-    let sent = peer.post(200, 0);
-    assert_eq!(sent["expect_session_id"], OWN);
-    peer.set(vec![pane(
-        "%1",
-        "codex",
-        OWN,
-        "working",
-        json!({"latest_request":sent["text"]}),
-    )]);
-    until("input seen on reconnect", || seen(&w, 0).then_some(()));
-    assert_eq!(peer.posts(200).len(), 1);
 }

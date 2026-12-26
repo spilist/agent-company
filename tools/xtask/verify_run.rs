@@ -142,7 +142,7 @@ fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Bui
             return rust_parts::local(budget, built, &[]);
         }
         phase("Rust tests", || rust_tests(&[]))?;
-        web::playwright(false)
+        web::playwright(None)
     };
     let daemon = || {
         phase("Native daemon", || overlord::prepare(false))?;

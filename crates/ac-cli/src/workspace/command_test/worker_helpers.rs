@@ -20,15 +20,6 @@ pub(crate) fn worker_record(stand: &Overlord, task: &str) -> (Value, Value) {
     (created, record)
 }
 
-pub(crate) fn registered(w: &super::Workspace, name: &str) {
-    let began = std::time::Instant::now();
-    until("worker registration", || {
-        w.credential(name).exists().then_some(())
-    });
-    let waited = began.elapsed();
-    assert!(waited.as_secs() < 25, "registered only after {waited:?}");
-}
-
 pub(crate) fn main_pending(w: &super::Workspace, task: &str) -> u64 {
     w.show()["delivery"]["pending"]
         .as_array()

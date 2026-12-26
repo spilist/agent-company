@@ -1,11 +1,12 @@
 use super::{Workspace, success};
+use crate::delivery::whole_request;
 use serde_json::json;
 use std::{fs, process::Command};
 
 // How the client classifies a stopped controller and responses over their limits.
 // The snapshot alone may pass 16 MiB; a larger one is a certain error, and other routes keep 16 MiB.
 pub(super) fn check(w: &Workspace, thread: &str) {
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{Read, Write};
     let output = w
         .command(
             "stopped",
@@ -23,26 +24,11 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     let server = std::thread::spawn(move || {
         let mut heads = Vec::new();
         for (index, size) in sizes.into_iter().enumerate() {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
-            let (mut head, mut length) = (String::new(), 0);
-            loop {
-                let mut line = String::new();
-                let read = reader.read_line(&mut line).unwrap();
-                assert_ne!(read, 0, "request ended early");
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                if line == "\r\n" {
-                    break;
-                }
-                head.push_str(&line);
-            }
-            reader.read_exact(&mut vec![0; length]).unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
+            let (head, _) = whole_request(&mut stream).unwrap();
             // Stream the padding so the fixture holds no copy of the answer.
-            let mut stream = reader.into_inner();
             let pad = (size - 10) as u64;
-            let gzip = head.to_ascii_lowercase().contains("accept-encoding: gzip");
+            let gzip = head.contains("accept-encoding: gzip");
             assert_eq!(gzip, index < 2, "snapshot negotiation at request {index}");
             let body = |out: &mut dyn Write| -> std::io::Result<()> {
                 out.write_all(b"{\"pad\":\"")?;
@@ -102,33 +88,25 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     assert_eq!(
         server.join().unwrap(),
         [
-            "GET /agent-company/api/state HTTP/1.1",
-            "GET /agent-company/api/state?session=worker-a HTTP/1.1",
-            "GET /agent-company/api/reach HTTP/1.1",
-            "POST /agent-company/api/commands HTTP/1.1",
+            "get /agent-company/api/state http/1.1",
+            "get /agent-company/api/state?session=worker-a http/1.1",
+            "get /agent-company/api/reach http/1.1",
+            "post /agent-company/api/commands http/1.1",
         ]
     );
 }
 
 #[test]
 fn a_task_read_retries_a_bad_body_and_reports_the_recovered_failure() {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::Write;
 
     let w = Workspace::new();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
         for body in ["{", r#"{"schema":"ac.workspace.v3","task":"some-task"}"#] {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut stream = reader.into_inner();
+            let (mut stream, _) = listener.accept().unwrap();
+            whole_request(&mut stream).unwrap();
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",

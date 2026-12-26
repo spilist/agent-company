@@ -7,14 +7,17 @@ import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 import { workspaceAccessKey, type HomeBlock, type Machine, type Workspace } from '../src/workspace.ts';
 
-const shots = resolve('../target/web-test-results');
-
 async function rewrite(page: Page, change: (data: Workspace) => void) {
 	await page.route('**/api/state', async route => {
 		const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }), data = await response.json();
 		change(data);
 		await route.fulfill({ response, json: data, headers: { ...response.headers(), etag: '' } });
 	});
+}
+
+async function publish(f: Fixture, thread: string, title: string, markdown: string) {
+	const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
+	return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
 }
 
 test('Links on a phone says whether the last install slowed the board and whether each periodic job ran', async ({ page }) => {
@@ -153,7 +156,6 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await f.connect(page);
 		await f.say(page);
 		await f.enroll();
-		mkdirSync(shots, { recursive: true });
 		const waiting = (await f.apply('fixture-codex', { operation: 'open', title: 'Reading demo', body: 'Wait for an answer.', requirements: 'Ask once.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
 		const root = f.origin + '/agent-company/';
 		const links = page.getByRole('button', { name: 'Links' });
@@ -170,8 +172,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			'### Recovery', '```mermaid\nflowchart LR\nX --> Y\n```', prose,
 			'## Conclusion', prose, '## Notes', '## References', '## Appendix'
 		].join('\n\n');
-		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title: 'Architecture', markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
-		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
+		const id = await publish(f, thread, 'Architecture', markdown);
 		await f.apply('fixture-codex', { operation: 'question', thread: waiting, basis: (await f.thread(waiting)).basis, body: 'Next step?', options: [], respondent: 'commander', affects: [], supersedes: null });
 		const state = await f.state();
 		const article = state.wiki.publications[0];
@@ -348,17 +349,13 @@ test('reader history keeps each passage through links, delayed files and browser
 		await f.connect(page);
 		const thread = await f.say(page, 'Collect the operating notes.');
 		await f.enroll();
-		const publish = async (thread: string, title: string, markdown: string) => {
-			const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
-			return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
-		};
 		const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Record the alternate route.' })).result.thread;
-		const archived = await publish(other, 'Related notes', 'Earlier instructions.');
+		const archived = await publish(f, other, 'Related notes', 'Earlier instructions.');
 		await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Revise the earlier instructions.' });
-		const second = await publish(other, 'Related notes', 'Read the operating notes alongside the decision.');
+		const second = await publish(f, other, 'Related notes', 'Read the operating notes alongside the decision.');
 		const earlierPath = (await f.state()).wiki.publications.find(p => p.id === archived)!.path;
 		const prose = 'A paragraph about the project.\n\n'.repeat(30);
-		const id = await publish(thread, 'Operating notes', [
+		const id = await publish(f, thread, 'Operating notes', [
 			'## Start', '```mermaid\nflowchart TD\nA --> B\n```', prose, '## Middle', 'See Related notes here.',
 			'`' + earlierPath + '`', '[prior edition](?wiki=' + archived + ')', 'Core Operating Principles', '`docs/Decisions.md`', '[pinned](https://github.com/spilist/agent-company/blob/abc123/docs/Decisions.md)',
 			'[foreign](https://example.com/docs/Decisions.md)', '[missing](docs/Missing.md)', '[explicit](?wiki=' + second + ')',
@@ -463,7 +460,7 @@ test('reader history keeps each passage through links, delayed files and browser
 	} finally { await f.close(); }
 });
 
-test('root paths and relative links stay in the checkout being read', async ({ page }) => {
+test('references stay in the checkout being read, and whole inline code respects collisions, access and reading history', async ({ page }) => {
 	const f = new Fixture();
 	try {
 		await f.start();
@@ -487,25 +484,13 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 		await page.getByRole('link', { name: './reviews/Reader History.md' }).click();
 		await expect(page.locator('.markdown')).toHaveText('The passage stays in view.');
 		await expect(page.locator('.reader .status')).toHaveText('Checkout · overlord / docs/design/reviews/Reader History.md');
-	} finally { await f.close(); }
-});
-
-test('whole inline code references respect collisions, checkout access and reading history', async ({ page }) => {
-	const f = new Fixture();
-	try {
-		await f.start();
-		await f.connect(page);
+		await page.goto(f.origin + '/agent-company/');
 		const thread = await f.say(page, 'Review the reading list.');
 		await f.enroll();
-		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md` and `.private/Secret.md` and `./.private/Secret.md` and `web/Workspace.md` and `X/Runbook.md`',
-			critique: { required: 0, reason: 'Routine fixture', exception: null } });
-		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
+		const id = await publish(f, thread, 'Reading list', '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md` and `.private/Secret.md` and `./.private/Secret.md` and `web/Workspace.md` and `X/Runbook.md`');
 		const state = await f.state();
 		const article = state.wiki.publications[0];
 		for (const other of ['one', 'two']) state.wiki.publications.push({ ...article, id: other, title: 'Decisions / Review', html: '<p>Draft</p>' });
-		state.repositories.push({ ...state.repositories[0], slug: 'second' });
-		state.links.push({ group: 'Documents', repository: 'second', path: '/second/docs/Install.md', board: null, page: null, title: 'Install', text: '' });
 		await page.route('**/api/state', route => route.fulfill({ json: state }));
 		const url = f.origin + '/agent-company/?wiki=' + id;
 		await page.goto(url);
@@ -582,7 +567,7 @@ test.describe('Browser timings', () => {
 		return fold(page);
 	}
 
-	test('foreground board and edit estimates include delayed work and survive a visit', async ({ page }, info) => {
+	test('foreground board and edit estimates include delayed work and survive a visit', async ({ page }) => {
 		test.setTimeout(60000);
 		const f = await started(page);
 		try {
@@ -635,7 +620,6 @@ test.describe('Browser timings', () => {
 			const panel = await index(page);
 			await expect(panel).toContainText('First view · 2 samples');
 			await expect(panel).toContainText('Comment edit · 3 samples');
-			await panel.screenshot({ path: info.outputPath('timings.png') });
 			await page.goto(root + '?links');
 			await fold(page);
 			await expect(panel).toContainText('Comment edit · 3 samples');

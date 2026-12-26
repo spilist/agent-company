@@ -1,7 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { shot } from './comment-fixture.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Fixture, nextPoll, pauseClock } from './workspace-fixture.ts';
 
@@ -34,7 +33,7 @@ async function reads(control: Locator, on: boolean, timeout = 10000) {
 }
 const everywhere = (page: Page) => dialog(page).locator('summary').filter({ hasText: 'Every machine' });
 
-test('a phone opens Settings on the first view alone and changes automatic starts by tapping', async ({ browser }, info) => {
+test('a phone opens Settings on the first view alone and changes automatic starts by tapping', async ({ browser }) => {
   const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
   let boards = 0, release = () => {};
   const slow = new Promise<void>(resolve => { release = resolve; });
@@ -73,7 +72,6 @@ test('a phone opens Settings on the first view alone and changes automatic start
     await flip(page, 'Automatic starts').tap();
     await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, skip: ['agy@desk', 'codex@desk', 'opencode@laptop'], version: 7 });
     await reads(flip(page, 'Automatic starts'), false);
-    await shot(page, info, 'settings-390');
     const small = await dialog(page).evaluate(el => Array.from(el.querySelectorAll('button, select, input, textarea, summary')).filter(c => { const r = c.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map(c => c.outerHTML.slice(0, 90)));
     expect(small).toEqual([]);
     const close = dialog(page).getByRole('button', { name: 'Close', exact: true });
@@ -128,53 +126,6 @@ test('a switch changed somewhere else first says so in its row and shows the val
   } finally { await f.close(); }
 });
 
-test('from an empty store a CLI is turned off for every machine and on again, and starts go on and off', async ({ page }) => {
-  const fixture = new Fixture();
-  try {
-    await fixture.start();
-    await fixture.connect(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    const starts = flip(page, 'Automatic starts'), muse = flip(page, 'Muse on every machine');
-    await reads(starts, false);
-    await everywhere(page).click();
-    await reads(muse, true);
-    const steps = [[starts, true, []], [muse, true, ['muse']], [starts, false, ['muse']], [muse, false, []]] as const;
-    for (const [i, [control, enabled, skip]] of steps.entries()) {
-      await control.click();
-      await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled, skip, version: i + 1 });
-      await expect(control).toBeEnabled();
-      await reads(starts, enabled);
-      await reads(muse, !skip.length);
-    }
-    await muse.click();
-    await expect.poll(async () => (await fixture.state()).seat).toMatchObject({ enabled: false, skip: ['muse'], version: 5 });
-  } finally { await fixture.close(); }
-});
-
-test('an unconfirmed save is still offered for Retry after a reload on a phone', async ({ browser }) => {
-  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
-  try {
-    await twoMachines(f, []);
-    await page.route('**/api/commands', route => route.fulfill({ status: 502, body: '' }));
-    await f.openAuthenticated(page);
-    const gear = page.getByRole('button', { name: 'Settings', exact: true }), starts = flip(page, 'Automatic starts');
-    const retry = dialog(page).getByRole('button', { name: 'Retry saved submission', exact: true });
-    await gear.tap();
-    await starts.tap();
-    await expect(row(page, 'Automatic starts').getByRole('alert')).toHaveText('No answer came, so this may not be saved. Retry above.');
-    await expect(retry).toBeVisible();
-    await page.reload();
-    await gear.tap();
-    await expect(retry).toBeVisible();
-    await expect(starts).toBeDisabled();
-    await page.unroute('**/api/commands');
-    await retry.tap();
-    await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, version: 2 });
-    await reads(starts, false);
-    await expect(starts).toBeEnabled();
-  } finally { await f.closeRouted(page); await context.close(); }
-});
-
 test('turning a CLI off on every machine replaces its entries for single machines in the same save', async ({ page }) => {
   const f = new Fixture();
   try {
@@ -205,11 +156,12 @@ test('turning a CLI off on every machine replaces its entries for single machine
   } finally { await f.close(); }
 });
 
-test('each tap on the goal limit saves one step, also when Settings closes, and a refusal is never lost', async ({ browser }) => {
+test('each tap on the goal limit saves one step, also when Settings closes, and a refusal or an unconfirmed save is never lost', async ({ browser }) => {
   const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
   try {
     await twoMachines(f);
-    const sent = commands(page), gear = page.getByRole('button', { name: 'Settings', exact: true });
+    const gear = page.getByRole('button', { name: 'Settings', exact: true });
+    const sent = commands(page);
     await f.openAuthenticated(page);
     await gear.tap();
     const limit = dialog(page).getByRole('status', { name: 'Goal limit', exact: true }), raise = dialog(page).getByRole('button', { name: 'Raise the goal limit', exact: true });
@@ -249,10 +201,27 @@ test('each tap on the goal limit saves one step, also when Settings closes, and 
     release();
     await expect(row(page, 'Goal limit').getByRole('alert')).toHaveText('Not saved: The limit is held');
     await expect(limit).toHaveText('6');
+
+    await page.unroute('**/api/commands');
+    await page.route('**/api/commands', route => route.fulfill({ status: 502, body: '' }));
+    const starts = flip(page, 'Automatic starts');
+    const retry = dialog(page).getByRole('button', { name: 'Retry saved submission', exact: true });
+    await starts.tap();
+    await expect(row(page, 'Automatic starts').getByRole('alert')).toHaveText('No answer came, so this may not be saved. Retry above.');
+    await expect(retry).toBeVisible();
+    await page.reload();
+    await gear.tap();
+    await expect(retry).toBeVisible();
+    await expect(starts).toBeDisabled();
+    await page.unroute('**/api/commands');
+    await retry.tap();
+    await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: false, version: 2 });
+    await reads(starts, false);
+    await expect(starts).toBeEnabled();
   } finally { await f.closeRouted(page); await context.close(); }
 });
 
-test('a setting not read yet says so in its own row while the others work', async ({ browser }, info) => {
+test('a setting not read yet says so in its own row while the others work', async ({ browser }) => {
   const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
   try {
     await twoMachines(f);
@@ -265,14 +234,13 @@ test('a setting not read yet says so in its own row while the others work', asyn
     await expect(dialog(page).getByRole('combobox', { name: 'Notification delivery', exact: true })).toBeDisabled();
     await dialog(page).getByRole('combobox', { name: 'Colour mode', exact: true }).selectOption('dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await shot(page, info, 'settings-unread-390');
   } finally { await f.closeRouted(page); await context.close(); }
 });
 
 const width = 390, viewport = { width, height: 844 };
 const screen = { viewport, hasTouch: true, isMobile: true, colorScheme: 'light' } as const;
 
-test('machine evidence stays with its CLI on a phone', async ({ browser }, info) => {
+test('machine evidence stays with its CLI on a phone', async ({ browser }) => {
   test.setTimeout(60000);
   const page = await browser.newPage(screen);
   const f = new Fixture();
@@ -321,7 +289,6 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await expect(row('laptop')).toContainText('key missing');
     await expect(row('server')).toContainText('no quota reading');
     await expect(row('server')).not.toContainText('not installed');
-    await shot(page, info, `capacity-${width}`);
     await row('server').click();
     await expect(cell('server', 'opencode')).toContainText('on its PATH, nor through the login shell');
     await expect(cell('server', 'codex')).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
@@ -333,7 +300,6 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await expect(cell('laptop', 'claude')).toContainText('ac vault import ac worker-claude.');
     await expect(code).toContainText('Test · ');
     await expect(code).toContainText('Check the install guide');
-    await shot(page, info, `reasons-${width}`);
     // The machine's live reading names the agent sessions ac does not know, never the registered one.
     // Each reading is answered from here, so the test decides what the machine says and counts the readings.
     const panes = [
@@ -395,7 +361,6 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
     await expect.poll(() => readings).toBe(5);
     await strangers.locator('summary').first().click();
     await expect(strangers).toContainText('No workspace session is registered');
-    await shot(page, info, `unreached-${width}`);
     await row('local').click();
     // Closing the machine ends its readings.
     await page.clock.fastForward(90000);
@@ -446,7 +411,7 @@ test('machine evidence stays with its CLI on a phone', async ({ browser }, info)
   } finally { await f.close(); await page.close(); }
 });
 
-test('Capacity shows what each host read about itself on a phone', async ({ browser }, info) => {
+test('Capacity shows what each host read about itself on a phone', async ({ browser }) => {
   const page = await browser.newPage(screen);
   const f = new Fixture();
   try {
@@ -473,7 +438,6 @@ test('Capacity shows what each host read about itself on a phone', async ({ brow
     await expect(details('desk')).toContainText('Stays in place · Runs this workspace (observed)');
     await open('guest');
     await expect(details('guest')).toContainText('Mobility unknown · Declaration ignored (other host or unreadable) · Stale, observed');
-    await shot(page, info, `machine-facts-${width}`);
     // A peer whose version reports no facts says so instead of showing nothing.
     await open('older');
     await expect(details('older')).toContainText('Host facts not reported');
@@ -493,7 +457,7 @@ test('Capacity shows what each host read about itself on a phone', async ({ brow
   } finally { await f.close(); await page.close(); }
 });
 
-test('local usage without a quota connection on a phone', async ({ page }, info) => {
+test('local usage without a quota connection on a phone', async ({ page }) => {
   const width = 390;
   test.setTimeout(60000);
   const f = new Fixture();
@@ -570,7 +534,6 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).toContainText('Of worker 32');
     await expect(panel).toContainText('claude · anthropic / example · of worker');
     await totals.nth(0).scrollIntoViewIfNeeded();
-    await shot(page, info, 'roles-' + width);
     await f.stop();
     const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');
@@ -637,10 +600,8 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await shot(page, info, 'usage-' + width);
     await panel.getByText('Local coverage').scrollIntoViewIfNeeded();
     await expect(panel.getByText(/50%/)).toBeInViewport();
-    await shot(page, info, 'weekly-' + width);
     const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
     const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
     expect(denied.status()).toBe(403);
@@ -649,7 +610,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
   } finally { await f.close(); }
 });
 
-test('one field per CLI saves its ordered models and shows a refusal', async ({ browser }, info) => {
+test('from an empty store starts and a CLI go on and off, and one field per CLI saves its ordered models and shows a refusal', async ({ browser }) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -663,12 +624,22 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
         const modal = dialog(page), field = modal.getByRole('textbox', { name: 'Models for agy' });
         await modal.locator('summary').filter({ hasText: 'Every machine' }).click();
         await expect(field).toHaveValue('claude-sonnet-5-5-high, gemini-helium-high');
-        await shot(page, info, `models-${width}`);
-        if (!touch) continue;
+        if (!touch) {
+          const starts = flip(page, 'Automatic starts'), muse = flip(page, 'Muse on every machine');
+          await reads(muse, true);
+          const steps = [[starts, true, []], [muse, true, ['muse']], [starts, false, ['muse']], [muse, false, []]] as const;
+          for (const [i, [control, enabled, skip]] of steps.entries()) {
+            await control.click();
+            await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled, skip, version: i + 1 });
+            await expect(control).toBeEnabled();
+            await reads(starts, enabled);
+            await reads(muse, !skip.length);
+          }
+          continue;
+        }
         const sent = commands(page); await field.fill('gemini-neon');
         await field.press('Enter');
         await expect(modal.getByText('agy cannot use Neon or Carbon models', { exact: false })).toBeVisible();
-        await shot(page, info, `models-refused-${width}`);
         await field.fill('gemini-helium-high,claude-sonnet-5-5-high');
         let answer = () => {};
         const held = new Promise<void>(done => { answer = done; });

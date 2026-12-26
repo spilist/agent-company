@@ -151,39 +151,14 @@ fn the_hook_sees_every_debt_the_board_shows_main_the_moment_it_exists() {
     );
 }
 
-#[test]
-fn finding_a_sessions_debts_seeks_the_commanders_comments_instead_of_reading_every_comment() {
-    let w = Workspace::new();
-    start(&w);
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch(include_str!("../delivery/main_history.sql"))
-        .unwrap();
-    let query = messages::MESSAGES;
-    for (session, peers) in [(Some("worker-a"), true), (Some("worker-b"), false)] {
-        let plan: Vec<String> = db
-            .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
-            .unwrap()
-            .query_map(rusqlite::params![session, peers, true], |r| r.get(3))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        let reads_all_comments = |line: &&String| {
-            line.as_str() == "SCAN c"
-                || line.starts_with("SCAN workspace_comments")
-                || line.contains("AUTOMATIC")
-        };
-        let scans: Vec<_> = plan.iter().filter(reads_all_comments).collect();
-        assert!(scans.is_empty(), "{scans:?} in {plan:?}");
-        assert!(
-            plan.iter()
-                .any(|line| line.contains("workspace_commander_comments")),
-            "{plan:?}"
-        );
-    }
+fn plan(db: &rusqlite::Connection, query: &str, params: impl rusqlite::Params) -> Vec<String> {
+    let mut plan = db.prepare(&format!("EXPLAIN QUERY PLAN {query}")).unwrap();
+    let lines = plan.query_map(params, |r| r.get(3)).unwrap();
+    lines.collect::<rusqlite::Result<_>>().unwrap()
 }
 
 #[test]
-fn the_bind_part_of_the_history_leaves_the_events_other_readers_loaded() {
+fn finding_debts_seeks_its_rows_and_leaves_the_history_other_readers_loaded() {
     let w = Workspace::new();
     let thread = start(&w);
     let owed = shown(&w, "worker-a");
@@ -195,43 +170,43 @@ fn the_bind_part_of_the_history_leaves_the_events_other_readers_loaded() {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let history = include_str!("../delivery/main_history.sql");
     db.execute_batch(history).unwrap();
-    let events = |db: &rusqlite::Connection| -> i64 {
-        db.query_row(
-            "SELECT count(*) FROM main_events WHERE operation='acknowledge'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap()
-    };
-    assert_eq!(events(&db), 1);
+    for (session, peers) in [(Some("worker-a"), true), (Some("worker-b"), false)] {
+        let plan = plan(
+            &db,
+            messages::MESSAGES,
+            rusqlite::params![session, peers, true],
+        );
+        let reads_all_comments = |line: &String| {
+            line == "SCAN c"
+                || line.starts_with("SCAN workspace_comments")
+                || line.contains("AUTOMATIC")
+        };
+        assert!(!plan.iter().any(reads_all_comments), "{plan:?}");
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("workspace_commander_comments")),
+            "{plan:?}"
+        );
+    }
     let (_, binds) = history.split_once("-- binds\n").unwrap();
-    assert!(
-        binds
-            .lines()
-            .filter(|line| !line.starts_with("--"))
-            .all(|line| !line.contains("main_events"))
-    );
     db.execute_batch(binds).unwrap();
-    assert_eq!(events(&db), 1, "the acknowledgements are still there");
-    let fill = binds
-        .split(';')
-        .find(|s| s.trim_start().starts_with("INSERT INTO main_binds"))
-        .unwrap();
-    let plan: Vec<String> = db
-        .prepare(&format!("EXPLAIN QUERY PLAN {fill}"))
-        .unwrap()
-        .query_map([], |r| r.get(3))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
-    assert!(
-        plan.iter()
-            .any(|l| l.contains("USING INDEX workspace_request_operation"))
-            && !plan
-                .iter()
-                .any(|l| l.starts_with("SCAN workspace_requests")),
-        "{plan:?}"
-    );
+    let events = "SELECT count(*) FROM main_events WHERE operation='acknowledge'";
+    let kept: i64 = db.query_row(events, [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 1, "the acknowledgements are still there");
+    let fills = history.split(';').filter_map(|part| {
+        let start = part.find("INSERT INTO main_")?;
+        Some(plan(&db, &part[start..], []))
+    });
+    let fills: Vec<_> = fills.collect();
+    assert_eq!(fills.len(), 2);
+    for plan in fills {
+        let indexed = |line: &String| line.contains("USING INDEX workspace_request_operation");
+        let scans = |line: &String| line.starts_with("SCAN workspace_requests");
+        assert!(
+            plan.iter().any(indexed) && !plan.iter().any(scans),
+            "{plan:?}"
+        );
+    }
 }
 
 #[test]

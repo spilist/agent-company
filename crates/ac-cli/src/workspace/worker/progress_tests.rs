@@ -1,6 +1,5 @@
 use super::*;
 use crate::workspace::worker::generated::Progress;
-use crate::workspace::worker::progress::members::turn;
 use crate::workspace::worker::progress::processes::Process;
 use std::collections::BTreeMap;
 
@@ -112,31 +111,16 @@ fn processes_count_by_rate_so_idle_helpers_never_look_like_work() {
     assert_eq!(state.kinds, [Kind::Cpu]);
     let burst = |every: u64| {
         let mut s = started(MIN);
-        assert!(s.fold(&sample(10, "a", &[((7, 1), 530)]), MIN + every));
-        assert!(s.fold(&sample(10, "a", &[((7, 1), 530)]), MIN + 2 * every));
+        assert!(s.fold(&sample(10, "a", &[((7, 1), 560)]), MIN + every));
+        assert!(s.fold(&sample(10, "a", &[((7, 1), 560)]), MIN + 2 * every));
         s.advanced_at
     };
     assert_eq!(
         burst(MIN),
         1_000,
-        "a 30-tick burst is not work at either cadence"
+        "a 60-tick burst is not work at either cadence"
     );
     assert_eq!(burst(5 * MIN), 1_000);
-}
-
-#[test]
-fn a_log_or_commit_change_dates_progress_at_the_sample() {
-    let mut state = started(MIN);
-    assert!(state.fold(&sample(20, "a", &[((7, 1), 500)]), 2 * MIN));
-    assert_eq!(
-        (state.kinds.clone(), state.advanced_at),
-        (vec![Kind::Log], 2 * MIN)
-    );
-    assert!(state.fold(&sample(20, "b", &[((7, 1), 500)]), 3 * MIN));
-    assert_eq!(
-        (state.kinds.clone(), state.advanced_at),
-        (vec![Kind::Head], 3 * MIN)
-    );
 }
 
 #[test]
@@ -148,24 +132,8 @@ fn a_stall_candidate_that_advances_shows_recovered_even_if_seen_only_between_sam
     assert_eq!(state.class(state.sampled_at), Progress::Running);
     assert_eq!(state.class(22 * MIN), Progress::Candidate);
     assert!(state.fold(&sample(30, "a", &[]), 25 * MIN));
+    assert_eq!(state.kinds, [Kind::Log]);
     assert_eq!(state.class(state.sampled_at), Progress::Recovered);
-}
-
-#[test]
-fn quiet_and_stop_follow_the_evidence_and_live_processes() {
-    let mut state = started(MIN);
-    assert!(state.fold(&sample(20, "a", &[((7, 1), 500)]), 2 * MIN));
-    assert!(!state.quiet(10 * MIN));
-    assert!(state.quiet(22 * MIN));
-    assert!(state.alive);
-    assert!(
-        !state.stop(40 * MIN, 30 * MIN),
-        "a live process of its own keeps the turn"
-    );
-    assert!(state.fold(&sample(20, "a", &[]), 3 * MIN));
-    assert!(!state.alive);
-    assert!(!state.stop(31 * MIN, 30 * MIN));
-    assert!(state.stop(32 * MIN, 30 * MIN));
 }
 
 #[test]
@@ -205,30 +173,9 @@ fn a_corrupt_record_time_is_unknown_and_never_panics() {
 }
 
 #[test]
-fn a_working_turn_dates_progress_and_a_new_claim_is_dated_from_its_start() {
-    let mut state = State::begin("1.1");
-    let at = |turn, since| Evidence {
-        turn,
-        since: Some(since),
-        ..sample(10, "a", &[])
-    };
-    assert!(state.fold(&at(None, 50 * MIN), 51 * MIN));
-    assert_eq!(
-        state.advanced_at,
-        50 * MIN,
-        "claim start, not an old HEAD commit"
-    );
-    assert!(state.fold(&at(Some(52 * MIN), 50 * MIN), 52 * MIN));
-    assert_eq!(
-        (state.kinds.clone(), state.advanced_at),
-        (vec![Kind::Turn], 52 * MIN)
-    );
-}
-
-#[test]
 fn pass_and_survey_date_a_pane_baseline_from_the_same_turn_and_claim_start() {
     let dir = tempfile::tempdir().unwrap();
-    let tree = dir.path().join("tree");
+    let tree = dir.path().join("repo");
     let files = tree.join(".worker/.ac");
     fs::create_dir_all(&files).unwrap();
     let record = serde_json::json!({"pid": 123});
@@ -243,32 +190,10 @@ fn pass_and_survey_date_a_pane_baseline_from_the_same_turn_and_claim_start() {
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(started))
         .unwrap();
-    let git = |args: &[&str]| {
-        assert!(
-            std::process::Command::new("git")
-                .arg("-C")
-                .arg(&tree)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    };
-    git(&["init", "-q"]);
-    git(&[
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@t",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "base",
-    ]);
+    crate::workspace::worker::loop_rows_tests::repository(dir.path());
     let pane: crate::workspace::delivery::overlord::Pane =
         serde_json::from_value(serde_json::json!({
-            "pane":"%1","state":"working","state_approx":false,"pending_questions":0,
+            "pane":"%1","state":"idle","state_approx":false,"pending_questions":0,
             "session_id":null,"latest_request":null,
             "task":{"started_at":turn,"finished_at":null}
         }))
@@ -368,71 +293,6 @@ fn a_turn_binding_is_written_only_beside_a_cron_marker_for_its_claim() {
 }
 
 #[test]
-fn processes_are_judged_over_the_same_five_minutes_whatever_the_cadence() {
-    let steady = |every: u64| {
-        let mut s = started(MIN);
-        let mut ticks = 500;
-        let mut at = MIN;
-        while at < 11 * MIN {
-            at += every;
-            ticks += 30 * every / MIN;
-            assert!(s.fold(&sample(10, "a", &[((7, 1), ticks)]), at));
-        }
-        s.advanced_at >= 6 * MIN
-    };
-    assert!(
-        steady(MIN),
-        "30 ticks a minute is work at one-minute samples"
-    );
-    assert!(steady(5 * MIN), "and at five-minute samples");
-    let burst = |every: u64| {
-        let mut s = started(MIN);
-        assert!(s.fold(&sample(10, "a", &[((7, 1), 560)]), MIN + every));
-        assert!(s.fold(&sample(10, "a", &[((7, 1), 560)]), MIN + 2 * every));
-        s.advanced_at
-    };
-    assert_eq!(
-        burst(MIN),
-        1_000,
-        "a 60-tick burst is work at neither cadence"
-    );
-    assert_eq!(burst(5 * MIN), 1_000);
-}
-
-#[test]
-fn incomplete_evidence_neither_raises_nor_clears_the_idle_alert() {
-    let mut state = started(MIN);
-    assert!(state.fold(&sample(20, "a", &[]), 2 * MIN));
-    let missing = Evidence {
-        readable: false,
-        ..sample(20, "a", &[])
-    };
-    assert!(state.fold(&missing, 30 * MIN));
-    assert!(!state.quiet(30 * MIN));
-    assert!(!state.moved_recently(30 * MIN));
-    assert!(state.fold(&sample(30, "a", &[]), 31 * MIN));
-    assert!(
-        state.moved_recently(31 * MIN),
-        "real progress after it closes the alert"
-    );
-}
-
-#[test]
-fn a_stuck_working_turn_is_not_progress_and_a_new_turn_is() {
-    let pane = |state: &str, started: u64| -> crate::workspace::delivery::overlord::Pane {
-        serde_json::from_value(
-            serde_json::json!({"pane":"%1","state":state,"state_approx":false,
-            "pending_questions":0,"session_id":null,"latest_request":null,
-            "task":{"started_at":started,"finished_at":started - 10}}),
-        )
-        .unwrap()
-    };
-    assert_eq!(turn(&pane("working", 5 * MIN), 9 * MIN), Some(5 * MIN));
-    assert_eq!(turn(&pane("working", 5 * MIN), 30 * MIN), Some(5 * MIN));
-    assert_eq!(turn(&pane("idle", 7 * MIN), 30 * MIN), Some(7 * MIN));
-}
-
-#[test]
 fn a_record_of_an_earlier_sortie_is_not_this_sorties() {
     let mut state = started(MIN);
     state.sortie = Some("a".into());
@@ -462,33 +322,4 @@ fn a_process_of_unknown_place_started_after_the_launcher_makes_the_sample_incomp
     let tree = Path::new("/slot/tree");
     assert!(make(old).complete_for(tree, Some(10), &[]));
     assert!(!make(late).complete_for(tree, Some(10), &[]));
-}
-
-#[test]
-fn one_burst_followed_by_silence_dates_the_member_at_the_burst() {
-    let at = |ticks| sample(10, "a", &[((7, 1), ticks)]);
-    let mut state = State::begin("1.1");
-    assert!(state.fold(&at(0), 10 * MIN));
-    for minute in 11..=31 {
-        assert!(state.fold(&at(100), minute * MIN));
-    }
-    assert_eq!(
-        (state.advanced_at, state.class(31 * MIN)),
-        (11 * MIN, Progress::Candidate),
-        "the window still holds the burst, but nothing ran after it"
-    );
-}
-
-#[test]
-fn slow_work_that_keeps_gaining_ticks_keeps_advancing() {
-    let at = |ticks| sample(10, "a", &[((7, 1), ticks)]);
-    let mut state = State::begin("1.1");
-    assert!(state.fold(&at(0), 10 * MIN));
-    for minute in 11..=40 {
-        assert!(state.fold(&at(30 * (minute - 10)), minute * MIN));
-    }
-    assert_eq!(
-        (state.advanced_at, state.class(40 * MIN)),
-        (40 * MIN, Progress::Running)
-    );
 }

@@ -135,7 +135,7 @@ impl Fixture<'_> {
     }
 }
 
-fn in_a_child(run: impl FnOnce(&Path)) {
+pub(super) fn in_a_child(run: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap();
     if std::env::var_os("AC_LOOP_FIXTURE").is_some() {
         return run(dir.path());
@@ -394,7 +394,7 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
     });
 }
 
-fn repository(root: &Path) {
+pub(super) fn repository(root: &Path) {
     let user = ["-c", "user.name=T", "-c", "user.email=fixture"];
     let commit = ["commit", "--quiet", "--allow-empty", "-m", "First"];
     let commit = [&["-C", "repo"], &user[..], &commit].concat();

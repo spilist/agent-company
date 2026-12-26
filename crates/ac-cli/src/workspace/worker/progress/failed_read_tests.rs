@@ -39,6 +39,7 @@ fn an_unreadable_sample_between_two_equal_readings_is_no_recovery() {
             "{what}: and is not a recovery"
         );
         assert!(state.fold(&sample(10, "b", &[((7, 1), 500)]), 33 * MIN));
+        assert_eq!(state.kinds, [Kind::Head]);
         assert!(
             state.moved_recently(33 * MIN),
             "{what}: a real change after it still recovers"
@@ -47,27 +48,11 @@ fn an_unreadable_sample_between_two_equal_readings_is_no_recovery() {
 }
 
 #[test]
-fn a_baseline_that_never_read_a_head_or_log_is_nothing_to_compare_with() {
-    let mut state = State::begin("1.1");
+fn evidence_first_read_after_a_blind_sample_is_a_baseline() {
     let blind = Evidence {
         log: None,
         head: None,
         readable: false,
-        ..sample(10, "a", &[])
-    };
-    assert!(state.fold(&blind, MIN));
-    assert!(state.fold(&sample(10, "a", &[]), 2 * MIN));
-    assert!(
-        state.kinds.is_empty() && state.advanced_at == 1_000,
-        "the first successful reading is a baseline, not progress"
-    );
-}
-
-#[test]
-fn evidence_first_read_after_a_blind_sample_is_a_baseline_for_turn_and_processes() {
-    let blind = Evidence {
-        readable: false,
-        turn: None,
         ..sample(10, "a", &[])
     };
     let mut state = State::begin("1.1");
@@ -79,7 +64,7 @@ fn evidence_first_read_after_a_blind_sample_is_a_baseline_for_turn_and_processes
     assert!(state.fold(&seen, 2 * MIN));
     assert!(
         state.kinds.is_empty() && state.advanced_at == 1_000,
-        "a turn and accumulated ticks first seen after a blind sample moved nothing: {:?}",
+        "a log, commit, turn and ticks first seen after a blind sample moved nothing: {:?}",
         state.kinds
     );
     let more = Evidence {

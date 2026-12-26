@@ -14,6 +14,12 @@ impl Queue {
             .collect()
     }
 
+    fn confirmed(&self, count: usize) {
+        self.wait("confirmed publications", || {
+            self.exists(&format!("SELECT 1 FROM landing_publication_bindings WHERE confirmed=1 GROUP BY confirmed HAVING count(*)={count}"))
+        });
+    }
+
     fn withdraw(&mut self, name: &str) {
         let task = format!("ws-{name}-task");
         let expected = self.w.basis_for(&task);
@@ -26,41 +32,54 @@ impl Queue {
 }
 
 #[test]
-fn a_blocker_waits_for_the_rerun_the_queue_already_asked_for() {
-    let (q, commits) = Queue::start(&["first", "second", "third"]);
+fn a_blocker_frees_its_lane_only_once_its_run_has_stopped() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third", "fourth"]);
     let first = q.publish("first", &commits[0], 7);
-    q.publish("second", &commits[1], 8);
+    let second = q.publish("second", &commits[1], 8);
     helpers::review(&q.w, &first.task(), &first.head, None);
     q.rerun(&first);
     q.judge(&first, "blocker");
     q.logged("ws-first-report waits for its requested rerun");
     q.polls();
     assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    fs::write(q.root.join("refuse-cancel"), "").unwrap();
     q.attempt(&first, 2, "in_progress", Value::Null);
-    q.repaired(&first, "검토가 막았습니다");
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+    q.wait("refused stop", || !q.lines("refused").is_empty());
+    q.polls();
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    fs::remove_file(q.root.join("refuse-cancel")).unwrap();
+    q.repairing(&first);
+    assert_eq!(q.lines("cancelled"), [first.run.to_string()]);
     q.publish("third", &commits[2], 9);
+
+    fs::write(q.root.join("refuse-cancel"), "").unwrap();
+    let before = q.lines("refused").len();
+    q.judge(&second, "blocker");
+    q.wait("second stop", || q.lines("refused").len() > before);
+    q.w.stop();
+    q.ci(&second, "completed", json!("cancelled"));
+    q.w.start();
+    q.repairing(&second);
+    q.publish("fourth", &commits[3], 10);
+    assert!(q.sent().is_none() && q.lines("merges").is_empty());
 }
 
 #[test]
-fn a_withdrawn_report_stops_its_own_run_before_its_lane_is_reused() {
-    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
+fn a_withdrawn_report_keeps_its_lane_until_its_own_run_stops_or_never_starts() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third", "fourth"]);
     let first = q.publish("first", &commits[0], 7);
-    q.publish("second", &commits[1], 8);
-    q.wait("confirmed publication", || {
-        q.exists("SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1")
-    });
-    q.save(
-        &format!("lanes/ci-{}", first.head),
-        &json!({"workflow_runs":[]}),
-    );
-    q.w.apply(
-        "withdraw-first",
-        "commander",
-        json!({"operation":"cancel","task":"ws-first-task",
-        "expected":q.w.basis_for("ws-first-task"),"reason":"Withdraw before GitHub lists the run"}),
-    );
-    q.logged("ws-first-report held. Its Verify run is not listed yet");
+    let second = q.publish("second", &commits[1], 8);
+    q.confirmed(2);
+    for lane in [&first, &second] {
+        q.save(&q.file("ci", &lane.head), &json!({"workflow_runs":[]}));
+        q.withdraw(lane.name);
+    }
+    for lane in [&first, &second] {
+        q.logged(&format!(
+            "{} held. Its Verify run is not listed yet",
+            lane.report()
+        ));
+    }
     q.restart();
     q.polls();
     assert_eq!((q.posts().len(), q.holders()), (2, 2));
@@ -68,26 +87,25 @@ fn a_withdrawn_report_stops_its_own_run_before_its_lane_is_reused() {
     q.ci(&first, "in_progress", Value::Null);
     fs::remove_file(q.root.join("same-head")).unwrap();
     q.publish("third", &commits[2], 9);
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+    assert_eq!(q.lines("cancelled"), [first.run.to_string()]);
+    assert_eq!((q.posts().len(), q.holders()), (3, 2));
+    let mut old = second.pr.clone();
+    old["created_at"] = json!("2026-12-01T00:00:00Z");
+    q.save(old["head"]["ref"].as_str().unwrap(), &old);
+    q.publish("fourth", &commits[3], 10);
+    assert_eq!(q.lines("cancelled"), [first.run.to_string()]);
 }
 
 #[test]
 fn closing_a_pull_request_stops_its_run_before_its_lane_is_reused() {
-    let (q, commits) = Queue::start(&["first", "second", "third", "fourth"]);
+    let (mut q, commits) = Queue::start(&["first", "second", "third", "fourth", "fifth"]);
     let first = q.publish("first", &commits[0], 7);
     let second = q.publish("second", &commits[1], 8);
-    q.wait("confirmed publications", || {
-        q.exists("SELECT 1 FROM landing_publication_bindings WHERE confirmed=1 GROUP BY confirmed HAVING count(*)=2")
-    });
+    q.confirmed(2);
     fs::write(q.root.join("refuse-cancel"), "").unwrap();
     q.close(&first);
     q.wait("refused stop", || !q.lines("refused").is_empty());
-    q.w.apply(
-        "withdraw-second",
-        "commander",
-        json!({"operation":"cancel","task":"ws-second-task",
-        "expected":q.w.basis_for("ws-second-task"),"reason":"Withdraw a closed integration"}),
-    );
+    q.withdraw("second");
     q.close(&second);
     q.logged("Withdrawn report ws-second-report held");
     q.polls();
@@ -96,8 +114,14 @@ fn closing_a_pull_request_stops_its_run_before_its_lane_is_reused() {
     q.wait("both stopped", || q.lines("cancelled").len() == 2);
     let mut stopped = q.lines("cancelled");
     stopped.sort();
-    assert_eq!(stopped, [first.run().to_string(), second.run().to_string()]);
+    assert_eq!(stopped, [first.run.to_string(), second.run.to_string()]);
     q.wait("both lanes reused", || q.posts().len() == 4);
+    let mut third = q.integration("third", &commits[2], 9);
+    third.pr["state"] = json!("closed");
+    third.pr["merged_at"] = Value::Null;
+    q.expose(&third, &json!([]));
+    q.publish("fifth", &commits[4], 11);
+    assert_eq!(q.lines("cancelled").len(), 2);
 }
 
 #[test]
@@ -120,19 +144,10 @@ fn a_ready_sibling_losing_its_review_does_not_strand_a_lost_creation() {
     }
     let markers = || q.markers().len();
     assert_eq!(markers(), 1);
-    let mut comments: Value =
-        serde_json::from_slice(&fs::read(q.root.join("lanes/comments-8")).unwrap()).unwrap();
-    comments.as_array_mut().unwrap().push(
-        json!({"id":13,"user":{"login":"spilist"},"body":"One more question about this change."}),
-    );
-    q.save("lanes/comments-8", &comments);
+    q.reply(&second, "One more question about this change.");
     fs::remove_file(q.root.join("gate-comments")).unwrap();
     fs::remove_file(&gated).unwrap();
-    q.wait("fresh judgment request", || {
-        q.lines("server.stderr")
-            .iter()
-            .any(|line| line.contains("Main review required for ws-second-task"))
-    });
+    q.logged("Main review required for ws-second-task");
     fs::write(q.root.join("gate-lookup"), "").unwrap();
     let branch = q.created(&commits[0]).unwrap().0;
     let mut free = false;
@@ -155,7 +170,7 @@ fn a_ready_sibling_losing_its_review_does_not_strand_a_lost_creation() {
     let first = q.publish("first", &commits[0], 7);
     q.wait("reconciled creation", || markers() == 0);
     q.judge(&first, "blocker");
-    q.repaired(&first, "검토가 막았습니다");
+    q.repairing(&first);
     q.publish("third", &commits[2], 9);
     assert!(q.sent().is_none() && q.lines("merges").is_empty());
 }
@@ -194,7 +209,7 @@ fn withdrawn_lost_creations_return_their_lanes_once_listed_or_expired() {
     assert_eq!((q.posts().len(), q.holders()), (2, 2));
     let first = q.publish("first", &commits[0], 7);
     q.publish("third", &commits[2], 9);
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+    assert_eq!(q.lines("cancelled"), [first.run.to_string()]);
     let (_, head) = q.created(&commits[1]).unwrap();
     let lost = q
         .markers()
@@ -206,25 +221,6 @@ fn withdrawn_lost_creations_return_their_lanes_once_listed_or_expired() {
     marker.set_modified(past).unwrap();
     q.publish("fourth", &commits[3], 10);
     assert_eq!((q.posts().len(), q.holders()), (4, 2));
-}
-
-#[test]
-fn a_withdrawn_report_whose_run_never_starts_returns_its_lane() {
-    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
-    let first = q.publish("first", &commits[0], 7);
-    q.publish("second", &commits[1], 8);
-    q.save(
-        &format!("lanes/ci-{}", first.head),
-        &json!({"workflow_runs":[]}),
-    );
-    q.withdraw("first");
-    q.logged("ws-first-report held. Its Verify run is not listed yet");
-    assert_eq!((q.posts().len(), q.holders()), (2, 2));
-    let mut old = first.pr.clone();
-    old["created_at"] = json!("2026-12-01T00:00:00Z");
-    q.save(old["head"]["ref"].as_str().unwrap(), &old);
-    q.publish("third", &commits[2], 9);
-    assert!(q.lines("cancelled").is_empty());
 }
 
 #[test]
@@ -248,5 +244,5 @@ fn a_withdrawn_pull_request_seen_once_keeps_its_lane_when_it_is_not_listed() {
     fs::remove_file(q.root.join("refuse-cancel")).unwrap();
     q.save(branch, &first.pr);
     q.publish("third", &commits[2], 9);
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+    assert_eq!(q.lines("cancelled"), [first.run.to_string()]);
 }
