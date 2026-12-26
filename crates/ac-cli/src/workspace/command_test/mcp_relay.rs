@@ -146,22 +146,27 @@ fn competing_edits_of_the_same_relay_only_advance_one_predecessor_once() {
     let w = Workspace::new();
     let thread = start(&w);
     let (server, token) = relay(&w, &thread, "worker-b");
-    let post = |args| call(&server.url, &token, "record_statement", args);
-    let (early, late) = std::thread::scope(|scope| {
-        let early = scope.spawn(|| post(say("origin", None, "Before")));
-        let late = post(say("other", None, "Concurrent"));
-        (early.join().unwrap(), late)
-    });
-    assert_ne!(early.0, late.0);
-    let original = if early.0 { "other" } else { "origin" };
-    let race = |rev| post(say(rev, Some(original), rev));
-    let (a, b) = std::thread::scope(|scope| {
-        let a = scope.spawn(|| race("left"));
-        let b = race("right");
-        (a.join().unwrap(), b)
-    });
-    assert_ne!(a.0, b.0);
-    let winner = if a.0 { "right" } else { "left" };
+    let race = |previous: Option<&str>, revisions: [&'static str; 2]| {
+        let post = |rev| {
+            call(
+                &server.url,
+                &token,
+                "record_statement",
+                say(rev, previous, rev),
+            )
+        };
+        let failed = std::thread::scope(|scope| {
+            let first = scope.spawn(|| post(revisions[0]).0);
+            let second = post(revisions[1]).0;
+            [first.join().unwrap(), second]
+        });
+        assert_ne!(failed[0], failed[1]);
+        revisions[usize::from(failed[0])]
+    };
+    let mut winner = race(None, ["origin", "other"]);
+    for edits in [["a", "b"], ["c", "d"], ["e", "f"], ["g", "h"], ["i", "j"]] {
+        winner = race(Some(winner), edits);
+    }
     assert_eq!(w.show()["comments"][1]["relay"]["text"], winner);
     assert_eq!(peer_debts(&w).len(), 1);
 }

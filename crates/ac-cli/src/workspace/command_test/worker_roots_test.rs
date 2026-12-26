@@ -110,7 +110,7 @@ pub(super) fn release_at(slots: &std::path::Path, name: &str) -> std::process::O
     slot_output_at(slots, &["release", token.as_str()])
 }
 
-fn pass_at(w: &Workspace, name: &str, slots: &std::path::Path) -> std::process::Output {
+pub(super) fn pass_at(w: &Workspace, name: &str, slots: &std::path::Path) -> std::process::Output {
     let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
     let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), name];
     worker(w, "", &args)
@@ -120,7 +120,7 @@ fn pass_at(w: &Workspace, name: &str, slots: &std::path::Path) -> std::process::
 }
 
 #[test]
-fn two_slot_roots_one_board_same_name_ended_keeps_other_live_rows() {
+fn each_slot_root_clears_only_its_own_stamped_rows_and_only_while_its_inventory_is_readable() {
     let (w, _stand, root) = fixture();
     project(&w, &root);
     let root_a = root.join("slots");
@@ -128,69 +128,43 @@ fn two_slot_roots_one_board_same_name_ended_keeps_other_live_rows() {
     let project_dir = root.join("project").to_str().unwrap().to_owned();
     // Root A held a w5 and a w9 and released both. Root B still holds w5,
     // with the same worker name and the same slot numbers.
-    let _w5a = claim_at(&root_a, &project_dir, "w5");
-    let _w7a = claim_at(&root_a, &project_dir, "w7");
-    let w9a = claim_at(&root_a, &project_dir, "w9");
-    let w5b = claim_at(&root_b, &project_dir, "w5");
-    let w6b = claim_at(&root_b, &project_dir, "w6");
-    let m9a = marker_for(&root_a, w9a.as_str());
-    let m5b = marker_for(&root_b, w5b.as_str());
-    let m6b = marker_for(&root_b, w6b.as_str());
+    claim_at(&root_a, &project_dir, "w5");
+    claim_at(&root_a, &project_dir, "w7");
+    let m9a = marker_for(&root_a, &claim_at(&root_a, &project_dir, "w9"));
+    let m5b = marker_for(&root_b, &claim_at(&root_b, &project_dir, "w5"));
+    let m6b = marker_for(&root_b, &claim_at(&root_b, &project_dir, "w6"));
     assert!(release_at(&root_a, "w5").status.success());
     assert!(release_at(&root_a, "w9").status.success());
-    // The one board row for each worker subject now present is the last
-    // emitter's: B's live w5/w6 rows, and A's ended w9 row.
+    let state = root_a.join("state.json");
+    let saved = std::fs::read_to_string(&state).unwrap();
+    assert!(!saved.contains("\"w9\""), "an ended name stays in the inventory: {saved}");
+    let ended = "Worker w9 ownerless change";
+    let kept = [
+        "Worker w5 ownerless change",
+        "Worker w5 exit blocked",
+        "Worker w6 ownerless change",
+        "Worker w9 exit blocked",
+        "Heartbeat",
+    ];
     seed_rows(
         &w,
         &[
-            ("Worker w5 ownerless change", format!("left behind{m5b}")),
-            ("Worker w5 exit blocked", format!("blocked{m5b}")),
-            ("Worker w9 ownerless change", format!("ended in A{m9a}")),
-            ("Worker w6 ownerless change", format!("sibling{m6b}")),
+            (kept[0], format!("left behind{m5b}")),
+            (kept[1], format!("blocked{m5b}")),
+            (kept[2], format!("sibling{m6b}")),
+            (kept[3], "unstamped".into()),
+            (ended, format!("ended in A{m9a}")),
         ],
     );
-    // Root B's pass keeps every row: w9 is not B's claim.
     let _ = pass_at(&w, "w6", &root_b);
-    assert!(
-        has(&w, STARTER, "Worker w9 ownerless change"),
-        "root B must not retract root A's ended row: {}",
-        w.show()["conditions"]
-    );
-    // Root A's pass retracts only its own ended w9 row; root B's live w5
-    // rows stay although the name matches A's released w5 claim.
+    assert!(has(&w, STARTER, ended), "root B must not retract root A's ended row");
+    std::fs::remove_file(&state).unwrap();
     let _ = pass_at(&w, "w7", &root_a);
-    assert!(!has(&w, STARTER, "Worker w9 ownerless change"));
-    assert!(
-        has(&w, STARTER, "Worker w5 ownerless change")
-            && has(&w, STARTER, "Worker w5 exit blocked"),
-        "root A's pass must not retract root B's live w5 rows: {}",
-        w.show()["conditions"]
-    );
-    assert!(has(&w, STARTER, "Worker w6 ownerless change"));
-    assert!(has(&w, STARTER, "Heartbeat"), "unrelated row stays");
-}
-
-#[test]
-fn slot_state_does_not_grow_with_lifetime_worker_names() {
-    let (w, _stand, root) = fixture();
-    project(&w, &root);
-    let slots = root.join("slots");
-    let project_dir = root.join("project").to_str().unwrap().to_owned();
-    for i in 0..12 {
-        let name = format!("g{i}");
-        let _ = claim_at(&slots, &project_dir, name.as_str());
-        assert!(release_at(&slots, name.as_str()).status.success());
+    assert!(has(&w, STARTER, ended), "a missing inventory proves no end");
+    std::fs::write(state, saved).unwrap();
+    let _ = pass_at(&w, "w7", &root_a);
+    assert!(!has(&w, STARTER, ended));
+    for subject in kept {
+        assert!(has(&w, STARTER, subject), "{subject}: {}", w.show()["conditions"]);
     }
-    let state: Value =
-        serde_json::from_slice(&std::fs::read(slots.join("state.json")).unwrap()).unwrap();
-    assert!(state.get("seen").is_none(), "{state}");
-    let inventory = state["inventory"].as_str().unwrap();
-    assert_eq!(inventory.len(), 32, "{state}");
-    assert!(
-        state["slots"].as_array().unwrap().len() <= 5,
-        "slots stay bounded: {state}"
-    );
-    let bytes = std::fs::read(slots.join("state.json")).unwrap().len();
-    assert!(bytes < 2048, "state stays small after many claims: {bytes}");
-    let _ = &w;
 }

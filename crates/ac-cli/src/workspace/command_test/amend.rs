@@ -2,14 +2,21 @@ use super::*;
 
 use crate::fixture::amend;
 
+fn started_with_key() -> (Workspace, Overlord, String) {
+    let started = started(vec![]);
+    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
+    key.args(["workspace", "key"])
+        .arg(&started.0.store)
+        .arg("worker-a");
+    assert!(key.output().unwrap().status.success());
+    started
+}
+
 #[test]
 fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_once_as_a_correction()
 {
     let own = || pane("%1", "codex", OWN, "idle", json!({}));
-    let (w, stand, thread) = started(vec![]);
-    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
-    key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
-    assert!(key.output().unwrap().status.success());
+    let (w, stand, thread) = started_with_key();
     let before = w.show();
     let original = before["comments"][0].clone();
     w.reject("theirs", "worker-a", amend(&thread, "request", "Not mine"));
@@ -68,11 +75,15 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
         "commander",
         amend(&thread, "request", "Fixed twice"),
     );
+    let read = |digest: &Value| json!({"operation":"acknowledge","thread":thread,"comment":"request","digest":digest});
+    w.reject("read-nothing", "worker-a", read(&json!("0".repeat(64))));
+    let first_text = &view["comments"][0]["amended"]["digest"];
+    w.apply("read-first", "worker-a", read(first_text));
     let view = w.show();
     assert_eq!(
         view["comments"][0]["acknowledged_by"],
         json!([]),
-        "the latest text is not held"
+        "reading an earlier text is not reading the latest"
     );
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
     stand.answers(Some((409, super::refusal::INPUT_NOT_CLEAR)));
@@ -119,10 +130,7 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
 #[test]
 fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand_meanwhile() {
     let own = || pane("%1", "codex", OWN, "idle", json!({}));
-    let (w, stand, thread) = started(vec![]);
-    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
-    key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
-    assert!(key.output().unwrap().status.success());
+    let (w, stand, thread) = started_with_key();
     let original = w.show()["comments"][0]["source"]["snapshot"].clone();
     w.apply("fix", "commander", amend(&thread, "request", "Fixed"));
     stand.holds(true);
@@ -154,7 +162,7 @@ fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand
 }
 
 #[test]
-fn an_amendment_belongs_to_its_message_conversation_and_moment_and_is_never_blank() {
+fn an_amendment_belongs_to_its_message_and_moment_and_never_replaces_a_text_its_author_did_not_read() {
     let (w, _stand, thread) = started(vec![]);
     let other = w.apply(
         "other",
@@ -170,11 +178,12 @@ fn an_amendment_belongs_to_its_message_conversation_and_moment_and_is_never_blan
         amend(&other, "request", "Moved"),
     );
     w.reject("blank", "commander", amend(&thread, "request", " \n "));
-    let receipt = w.apply("fix", "commander", amend(&thread, "request", "Fixed"));
-    assert_eq!(
-        w.show()["comments"][0]["amended"]["at"],
-        receipt["recorded_at"]
-    );
+    let original = w.show()["comments"][0].clone();
+    let fix = amend(&thread, "request", "Fixed");
+    let receipt = w.apply("fix", "commander", fix.clone());
+    assert_eq!(w.apply("fix", "commander", fix.clone()), receipt);
+    let amended = w.show()["comments"][0]["amended"].clone();
+    assert_eq!(amended["at"], receipt["recorded_at"]);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let stored: (String, String, String) = db
         .query_row(
@@ -185,6 +194,29 @@ fn an_amendment_belongs_to_its_message_conversation_and_moment_and_is_never_blan
         .unwrap();
     let at = receipt["recorded_at"].as_str().unwrap().to_owned();
     assert_eq!(stored, ("request".into(), at.clone(), at));
+    let logged: String = db
+        .query_row(
+            "SELECT request FROM workspace_requests WHERE key='fix'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        !logged.contains("expected_digest"),
+        "a correction stored before this field existed must still replay: {logged}"
+    );
+    let save = |body: &str, read: &Value| {
+        let mut save = amend(&thread, "request", body);
+        save["expected_digest"] = read.clone();
+        save
+    };
+    let stale = save("Stale save", &original["source"]["snapshot"]);
+    w.reject("stale-save", "commander", stale);
+    let current = save("Fixed second", &amended["digest"]);
+    w.apply("current-save", "commander", current);
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], "Fixed second");
+    assert_eq!(view["comments"][0]["amended"]["original"], original["body"]);
 }
 
 #[test]
@@ -238,106 +270,4 @@ fn check_report_reads(engine: &str) {
     w.apply("read-side", "worker-a", read(&side));
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
     w.apply("done", "worker-a", report);
-}
-
-#[test]
-fn a_stale_expected_digest_is_refused_until_the_current_text_is_read() {
-    let (w, _stand, thread) = started(vec![]);
-    let original = w.show()["comments"][0].clone();
-    let digest = original["source"]["snapshot"].as_str().unwrap().to_owned();
-    w.apply("fix-1", "commander", amend(&thread, "request", "Fixed first"));
-    w.reject(
-        "stale-save",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"request","body":"Stale save","expected_digest":digest}),
-    );
-    let view = w.show();
-    assert_eq!(view["comments"][0]["body"], "Fixed first");
-    let latest = view["comments"][0]["amended"]["digest"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.apply(
-        "current-save",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"request","body":"Fixed second","expected_digest":latest}),
-    );
-    let view = w.show();
-    assert_eq!(view["comments"][0]["body"], "Fixed second");
-    assert_eq!(view["comments"][0]["amended"]["original"], original["body"]);
-}
-
-#[test]
-fn a_correction_stored_before_the_expected_digest_existed_replays_to_its_receipt() {
-    let (w, _stand, thread) = started(vec![]);
-    let fix = amend(&thread, "request", "Fixed once");
-    let receipt = w.apply("fix-1", "commander", fix.clone());
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let columns: Vec<String> = db
-        .prepare("SELECT name FROM pragma_table_info('workspace_requests')")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
-    let holds = |column: &String| {
-        db.query_row(
-            &format!("SELECT count(*) FROM workspace_requests WHERE instr(CAST({column} AS TEXT),'expected_digest')>0"),
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap()
-    };
-    assert_eq!(columns.iter().map(holds).sum::<i64>(), 0, "{columns:?}");
-    assert_eq!(w.apply("fix-1", "commander", fix), receipt);
-}
-
-#[test]
-fn a_hand_acknowledgement_names_the_text_it_read_so_a_later_text_still_arrives_once() {
-    let own = || pane("%1", "codex", OWN, "idle", json!({}));
-    let (w, stand, thread) = started(vec![own()]);
-    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
-    key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
-    assert!(key.output().unwrap().status.success());
-    stand.post(200, 0);
-    let original = w.show()["comments"][0]["source"]["snapshot"].clone();
-    w.apply(
-        "fix-1",
-        "commander",
-        amend(&thread, "request", "Fixed first"),
-    );
-    let read = |digest: &Value| json!({"operation":"acknowledge","thread":thread,"comment":"request","digest":digest});
-    w.reject("read-nothing", "worker-a", read(&json!("0".repeat(64))));
-    w.apply("read-original", "worker-a", read(&original));
-    let view = w.show();
-    assert_eq!(
-        view["comments"][0]["acknowledged_by"],
-        json!([]),
-        "reading the original is not reading the correction"
-    );
-    assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-    sql(&w, EXPIRE);
-    let correction = stand.post(200, 1);
-    let text = correction["text"].as_str().unwrap();
-    assert!(
-        text.contains("replacing the text you were given:\n> Fixed first\n"),
-        "{text}"
-    );
-
-    w.apply(
-        "fix-2",
-        "commander",
-        amend(&thread, "request", "Fixed twice"),
-    );
-    let view = w.show();
-    assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-    let latest = view["comments"][0]["amended"]["digest"].clone();
-    w.apply("read-latest", "worker-a", read(&latest));
-    let view = w.show();
-    assert_eq!(
-        view["comments"][0]["acknowledged_by"],
-        json!(["worker-a"]),
-        "an acknowledgement of the latest text holds it"
-    );
-    assert_eq!(view["delivery"]["pending"], json!([]));
 }
