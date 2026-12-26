@@ -2,13 +2,8 @@ use super::*;
 
 #[test]
 fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     let hold = dir.join("hold");
     let run = |v: &Value| attempt(&gh, &hold, "task", 7, false, || Ok(v.clone()));
     let mut view = workspace();
@@ -109,13 +104,8 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
 
 #[test]
 fn receipt_for_another_base_stops_before_reservation() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
     let mut previous = pull(&gh, 7, HEAD).unwrap();
     previous["base"]["sha"] = json!(TRIAL);
     store(
@@ -189,26 +179,10 @@ fn receipt_for_another_base_stops_before_reservation() {
 
 #[test]
 fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let work = crate::workspace::landing::Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: TRIAL.into(),
-    };
-    let candidate = Integration {
-        final_check: true,
-        resumed: false,
-        work: &work,
-        head: HEAD,
-        base: BASE,
-        tree: TREE,
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
+    let work = queued();
+    let candidate = candidate(&work, true);
     let hold = dir.join("hold");
     let mut view = workspace();
     view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
@@ -275,26 +249,10 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
 
 #[test]
 fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let work = crate::workspace::landing::Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: TRIAL.into(),
-    };
-    let candidate = Integration {
-        final_check: false,
-        resumed: false,
-        work: &work,
-        head: HEAD,
-        base: BASE,
-        tree: TREE,
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
+    let work = queued();
+    let candidate = candidate(&work, false);
     let mut view = workspace();
     view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
     approve(&mut view);
@@ -407,26 +365,10 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
 
 #[test]
 fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let work = crate::workspace::landing::Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: TRIAL.into(),
-    };
-    let candidate = Integration {
-        final_check: false,
-        resumed: false,
-        work: &work,
-        head: HEAD,
-        base: BASE,
-        tree: TREE,
-    };
+    let (tmp, gh) = site();
+    let (dir, gh) = (tmp.path(), github(&gh));
+    let work = queued();
+    let candidate = candidate(&work, false);
     let mut view = workspace();
     view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
     view["comments"] = json!([]);

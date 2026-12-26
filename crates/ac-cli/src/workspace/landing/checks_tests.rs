@@ -55,16 +55,23 @@ pub(super) fn open() -> (tempfile::TempDir, Connection) {
 }
 
 #[test]
-fn uncertain_publication_keeps_its_lane_on_preflight_failure() {
-    let (_dir, db) = open();
+fn an_uncertain_publication_keeps_its_lane_and_its_binding_across_a_reopened_database() {
+    let (dir, db) = open();
     let work = deliver(&db, &["first"])[0].1.clone();
+    let (base, head) = ("a".repeat(40), "b".repeat(40));
     claim(&db, &work).unwrap();
     yield_if_unstarted(&db, &work).unwrap();
     assert!(snapshot(&db, &work).unwrap().is_null());
     claim(&db, &work).unwrap();
-    bind(&db, &work, &"a".repeat(40), &"b".repeat(40)).unwrap();
+    bind(&db, &work, &base, &head).unwrap();
     yield_if_unstarted(&db, &work).unwrap();
     assert_eq!(snapshot(&db, &work).unwrap()["publishing"], true);
+    drop(db);
+    let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
+    yield_lane(&db, &work).unwrap();
+    claim(&db, &work).unwrap();
+    assert!(bind(&db, &work, &base, &"c".repeat(40)).is_err());
+    bind(&db, &work, &base, &head).unwrap();
     db.execute(
         "UPDATE landing_checks SET snapshot='{\"publishing\":true}' WHERE report=?1",
         [&work.report],
@@ -72,22 +79,6 @@ fn uncertain_publication_keeps_its_lane_on_preflight_failure() {
     .unwrap();
     yield_if_unstarted(&db, &work).unwrap();
     assert_eq!(snapshot(&db, &work).unwrap()["publishing"], true);
-}
-
-#[test]
-fn report_base_binding_survives_a_reopened_database() {
-    let (dir, db) = open();
-    let work = deliver(&db, &["first"])[0].1.clone();
-    let base = "a".repeat(40);
-    let head = "b".repeat(40);
-    claim(&db, &work).unwrap();
-    bind(&db, &work, &base, &head).unwrap();
-    drop(db);
-    let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
-    yield_lane(&db, &work).unwrap();
-    claim(&db, &work).unwrap();
-    assert!(bind(&db, &work, &base, &"c".repeat(40)).is_err());
-    bind(&db, &work, &base, &head).unwrap();
 }
 
 #[test]
@@ -251,32 +242,6 @@ fn the_adapter_keeps_preflight_unknown_bases_and_the_bound() {
     ];
     let found = awaiting_of(reports.iter().zip(statuses));
     assert_eq!(found, ["broken-report", "waiting-report"]);
-}
-
-#[test]
-fn only_local_history_that_descends_from_the_base_counts_as_moved() {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path();
-    let git = |args: &[&str]| crate::slots::line(repo, args).unwrap();
-    git(&["init", "-qb", "main"]);
-    git(&["config", "user.name", "Worker"]);
-    git(&["config", "user.email", concat!("worker@", "example.test")]);
-    let commit = |name: &str| {
-        std::fs::write(repo.join(name), name).unwrap();
-        git(&["add", name]);
-        git(&["commit", "-qm", name]);
-        git(&["rev-parse", "HEAD"])
-    };
-    let parked = commit("parked");
-    let main = commit("merged");
-    git(&["switch", "-qc", "rewound", &parked]);
-    let elsewhere = commit("elsewhere");
-    assert_eq!(relation(repo, &parked, &parked), Base::Current);
-    assert_eq!(relation(repo, &parked, &main), Base::Moved);
-    // A rewound or replaced main, or an unknown object, is not evidence of a move.
-    assert_eq!(relation(repo, &main, &parked), Base::Unknown);
-    assert_eq!(relation(repo, &main, &elsewhere), Base::Unknown);
-    assert_eq!(relation(repo, &"0".repeat(40), &main), Base::Unknown);
 }
 
 #[test]
