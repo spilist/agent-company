@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use super::Fixture;
 use serde_json::Value;
 use std::{fs, process::Command};
@@ -30,7 +29,7 @@ fn a_claim_removes_only_idle_unused_builds_outside_the_slots() {
     let primary = build("project/nested", "ac-cli");
     let slot = build("slots/9/tree", "ac-cli");
     let locked = build("locked", "ac-cli");
-    let running = build("running", "ac-cli");
+    let running = build("실행중", "ac-cli");
     let foreign = build("foreign", "other");
     let fresh = build("fresh", "ac-cli");
     fs::write(fresh.join("build/ac-cli/output"), "rebuilt").unwrap();
@@ -41,7 +40,7 @@ fn a_claim_removes_only_idle_unused_builds_outside_the_slots() {
     lock.lock().unwrap();
     let mut process = Command::new("sleep")
         .arg("60")
-        .current_dir(fixture.root.path().join("running"))
+        .current_dir(fixture.root.path().join("실행중"))
         .spawn()
         .unwrap();
     let claim = || {

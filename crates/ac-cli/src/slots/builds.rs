@@ -1,7 +1,9 @@
 use super::generated;
 use std::{
-    fs,
+    env, fs,
+    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
+    process::Command,
     time::{Duration, SystemTime},
 };
 
@@ -9,7 +11,10 @@ const IDLE: Duration = Duration::from_secs(24 * 60 * 60);
 const CACHES: [&str; 4] = ["deps", "incremental", ".fingerprint", "build"];
 const LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
 
-fn busy() -> Option<Vec<PathBuf>> {
+fn busy(checkout: &Path) -> Option<Vec<PathBuf>> {
+    if cfg!(target_os = "macos") {
+        return listed_by_lsof(checkout);
+    }
     fs::read_link("/proc/self/cwd").ok()?;
     let processes = fs::read_dir("/proc").ok()?.flatten();
     Some(
@@ -18,6 +23,51 @@ fn busy() -> Option<Vec<PathBuf>> {
             .flatten()
             .collect(),
     )
+}
+
+/// macOS has no `/proc`. Anything that may be a partial read gives `None`.
+fn listed_by_lsof(checkout: &Path) -> Option<Vec<PathBuf>> {
+    // `unescaped` cannot recover these from lsof's notation.
+    let mut bytes = checkout.as_os_str().as_bytes().iter();
+    if bytes.any(|byte| *byte == b'\\' || byte.is_ascii_control()) {
+        return None;
+    }
+    let output = Command::new("/usr/sbin/lsof")
+        .env("LC_ALL", "C")
+        .args(["-nP", "-d", "cwd,txt", "-F", "n"])
+        .output()
+        .ok()?;
+    if !output.status.success() || !output.stderr.is_empty() {
+        return None;
+    }
+    let paths = output
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| line.strip_prefix(b"n"))
+        .map(unescaped)
+        .collect::<Option<Vec<_>>>()?;
+    let own = [
+        env::current_dir().ok()?,
+        env::current_exe().ok()?.canonicalize().ok()?,
+    ];
+    own.iter().all(|path| paths.contains(path)).then_some(paths)
+}
+
+/// A name that is not a path is lsof's account of what it could not read.
+fn unescaped(mut name: &[u8]) -> Option<PathBuf> {
+    if !name.starts_with(b"/") {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    while let Some((&first, rest)) = name.split_first() {
+        let code = name
+            .strip_prefix(br"\x")
+            .and_then(|hex| std::str::from_utf8(hex.get(..2)?).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        bytes.push(code.unwrap_or(first));
+        name = if code.is_some() { &name[4..] } else { rest };
+    }
+    Some(std::ffi::OsString::from_vec(bytes).into())
 }
 
 fn changed_since(path: &Path, since: SystemTime) -> bool {
@@ -60,7 +110,7 @@ fn remove(profile: &Path, checkout: &Path, since: SystemTime) -> bool {
     let caches = CACHES.map(|name| profile.join(name));
     let present = || caches.iter().filter(|path| path.symlink_metadata().is_ok());
     if present().any(|path| changed_since(path, since))
-        || busy().is_none_or(|paths| paths.iter().any(|path| path.starts_with(checkout)))
+        || busy(checkout).is_none_or(|paths| paths.iter().any(|path| path.starts_with(checkout)))
     {
         return false;
     }
