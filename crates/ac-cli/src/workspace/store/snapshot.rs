@@ -110,7 +110,8 @@ fn project(
     let mains = lifecycle::Mains::read(tx)?;
     let rows = first || screen.is_some_and(|screen| !screen.opening);
     let speech = (kind != SnapshotKind::Look
-        && (rows || screen.is_none())
+        && !rows
+        && screen.is_none()
         && (viewer, session, task) == (Some("commander"), None, None))
         .then(|| history::terminal::hear(root, &mains, &sessions));
     let mut grants = match &narrowed {
@@ -334,9 +335,9 @@ fn project(
             comment_facts,
         },
     )?;
-    let mut terminal = speech.map(history::terminal::read).transpose()?;
+    let terminal = speech.map(history::terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
-    let recent = super::recent::read(tx, reader, &visible, &goals, &mut terminal)?;
+    let recent = super::recent::read(tx, reader, &visible, &goals, (all_asked, &mains))?;
     if let Some(history) = history.as_mut() {
         history.terminal = terminal;
     }

@@ -182,6 +182,16 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     super::worker::machines::start(&state.root, overlord.as_deref());
     clock::delivery(&state, overlord, local.clone());
+    every(
+        "terminal-words",
+        2,
+        state.clone(),
+        "keep what main heard in its terminal",
+        |store| {
+            super::store::terminal::sync(store)?;
+            Ok(None)
+        },
+    );
     push::start(state.clone());
     let resume_endpoint = local.clone();
     clock::every_beside(

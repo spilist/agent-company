@@ -222,6 +222,23 @@ A refusal dates it 30 seconds back so it holds up no other message, and the next
 
 The same `expect_session_id` and `expect_idle` guards ordinary delivery and the reminder including Overlord's empty-input check.
 The reminder follows an ended turn and does not itself prevent ending.
+It names no delivery, so a message that holds the reminder and nothing else is read as sent by ac, and one with added words stays the person's.
+
+## Terminal words
+
+What each main heard in its terminal while it held the role is copied, with the closing replies, into one conversation for each main as ordinary commander messages and answers.
+A tenure is read until a day after it ended, because its last words can arrive after the role moved; words said before or after a tenure are not copied.
+Words that no reply follows are delivered to the next main, whenever they were copied.
+The server copies them on its own two-second pass, adding only what the conversation lacks; a screen read neither writes them nor waits for the log.
+A reply answers the message whose turn it closed.
+The words reached main as they were typed, so they start acknowledged, owe no web reply and are left out of the brief and the home's open requests.
+Main promises against one by naming its comment from `ac workspace show`.
+An answer copied this way starts read, because the commander saw it in the terminal.
+
+A conversation without a task is finished when it has no owed reply, open question or open promise; terminal words count as owed until someone replies after them.
+Recent folds a finished conversation once its answers are read, and the whiteboard keeps it open.
+The current main's terminal conversation never folds: it stays one row, placed by its newest words, and earlier words open from it.
+Recent reads the newest 50 terminal words apart from the newest 50 written on the page.
 
 Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/hooks/) that can continue a turn with a configurable consecutive-continuation limit.
 OpenCode documents [plugin subscriptions to `session.idle`](https://opencode.ai/docs/build/plugins/migrate-v1/) and other hooks, which alone does not establish a blocking Stop hook; neither is an installed integration or qualification.

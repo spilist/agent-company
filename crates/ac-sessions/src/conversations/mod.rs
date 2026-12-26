@@ -20,7 +20,7 @@ pub use ac_agents::Event;
 pub use context_hook::input_db_path;
 pub use launcher::retire_session_state;
 pub(crate) use launcher::retire_slot_hooks;
-pub use reader::{history, preserved, replies};
+pub use reader::{Reply, history, preserved, replies};
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Found, Statement, statements};
 pub use store::import;

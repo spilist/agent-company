@@ -144,6 +144,20 @@ fn said(uuid: &str, second: u8, stop: &str, text: &str) -> Value {
     })
 }
 
+fn after_the_seat(rows: &[Value]) -> Vec<Value> {
+    rows.iter()
+        .cloned()
+        .map(|mut row| {
+            let ahead = row["timestamp"]
+                .as_str()
+                .unwrap()
+                .replacen("2026", "2099", 1);
+            row["timestamp"] = json!(ahead);
+            row
+        })
+        .collect()
+}
+
 #[test]
 fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn() {
     let (w, home) = watched();
@@ -152,15 +166,33 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         typed(A, "first", 1, "First question."),
         said("note", 2, "tool_use", "Looking."),
     ];
-    log(&path, &rows);
+    log(&path, &after_the_seat(&rows));
     import(&w, &path);
     hook(&home, &[(A, &path, at(1))]);
     let answers = || -> Vec<Value> {
-        let terminal = super::recent(&w);
-        let words = terminal["words"].as_array().unwrap();
-        words.iter().rev().map(|w| w["answer"].clone()).collect()
+        let view = w.show_in_view("commander", "first");
+        view["recent"]["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["thread"] == "terminal-thread-worker-a")
+            .rev()
+            .map(|row| {
+                row.get("answer")
+                    .and_then(|answer| answer.get("text"))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            })
+            .collect()
     };
-    assert_eq!(answers(), [Value::Null], "a note on the way is no answer");
+    let settles = |expected: &[Value]| {
+        let until = Instant::now() + Duration::from_secs(30);
+        while answers() != expected {
+            assert!(Instant::now() < until, "{:?}", answers());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    settles(&[Value::Null]);
 
     let mut notice = typed(A, "notice", 4, "A task finished.");
     notice["origin"] = json!({"kind": "task-notification"});
@@ -170,12 +202,8 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         notice,
         said("noticed", 5, "end_turn", "About the notification."),
     ]);
-    log(&path, &rows);
-    let until = Instant::now() + Duration::from_secs(30);
-    while answers() != [json!("The first answer.")] {
-        assert!(Instant::now() < until, "{:?}", answers());
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    log(&path, &after_the_seat(&rows));
+    settles(&[json!("The first answer.")]);
 
     rows.extend([
         typed(A, "second", 6, "Second question."),
@@ -183,17 +211,14 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         said("both", 8, "end_turn", "The third answer."),
         typed(A, "fourth", 7, "Fourth question."),
     ]);
-    log(&path, &rows);
+    log(&path, &after_the_seat(&rows));
     import(&w, &path);
-    assert_eq!(
-        answers(),
-        [
-            json!("The first answer."),
-            Value::Null,
-            json!("The third answer."),
-            Value::Null
-        ]
-    );
+    settles(&[
+        json!("The first answer."),
+        Value::Null,
+        json!("The third answer."),
+        Value::Null,
+    ]);
 
     let queued = |uuid: &str, second: u8| {
         json!({
@@ -216,18 +241,18 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         queued("in-fifth-turn", 14),
         said("together", 15, "end_turn", "The joined answer."),
     ]);
-    log(&path, &rows);
+    log(&path, &after_the_seat(&rows));
     import(&w, &path);
-    assert_eq!(
-        answers()[3..],
-        [
-            json!("The fourth answer."),
-            Value::Null,
-            Value::Null,
-            Value::Null,
-            json!("The joined answer.")
-        ]
-    );
+    settles(&[
+        json!("The first answer."),
+        Value::Null,
+        json!("The third answer."),
+        json!("The fourth answer."),
+        Value::Null,
+        Value::Null,
+        Value::Null,
+        json!("The joined answer."),
+    ]);
     let shown = w.show()["terminal"]["statements"].to_string();
     assert!(!shown.contains("The first answer."), "{shown}");
 }

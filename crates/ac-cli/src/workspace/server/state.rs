@@ -108,14 +108,6 @@ pub(super) fn build(
         opening,
         brief: _,
     } = screen.clone();
-    if known.is_some()
-        && kind != "look"
-        && actor.0 == "commander"
-        && selection.task.is_none()
-        && selection.session.is_none()
-    {
-        store::terminal::catch_up(&app.root);
-    }
     if let Some((base, _)) = &app.overlord
         && app.host.get().is_none()
         && let Ok(host) = delivery::host(base)

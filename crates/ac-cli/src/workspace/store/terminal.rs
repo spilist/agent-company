@@ -1,5 +1,5 @@
 use crate::{
-    conversations::{Found, input_db_path, replies},
+    conversations::{Found, Reply, input_db_path, replies},
     workspace::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
 use rusqlite::{Connection, OpenFlags};
@@ -13,6 +13,14 @@ use std::{
 #[path = "terminal_reach.rs"]
 mod reach;
 pub use reach::Reach;
+#[path = "terminal_sync.rs"]
+mod sync;
+pub(in crate::workspace) use sync::{acknowledge_answered, conversation};
+pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
+
+pub(in crate::workspace) fn copied(thread: &str, comment: &str) -> bool {
+    thread.starts_with(THREADS) && comment.starts_with("terminal-")
+}
 
 #[derive(Serialize, Debug)]
 pub struct TerminalStatement {
@@ -33,7 +41,7 @@ pub struct Terminal {
     pub unread: Vec<String>,
 }
 
-type Heard = (String, Option<Found>, Reach, HashMap<String, String>);
+type Heard = (String, Option<Found>, Reach, HashMap<String, Reply>);
 pub(in crate::workspace) type Speech = std::thread::JoinHandle<Vec<Heard>>;
 
 pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
@@ -74,7 +82,7 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
         for s in found.statements {
             terminal.statements.push(TerminalStatement {
                 session: session.clone(),
-                reply: replies.remove(&s.event),
+                reply: replies.remove(&s.event).map(|reply| reply.text),
                 event: s.event,
                 recorded_at: s.time,
                 text: s.text,
@@ -92,8 +100,8 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
     Ok(terminal)
 }
 
-pub(in crate::workspace) fn catch_up(root: &Path) {
-    reach::catch_up(root);
+pub(in crate::workspace) fn sync(root: &Path) -> Result<()> {
+    sync::run(root)
 }
 
 pub(in crate::workspace) fn stamps(

@@ -276,6 +276,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Commission generation or revocation changed; read it again".into());
             }
             let routed = db.execute("UPDATE workspace_threads SET session=?1,generation=generation+1 WHERE route_role='main'",[session])?;
+            let copied = format!("{}*", super::store::terminal::THREADS);
+            super::store::terminal::acknowledge_answered(db, &copied, at)?;
             Ok(
                 json!({"commission":commission,"generation":generation+1,"session":session,"previous":previous,"rerouted":routed,"reason":reason,"evidence":evidence,"reconciliation":"Inspect outstanding tasks, pending publications and uncertain effects; routing does not transfer an existing sortie."}),
             )

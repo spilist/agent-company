@@ -42,6 +42,10 @@ pub(super) use session_list::sessions;
 #[cfg(test)]
 pub(super) use snapshot::WHOLE;
 pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
+pub(super) fn copied_from_terminal(thread: &str, comment: &str) -> bool {
+    terminal::copied(thread, comment)
+}
+
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;

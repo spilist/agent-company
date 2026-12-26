@@ -82,3 +82,26 @@ fn standing_is_read_from_the_delivery_table_for_the_asking_session() {
     );
     assert!(mentions(directory.path(), "provider-1", &texts).unwrap().0);
 }
+
+#[test]
+fn a_reminder_alone_is_sent_by_ac_and_one_with_added_words_is_not() {
+    let directory = tempfile::tempdir().unwrap();
+    let header = "Unanswered messages on the workspace page. Reply on each conversation:";
+    let line = "- Commander: ac workspace reply 'thread' 'TEXT'";
+    let texts = [
+        format!("{header}\n{line}\n"),
+        format!(
+            "\n\n<pasted_content id=\"ba1c\">\n{header}\n{line}\n</pasted_content id=\"ba1c\">\n"
+        ),
+        format!(
+            "Unanswered commander messages on the workspace page. Reply on each conversation:\n{line}"
+        ),
+        format!("{header} {line}"),
+        format!("{header}\n{line}\nWhy does this keep showing?"),
+        format!("I saw: {header}"),
+    ];
+    let (_, found) = mentions(directory.path(), "provider-1", &texts).unwrap();
+    let sent: Vec<bool> = found.iter().map(|row| !row.is_empty()).collect();
+    assert_eq!(sent, [true, true, true, true, false, false]);
+    assert_eq!(found[0][0].standing, Standing::Claimed);
+}

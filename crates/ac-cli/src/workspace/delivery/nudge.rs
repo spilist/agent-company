@@ -3,6 +3,7 @@ use crate::{
     journal,
     workspace::{self, Result},
 };
+use ac_sessions::mention::REMINDER;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Reserve before sending so a crash or an uncertain response cannot cause a rapid duplicate.
@@ -32,8 +33,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         .iter()
         .any(|p| !p.commander.is_empty());
     let id = store::identity()?;
-    let mut text =
-        String::from("Unanswered messages on the workspace page. Reply on each conversation:\n");
+    let mut text = format!("{REMINDER}\n");
     let mut selected = Vec::new();
     for group in owed.chunk_by(|a, b| a.thread == b.thread) {
         let reply = &group[0];

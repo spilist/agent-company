@@ -110,7 +110,13 @@ pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>>
         .collect())
 }
 
-pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<String, String>> {
+pub struct Reply {
+    pub event: String,
+    pub timestamp: String,
+    pub text: String,
+}
+
+pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<String, Reply>> {
     let db = open(root)?;
     supported(&db)?;
     let mut own =
@@ -130,14 +136,14 @@ pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<Str
         {
             continue;
         }
-        if let Some(text) = closing(after.query([session, id])?, false)? {
-            replies.insert(id.to_owned(), text);
+        if let Some(reply) = closing(after.query([session, id])?, false)? {
+            replies.insert(id.to_owned(), reply);
         }
     }
     Ok(replies)
 }
 
-fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<String>> {
+fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<Reply>> {
     while let Some(row) = rows.next()? {
         let event: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
         if event.kind != "message" {
@@ -151,7 +157,11 @@ fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<String>> {
         }
         let text = super::statements::text(&event);
         if ac_agents::closes(None, &event) && !text.trim().is_empty() {
-            return Ok(Some(text));
+            return Ok(Some(Reply {
+                event: event.id.clone(),
+                timestamp: event.timestamp.clone(),
+                text,
+            }));
         }
     }
     Ok(None)

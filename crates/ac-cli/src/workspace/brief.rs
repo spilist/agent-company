@@ -226,7 +226,8 @@ pub fn project(
         if !is_main_thread(thread, main) {
             continue;
         }
-        let rows = commander_rows(db, &thread.id)?;
+        let mut rows = commander_rows(db, &thread.id)?;
+        rows.retain(|row| !super::store::copied_from_terminal(&thread.id, &row.id));
         let last_sequence = rows.last().map(|row| row.sequence);
         // Every instruction sees the same ordered rows and the coverage
         // already computed by threads::all in this read transaction.

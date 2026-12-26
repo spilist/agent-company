@@ -66,8 +66,8 @@ export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: 
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
 export interface Answered { id: string; version: number; digest: string; text: string; unseen: boolean }
-export interface Said { id: string; thread: string; at: string; text: string; about?: string; relayed?: string; answer?: Answered; owner?: string; promises?: string[]; work?: { task: string; phase: string; undecided: boolean }[] }
-export interface Recent { said: Said[]; terminal?: { complete: boolean; words: { id: string; at: string; text: string; answer?: string }[] } }
+export interface Said { id: string; thread: string; at: string; text: string; done?: boolean; about?: string; relayed?: string; answer?: Answered; owner?: string; promises?: string[]; work?: { task: string; phase: string; undecided: boolean }[] }
+export interface Recent { said: Said[] }
 export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
 export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }
@@ -359,9 +359,11 @@ export const repositoryAddress = (root: string, slug: string) => root + part(slu
 /** Where an old address's first segment leads: a registered repository, a board key, or neither. */
 export const segmentOf = (data: Listing, first: string | undefined) => first === undefined ? 'missing' : segment(data.repositories.some(r => r.slug === first), first === 'other' || first.includes(':'));
 export function targetKey(target: Target): string { return target.kind === 'main' ? 'main' : `${target.kind}:${target.id}`; }
+export function inTerminal(thread: string): boolean { return thread.startsWith('terminal-thread-'); }
 export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
+  if (inTerminal(thread.id)) return 'In the terminal';
   if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
   if (first?.body) return oneLine(first.body, 95);

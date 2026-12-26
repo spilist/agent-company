@@ -1,7 +1,11 @@
-use super::terminal::Terminal;
 use crate::workspace::{
-    Result, board::Goal, delivery::main_history::ensure_binds, mcp, owed, threads::MESSAGE,
-    types::Thread,
+    Result,
+    board::Goal,
+    delivery::main_history::ensure_binds,
+    lifecycle::Mains,
+    mcp, owed,
+    threads::MESSAGE,
+    types::{QuestionView, Target, Thread},
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -9,7 +13,7 @@ use serde::Serialize;
 const RELAY: &str = "(c.id GLOB 'mcp-*' AND json_extract(c.source,'$.record.relay') IS 1)";
 const SAID: &str = "said AS (
          SELECT *,iif(relay,0,lead(version,1,9223372036854775807) OVER (PARTITION BY relay,thread ORDER BY version)) AS next,
-                row_number() OVER (PARTITION BY relay ORDER BY at DESC,version DESC) AS newest FROM posts)";
+                row_number() OVER (PARTITION BY relay,terminal ORDER BY at DESC,version DESC) AS newest FROM posts)";
 const ABOUT: &str = "coalesce(
          (SELECT json_extract(q.document,'$.body') FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question WHERE a.id=said.id),
          (SELECT json_extract(document,'$.title') FROM workspace_frames WHERE thread=said.thread ORDER BY sequence DESC LIMIT 1),
@@ -36,8 +40,6 @@ const WORK: &str = "SELECT id,json_extract(document,'$.state.phase') AS phase FR
 #[derive(Debug, Serialize)]
 pub struct Recent {
     pub said: Vec<Said>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub terminal: Option<Spoken>,
 }
 
 #[derive(Debug, Serialize)]
@@ -58,6 +60,8 @@ pub struct Said {
     pub promises: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub work: Vec<Work>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,27 +80,12 @@ pub struct Work {
     pub undecided: bool,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Spoken {
-    pub complete: bool,
-    pub words: Vec<Words>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Words {
-    pub id: String,
-    pub at: String,
-    pub text: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub answer: Option<String>,
-}
-
 pub(super) fn read(
     tx: &Connection,
     viewer: Option<&str>,
     visible: &[Thread],
     goals: &[Goal],
-    terminal: &mut Option<Terminal>,
+    (asked, mains): (&[QuestionView], &Mains),
 ) -> Result<Option<Recent>> {
     let Some(viewer) = viewer else {
         return Ok(None);
@@ -109,20 +98,26 @@ pub(super) fn read(
     let threads: Vec<&str> = visible.iter().map(|t| t.id.as_str()).collect();
     let mut rows = tx.prepare(&format!(
         "WITH posts AS (SELECT c.id,c.thread,c.latest_body AS text,coalesce(c.latest_at,c.recorded_at) AS at,
-                coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay {POSTS}
+                coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay,c.thread GLOB 'terminal-thread-*' AS terminal {POSTS}
              WHERE {MESSAGE} AND (c.actor=?1 OR {RELAY}) AND c.thread IN (SELECT value FROM json_each(?2))), {SAID}
-         SELECT id,thread,at,text,version,next,{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1)),relay,written,
+         SELECT id,thread,at,text,version,next,iif(terminal,'In the terminal',{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1))),relay,written,
                 (SELECT json_group_array(p.id) FROM workspace_promises p CROSS JOIN workspace_requests r ON r.key=p.id
                  WHERE p.source=said.id AND p.resolution IS NULL AND r.sequence>said.version)
          FROM said WHERE newest<=50 ORDER BY at DESC,version DESC"
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
+    let waiting = owed::waiting(tx, asked)?;
+    let live = mains.live.as_deref().map(super::terminal::conversation);
     let mut said = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, thread): (String, String) = (row.get(0)?, row.get(1)?);
         let (text, relay): (String, bool) = (row.get(3)?, row.get(7)?);
         let quote = mcp::relay(&thread, &row.get::<_, String>(8)?, &text).filter(|_| relay);
         let quoted = |field: &str| quote.as_ref().and_then(|quote| quote[field].as_str());
+        let tasked = visible
+            .iter()
+            .any(|t| t.id == thread && matches!(t.target, Target::Task { .. }));
+        let done = !tasked && !waiting.contains(&thread) && live.as_ref() != Some(&thread);
         let mut one = Said {
             at: row.get(2)?,
             text: clipped(quoted("text").unwrap_or(&text)),
@@ -138,6 +133,7 @@ pub(super) fn read(
             owner: None,
             promises: serde_json::from_str(&row.get::<_, String>(9)?)?,
             work: Vec::new(),
+            done,
         };
         let until = (row.get(4)?, row.get(5)?);
         one.answer = answer(tx, viewer, &one, until)?;
@@ -151,10 +147,7 @@ pub(super) fn read(
         one.work = work(tx, goals, &one, until)?;
         said.push(one);
     }
-    Ok(Some(Recent {
-        said,
-        terminal: terminal.take().map(spoken),
-    }))
+    Ok(Some(Recent { said }))
 }
 
 fn answer(
@@ -220,20 +213,5 @@ fn clipped(text: &str) -> String {
     match text.char_indices().nth(200) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
-    }
-}
-
-fn spoken(terminal: Terminal) -> Spoken {
-    let words = terminal.statements.into_iter().rev().take(50);
-    Spoken {
-        complete: terminal.captured_later == Some(0),
-        words: words
-            .map(|statement| Words {
-                id: format!("{}:{}", statement.session, statement.event),
-                at: statement.recorded_at,
-                text: clipped(&statement.text),
-                answer: statement.reply.as_deref().map(clipped),
-            })
-            .collect(),
     }
 }

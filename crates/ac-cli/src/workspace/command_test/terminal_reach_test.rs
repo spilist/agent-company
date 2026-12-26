@@ -192,19 +192,6 @@ fn at(second: u8) -> i64 {
     1796688000 + i64::from(second)
 }
 
-fn recent(w: &Workspace) -> Value {
-    recent_of(w)["terminal"].take()
-}
-
-fn recent_of(w: &Workspace) -> Value {
-    let mut response = ureq::get(format!("{}/api/state", w.endpoint))
-        .header("AC-View", "first")
-        .header("Authorization", w.authorization("commander"))
-        .call()
-        .unwrap();
-    response.body_mut().read_json::<Value>().unwrap()["recent"].take()
-}
-
 #[test]
 fn new_words_reach_the_commander_alone_and_each_main_keeps_its_own_boundary() {
     let (w, state) = watched();
@@ -229,10 +216,9 @@ fn new_words_reach_the_commander_alone_and_each_main_keeps_its_own_boundary() {
     assert_eq!(shown["unread"], json!([]));
     assert!(w.show_as("worker-a").get("terminal").is_none());
 
-    assert_eq!(recent(&w)["complete"], true);
+    assert_eq!(w.show()["terminal"]["captured_later"], 0);
     std::fs::remove_file(&a).unwrap();
     hook(&state, &[(A, &a, at(40))]);
-    assert_eq!(recent(&w)["complete"], false);
     let shown = w.show()["terminal"].clone();
     assert_eq!(reach_of(&shown, A)["captured_later"], 1, "{shown}");
     assert_eq!(reach_of(&shown, B)["captured_later"], 0, "{shown}");
@@ -248,8 +234,9 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     start(&w);
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("back-to-a", "worker-a", binding(2, "worker-a"));
-    let unread = json!({"complete":false,"words":[]});
-    assert_eq!(recent(&w), unread);
+    let initial = w.show()["terminal"].clone();
+    assert_eq!(initial["statements"], json!([]));
+    assert_eq!(initial["captured_later"], Value::Null);
     let (a, b) = (
         w.directory.path().join("a.jsonl"),
         w.directory.path().join("b.jsonl"),
@@ -260,16 +247,17 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     far["timestamp"] = json!("2026-12-08T09:00:54.500+09:00");
     log(&b, &[far]);
     import(&w, &a);
-    assert_eq!(recent(&w)["complete"], false);
     import(&w, &b);
-    let shown = recent(&w);
-    let words = shown["words"].as_array().unwrap();
-    let ids: Vec<_> = words[..3]
+    let shown = w.show()["terminal"].clone();
+    let words = shown["statements"].as_array().unwrap();
+    let ids: Vec<_> = words
         .iter()
-        .map(|w| w["id"].as_str().unwrap())
+        .rev()
+        .take(3)
+        .map(|w| w["event"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["worker-a:a-55", "worker-b:b-1", "worker-a:a-54"]);
-    assert_eq!(words.len(), 50);
+    assert_eq!(ids, ["a-55", "b-1", "a-54"]);
+    assert_eq!(words.len(), 56);
 
     let mut rows: Vec<_> = (0..4000)
         .map(|n| {
@@ -282,7 +270,15 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
         .collect();
     log(&a, &rows);
     import(&w, &a);
-    assert_eq!(recent(&w)["words"][0]["id"], "worker-a:a-55");
+    let shown = w.show()["terminal"].clone();
+    let events: Vec<_> = shown["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(events.last(), Some(&"a-55"));
+    assert!(events.iter().all(|event| !event.starts_with("many-")));
     let home = w.directory.path().join("state");
     std::fs::write(
         w.directory.path().join("state-home"),
