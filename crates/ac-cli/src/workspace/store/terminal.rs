@@ -15,7 +15,13 @@ mod reach;
 pub use reach::Reach;
 #[path = "terminal_sync.rs"]
 mod sync;
-pub(in crate::workspace) const THREAD: &str = "main-terminal-thread";
+/// Terminal words have one conversation for each main session. They reached that session as they
+/// were typed, so neither the reminder nor the brief hands them over again.
+pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
+
+pub(in crate::workspace) fn said_there(thread: &str) -> bool {
+    thread.starts_with(THREADS)
+}
 
 #[derive(Serialize, Debug)]
 pub struct TerminalStatement {
@@ -101,10 +107,6 @@ pub(in crate::workspace) fn catch_up(root: &Path) {
 
 pub(in crate::workspace) fn sync(root: &Path) -> Result<usize> {
     sync::run(root)
-}
-
-pub(in crate::workspace) fn refresh(root: &Path) {
-    sync::refresh(root);
 }
 
 pub(in crate::workspace) fn stamps(

@@ -42,8 +42,8 @@ pub(super) use session_list::sessions;
 #[cfg(test)]
 pub(super) use snapshot::WHOLE;
 pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
-pub(super) fn refresh_terminal(root: &Path) {
-    terminal::refresh(root);
+pub(super) fn said_in_terminal(thread: &str) -> bool {
+    terminal::said_there(thread)
 }
 
 pub(super) fn sync_terminal(root: &Path) {
@@ -77,8 +77,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
 
 pub fn initialize(root: &Path) -> Result<()> {
     storage::create_directory(root)?;
-    refresh_terminal(root);
-    sync_terminal(root);
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;

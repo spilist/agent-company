@@ -76,7 +76,7 @@ fn applies(comment: &Stored, outcome: &Outcome) -> bool {
 }
 
 impl Completion {
-    pub(crate) fn load(db: &Connection, tasks: &[Task], questions: &[QuestionView]) -> Result<Self> {
+    pub(crate) fn load(db: &Connection, tasks: &[Task]) -> Result<Self> {
         let mut outcomes = HashMap::<String, Vec<Outcome>>::new();
         let mut query = db.prepare(
             "SELECT o.source,o.kind,o.reference,o.reason,
@@ -99,9 +99,7 @@ impl Completion {
         let mut open = HashSet::new();
         let mut open_sources = HashSet::new();
         let mut resolutions = HashSet::new();
-        let mut promises = db.prepare(
-            "SELECT id,source,resolution FROM workspace_promises",
-        )?;
+        let mut promises = db.prepare("SELECT id,source,resolution FROM workspace_promises")?;
         let mut rows = promises.query([])?;
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
@@ -148,7 +146,6 @@ impl Completion {
             .iter()
             .map(|task| (task.id.clone(), task.state.phase))
             .collect();
-        let _ = questions;
         Ok(Self {
             outcomes,
             comments,
@@ -189,17 +186,14 @@ impl Completion {
             }
     }
 
-    pub(crate) fn taskless(
-        &self,
-        thread: &str,
-        questions: &[QuestionView],
-    ) -> bool {
+    pub(crate) fn taskless(&self, thread: &str, questions: &[QuestionView]) -> bool {
         let Some(comments) = self.comments.get(thread) else {
             return false;
         };
-        if questions.iter().any(|q| {
-            q.question.thread == thread && !closed(q.state)
-        }) {
+        if questions
+            .iter()
+            .any(|q| q.question.thread == thread && !closed(q.state))
+        {
             return false;
         }
         let mut requests: Vec<&Stored> = comments
@@ -241,10 +235,7 @@ impl Completion {
             }) {
                 return false;
             }
-            let current: Vec<&Outcome> = rows
-                .iter()
-                .filter(|row| applies(request, row))
-                .collect();
+            let current: Vec<&Outcome> = rows.iter().filter(|row| applies(request, row)).collect();
             if !current.is_empty() {
                 for row in current {
                     if !self.handled(row) {

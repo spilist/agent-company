@@ -594,9 +594,9 @@ mod upgrade_test;
 #[path = "command_test/wiki_completion.rs"]
 mod wiki_completion;
 
-#[path = "command_test/one_thread_test.rs"]
-mod one_thread_test;
 #[path = "command_test/look.rs"]
 mod look;
 #[path = "command_test/next_result.rs"]
 mod next_result;
+#[path = "command_test/one_thread_test.rs"]
+mod one_thread_test;

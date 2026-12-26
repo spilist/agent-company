@@ -223,7 +223,7 @@ pub fn project(
     let mut superseded_texts = Vec::new();
     let main = main_session.as_deref();
     for thread in every {
-        if !is_main_thread(thread, main) {
+        if !is_main_thread(thread, main) || super::store::said_in_terminal(&thread.id) {
             continue;
         }
         let rows = commander_rows(db, &thread.id)?;

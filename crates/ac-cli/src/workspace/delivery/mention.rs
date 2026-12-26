@@ -11,6 +11,33 @@ use std::path::Path;
 /// The words every delivery notification starts with, followed by the delivery identity.
 pub const NOTICE: &str = "Agent Company delivery";
 
+/// The first line of the unanswered-message reminder, which names no delivery identity.
+pub(super) const REMINDER: &str =
+    "Unanswered messages on the workspace page. Reply on each conversation:";
+/// Its earlier wording, still in archived conversations.
+const EARLIER_REMINDER: &str =
+    "Unanswered commander messages on the workspace page. Reply on each conversation:";
+
+/// Whether a text is a reminder and nothing else. A person who adds words to a pasted one keeps
+/// the message as theirs.
+fn reminder(text: &str) -> bool {
+    let mut lines = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter(|line| {
+            !line.starts_with("<pasted_content") && !line.starts_with("</pasted_content")
+        });
+    let Some(first) = lines.next() else {
+        return false;
+    };
+    [REMINDER, EARLIER_REMINDER].iter().any(|header| {
+        first
+            .strip_prefix(header)
+            .is_some_and(|rest| rest.is_empty() || rest.trim_start().starts_with("- "))
+    }) && lines.all(|line| line.starts_with("- "))
+}
+
 /// The identities a text names; providers wrap pasted text and overlord collapses whitespace,
 /// so only the word sequence is matched.
 pub fn named(text: &str) -> Vec<String> {
@@ -54,7 +81,15 @@ pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<(bool, V
     };
     let found: Result<Vec<Vec<Mention>>> = texts
         .iter()
-        .map(|text| {
+        .enumerate()
+        .map(|(at, text)| {
+            // ac typed it, as its words show; the key is its own so that it counts for this row.
+            let reminded = reminder(text).then(|| {
+                Ok(Mention {
+                    standing: standing(true, true, true),
+                    delivery: format!("reminder-{at}"),
+                })
+            });
             named(text)
                 .into_iter()
                 .map(|delivery| {
@@ -78,6 +113,7 @@ pub fn mentions(root: &Path, session: &str, texts: &[String]) -> Result<(bool, V
                         delivery,
                     })
                 })
+                .chain(reminded)
                 .collect()
         })
         .collect();

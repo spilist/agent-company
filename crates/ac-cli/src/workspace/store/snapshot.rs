@@ -253,16 +253,11 @@ fn project(
     let taskless_done: HashMap<String, bool> =
         if viewer == Some("commander") && session.is_none() && task.is_none() {
             let asked = conversation::questions(tx, &every, None)?;
-            let completion = board::Completion::load(tx, &journal.tasks, &asked)?;
+            let completion = board::Completion::load(tx, &journal.tasks)?;
             visible
                 .iter()
                 .filter(|thread| !matches!(thread.target, Target::Task { .. }))
-                .map(|thread| {
-                    (
-                        thread.id.clone(),
-                        completion.taskless(&thread.id, &asked),
-                    )
-                })
+                .map(|thread| (thread.id.clone(), completion.taskless(&thread.id, &asked)))
                 .collect()
         } else {
             HashMap::new()

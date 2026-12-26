@@ -21,7 +21,7 @@ pub(crate) use ac_agents::citable;
 pub(crate) use context_hook::input_db_path;
 pub(crate) use launcher::{retire_session_state, retire_slot_hooks};
 pub use reader::history;
-pub(crate) use reader::{Reply, reply_events, replies};
+pub(crate) use reader::{Reply, replies, reply_events};
 pub use sources::{Stored, open_snapshot};
 pub use statements::{Found, Statement, statements};
 pub use store::import;

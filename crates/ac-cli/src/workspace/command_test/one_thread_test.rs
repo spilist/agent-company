@@ -31,7 +31,9 @@ fn reply(session: &str, uuid: &str, second: u8, text: &str) -> Value {
 fn write_log(path: &Path, rows: &[Value]) {
     fs::write(
         path,
-        rows.iter().map(|row| format!("{row}\n")).collect::<String>(),
+        rows.iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
     )
     .unwrap();
 }
@@ -76,7 +78,13 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
     write_log(
         &path,
         &[
-            typed("fixture-worker-a", "typed-1", 1, "Finish the report by Friday.", false),
+            typed(
+                "fixture-worker-a",
+                "typed-1",
+                1,
+                "Finish the report by Friday.",
+                false,
+            ),
             typed("fixture-worker-a", "auto-1", 1, "A task finished.", true),
         ],
     );
@@ -84,8 +92,14 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
     let view = w.show();
     let commander = comment(&view, "Finish the report by Friday.");
     assert_eq!(commander["actor"], json!("commander"));
-    assert_eq!(commander["thread"], json!("main-terminal-thread"));
-    assert!(view["comments"].as_array().unwrap().iter().all(|row| row["body"] != "A task finished."));
+    assert_eq!(commander["thread"], json!("terminal-thread-worker-a"));
+    assert!(
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["body"] != "A task finished.")
+    );
     let id = commander["id"].as_str().unwrap().to_owned();
     let first = w.show_in_view("commander", "first");
     let row = first["recent"]["said"]
@@ -94,14 +108,14 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
         .iter()
         .find(|row| row["id"] == id)
         .unwrap();
-    assert_eq!(row["thread"], json!("main-terminal-thread"));
+    assert_eq!(row["thread"], json!("terminal-thread-worker-a"));
     assert_eq!(row.get("answer"), None);
     assert!(!row["done"].as_bool().unwrap_or(false));
 
     w.apply(
         "promise-terminal",
         "worker-a",
-        json!({"operation":"promise","thread":"main-terminal-thread","source":id,
+        json!({"operation":"promise","thread":"terminal-thread-worker-a","source":id,
                "body":"I will finish it by Friday.","deadline":"2099-01-01T00:00:00Z"}),
     );
     let acked: i64 = rusqlite::Connection::open(w.store.join("journal.sqlite3"))
@@ -112,13 +126,27 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(acked, 1, "the terminal utterance is not delivered back to main");
+    assert_eq!(
+        acked, 1,
+        "the terminal utterance is not delivered back to main"
+    );
 
     write_log(
         &path,
         &[
-            typed("fixture-worker-a", "typed-1", 1, "Finish the report by Friday.", false),
-            reply("fixture-worker-a", "reply-1", 2, "I will finish it by Friday."),
+            typed(
+                "fixture-worker-a",
+                "typed-1",
+                1,
+                "Finish the report by Friday.",
+                false,
+            ),
+            reply(
+                "fixture-worker-a",
+                "reply-1",
+                2,
+                "I will finish it by Friday.",
+            ),
             typed("fixture-worker-a", "auto-1", 3, "A task finished.", true),
         ],
     );
@@ -143,15 +171,21 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
         .clone();
     assert_eq!(row["answer"]["text"], json!("I will finish it by Friday."));
     assert!(!row["done"].as_bool().unwrap_or(false));
-    assert_eq!(thread(&view, "main-terminal-thread")["done"], json!(false));
+    assert_eq!(
+        thread(&view, "terminal-thread-worker-a")["done"],
+        json!(false)
+    );
     w.apply(
         "withdraw-terminal-promise",
         "worker-a",
-        json!({"operation":"resolve_promise","thread":"main-terminal-thread",
+        json!({"operation":"resolve_promise","thread":"terminal-thread-worker-a",
                "promise":"promise-terminal","reason":"The terminal answer settled it."}),
     );
     let view = w.show();
-    assert_eq!(thread(&view, "main-terminal-thread")["done"], json!(true));
+    assert_eq!(
+        thread(&view, "terminal-thread-worker-a")["done"],
+        json!(true)
+    );
     let row = w.show_in_view("commander", "first")["recent"]["said"]
         .as_array()
         .unwrap()
@@ -164,20 +198,83 @@ fn terminal_words_are_ordinary_promise_sources_and_answers_fold_with_new_speech(
     write_log(
         &path,
         &[
-            typed("fixture-worker-a", "typed-1", 1, "Finish the report by Friday.", false),
-            reply("fixture-worker-a", "reply-1", 2, "I will finish it by Friday."),
-            typed("fixture-worker-a", "typed-2", 4, "And send it to me.", false),
+            typed(
+                "fixture-worker-a",
+                "typed-1",
+                1,
+                "Finish the report by Friday.",
+                false,
+            ),
+            reply(
+                "fixture-worker-a",
+                "reply-1",
+                2,
+                "I will finish it by Friday.",
+            ),
+            typed(
+                "fixture-worker-a",
+                "typed-2",
+                4,
+                "And send it to me.",
+                false,
+            ),
         ],
     );
     import(&w, &path);
     let view = w.show();
     let next = comment(&view, "And send it to me.");
-    assert_eq!(next["thread"], json!("main-terminal-thread"));
-    let said = w.show_in_view("commander", "first")["recent"]["said"]
-        .clone();
+    assert_eq!(next["thread"], json!("terminal-thread-worker-a"));
+    let said = w.show_in_view("commander", "first")["recent"]["said"].clone();
     let said = said.as_array().unwrap();
-    assert!(said.iter().all(|row| row["thread"] != "main-terminal-thread" || !row["done"].as_bool().unwrap_or(false)));
-    assert_eq!(thread(&view, "main-terminal-thread")["done"], json!(false));
+    assert!(
+        said.iter()
+            .all(|row| row["thread"] != "terminal-thread-worker-a"
+                || !row["done"].as_bool().unwrap_or(false))
+    );
+    assert_eq!(
+        thread(&view, "terminal-thread-worker-a")["done"],
+        json!(false)
+    );
+}
+
+#[test]
+fn words_no_reply_closed_stay_open_until_someone_answers_them() {
+    let w = Workspace::new();
+    start(&w);
+    let path = w.directory.path().join("main.jsonl");
+    write_log(
+        &path,
+        &[
+            typed(
+                "fixture-worker-a",
+                "typed-1",
+                1,
+                "Look at the queue.",
+                false,
+            ),
+            typed("fixture-worker-a", "typed-2", 2, "And at the board.", false),
+            reply("fixture-worker-a", "reply-1", 3, "The board is fine."),
+        ],
+    );
+    import(&w, &path);
+    let view = w.show();
+    let terminal = "terminal-thread-worker-a";
+    assert_eq!(thread(&view, terminal)["done"], json!(false));
+    assert!(
+        view["main_brief"]["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["thread"] != terminal),
+        "words said in the terminal are not handed to main again"
+    );
+    let open = comment(&view, "Look at the queue.")["id"].clone();
+    w.apply(
+        "late-answer",
+        "worker-a",
+        json!({"operation":"comment","thread":terminal,"body":"The queue is fine too.","in_reply_to":open}),
+    );
+    assert_eq!(thread(&w.show(), terminal)["done"], json!(true));
 }
 
 #[test]

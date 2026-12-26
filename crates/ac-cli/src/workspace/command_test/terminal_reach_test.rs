@@ -250,7 +250,10 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     import(&w, &b);
     let shown = w.show()["terminal"].clone();
     let words = shown["statements"].as_array().unwrap();
-    let ids: Vec<_> = words.iter().rev().take(3)
+    let ids: Vec<_> = words
+        .iter()
+        .rev()
+        .take(3)
         .map(|w| w["event"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["a-55", "b-1", "a-54"]);
@@ -268,7 +271,12 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     log(&a, &rows);
     import(&w, &a);
     let shown = w.show()["terminal"].clone();
-    let events: Vec<_> = shown["statements"].as_array().unwrap().iter().map(|s| s["event"].as_str().unwrap()).collect();
+    let events: Vec<_> = shown["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap())
+        .collect();
     assert_eq!(events.last(), Some(&"a-55"));
     assert!(events.iter().all(|event| !event.starts_with("many-")));
     let home = w.directory.path().join("state");

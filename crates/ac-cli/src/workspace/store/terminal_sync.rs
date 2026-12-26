@@ -1,4 +1,4 @@
-use super::{THREAD, stamps};
+use super::{THREADS, stamps};
 use crate::{
     conversations::{Reply, reply_events},
     storage,
@@ -72,6 +72,7 @@ fn source(
     actor: &str,
     body: &str,
     main: bool,
+    thread: &str,
 ) -> Result<(String, String)> {
     let encoded = serde_json::to_string(&json!({
         "id": id,
@@ -83,7 +84,7 @@ fn source(
         "record": {
             "provider": "ac.workspace",
             "actor": actor,
-            "parent": THREAD,
+            "parent": thread,
             "body": body,
             "main": main
         }
@@ -92,15 +93,14 @@ fn source(
     Ok((encoded, digest))
 }
 
-fn request(actor: &str, id: &str, body: &str, time: &str) -> (String, String) {
+fn request(thread: &str, actor: &str, id: &str, body: &str, time: &str) -> (String, String) {
     let request = json!({
         "key": id,
         "actor": actor,
-        "command": {"operation": "comment", "thread": THREAD, "body": body}
+        "command": {"operation": "comment", "thread": thread, "body": body}
     });
-    let receipt =
-        json!({"key": id, "actor": actor, "boundary": "terminal", "recorded_at": time,
-               "result": {"thread": THREAD, "comment": id}});
+    let receipt = json!({"key": id, "actor": actor, "boundary": "terminal", "recorded_at": time,
+               "result": {"thread": thread, "comment": id}});
     (request.to_string(), receipt.to_string())
 }
 
@@ -156,33 +156,35 @@ fn exists(db: &Connection, table: &str, id: &str) -> Result<bool> {
     let query = match table {
         "comments" => "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
         "requests" => "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
-        "outcomes" => "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE id=?1)",
         _ => return Ok(false),
     };
     Ok(db.query_row(query, [id], |row| row.get(0))?)
 }
 
-pub(super) fn refresh(root: &Path) {
-    if !root.join("conversations.sqlite3").is_file() {
-        return;
+fn answered_already(db: &Connection, source: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1)",
+        [source],
+        |row| row.get(0),
+    )?)
+}
+
+fn record(
+    db: &Connection,
+    thread: &str,
+    actor: &str,
+    id: &str,
+    body: &str,
+    time: &str,
+) -> Result<()> {
+    if !exists(db, "requests", id)? {
+        let (request, receipt) = request(thread, actor, id, body, time);
+        db.execute(
+            "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
+            params![id, request, receipt],
+        )?;
     }
-    let Ok(read) = storage::read_database(&root.join("journal.sqlite3")) else {
-        return;
-    };
-    let Ok(mains) = Mains::read(&read) else {
-        return;
-    };
-    let Ok(providers) = parse_sessions(&read) else {
-        return;
-    };
-    let mut held: Vec<_> = mains.held.iter().cloned().collect();
-    held.sort();
-    let mut budget = super::reach::Budget::default();
-    for session in held {
-        if let Some(provider) = providers.get(&session) {
-            let _ = super::reach::load(root, provider, &mut budget);
-        }
-    }
+    Ok(())
 }
 
 pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
@@ -190,7 +192,12 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
         return Ok(0);
     }
     let before = stamp(root);
-    if SYNCED.lock().unwrap_or_else(|e| e.into_inner()).get(root.to_string_lossy().as_ref()) == Some(&before) {
+    if SYNCED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(root.to_string_lossy().as_ref())
+        == Some(&before)
+    {
         return Ok(0);
     }
     let read = match storage::read_database(&root.join("journal.sqlite3")) {
@@ -287,42 +294,45 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
     };
     let current = main_session(&tx)?;
     let fallback = inputs.first().map(|input| input.session.clone());
-    let session = current.or(fallback);
-    tx.execute(
-        "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
-        params![THREAD, session],
-    )?;
+    let routed = current.or(fallback);
     let mut changed = 0usize;
     for event in &events {
         let is_reply = event.order == 1;
         let time = event.time.as_str();
+        let thread = key(THREADS.trim_end_matches('-'), &[&event.session]);
         let actor = if is_reply {
             event.session.as_str()
         } else {
             "commander"
         };
         let role = if is_reply { "assistant" } else { "user" };
-        let (encoded, digest) = source(&event.id, time, role, actor, &event.body, is_reply)?;
+        let (encoded, digest) =
+            source(&event.id, time, role, actor, &event.body, is_reply, &thread)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
+            params![thread, routed],
+        )?;
         if !exists(&tx, "comments", &event.id)? {
             tx.execute(
                 "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![event.id, THREAD, actor, event.body, time, encoded, digest],
+                params![event.id, thread, actor, event.body, time, encoded, digest],
             )?;
             changed += 1;
         }
-        if !exists(&tx, "requests", &event.id)? {
-            let (request, receipt) = request(actor, &event.id, &event.body, time);
-            tx.execute(
-                "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
-                params![event.id, request, receipt],
-            )?;
-        }
-        if is_reply {
-            let commander_id = event.reply_to.as_deref().unwrap_or(&event.id);
-            if !exists(&tx, "outcomes", &event.id)? {
+        record(&tx, &thread, actor, &event.id, &event.body, time)?;
+        // Only the message a reply closed is answered by it. Anything else said on the way stays
+        // open until someone answers it.
+        if let Some(source) = event.reply_to.as_deref() {
+            if !answered_already(&tx, source)? {
                 tx.execute(
                     "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
-                    params![event.id, THREAD, commander_id],
+                    params![event.id, thread, source],
+                )?;
+                // The commander saw it in the terminal, so it is not new to them.
+                tx.execute(
+                    "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
+                     SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
+                    [&event.id],
                 )?;
             }
         } else {

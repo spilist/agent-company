@@ -1,4 +1,4 @@
-use super::{generated, overlord, store};
+use super::{generated, mention::REMINDER, overlord, store};
 use crate::{
     journal,
     workspace::{self, Result},
@@ -14,7 +14,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
     let session = workspace::store::load_session(&tx, &main)?;
     let owed: Vec<_> = workspace::owed::all(&tx)?
         .into_iter()
-        .filter(|o| o.session == main)
+        .filter(|o| o.session == main && !workspace::store::said_in_terminal(&o.thread))
         .collect();
     if owed.is_empty() {
         return Ok(());
@@ -32,8 +32,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         .iter()
         .any(|p| !p.commander.is_empty());
     let id = store::identity()?;
-    let mut text =
-        String::from("Unanswered messages on the workspace page. Reply on each conversation:\n");
+    let mut text = format!("{REMINDER}\n");
     let mut selected = Vec::new();
     for group in owed.chunk_by(|a, b| a.thread == b.thread) {
         let reply = &group[0];
