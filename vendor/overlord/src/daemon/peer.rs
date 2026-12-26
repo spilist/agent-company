@@ -1,8 +1,8 @@
 //! Who may talk to the daemon over loopback. On Linux the owner of the connecting
-//! socket is read from `/proc/net/tcp`; other systems publish no such table, so
-//! every connection there is treated as it was before this check existed.
+//! socket is asked of the kernel with `sock_diag`; other systems publish no such
+//! lookup, so every connection there is treated as it was before this check existed.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::fs::MetadataExt;
 
 /// Created by `tailscaled` in a root-owned directory, so its owner is the uid that
@@ -17,11 +17,12 @@ enum Peer {
     Proxy,
     /// Another local user.
     Other,
-    /// Not a loopback connection, or a system without a socket table.
+    /// Not a loopback connection, or a system without this lookup.
     Unknown,
 }
 
 pub(super) struct Access {
+    address: IpAddr,
     port: u16,
     own_uid: u32,
     /// `OVERLORD_PROXY_UID`; the owner of the tailscaled socket when unset.
@@ -30,38 +31,171 @@ pub(super) struct Access {
     logins: Vec<String>,
 }
 
-/// An address as the kernel prints it in `/proc/net/tcp` and `/proc/net/tcp6`.
-fn cell(addr: SocketAddr) -> String {
-    let words = |bytes: &[u8]| -> String {
-        let (words, _) = bytes.as_chunks::<4>();
-        words
-            .iter()
-            .map(|w| format!("{:08X}", u32::from_ne_bytes(*w)))
-            .collect()
-    };
-    let ip = match addr.ip() {
-        IpAddr::V4(ip) => words(&ip.octets()),
-        IpAddr::V6(ip) => words(&ip.octets()),
-    };
-    format!("{ip}:{:04X}", addr.port())
-}
+#[cfg(target_os = "linux")]
+mod sock_diag {
+    use std::mem::size_of;
+    use std::net::{IpAddr, SocketAddr};
 
-/// The state column of a connected socket. A closing one, such as TIME_WAIT, shows uid 0
-/// whatever user owned it, and must not answer for a new connection that reuses its address.
-const ESTABLISHED: &str = "01";
+    const NETLINK_SOCK_DIAG: i32 = 4;
+    const SOCK_DIAG_BY_FAMILY: u16 = 20;
+    const NLMSG_ERROR: u16 = 2;
+    const NLM_F_REQUEST: u16 = 1;
 
-/// Uid owning the socket connected from `client` to our port. Anything but
-/// exactly one such socket is no answer.
-fn owner(table: &str, client: SocketAddr, port: u16) -> Option<u32> {
-    let (local, remote) = (cell(client), format!(":{port:04X}"));
-    let mut found = table.lines().filter_map(|line| {
-        let fields: Vec<&str> = line.split_ascii_whitespace().collect();
-        (fields.len() > 7 && fields[1] == local && fields[2].ends_with(&remote) && fields[3] == ESTABLISHED)
-            .then(|| fields[7].parse::<u32>().ok())
-    });
-    match (found.next(), found.next()) {
-        (Some(uid), None) => uid,
-        _ => None,
+    #[repr(C)]
+    struct Header {
+        len: u32,
+        kind: u16,
+        flags: u16,
+        seq: u32,
+        pid: u32,
+    }
+
+    #[repr(C)]
+    struct LinkAddress {
+        family: u16,
+        pad: u16,
+        pid: u32,
+        groups: u32,
+    }
+
+    #[repr(C)]
+    struct SocketId {
+        sport: u16,
+        dport: u16,
+        src: [u8; 16],
+        dst: [u8; 16],
+        link: u32,
+        cookie: [u32; 2],
+    }
+
+    #[repr(C)]
+    struct Request {
+        family: u8,
+        protocol: u8,
+        ext: u8,
+        pad: u8,
+        states: u32,
+        id: SocketId,
+    }
+
+    #[repr(C)]
+    struct Packet {
+        header: Header,
+        request: Request,
+    }
+
+    const _: () = assert!(size_of::<Packet>() == 72);
+
+    fn socket_id(client: SocketAddr, server: SocketAddr) -> Option<SocketId> {
+        let (src, dst) = match (client.ip(), server.ip()) {
+            (IpAddr::V4(c), IpAddr::V4(s)) => {
+                let mut src = [0; 16];
+                src[..4].copy_from_slice(&c.octets());
+                let mut dst = [0; 16];
+                dst[..4].copy_from_slice(&s.octets());
+                (src, dst)
+            }
+            (IpAddr::V6(c), IpAddr::V6(s)) => (c.octets(), s.octets()),
+            _ => return None,
+        };
+        Some(SocketId {
+            sport: client.port().to_be(),
+            dport: server.port().to_be(),
+            src,
+            dst,
+            link: 0,
+            cookie: [u32::MAX; 2],
+        })
+    }
+
+    fn set_timeout(fd: i32) {
+        let timeout = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 100_000,
+        };
+        unsafe {
+            libc::setsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_RCVTIMEO,
+                (&timeout as *const libc::timeval).cast(),
+                size_of::<libc::timeval>() as libc::socklen_t,
+            );
+        }
+    }
+
+    fn send_query(fd: i32, packet: &Packet, out: &mut [u8]) -> Option<usize> {
+        let link = LinkAddress {
+            family: libc::AF_NETLINK as u16,
+            pad: 0,
+            pid: 0,
+            groups: 0,
+        };
+        let bytes: &[u8] = unsafe { std::slice::from_raw_parts((packet as *const Packet).cast(), size_of::<Packet>()) };
+        let sent = unsafe {
+            libc::sendto(
+                fd,
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                0,
+                (&link as *const LinkAddress).cast(),
+                size_of::<LinkAddress>() as libc::socklen_t,
+            )
+        };
+        if sent != bytes.len() as isize {
+            return None;
+        }
+        set_timeout(fd);
+        let got = unsafe { libc::recv(fd, out.as_mut_ptr().cast(), out.len(), 0) };
+        (got > 0).then_some(got as usize)
+    }
+
+    fn answer_uid(reply: &[u8]) -> Option<u32> {
+        if reply.len() < 16 {
+            return None;
+        }
+        let len = u32::from_ne_bytes(reply[0..4].try_into().ok()?);
+        let kind = u16::from_ne_bytes(reply[4..6].try_into().ok()?);
+        if kind == NLMSG_ERROR || kind != SOCK_DIAG_BY_FAMILY || len < 16 + 72 || len as usize > reply.len() {
+            return None;
+        }
+        if reply[16 + 1] != 1 {
+            return None;
+        }
+        Some(u32::from_ne_bytes(reply[16 + 64..16 + 68].try_into().ok()?))
+    }
+
+    pub(super) fn owner(client: SocketAddr, server: SocketAddr) -> Option<u32> {
+        let id = socket_id(client, server)?;
+        let family = match client.ip() {
+            IpAddr::V4(_) => libc::AF_INET as u8,
+            IpAddr::V6(_) => libc::AF_INET6 as u8,
+        };
+        let packet = Packet {
+            header: Header {
+                len: size_of::<Packet>() as u32,
+                kind: SOCK_DIAG_BY_FAMILY,
+                flags: NLM_F_REQUEST,
+                seq: 0,
+                pid: 0,
+            },
+            request: Request {
+                family,
+                protocol: 6,
+                ext: 0,
+                pad: 0,
+                states: u32::MAX,
+                id,
+            },
+        };
+        let fd = unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, NETLINK_SOCK_DIAG) };
+        if fd < 0 {
+            return None;
+        }
+        let mut reply = [0u8; 256];
+        let got = send_query(fd, &packet, &mut reply);
+        unsafe { libc::close(fd) };
+        answer_uid(&reply[..got?])
     }
 }
 
@@ -109,7 +243,14 @@ impl Access {
                 u32::MAX
             })
         });
+        let address = match listen.parse::<SocketAddr>().ok().map(|a| a.ip()) {
+            Some(IpAddr::V4(ip)) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            Some(IpAddr::V6(ip)) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+            Some(ip) => ip,
+            None => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        };
         Self {
+            address,
             port: listen.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0),
             own_uid: unsafe { libc::getuid() },
             proxy_uid,
@@ -127,13 +268,11 @@ impl Access {
         let Some(client) = client.filter(|c| cfg!(target_os = "linux") && c.ip().is_loopback()) else {
             return Peer::Unknown;
         };
-        let table = if client.is_ipv4() {
-            "/proc/net/tcp"
-        } else {
-            "/proc/net/tcp6"
-        };
-        let table = std::fs::read_to_string(table).unwrap_or_default();
-        self.peer_of(owner(&table, client, self.port))
+        #[cfg(target_os = "linux")]
+        let uid = sock_diag::owner(client, SocketAddr::new(self.address, self.port));
+        #[cfg(not(target_os = "linux"))]
+        let uid = None;
+        self.peer_of(uid)
     }
 
     fn peer_of(&self, uid: Option<u32>) -> Peer {
@@ -185,44 +324,14 @@ impl Access {
 mod tests {
     use super::*;
 
-    const TABLE: &str =
-        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 0100007F:1CDE 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 0 0
-   1: 0100007F:1CDE 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 2 1 0 0 0
-   2: 0100007F:C350 0100007F:1CDE 01 00000000:00000000 00:00000000 00000000  1001        0 3 1 0 0 0
-   3: 0100007F:C351 0100007F:1CDE 01 00000000:00000000 00:00000000 00000000     0        0 4 1 0 0 0
-   4: 0100007F:C352 0100007F:0050 01 00000000:00000000 00:00000000 00000000  1000        0 5 1 0 0 0
-   5: 0100007F:C353 0100007F:1CDE 01 00000000:00000000 00:00000000 00000000  1000        0 6 1 0 0 0
-   6: 0100007F:C353 0200007F:1CDE 01 00000000:00000000 00:00000000 00000000  1002        0 7 1 0 0 0
-";
-
     fn access(logins: &str) -> Access {
         Access {
+            address: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port: 7390,
             own_uid: 1000,
             proxy_uid: Some(0),
             logins: parse_logins(logins),
         }
-    }
-
-    #[test]
-    fn socket_owner_is_the_uid_of_the_one_connection_to_our_port() {
-        let client = |port: u16| SocketAddr::from(([127, 0, 0, 1], port));
-        assert_eq!(owner(TABLE, client(50000), 7390), Some(1001));
-        assert_eq!(owner(TABLE, client(50001), 7390), Some(0));
-        assert_eq!(owner(TABLE, client(50002), 7390), None, "connected to another port");
-        assert_eq!(owner(TABLE, client(50003), 7390), None, "two candidates are no answer");
-        assert_eq!(owner(TABLE, client(50009), 7390), None);
-        assert_eq!(owner("", client(50000), 7390), None);
-        let closing =
-            "   0: 0100007F:C35A 0100007F:1CDE 06 00000000:00000000 00:00000000 00000000     0        0 9 1 0 0 0";
-        assert_eq!(
-            owner(closing, client(50010), 7390),
-            None,
-            "TIME_WAIT answers for no user"
-        );
-        let v6 = "   0: 00000000000000000000000001000000:C350 00000000000000000000000001000000:1CDE 01 00000000:00000000 00:00000000 00000000  1001        0 8 1 0 0 0";
-        assert_eq!(owner(v6, "[::1]:50000".parse().unwrap(), 7390), Some(1001));
     }
 
     #[test]
@@ -361,6 +470,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         let me = Access {
+            address: IpAddr::V4(Ipv4Addr::LOCALHOST),
             port,
             own_uid: unsafe { libc::getuid() },
             proxy_uid: Some(u32::MAX),
