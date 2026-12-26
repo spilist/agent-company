@@ -110,7 +110,7 @@ fn every_walk_of_a_long_conversation_ends_with_each_message_and_correction_once_
 
     let known = rows_of(&w.show(), &thread);
     let (_, after, amended) = resumed.last().unwrap().clone();
-    for n in 2..18 {
+    for n in 4..20 {
         amend(n, "again");
     }
     let corrected = walk(known, after, amended);
