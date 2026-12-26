@@ -26,7 +26,8 @@ mod budget_test;
 #[path = "terminal_refresh.rs"]
 mod refresh;
 pub(super) use refresh::Budget;
-use refresh::{Head, Log};
+pub(super) use refresh::Log;
+use refresh::Head;
 
 pub(super) fn load(
     root: &Path,

@@ -25,7 +25,7 @@ fn only_the_commander_gets_terminal_words_and_a_board_gets_them_in_recent_alone(
     let Some(root) = store_in_child_environment()? else {
         return Ok(());
     };
-    let terminal = |viewer: &'static str, scope, opening| -> Result<Option<bool>> {
+    let terminal = |viewer: &'static str, scope, opening| -> Result<(bool, bool)> {
         let selection = Selection {
             session: None,
             viewer: Some(viewer),
@@ -41,13 +41,13 @@ fn only_the_commander_gets_terminal_words_and_a_board_gets_them_in_recent_alone(
             detail: false,
         };
         let view = snapshot(root.path(), selection, &mut |_| {})?;
-        assert!(view.history.unwrap().terminal.is_none());
-        Ok(view.recent.map(|recent| recent.terminal.is_some()))
+        let history = view.history.unwrap().terminal.is_some();
+        Ok((history, view.recent.is_some()))
     };
-    assert_eq!(terminal("commander", None, false)?, Some(true));
-    assert_eq!(terminal("commander", Some("other"), false)?, Some(true));
-    assert_eq!(terminal("commander", Some("other"), true)?, None);
-    assert_eq!(terminal("worker-a", None, false)?, Some(false));
+    assert_eq!(terminal("commander", None, false)?, (true, true));
+    assert_eq!(terminal("commander", Some("other"), false)?, (true, true));
+    assert_eq!(terminal("commander", Some("other"), true)?, (false, false));
+    assert_eq!(terminal("worker-a", None, false)?, (false, true));
     Ok(())
 }
 

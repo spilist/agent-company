@@ -7,7 +7,7 @@ use crate::workspace::{
 use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 mod narrow;
 mod observation;
@@ -27,6 +27,9 @@ pub(in crate::workspace) fn snapshot(
     selection: Selection<'_>,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
+    if selection.kind != SnapshotKind::Look {
+        super::sync_terminal(root);
+    }
     read(root, |tx| {
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
@@ -247,6 +250,23 @@ fn project(
     };
     let owners = reach::owners(&journal);
     let delivering = task_reads::deliver(beside, outline.clone(), reached, owners, detail);
+    let taskless_done: HashMap<String, bool> =
+        if viewer == Some("commander") && session.is_none() && task.is_none() {
+            let asked = conversation::questions(tx, &every, None)?;
+            let completion = board::Completion::load(tx, &journal.tasks, &asked)?;
+            visible
+                .iter()
+                .filter(|thread| !matches!(thread.target, Target::Task { .. }))
+                .map(|thread| {
+                    (
+                        thread.id.clone(),
+                        completion.taskless(&thread.id, &asked),
+                    )
+                })
+                .collect()
+        } else {
+            HashMap::new()
+        };
     let mut threads = visible.clone();
     if let Some(only) = &only {
         threads.retain(|t| only.contains(&t.id));
@@ -317,7 +337,7 @@ fn project(
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
-    let threads = board::threads(
+    let mut threads = board::threads(
         tx,
         threads,
         &board::Sources {
@@ -334,9 +354,18 @@ fn project(
             comment_facts,
         },
     )?;
-    let mut terminal = speech.map(history::terminal::read).transpose()?;
+    if viewer == Some("commander") {
+        for thread in &mut threads {
+            if !matches!(thread.thread.target, Target::Task { .. })
+                && let Some(done) = taskless_done.get(&thread.thread.id)
+            {
+                thread.done = Some(*done);
+            }
+        }
+    }
+    let terminal = speech.map(history::terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
-    let recent = super::recent::read(tx, reader, &visible, &goals, &mut terminal)?;
+    let recent = super::recent::read(tx, reader, &visible, &goals, &taskless_done)?;
     if let Some(history) = history.as_mut() {
         history.terminal = terminal;
     }

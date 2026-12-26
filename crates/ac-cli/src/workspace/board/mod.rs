@@ -1,3 +1,5 @@
+mod complete;
+pub(crate) use complete::Completion;
 mod derived;
 pub(super) mod generated;
 mod stops;

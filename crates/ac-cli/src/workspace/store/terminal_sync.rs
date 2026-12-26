@@ -1,0 +1,344 @@
+use super::{THREAD, stamps};
+use crate::{
+    conversations::{Reply, reply_events},
+    storage,
+    workspace::{
+        Result,
+        lifecycle::{Mains, main_session},
+        origin::Sender,
+        types::Session,
+    },
+};
+use rusqlite::{Connection, TransactionBehavior, params};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::{LazyLock, Mutex},
+    time::{Duration, SystemTime},
+};
+
+struct Event {
+    time: String,
+    raw: String,
+    order: u8,
+    index: usize,
+    session: String,
+    id: String,
+    body: String,
+    reply_to: Option<String>,
+}
+
+static SYNCED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+
+fn stamp(root: &Path) -> String {
+    let stamps: Vec<Option<(u64, Option<SystemTime>)>> = stamps(root);
+    storage::digest(format!("{stamps:?}").as_bytes())
+}
+
+fn key(prefix: &str, parts: &[&str]) -> String {
+    let raw = format!("{prefix}-{}", parts.join("-"));
+    let valid = raw
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
+    if valid && raw.len() <= 120 {
+        return raw;
+    }
+    let digest = storage::digest(raw.as_bytes());
+    format!("{prefix}-{}", &digest[..40])
+}
+
+fn normalize(raw: &str) -> String {
+    let Some(at) = crate::workspace::task_time::timestamp(raw) else {
+        return raw.to_owned();
+    };
+    let at = at.to_offset(time::UtcOffset::UTC);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        at.year(),
+        at.month() as u8,
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        at.millisecond()
+    )
+}
+
+fn source(
+    id: &str,
+    time: &str,
+    role: &str,
+    actor: &str,
+    body: &str,
+    main: bool,
+) -> Result<(String, String)> {
+    let encoded = serde_json::to_string(&json!({
+        "id": id,
+        "timestamp": time,
+        "kind": "message",
+        "role": role,
+        "origin": "ac.workspace",
+        "content": [{"type": "text", "text": body}],
+        "record": {
+            "provider": "ac.workspace",
+            "actor": actor,
+            "parent": THREAD,
+            "body": body,
+            "main": main
+        }
+    }))?;
+    let digest = storage::digest(encoded.as_bytes());
+    Ok((encoded, digest))
+}
+
+fn request(actor: &str, id: &str, body: &str, time: &str) -> (String, String) {
+    let request = json!({
+        "key": id,
+        "actor": actor,
+        "command": {"operation": "comment", "thread": THREAD, "body": body}
+    });
+    let receipt =
+        json!({"key": id, "actor": actor, "boundary": "terminal", "recorded_at": time,
+               "result": {"thread": THREAD, "comment": id}});
+    (request.to_string(), receipt.to_string())
+}
+
+struct Input {
+    session: String,
+    provider: String,
+    found: crate::conversations::Found,
+}
+
+fn parse_sessions(db: &Connection) -> Result<HashMap<String, String>> {
+    let mut rows = db.prepare("SELECT id,document FROM workspace_sessions")?;
+    let mut found = HashMap::new();
+    let mut query = rows.query([])?;
+    while let Some(row) = query.next()? {
+        let id: String = row.get(0)?;
+        let doc: String = row.get(1)?;
+        if let Ok(session) = serde_json::from_str::<Session>(&doc) {
+            found.insert(id, session.provider_session);
+        }
+    }
+    Ok(found)
+}
+
+fn ack_sessions(db: &Connection, mains: &Mains) -> Result<HashSet<String>> {
+    let mut sessions: HashSet<String> = mains.held.iter().cloned().collect();
+    let mut rows = db.prepare(
+        "SELECT document FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL",
+    )?;
+    let mut query = rows.query([])?;
+    while let Some(row) = query.next()? {
+        let doc: String = row.get(0)?;
+        let value: Value = serde_json::from_str(&doc)?;
+        if let Some(session) = value["session"].as_str() {
+            sessions.insert(session.to_owned());
+        }
+        if let Some(list) = value["sessions"].as_array() {
+            for session in list.iter().filter_map(Value::as_str) {
+                sessions.insert(session.to_owned());
+            }
+        }
+    }
+    Ok(sessions)
+}
+
+fn open_journal(root: &Path) -> Result<Connection> {
+    let db = Connection::open(root.join("journal.sqlite3"))?;
+    db.busy_timeout(Duration::from_millis(50))?;
+    db.execute_batch("PRAGMA foreign_keys = ON;")?;
+    Ok(db)
+}
+
+fn exists(db: &Connection, table: &str, id: &str) -> Result<bool> {
+    let query = match table {
+        "comments" => "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
+        "requests" => "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+        "outcomes" => "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE id=?1)",
+        _ => return Ok(false),
+    };
+    Ok(db.query_row(query, [id], |row| row.get(0))?)
+}
+
+pub(super) fn refresh(root: &Path) {
+    if !root.join("conversations.sqlite3").is_file() {
+        return;
+    }
+    let Ok(read) = storage::read_database(&root.join("journal.sqlite3")) else {
+        return;
+    };
+    let Ok(mains) = Mains::read(&read) else {
+        return;
+    };
+    let Ok(providers) = parse_sessions(&read) else {
+        return;
+    };
+    let mut held: Vec<_> = mains.held.iter().cloned().collect();
+    held.sort();
+    let mut budget = super::reach::Budget::default();
+    for session in held {
+        if let Some(provider) = providers.get(&session) {
+            let _ = super::reach::load(root, provider, &mut budget);
+        }
+    }
+}
+
+pub(in crate::workspace) fn run(root: &Path) -> Result<usize> {
+    if !root.join("conversations.sqlite3").is_file() {
+        return Ok(0);
+    }
+    let before = stamp(root);
+    if SYNCED.lock().unwrap_or_else(|e| e.into_inner()).get(root.to_string_lossy().as_ref()) == Some(&before) {
+        return Ok(0);
+    }
+    let read = match storage::read_database(&root.join("journal.sqlite3")) {
+        Ok(db) => db,
+        Err(_) => return Ok(0),
+    };
+    let mains = match Mains::read(&read) {
+        Ok(mains) => mains,
+        Err(_) => return Ok(0),
+    };
+    if mains.held.is_empty() {
+        return Ok(0);
+    }
+    let providers = match parse_sessions(&read) {
+        Ok(found) => found,
+        Err(_) => return Ok(0),
+    };
+    let acks = ack_sessions(&read, &mains).unwrap_or_default();
+    let mut held: Vec<_> = mains.held.iter().cloned().collect();
+    held.sort();
+    let mut inputs = Vec::new();
+    for session in held {
+        let Some(provider) = providers.get(&session).cloned() else {
+            continue;
+        };
+        let found = crate::conversations::statements(root, root, &provider, Sender::Person)
+            .ok()
+            .filter(|found| found.deliveries_read);
+        if let Some(found) = found {
+            inputs.push(Input {
+                session,
+                provider,
+                found,
+            });
+        }
+    }
+    let mut events = Vec::new();
+    for input in &inputs {
+        let asked: Vec<&str> = input
+            .found
+            .statements
+            .iter()
+            .map(|statement| statement.event.as_str())
+            .collect();
+        let replies: HashMap<String, Reply> =
+            reply_events(root, &input.provider, &asked).unwrap_or_default();
+        for (index, statement) in input.found.statements.iter().enumerate() {
+            let commander_id = key("terminal", &[&input.session, &statement.event]);
+            events.push(Event {
+                time: normalize(&statement.time),
+                raw: statement.time.clone(),
+                order: 0,
+                index,
+                session: input.session.clone(),
+                id: commander_id.clone(),
+                body: statement.text.clone(),
+                reply_to: None,
+            });
+            if let Some(reply) = replies.get(&statement.event) {
+                events.push(Event {
+                    time: normalize(&reply.timestamp),
+                    raw: reply.timestamp.clone(),
+                    order: 1,
+                    index,
+                    session: input.session.clone(),
+                    id: key("terminal-reply", &[&input.session, &reply.event]),
+                    body: reply.text.clone(),
+                    reply_to: Some(commander_id.clone()),
+                });
+            }
+        }
+    }
+    if events.is_empty() {
+        return Ok(0);
+    }
+    events.sort_by(|a, b| {
+        let at = crate::workspace::task_time::timestamp(&a.raw);
+        let bt = crate::workspace::task_time::timestamp(&b.raw);
+        at.cmp(&bt)
+            .then(a.order.cmp(&b.order))
+            .then(a.index.cmp(&b.index))
+            .then(a.id.cmp(&b.id))
+    });
+    let mut db = open_journal(root)?;
+    let tx = match db.transaction_with_behavior(TransactionBehavior::Immediate) {
+        Ok(tx) => tx,
+        Err(rusqlite::Error::SqliteFailure(error, _))
+            if error.code == rusqlite::ErrorCode::DatabaseBusy
+                || error.code == rusqlite::ErrorCode::DatabaseLocked =>
+        {
+            return Ok(0);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let current = main_session(&tx)?;
+    let fallback = inputs.first().map(|input| input.session.clone());
+    let session = current.or(fallback);
+    tx.execute(
+        "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) VALUES (?1,'main','{\"kind\":\"main\"}',1,1,?2,'main')",
+        params![THREAD, session],
+    )?;
+    let mut changed = 0usize;
+    for event in &events {
+        let is_reply = event.order == 1;
+        let time = event.time.as_str();
+        let actor = if is_reply {
+            event.session.as_str()
+        } else {
+            "commander"
+        };
+        let role = if is_reply { "assistant" } else { "user" };
+        let (encoded, digest) = source(&event.id, time, role, actor, &event.body, is_reply)?;
+        if !exists(&tx, "comments", &event.id)? {
+            tx.execute(
+                "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![event.id, THREAD, actor, event.body, time, encoded, digest],
+            )?;
+            changed += 1;
+        }
+        if !exists(&tx, "requests", &event.id)? {
+            let (request, receipt) = request(actor, &event.id, &event.body, time);
+            tx.execute(
+                "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
+                params![event.id, request, receipt],
+            )?;
+        }
+        if is_reply {
+            let commander_id = event.reply_to.as_deref().unwrap_or(&event.id);
+            if !exists(&tx, "outcomes", &event.id)? {
+                tx.execute(
+                    "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
+                    params![event.id, THREAD, commander_id],
+                )?;
+            }
+        } else {
+            for session in &acks {
+                tx.execute(
+                    "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,0)",
+                    params![session, event.id, time],
+                )?;
+            }
+        }
+    }
+    tx.commit()?;
+    let after = stamp(root);
+    SYNCED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(root.to_string_lossy().into_owned(), after);
+    Ok(changed)
+}

@@ -232,7 +232,7 @@ test('a tap on a waiting row opens its question under later messages, when the r
   } finally { await context.close(); await f.close(); }
 });
 
-test('Recent shows what I said to main in the terminal beside web posts, without deliveries', async ({ browser }) => {
+test('Recent shows terminal words as ordinary rows with their answer and without deliveries', async ({ browser }) => {
   const f = new Fixture();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
@@ -246,32 +246,29 @@ test('Recent shows what I said to main in the terminal beside web posts, without
       userType: 'external', entrypoint: 'cli', cwd: '/work/project', sessionId: 'test-fixture-codex', version: '2.1.337', gitBranch: 'main',
     });
     const log = join(f.directory, 'main.jsonl');
-    const nothing = page.getByText('No messages from you yet.');
-    await page.route('**/api/state', async route => { const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response }); const view = await response.json(); if (view.recent) view.recent.said = []; await route.fulfill({ response, json: view }); });
-    await f.openAuthenticated(page, '/agent-company/');
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await expect(page.getByText(/Some terminal messages may be missing\.$/)).toBeVisible(); await expect(nothing).toHaveCount(0);
-    await page.unrouteAll({ behavior: 'wait' });
     const reply = JSON.stringify({ type: 'assistant', isSidechain: false, uuid: 'r1', sessionId: 'test-fixture-codex', timestamp: new Date(Date.UTC(2026, 11, 8) + 1500).toISOString(),
       message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done. The list now opens on the newest item.' }] } });
     writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), reply, row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
-    await page.reload();
+    await f.openAuthenticated(page, '/agent-company/');
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    const terminal = page.locator('[data-recent-terminal]');
-    await expect(terminal).toHaveCount(1);
-    expect(await parts(terminal)).toEqual(['In the terminal', 'Say this in the terminal', 'Done. The list now opens on the newest item.']);
+    const rows = page.locator('[data-recent]');
+    await expect(rows).toHaveCount(2, { timeout: 15000 });
+    await expect(page.locator('[data-recent-terminal]')).toHaveCount(0);
+    const terminal = rows.filter({ hasText: 'Say this in the terminal' });
+    await expect(terminal).toContainText('Done. The list now opens on the newest item.');
+    expect((await parts(terminal))[0]).toBe('Say this in the terminal');
     const box = await terminal.locator('.said').boundingBox(); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-    await expect(page.locator('[data-recent]')).toHaveCount(1);
-    expect(await parts(page.locator('[data-recent]'))).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
+    const web = rows.filter({ hasText: 'Said on the web' });
+    expect(await parts(web)).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
     const later = (Date.now() - Date.UTC(2026, 11, 8)) / 1000;
     writeFileSync(log, Array.from({ length: 60 }, (_, n) => row(`later-${n}`, later + n, `Terminal order ${n}`)).join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
-    await expect(terminal.locator('summary')).toContainText('In the terminal, 50 messages', { timeout: 15000 });
-    await expect(terminal.locator('summary .said'), 'the fold names the newest words').toHaveText('Terminal order 59');
-    await expect(page.locator('[data-recent]'), 'a long run leaves the board message on the first screen').toBeInViewport({ ratio: 1 });
-    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await expect(rows.first()).toContainText('Terminal order 59', { timeout: 15000 });
+    await expect(rows).toHaveCount(50);
+    await expect(page.locator('[data-recent-terminal]')).toHaveCount(0);
+    await expect(page.getByText('A delivery arrived')).toHaveCount(0);
   } finally { await page.close(); await f.close(); }
 });
 

@@ -21,14 +21,19 @@
     const about = row.relayed ? `Not verified, relayed from ${row.relayed}` : row.about && line(row.about);
     return { ...row, text: line(row.text), about, now: now(row), asked: latest ? data.decisions?.find(d => d.thread === row.thread)?.question : undefined };
   }));
-  const done = $derived(rows.filter(row => row.now === 'Accepted' && row.answer && !row.answer.unseen && !row.asked));
-  const terminal = $derived(data.recent?.terminal);
-  const shown = $derived.by(() => {
-    const left = [...terminal?.words ?? []];
-    const take = (since: string) => { const at = left.findIndex(w => Date.parse(w.at) <= Date.parse(since)); return left.splice(0, at < 0 ? left.length : at); };
-    return [...rows.filter(row => !done.includes(row)).map(row => ({ words: take(row.at), row })), { words: left, row: undefined }];
+  const tasklessThreads = $derived.by(() => {
+    const done = new Set<string>();
+    for (const row of rows) {
+      if (!row.done || row.relayed || row.asked) continue;
+      const peers = rows.filter(one => one.thread === row.thread);
+      if (peers.every(one => one.done && !one.relayed && one.answer && !one.answer.unseen && !one.asked)) done.add(row.thread);
+    }
+    return done;
   });
-  const empty = $derived(!rows.length && !terminal?.words.length && terminal?.complete !== false);
+  const done = $derived(rows.filter(row => !row.asked && row.answer && !row.answer.unseen && row.now === 'Accepted'));
+  const finished = $derived(rows.filter(row => tasklessThreads.has(row.thread) && !done.includes(row)));
+  const normal = $derived(rows.filter(row => !done.includes(row) && !finished.includes(row)));
+  const empty = $derived(!rows.length);
 </script>
 
 {#snippet card(row: (typeof rows)[number])}
@@ -39,23 +44,15 @@
     {#if row.asked || row.now}<span class="now" class:yours={row.asked}>{[row.asked && 'Waiting for you', row.now].filter(Boolean).join(' · ')}</span>{/if}
   </a>
 {/snippet}
-{#snippet spoken(word: NonNullable<typeof terminal>['words'][number])}
-  <span class="said">{line(word.text)}</span><time datetime={word.at} title={clock(word.at)}>{stamp(word.at)}</time>
-  {#if word.answer}<span class="answer">{line(word.answer)}</span>{/if}
-{/snippet}
 
 <section aria-label="Recent conversations">
   <h2>Recent</h2>
-  {#each shown as { words, row } (row?.id ?? '')}
-    {#if words.length > 1}
-      <details class="terminal" data-recent-terminal={words.length}><summary class="row"><span class="about">In the terminal, {words.length} messages</span>{@render spoken(words[0]!)}</summary>
-        {#each words.slice(1) as word (word.id)}<p class="row">{@render spoken(word)}</p>{/each}</details>
-    {:else if words[0]}<p class="row terminal" data-recent-terminal="1"><span class="about">In the terminal</span>{@render spoken(words[0])}</p>{/if}
-    {#if row}{@render card(row)}{/if}
+  {#each normal as row (row.id)}
+    {@render card(row)}
   {/each}
   {#if done.length}<details class="done"><summary>{done.length} accepted</summary>{#each done as row (row.id)}{@render card(row)}{/each}</details>{/if}
-  {#if data.recent}<p class="muted">{empty ? 'No messages from you yet.' : 'Up to 50 of your newest messages are shown, and up to 50 relayed ones. Search above for older ones.'}
-    {terminal?.words.length ? `Terminal words shown up to ${clock(terminal.words[0]!.at)}, the newest ${terminal.words.length}.` : ''} {terminal?.complete === false ? 'Some terminal messages may be missing.' : ''}</p>
+  {#if finished.length}<details class="done"><summary>{tasklessThreads.size} done</summary>{#each finished as row (row.id)}{@render card(row)}{/each}</details>{/if}
+  {#if data.recent}<p class="muted">{empty ? 'No messages from you yet.' : 'Up to 50 of your newest messages are shown, and up to 50 relayed ones. Search above for older ones.'}</p>
   {:else if failed}<Notice id="recent-unavailable" class="muted">Your messages could not be loaded. Trying again…</Notice>
   {:else}<p class="muted">Loading your messages…</p>{/if}
 </section>
@@ -72,9 +69,6 @@
   i { color: var(--work); font-style: normal; }
   .yours { color: var(--need); font-weight: 700; }
   summary { cursor: pointer; }
-  details.terminal > summary::before { content: none; }
-  .terminal > summary .about::after { content: ' ▸'; }
-  .terminal[open] > summary .about::after { content: ' ▾'; }
   .done > summary { display: flex; align-items: center; min-height: var(--tap); padding: 0 var(--g4); }
   .muted { margin: 0; padding: var(--g3) var(--g4); }
 </style>

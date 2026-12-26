@@ -156,9 +156,20 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
     import(&w, &path);
     hook(&home, &[(A, &path, at(1))]);
     let answers = || -> Vec<Value> {
-        let terminal = super::recent(&w);
-        let words = terminal["words"].as_array().unwrap();
-        words.iter().rev().map(|w| w["answer"].clone()).collect()
+        let view = w.show_in_view("commander", "first");
+        view["recent"]["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["thread"] == "main-terminal-thread")
+            .rev()
+            .map(|row| {
+                row.get("answer")
+                    .and_then(|answer| answer.get("text"))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            })
+            .collect()
     };
     assert_eq!(answers(), [Value::Null], "a note on the way is no answer");
 

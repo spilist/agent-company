@@ -98,6 +98,9 @@ pub(super) fn build(
         return Err("a board is built only in its turn".into());
     }
     let board = kind != "full";
+    if kind != "look" {
+        store::sync_terminal(&app.root);
+    }
     let omit = selection.omit.clone();
     let ScreenHeaders {
         refresh: screen_refresh,

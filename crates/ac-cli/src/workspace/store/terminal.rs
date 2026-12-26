@@ -13,6 +13,9 @@ use std::{
 #[path = "terminal_reach.rs"]
 mod reach;
 pub use reach::Reach;
+#[path = "terminal_sync.rs"]
+mod sync;
+pub(in crate::workspace) const THREAD: &str = "main-terminal-thread";
 
 #[derive(Serialize, Debug)]
 pub struct TerminalStatement {
@@ -94,6 +97,14 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
 
 pub(in crate::workspace) fn catch_up(root: &Path) {
     reach::catch_up(root);
+}
+
+pub(in crate::workspace) fn sync(root: &Path) -> Result<usize> {
+    sync::run(root)
+}
+
+pub(in crate::workspace) fn refresh(root: &Path) {
+    sync::refresh(root);
 }
 
 pub(in crate::workspace) fn stamps(

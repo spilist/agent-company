@@ -276,6 +276,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Commission generation or revocation changed; read it again".into());
             }
             let routed = db.execute("UPDATE workspace_threads SET session=?1,generation=generation+1 WHERE route_role='main'",[session])?;
+            db.execute(
+                "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
+                 SELECT ?1,c.id,?2,0 FROM workspace_comments c WHERE c.thread=?3 AND c.actor='commander'
+                 AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a WHERE a.session=?1 AND a.comment=c.id)",
+                params![session, at, super::store::terminal::THREAD],
+            )?;
             Ok(
                 json!({"commission":commission,"generation":generation+1,"session":session,"previous":previous,"rerouted":routed,"reason":reason,"evidence":evidence,"reconciliation":"Inspect outstanding tasks, pending publications and uncertain effects; routing does not transfer an existing sortie."}),
             )

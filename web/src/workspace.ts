@@ -66,8 +66,8 @@ export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: 
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
 export interface Answered { id: string; version: number; digest: string; text: string; unseen: boolean }
-export interface Said { id: string; thread: string; at: string; text: string; about?: string; relayed?: string; answer?: Answered; owner?: string; promises?: string[]; work?: { task: string; phase: string; undecided: boolean }[] }
-export interface Recent { said: Said[]; terminal?: { complete: boolean; words: { id: string; at: string; text: string; answer?: string }[] } }
+export interface Said { id: string; thread: string; at: string; text: string; done?: boolean; about?: string; relayed?: string; answer?: Answered; owner?: string; promises?: string[]; work?: { task: string; phase: string; undecided: boolean }[] }
+export interface Recent { said: Said[] }
 export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
 export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }

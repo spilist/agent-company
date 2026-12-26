@@ -1,4 +1,3 @@
-use super::terminal::Terminal;
 use crate::workspace::{
     Result, board::Goal, delivery::main_history::ensure_binds, mcp, owed, threads::MESSAGE,
     types::Thread,
@@ -36,8 +35,6 @@ const WORK: &str = "SELECT id,json_extract(document,'$.state.phase') AS phase FR
 #[derive(Debug, Serialize)]
 pub struct Recent {
     pub said: Vec<Said>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub terminal: Option<Spoken>,
 }
 
 #[derive(Debug, Serialize)]
@@ -58,6 +55,8 @@ pub struct Said {
     pub promises: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub work: Vec<Work>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,27 +75,12 @@ pub struct Work {
     pub undecided: bool,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Spoken {
-    pub complete: bool,
-    pub words: Vec<Words>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Words {
-    pub id: String,
-    pub at: String,
-    pub text: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub answer: Option<String>,
-}
-
 pub(super) fn read(
     tx: &Connection,
     viewer: Option<&str>,
     visible: &[Thread],
     goals: &[Goal],
-    terminal: &mut Option<Terminal>,
+    taskless_done: &std::collections::HashMap<String, bool>,
 ) -> Result<Option<Recent>> {
     let Some(viewer) = viewer else {
         return Ok(None);
@@ -123,6 +107,7 @@ pub(super) fn read(
         let (text, relay): (String, bool) = (row.get(3)?, row.get(7)?);
         let quote = mcp::relay(&thread, &row.get::<_, String>(8)?, &text).filter(|_| relay);
         let quoted = |field: &str| quote.as_ref().and_then(|quote| quote[field].as_str());
+        let done = taskless_done.get(&thread).copied().unwrap_or(false);
         let mut one = Said {
             at: row.get(2)?,
             text: clipped(quoted("text").unwrap_or(&text)),
@@ -138,6 +123,7 @@ pub(super) fn read(
             owner: None,
             promises: serde_json::from_str(&row.get::<_, String>(9)?)?,
             work: Vec::new(),
+            done,
         };
         let until = (row.get(4)?, row.get(5)?);
         one.answer = answer(tx, viewer, &one, until)?;
@@ -151,10 +137,7 @@ pub(super) fn read(
         one.work = work(tx, goals, &one, until)?;
         said.push(one);
     }
-    Ok(Some(Recent {
-        said,
-        terminal: terminal.take().map(spoken),
-    }))
+    Ok(Some(Recent { said }))
 }
 
 fn answer(
@@ -220,20 +203,5 @@ fn clipped(text: &str) -> String {
     match text.char_indices().nth(200) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
-    }
-}
-
-fn spoken(terminal: Terminal) -> Spoken {
-    let words = terminal.statements.into_iter().rev().take(50);
-    Spoken {
-        complete: terminal.captured_later == Some(0),
-        words: words
-            .map(|statement| Words {
-                id: format!("{}:{}", statement.session, statement.event),
-                at: statement.recorded_at,
-                text: clipped(&statement.text),
-                answer: statement.reply.as_deref().map(clipped),
-            })
-            .collect(),
     }
 }
