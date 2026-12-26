@@ -1416,20 +1416,6 @@ body.kb #keys {
   background: var(--row);
   border-top: 1px solid var(--line);
 }
-.paste-go {
-  flex: none;
-  height: 34px;
-  padding: 0 12px;
-  background: var(--accent-bg);
-  color: var(--accent-fg);
-  font-family: var(--mono);
-  font-weight: 500;
-  font-size: calc(13px * var(--ui-scale, 1));
-  line-height: 1;
-}
-.paste-go:active {
-  background: var(--accent-bg-press);
-}
 .paste-input {
   flex: 1;
   min-width: 0;

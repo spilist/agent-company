@@ -30,6 +30,7 @@ With `OVERLORD_BOARD` set, `/embed/t/<host>/<pane>` serves the dashboard as one 
 Without a board that path answers 404.
 On a phone a Hide keyboard button fills the empty strip under the terminal's virtual keyboard; upstream only hides it with a downward swipe.
 The paste key reads the clipboard on touchend or click with this frame focused, and sends the text as one paste; upstream reads on pointerup, which a framed terminal and Safari refuse, and types each line break as Enter.
+iOS refuses that read inside a frame. The paste box then opens without the system keyboard, which would cover it, and takes the paste by a long press; upstream's box raises the keyboard and has a second Paste button.
 
 The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
 Overlord leaves this quota option off by default.

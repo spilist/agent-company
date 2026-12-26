@@ -127,6 +127,9 @@ test('a large picture arrives smaller although the phone drops the request, then
     });
     await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: large });
     await expect(pane(page).locator('.thumb img')).toBeVisible();
+    const [row, field] = [(await pane(page).locator('.thumbs').boundingBox())!, (await message(page).boundingBox())!];
+    expect(row.y + row.height, 'pictures stand above the words, which keep the whole width').toBeLessThanOrEqual(field.y);
+    expect(field.width).toBeGreaterThanOrEqual(row.width - 1);
     expect(sent).toHaveLength(3);
     expect(sent[2]).toBeLessThan(large.length / 2);
   } finally { await context.close(); await f.close(); }
