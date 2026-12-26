@@ -12,7 +12,7 @@ use serde::Serialize;
 const RELAY: &str = "(c.id GLOB 'mcp-*' AND json_extract(c.source,'$.record.relay') IS 1)";
 const SAID: &str = "said AS (
          SELECT *,iif(relay,0,lead(version,1,9223372036854775807) OVER (PARTITION BY relay,thread ORDER BY version)) AS next,
-                row_number() OVER (PARTITION BY relay ORDER BY at DESC,version DESC) AS newest FROM posts)";
+                row_number() OVER (PARTITION BY relay,terminal ORDER BY at DESC,version DESC) AS newest FROM posts)";
 const ABOUT: &str = "coalesce(
          (SELECT json_extract(q.document,'$.body') FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question WHERE a.id=said.id),
          (SELECT json_extract(document,'$.title') FROM workspace_frames WHERE thread=said.thread ORDER BY sequence DESC LIMIT 1),
@@ -85,6 +85,7 @@ pub(super) fn read(
     visible: &[Thread],
     goals: &[Goal],
     asked: &[QuestionView],
+    main: Option<&str>,
 ) -> Result<Option<Recent>> {
     let Some(viewer) = viewer else {
         return Ok(None);
@@ -97,15 +98,16 @@ pub(super) fn read(
     let threads: Vec<&str> = visible.iter().map(|t| t.id.as_str()).collect();
     let mut rows = tx.prepare(&format!(
         "WITH posts AS (SELECT c.id,c.thread,c.latest_body AS text,coalesce(c.latest_at,c.recorded_at) AS at,
-                coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay {POSTS}
+                coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay,c.thread GLOB 'terminal-thread-*' AS terminal {POSTS}
              WHERE {MESSAGE} AND (c.actor=?1 OR {RELAY}) AND c.thread IN (SELECT value FROM json_each(?2))), {SAID}
-         SELECT id,thread,at,text,version,next,{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1)),relay,written,
+         SELECT id,thread,at,text,version,next,iif(terminal,'In the terminal',{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1))),relay,written,
                 (SELECT json_group_array(p.id) FROM workspace_promises p CROSS JOIN workspace_requests r ON r.key=p.id
                  WHERE p.source=said.id AND p.resolution IS NULL AND r.sequence>said.version)
          FROM said WHERE newest<=50 ORDER BY at DESC,version DESC"
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
     let waiting = owed::waiting(tx, asked)?;
+    let live = main.map(super::terminal::conversation);
     let mut said = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, thread): (String, String) = (row.get(0)?, row.get(1)?);
@@ -115,11 +117,7 @@ pub(super) fn read(
         let tasked = visible
             .iter()
             .any(|t| t.id == thread && matches!(t.target, Target::Task { .. }));
-        let done = !tasked && !waiting.contains(&thread);
-        let about = match super::said_in_terminal(&thread) {
-            true => "In the terminal".to_owned(),
-            false => row.get(6)?,
-        };
+        let done = !tasked && !waiting.contains(&thread) && live.as_ref() != Some(&thread);
         let mut one = Said {
             at: row.get(2)?,
             text: clipped(quoted("text").unwrap_or(&text)),
@@ -130,7 +128,7 @@ pub(super) fn read(
             }),
             id,
             thread,
-            about: clipped(&about),
+            about: clipped(&row.get::<_, String>(6)?),
             answer: None,
             owner: None,
             promises: serde_json::from_str(&row.get::<_, String>(9)?)?,

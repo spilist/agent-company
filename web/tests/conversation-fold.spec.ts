@@ -232,7 +232,7 @@ test('a tap on a waiting row opens its question under later messages, when the r
   } finally { await context.close(); await f.close(); }
 });
 
-test('Recent shows terminal words as ordinary rows with their answer and without deliveries', async ({ browser }) => {
+test('Recent keeps the terminal conversation in one unfolded row at its newest words, beside its own limit of web posts and without deliveries', async ({ browser }) => {
   const f = new Fixture();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
@@ -240,35 +240,52 @@ test('Recent shows terminal words as ordinary rows with their answer and without
     await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Said on the web', session: 'fixture-codex' });
     await f.enroll();
     const seated = Date.now();
-    const row = (uuid: string, second: number, text: string, automated = false) => JSON.stringify({
+    const row = (uuid: string, after: number, text: string, automated = false) => JSON.stringify({
       parentUuid: '00000000-0000-4000-8000-0000000000aa', isSidechain: false, promptId: '00000000-0000-4000-8000-0000000000bb', type: 'user',
       message: { role: 'user', content: text }, origin: automated ? { kind: 'task-notification', producer: 'session-task', runId: '0aaaaaaaa-00000000' } : { kind: 'human' },
-      turnOrigin: automated ? 'task-notification' : 'human', uuid, timestamp: new Date(seated + second * 1000).toISOString(),
+      turnOrigin: automated ? 'task-notification' : 'human', uuid, timestamp: new Date(seated + after).toISOString(),
       userType: 'external', entrypoint: 'cli', cwd: '/work/project', sessionId: 'test-fixture-codex', version: '2.1.337', gitBranch: 'main',
     });
     const log = join(f.directory, 'main.jsonl');
-    const reply = JSON.stringify({ type: 'assistant', isSidechain: false, uuid: 'r1', sessionId: 'test-fixture-codex', timestamp: new Date(seated + 1500).toISOString(),
+    const reply = (uuid: string, after: number) => JSON.stringify({ type: 'assistant', isSidechain: false, uuid, sessionId: 'test-fixture-codex', timestamp: new Date(seated + after).toISOString(),
       message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done. The list now opens on the newest item.' }] } });
-    writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), reply, row('n1', 2, 'A delivery arrived', true)].join('\n') + '\n');
+    writeFileSync(log, [row('t1', 1, 'Say this in the terminal'), reply('r1', 2), row('n1', 3, 'A delivery arrived', true)].join('\n') + '\n');
     execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
     await f.openAuthenticated(page, '/agent-company/');
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     const rows = page.locator('[data-recent]');
     await expect(rows).toHaveCount(2, { timeout: 15000 });
-    await expect(page.locator('[data-recent-terminal]')).toHaveCount(0);
     const terminal = rows.filter({ hasText: 'Say this in the terminal' });
     await expect(terminal).toContainText('Done. The list now opens on the newest item.');
-    expect((await parts(terminal)).slice(0, 2)).toEqual(['In the terminal', 'Say this in the terminal']);
+    expect(await parts(terminal)).toEqual(['In the terminal', 'Say this in the terminal', 'Done. The list now opens on the newest item.']);
+    await expect(terminal, 'an answered terminal conversation goes on').toBeVisible();
     const box = await terminal.locator('.said').boundingBox(); expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     const web = rows.filter({ hasText: 'Said on the web' });
     expect(await parts(web)).toEqual(['Said on the web', 'No answer yet · Reply due from main']);
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
-    const later = 3;
-    writeFileSync(log, Array.from({ length: 60 }, (_, n) => row(`later-${n}`, later + n, `Terminal order ${n}`)).join('\n') + '\n');
-    execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]);
-    await expect(rows.first()).toContainText('Terminal order 59', { timeout: 15000 });
-    await expect(rows).toHaveCount(50);
-    await expect(page.locator('[data-recent-terminal]')).toHaveCount(0);
+    const more = Array.from({ length: 60 }, (_, n) => row(`later-${n}`, 4 + n, `Terminal order ${n}`));
+    const archive = (lines: string[]) => { writeFileSync(log, lines.join('\n') + '\n'); execFileSync(binary, ['conversations', 'import', 'claude', f.store, log]); };
+    archive(more);
+    const words = page.getByRole('button', { name: 'In the terminal, 50 messages' });
+    await expect(words).toBeVisible({ timeout: 15000 });
+    await expect(rows).toHaveCount(2);
+    expect(await parts(rows.first())).toEqual(['Terminal order 59', 'No answer yet']);
+    await expect(web, 'terminal words use up no web place').toBeInViewport({ ratio: 1 });
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Later on the web', session: 'fixture-codex' });
+    const order = () => rows.locator('.said').allTextContents();
+    await expect(rows).toHaveCount(3, { timeout: 15000 });
+    const before = await order();
+    archive([...more, reply('r2', 70_000)]);
+    const newest = rows.filter({ hasText: 'Terminal order 59' });
+    await expect(newest).toContainText('Done. The list now opens on the newest item.', { timeout: 15000 });
+    await expect(newest).toBeVisible();
+    expect(await order(), 'an answer moves no row').toEqual(before);
+    expect(before).toEqual(['Later on the web', 'Terminal order 59', 'Said on the web']);
+    await words.click();
+    await expect(rows).toHaveCount(52);
+    expect((await order()).filter(text => text.startsWith('Terminal')).slice(0, 3)).toEqual(['Terminal order 59', 'Terminal order 58', 'Terminal order 57']);
+    await words.click();
+    await expect(rows).toHaveCount(3);
     await expect(page.getByText('A delivery arrived')).toHaveCount(0);
   } finally { await page.close(); await f.close(); }
 });

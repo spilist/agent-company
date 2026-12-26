@@ -34,6 +34,10 @@ fn key(prefix: &str, parts: &[&str]) -> String {
     format!("{prefix}-{}", &digest[..40])
 }
 
+pub(in crate::workspace) fn conversation(session: &str) -> String {
+    key(THREADS.trim_end_matches('-'), &[session])
+}
+
 fn normalize(raw: &str) -> String {
     let Some(at) = timestamp(raw) else {
         return raw.to_owned();
@@ -133,7 +137,7 @@ fn unheld(
 }
 
 fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
-    let thread = key(THREADS.trim_end_matches('-'), &[session]);
+    let thread = conversation(session);
     let answer = event.reply_to.is_some();
     let (actor, role) = match answer {
         true => (session, "assistant"),

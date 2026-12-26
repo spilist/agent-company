@@ -45,9 +45,6 @@ pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot,
 pub(super) fn copied_from_terminal(thread: &str, comment: &str) -> bool {
     terminal::copied(thread, comment)
 }
-pub(super) fn said_in_terminal(thread: &str) -> bool {
-    terminal::said_there(thread)
-}
 
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;

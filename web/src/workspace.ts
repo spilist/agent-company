@@ -359,10 +359,11 @@ export const repositoryAddress = (root: string, slug: string) => root + part(slu
 /** Where an old address's first segment leads: a registered repository, a board key, or neither. */
 export const segmentOf = (data: Listing, first: string | undefined) => first === undefined ? 'missing' : segment(data.repositories.some(r => r.slug === first), first === 'other' || first.includes(':'));
 export function targetKey(target: Target): string { return target.kind === 'main' ? 'main' : `${target.kind}:${target.id}`; }
+export function inTerminal(thread: string): boolean { return thread.startsWith('terminal-thread-'); }
 export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
-  if (thread.id.startsWith('terminal-thread-')) return 'In the terminal';
+  if (inTerminal(thread.id)) return 'In the terminal';
   if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
   if (first?.body) return oneLine(first.body, 95);

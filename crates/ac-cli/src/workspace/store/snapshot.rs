@@ -337,7 +337,14 @@ fn project(
     )?;
     let terminal = speech.map(history::terminal::read).transpose()?;
     let reader = viewer.filter(|_| rows);
-    let recent = super::recent::read(tx, reader, &visible, &goals, all_asked)?;
+    let recent = super::recent::read(
+        tx,
+        reader,
+        &visible,
+        &goals,
+        all_asked,
+        mains.live.as_deref(),
+    )?;
     if let Some(history) = history.as_mut() {
         history.terminal = terminal;
     }

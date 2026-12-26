@@ -15,14 +15,11 @@ mod reach;
 pub use reach::Reach;
 #[path = "terminal_sync.rs"]
 mod sync;
+pub(in crate::workspace) use sync::conversation;
 pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
 
 pub(in crate::workspace) fn copied(thread: &str, comment: &str) -> bool {
-    said_there(thread) && comment.starts_with("terminal-")
-}
-
-pub(in crate::workspace) fn said_there(thread: &str) -> bool {
-    thread.starts_with(THREADS)
+    thread.starts_with(THREADS) && comment.starts_with("terminal-")
 }
 
 #[derive(Serialize, Debug)]
