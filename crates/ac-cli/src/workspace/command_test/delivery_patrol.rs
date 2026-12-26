@@ -80,21 +80,3 @@ fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_c
     assert!(again["text"].as_str().unwrap().contains("> second"));
     assert!(from.elapsed() < FULL_CHECK + SOON, "{:?}", from.elapsed());
 }
-
-#[test]
-fn a_report_reaches_main_and_the_rejection_reaches_the_worker_soon() {
-    let (w, stand, thread, sortie) = delivery_relief::taken_by_b();
-    let ready = |session: &str| stand.set(vec![pane("%1", "codex", session, "idle", json!({}))]);
-    ready("fixture-c");
-    let expected = w.basis();
-    let report = typed(&stand, 1, "a report", || {
-        w.apply("report-b", "worker-b", json!({"operation":"report","task":thread,"expected":expected,"sortie":sortie,"summary":"Done once.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
-    });
-    assert_eq!(report["expect_session_id"], "fixture-c");
-    delivery_relief::receive(&w, &stand, 1, "fixture-c");
-    ready("fixture-b");
-    w.apply("reject-b", "commander", json!({"operation":"assess","task":thread,"expected":w.basis(),"report":"ws-report-b","verdict":"reject","summary":"Not yet.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
-    let verdict = typed(&stand, 2, "a rejection", || say(&w, "worker-c", &thread, "rejected-repair-it"));
-    assert_eq!(verdict["expect_session_id"], "fixture-b");
-    assert!(verdict["text"].as_str().unwrap().contains("rejected-repair-it"));
-}

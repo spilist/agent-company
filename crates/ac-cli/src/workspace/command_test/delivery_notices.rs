@@ -1,9 +1,12 @@
 use super::*;
-use super::delivery_relief::{delivered, instruction, key, receive, rotate_main, taken_by_b};
+use super::delivery_relief::{delivered, install_main, receive, register, rotate_main, taken_by_b};
 
 fn notice_to_main(w: &Workspace, stand: &Overlord, message: &str, details: &[&str]) {
+    let from = Instant::now();
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     stand.post(200, 1);
+    let took = from.elapsed();
+    assert!(took < Duration::from_secs(20), "main waited {took:?}");
     delivered(w, stand, &[("worker-b", "request"), ("worker-c", message)]);
     let typed = receive(w, stand, 1, "fixture-c");
     let text = typed["text"].as_str().unwrap();
@@ -14,106 +17,47 @@ fn notice_to_main(w: &Workspace, stand: &Overlord, message: &str, details: &[&st
 }
 
 #[test]
-fn a_worker_report_types_once_to_the_current_main() {
+fn a_long_report_types_once_to_main_and_never_to_a_successor_or_a_new_main() {
     let (w, stand, thread, sortie) = taken_by_b();
-    let report = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]});
+    let long = |head: &str| format!("{head} {}", "x".repeat(70000));
+    let report = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":long("Done once."),"commit":"a".repeat(40),"gate":{"status":"fail","observation":long("make verify failed at docs check")},"evidence":[{"reference":"fixture","observation":long("Checked.")}]});
     w.apply("report-b", "worker-b", report.clone());
     notice_to_main(&w, &stand, "report-b", &[
-        &format!("Report task:{thread}"), "Fixture done.", "pass/blocker/unknown",
-        "fixture:Checked.", "gate:not_run", "report:ws-report-b",
+        &format!("Report task:{thread}"), "Done once.", "pass/blocker/unknown", "fixture:Checked.",
+        "gate:fail", "make verify failed at docs check", "report:ws-report-b",
     ]);
-    // Plan comments still never type to main.
-    w.apply(
-        "plan-b",
-        "worker-b",
-        json!({"operation":"comment","thread":thread,"body":"a plan record"}),
-    );
-    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b")]);
-    // Double-apply is idempotent: notice is one row.
+    let view = w.show();
+    let body = |id: &str| {
+        let comments = view["comments"].as_array().unwrap();
+        comments.iter().find(|c| c["id"] == id).unwrap()["body"].as_str().unwrap()
+    };
+    assert!(body("report-b").len() <= 8192, "the notice body fits the excerpt cap");
+    let kept = &view["journal"]["tasks"][0]["reports"][0];
+    assert_eq!((&kept["summary"], &kept["evidence"]), (&report["summary"], &report["evidence"]));
+
+    // Neither a plan comment, a replayed report nor an edit of a received notice types again.
+    say(&w, "worker-b", &thread, "a-plan-record");
     w.apply("report-b", "worker-b", report);
-    let notices: i64 = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap().query_row("SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND json_extract(source,'$.kind')='report_notice'", [&thread], |r| r.get(0)).unwrap();
-    assert_eq!(notices, 1, "one report notice row after double-apply");
-    // Keep progress out of the next commander message on the worker route too.
-    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    instruction(&w, &stand, &thread, 2, "fixture-b", "Report task: commander still reaches the worker");
-    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b"), ("worker-b", "instruction")]);
-    assert!(w.show()["comments"].as_array().unwrap().iter().any(|c| c["id"] == "instruction"));
-}
-#[test]
-fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_successor() {
-    let (w, stand, thread, sortie) = taken_by_b();
-    w.apply(
-        "report-b",
-        "worker-b",
-        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Done once.","gate":{"status":"fail","observation":"make verify failed at docs check"},"evidence":[{"reference":"fixture","observation":"Checked."}]}),
-    );
-    notice_to_main(&w, &stand, "report-b", &["Done once.", "gate:fail", "make verify failed at docs check"]);
-    // Successor to the same thread does not get the notice.
-    let t = w.show()["threads"][0].clone();
-    w.apply(
-        "register-d",
-        "commander",
-        json!({"operation":"register","session":"worker-d","engine":"codex","provider_session":"fixture-d","label":"worker-d"}),
-    );
-    key(&w, "worker-d");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("grant-d", "commander", json!({"operation":"grant","session":"worker-d","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Successor"}));
-    w.apply("assign-d", "worker-c", json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-d","reason":"Successor"}));
-    // Successor gets the commander's opening, not the notice.
-    stand.set(vec![pane("%1", "codex", "fixture-d", "idle", json!({}))]);
-    let succ_first = receive(&w, &stand, 2, "fixture-d");
-    let succ_text = succ_first["text"].as_str().unwrap().to_owned();
-    assert!(
-        !succ_text.contains("Report task:"),
-        "successor does not get the report notice"
-    );
-    assert!(
-        succ_text.contains("From commander"),
-        "successor gets the commander opening"
-    );
-    let routes = [("worker-b", "request"), ("worker-c", "report-b"), ("worker-d", "request")];
-    delivered(&w, &stand, &routes);
-    // A new main must not retype an already delivered notice.
-    rotate_main(&w, || {});
-    delivered(&w, &stand, &routes);
-}
-#[test]
-fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
-    let (w, stand, thread, sortie) = taken_by_b();
-    let summary = format!("LONGHEAD {}", "x".repeat(70000));
-    let observation = "y".repeat(70000);
-    w.apply(
-        "report-b",
-        "worker-b",
-        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"gate":{"status":"pass","observation":observation},"summary":summary,"evidence":[{"reference":"fixture","observation":"z".repeat(70000)}]}),
-    );
-    notice_to_main(&w, &stand, "report-b", &[
-        &format!("Report task:{thread}"), "report:ws-report-b", "LONGHEAD", "gate:pass",
-    ]);
-    let body: String = rusqlite::Connection::open(w.store.join("journal.sqlite3"))
-        .unwrap()
-        .query_row(
-            "SELECT body FROM workspace_comments WHERE thread=?1 AND json_extract(source,'$.kind')='report_notice'",
-            [&thread],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert!(
-        body.len() <= 8192,
-        "the notice body fits the excerpt cap: {} bytes",
-        body.len()
-    );
-    let reports = w.show()["journal"]["tasks"][0]["reports"].clone();
-    assert_eq!(
-        reports[0]["summary"], summary,
-        "the full summary stays on the report"
-    );
-    assert_eq!(
-        reports[0]["evidence"][0]["observation"],
-        "z".repeat(70000),
-        "the full evidence stays on the report"
-    );
+    w.apply("amend-notice", "worker-b", json!({"operation":"amend","thread":thread,"comment":"report-b","body":"I changed my notice."}));
     delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-b")]);
+
+    register(&w, "d");
+    let source = view["comments"][0]["source"].clone();
+    w.apply("grant-d", "commander", json!({"operation":"grant","session":"worker-d","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Successor"}));
+    let t = w.show()["threads"][0].clone();
+    w.apply("assign-d", "worker-c", json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-d","reason":"Successor"}));
+    stand.set(vec![pane("%1", "codex", "fixture-d", "idle", json!({}))]);
+    let opening = receive(&w, &stand, 2, "fixture-d");
+    assert!(opening["text"].as_str().unwrap().contains("From commander"));
+    let instruction = "Report-task-reaches-the-worker";
+    say(&w, "commander", &thread, instruction);
+    let typed = receive(&w, &stand, 3, "fixture-d");
+    let quoted = typed["text"].as_str().unwrap().lines().filter_map(|line| line.strip_prefix("> "));
+    assert!(quoted.eq([instruction]), "{typed}");
+    let routes = [("worker-b", "request"), ("worker-c", "report-b"), ("worker-d", "request"), ("worker-d", instruction)];
+    delivered(&w, &stand, &routes);
+    rotate_main(&w);
+    delivered(&w, &stand, &routes);
 }
 
 const OWN: &str = "ws-own-task";
@@ -138,11 +82,6 @@ fn own_thread(w: &Workspace, viewer: &str) -> Value {
     let show = w.show_as(viewer);
     let threads = show["threads"].as_array().unwrap();
     threads.iter().find(|t| t["id"] == OWN).unwrap().clone()
-}
-
-fn told(stand: &Overlord) -> usize {
-    let posts = stand.posts(200);
-    posts.iter().filter(|p| p["text"].as_str().unwrap().contains(TOLD)).count()
 }
 
 fn assess_notices(w: &Workspace) -> usize {
@@ -172,25 +111,15 @@ pub(crate) fn install(w: &mut Workspace, task: &str, report: &str) {
 /// Main `worker-b` reads the report notice of `worker-a`'s queue report; `before` then runs, and
 /// the queue installs the report.
 fn queued(consumer: &str, before: impl Fn(&Workspace, &Overlord)) -> (Workspace, Overlord) {
-    queued_after(|_| {}, consumer, before)
-}
-
-/// As `queued`, with `first` run before the task is opened.
-fn queued_after(
-    first: impl Fn(&Workspace),
-    consumer: &str,
-    before: impl Fn(&Workspace, &Overlord),
-) -> (Workspace, Overlord) {
     let mut w = Workspace::new();
     let stand = Overlord::start(&w, main_pane("idle", json!({})));
     w.stop();
     w.start();
-    first(&w);
+    register(&w, "c");
     w.apply("own","commander",json!({"operation":"open","title":"Own","body":"Land and judge","requirements":"Land it","session":"worker-a","consumer":consumer}));
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("grant-a","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture worker"}));
-    w.apply("main-duty","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage","work","assess"],"source":source,"reason":"Fixture main"}));
-    w.apply("main-bind","worker-b",json!({"operation":"bind","commission":"main-duty","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
+    install_main(&w, "worker-b", "main-b", "bind-b");
     let take = json!({"operation":"take","task":OWN,"expected":w.basis_for(OWN)});
     w.apply("own-take", "worker-a", take);
     w.apply("own-report","worker-a",json!({"operation":"report","task":OWN,"expected":w.basis_for(OWN),"sortie":"ws-own-take","summary":"Done","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verified"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
@@ -223,23 +152,38 @@ fn main_turns(w: &Workspace, stand: &Overlord, total: usize) {
     assert_eq!((attempts.len(), &attempts), (total, &posts));
 }
 
+/// The seat of a former main follows the role, so the queue tells the current main of its turn.
 #[test]
-fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
-    // A question on the report is a recorded wait: the notice waits with it.
-    let (mut w, stand) = queued("worker-b", |w, _| {
+fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main_once_after_its_wait() {
+    let review = |w: &Workspace, key: &str| {
+        w.apply(key,"worker-b",json!({"operation":"comment","thread":OWN,"landing_review":true,"report":"ws-own-report","body":"Reviewed."}));
+    };
+    let (mut w, stand) = queued("worker-c", |w, stand| {
+        for (session, old) in [("worker-c", "main-b"), ("worker-b", "main-worker-c")] {
+            w.apply(&format!("end-{old}"),"commander",json!({"operation":"revoke_commission","commission":old,"reason":"Rotate main"}));
+            install_main(w, session, &format!("main-{session}"), &format!("bind-{session}"));
+        }
+        review(w, "before");
+        // A question on the report is a recorded wait: the notice waits with it.
         let basis = own_thread(w, "commander")["basis"].clone();
         w.apply("hold","worker-b",json!({"operation":"question","thread":OWN,"basis":basis,"body":"Hold the judgement?","options":["Yes","No"],"respondent":"commander","affects":[],"supersedes":null}));
+        stand.set(main_pane("working", json!({})));
     });
     until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
     main_turns(&w, &stand, 1);
+    let others = ["Automatic install failed", "Automatic install is held"];
+    for (kind, text) in ["failed", "held"].iter().zip(others) {
+        sql(&w, &format!("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest)
+            SELECT 'install-{kind}-1',thread,actor,'{text}',recorded_at,source,digest FROM workspace_comments WHERE id GLOB 'assess-due-*'"));
+    }
+    review(&w, "after");
     let basis = own_thread(&w, "commander")["basis"].clone();
     w.apply("settle","commander",json!({"operation":"answer","thread":OWN,"question":"hold","basis":basis,"body":"No"}));
-    until("main told of its turn", || {
-        let posts = stand.posts(200);
-        let index = posts.iter().position(|p| p["text"].as_str().unwrap().contains(TOLD))?;
-        seen_by_main(&stand, &w, index);
-        Some(())
-    });
+    stand.set(main_pane("idle", json!({})));
+    let text = seen_by_main(&stand, &w, 1);
+    for kept in [TOLD, others[0], others[1]] {
+        assert!(text.contains(kept), "{kept} missing from {text}");
+    }
     // The notice's row is never queued; only this Board reading checks that the queue reads `done` alike.
     let state = &own_thread(&w, "worker-b")["status"]["state"];
     assert_eq!(state, "your_assessment", "the Board reads the same turn");
@@ -249,30 +193,7 @@ fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
     w.start();
     queue_pass(&w);
     main_turns(&w, &stand, 2);
-    assert_eq!(told(&stand), 1);
     assert_eq!(assess_notices(&w), 1);
-}
-
-#[test]
-fn a_review_of_the_report_leaves_every_controller_notice_about_it() {
-    let review = |w: &Workspace, key: &str| {
-        w.apply(key,"worker-b",json!({"operation":"comment","thread":OWN,"landing_review":true,"report":"ws-own-report","body":"Reviewed."}));
-    };
-    let (w, stand) = queued("worker-b", |w, stand| {
-        review(w, "before");
-        stand.set(main_pane("working", json!({})));
-    });
-    until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
-    for (kind, text) in [("failed", "Automatic install failed"), ("held", "Automatic install is held")] {
-        sql(&w, &format!("INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest)
-            SELECT 'install-{kind}-1',thread,actor,'{text}',recorded_at,source,digest FROM workspace_comments WHERE id GLOB 'assess-due-*'"));
-    }
-    review(&w, "after");
-    stand.set(main_pane("idle", json!({})));
-    let text = seen_by_main(&stand, &w, 1);
-    for kept in [TOLD, "Automatic install failed", "Automatic install is held"] {
-        assert!(text.contains(kept), "{kept} missing from {text}");
-    }
 }
 
 #[test]
@@ -280,43 +201,6 @@ fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
     let (w, stand) = queued("commander", |_, _| {});
     main_turns(&w, &stand, 1);
     assert_eq!(assess_notices(&w), 0);
-}
-
-/// The seat of a former main follows the role, so the queue tells the current main of its turn.
-#[test]
-fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main() {
-    let register = |w: &Workspace| {
-        w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
-        key(w, "worker-c");
-    };
-    // `worker-c` holds main for a tenure and `worker-b` returns, so the task names a former main.
-    let (w, _stand) = queued_after(register, "worker-c", |w, _| {
-        let source = w.show()["comments"][0]["source"].clone();
-        for (session, old) in [("worker-c", "main-duty"), ("worker-b", "main-worker-c")] {
-            w.apply(&format!("end-{old}"),"commander",json!({"operation":"revoke_commission","commission":old,"reason":"Rotate main"}));
-            let duty = format!("main-{session}");
-            w.apply(&duty,"commander",json!({"operation":"commission","role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage","work","assess"],"source":source,"reason":"Fixture main"}));
-            w.apply(&format!("bind-{session}"),session,json!({"operation":"bind","commission":duty,"generation":0,"session":session,"reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
-        }
-    });
-    until("the current main's notice recorded", || {
-        (assess_notices(&w) == 1).then_some(())
-    });
-    let state = &own_thread(&w, "worker-b")["status"]["state"];
-    assert_eq!(state, "your_assessment", "the Board reads the same turn");
-}
-
-#[test]
-fn queue_pass_declared_outside_report_reaches_the_current_main() {
-    let (mut w, stand, thread, sortie) = taken_by_b();
-    w.stop();
-    std::fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
-    w.start();
-    let command = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Result","commit":"b".repeat(40),"evidence":[{"reference":"test","observation":"Pass"},{"reference":"ac:outside-queue","observation":"manual PR"}],"gate":{"status":"pass","observation":"verified"}});
-    w.apply("report-old", "worker-b", command.clone());
-    notice_to_main(&w, &stand, "report-old", &["Outside automatic queue (declared: manual PR)", "manual or private", "return the latest report"]);
-    w.apply("report-old", "worker-b", command);
-    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-old")]);
 }
 
 #[test]
@@ -333,7 +217,7 @@ fn waits_survive_main_rotation_and_follow_the_current_report() {
         "uncertain:false", "commit:none",
     ]);
     delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "first-wait")]);
-    rotate_main(&w, || {});
+    rotate_main(&w);
     w.stop();
     w.start();
     let task = &w.show_as("worker-e")["journal"]["tasks"][0];

@@ -32,7 +32,7 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("worker-a-grant", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Second worker"}));
     let crossing = ask(&w, &thread, "asks-crossing", "worker-a");
-    rotate_main(&w, || {});
+    rotate_main(&w);
     answer(&w, &thread, "worker-a", "crossing", "asks-crossing", &crossing);
     let next = w.show()["delivery"]["pending"].clone();
     let next = next.as_array().unwrap().iter().find(|p| p["thread"] == thread && p["session"] == "worker-e").unwrap();
@@ -87,9 +87,7 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
              'messages',json_array(json_object('id',c.id,'digest',c.digest))),'then'
          FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='hand-in'", at("bind-e")));
     w.apply("revoke-e", "commander", json!({"operation":"revoke_commission","commission":"commission-e","reason":"Rotate again"}));
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("commission-a", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Third main"}));
-    w.apply("bind-a", "worker-a", json!({"operation":"bind","commission":"commission-a","generation":0,"session":"worker-a","reason":"Third main active","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    install_main(&w, "worker-a", "commission-a", "bind-a");
     assert_eq!(sent_to("worker-a"), moved);
     // Returned to main, the unobserved send is still no receipt; seen and hook claims are.
     let t = w.show()["threads"][0].clone();
