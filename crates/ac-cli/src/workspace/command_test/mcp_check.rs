@@ -24,13 +24,7 @@ fn report(w: &Workspace, address: &str, token: &Path, main: &str, owner: Option<
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    w.show()["conditions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["subject"] == "Connector")
-        .unwrap()
-        .clone()
+    found(&w.show(), "conditions", "subject", "Connector").clone()
 }
 
 #[test]

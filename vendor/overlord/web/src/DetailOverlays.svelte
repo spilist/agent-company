@@ -16,7 +16,6 @@
     showActions: boolean;
     oncloselinkmenu: () => void;
     onclosepaste: () => void;
-    onpasteclipboard: () => void;
     onpastetext: (text: string) => void;
     onshowtext: () => void;
     onfiles: () => void;
@@ -28,7 +27,6 @@
     showActions,
     oncloselinkmenu,
     onclosepaste,
-    onpasteclipboard,
     onpastetext,
     onshowtext,
     onfiles,
@@ -149,8 +147,7 @@
 {/if}
 {#if pasteSheet}
   <div class="paste-bar" role="dialog" aria-label="Paste">
-    <button type="button" class="paste-go" onclick={onpasteclipboard}>Paste</button>
-    <input type="text" class="paste-input" placeholder="or tap & paste here" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false}
+    <input type="text" inputmode="none" class="paste-input" aria-label="Paste here" placeholder="Hold here, then tap Paste" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false}
       onpaste={(e) => {
         const value = e.clipboardData?.getData('text/plain') ?? '';
         e.preventDefault();

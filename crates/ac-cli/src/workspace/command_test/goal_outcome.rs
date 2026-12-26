@@ -113,7 +113,7 @@ pub(super) fn conclude(w: &Workspace, key: &str, mission: &str, outcome: &str) {
 }
 
 #[test]
-fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them() {
+fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them_and_frees_room() {
     let w = Workspace::new();
     let main = start(&w);
     let accepted = accepted_goal(&w, "accepted").0;
@@ -125,13 +125,14 @@ fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them() {
     let (unfinished, _) = open_goal(&w, "unfinished", "Unfinished goal");
     let view = w.show();
     let short = super::observed::connected_status(&w, &main, "&read=summary");
-    for (mission, awaiting) in [
+    let standing = [
         (&accepted, true),
         (&cancelled, true),
         (&mixed, true),
         (&empty, false),
         (&unfinished, false),
-    ] {
+    ];
+    for (mission, awaiting) in standing {
         open_without_outcome(&w, mission);
         for row in [
             goal(&view, mission),
@@ -148,6 +149,18 @@ fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them() {
         assert_eq!(line.ends_with("awaiting goal outcome"), awaiting, "{line}");
     }
 
+    let limit = json!({"operation":"wip","limit":5,"reason":"Fill the limit"});
+    w.apply("limit", "commander", limit);
+    let refused = w
+        .command("one-more", "worker-a", interpret(&w, &main))
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    let message = String::from_utf8(refused.stderr).unwrap();
+    assert!(message.contains("`conclude_goal`"), "{message}");
+    for (mission, named) in standing {
+        assert_eq!(message.contains(&**mission), named, "{mission}: {message}");
+    }
     w.reject(
         "unfinished-goal",
         "commander",
@@ -169,6 +182,7 @@ fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them() {
         conclude(&w, &format!("stop-{key}"), mission, "stopped");
     }
     open_without_outcome(&w, &unfinished);
+    w.apply("one-more-again", "worker-a", interpret(&w, &main));
 }
 
 #[test]

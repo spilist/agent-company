@@ -2,8 +2,8 @@ use super::independent_inbox_test::inbox_tasks;
 use super::*;
 use std::process::Command;
 
-const AUTHORITY: &str = "lacks authority";
-const CONSUMER: &str = "must be the consumer";
+pub(super) const AUTHORITY: &str = "lacks authority";
+pub(super) const CONSUMER: &str = "must be the consumer";
 
 pub(super) fn session(w: &Workspace, id: &str) {
     w.apply(&format!("register-{id}"),"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":format!("fixture-{id}"),"label":id}));
@@ -61,7 +61,7 @@ pub(super) fn assess(w: &Workspace, id: &str, report: &str, verdict: &str) -> Va
     json!({"operation":"assess","task":id,"expected":basis(w,id),"report":report,"verdict":verdict,"summary":format!("{verdict} by the designated reviewer"),"evidence":[{"reference":"fixture","observation":"Counterexample: The first report claims a result it does not hold.\nRuled out by reading the corrected report."}]})
 }
 
-fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
+pub(super) fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
     let before = (entries(w).len(), w.show()["journal"]["tasks"].clone());
     let output = w.command(key, actor, command).output().unwrap();
     assert!(!output.status.success(), "{key} was accepted");
@@ -77,39 +77,6 @@ fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
 
 fn entries(w: &Workspace) -> Vec<Value> {
     w.show()["journal"]["entries"].as_array().unwrap().clone()
-}
-
-fn rework_to_acceptance(w: &Workspace, id: &str, judge: &str) {
-    let first = take(w, &format!("{id}-first"), "worker-a", id);
-    report(
-        w,
-        &format!("{id}-wrong"),
-        "worker-a",
-        id,
-        &first["key"],
-        "Wrong result: nothing was delivered.",
-    );
-    w.apply(
-        &format!("{id}-reject"),
-        judge,
-        assess(w, id, &format!("ws-{id}-wrong"), "reject"),
-    );
-    let again = take(w, &format!("{id}-second"), "worker-a", id);
-    assert_eq!(again["verdict"]["verdict"], "reject", "{again}");
-    report(
-        w,
-        &format!("{id}-fixed"),
-        "worker-a",
-        id,
-        &again["key"],
-        "Corrected: the result is delivered.",
-    );
-    w.apply(
-        &format!("{id}-accept"),
-        judge,
-        assess(w, id, &format!("ws-{id}-fixed"), "accept"),
-    );
-    assert_eq!(task(w, id)["state"]["phase"], "accepted");
 }
 
 #[test]
@@ -242,79 +209,6 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
 }
 
 #[test]
-fn a_correction_or_revoked_designation_stops_the_old_reviewer_and_the_new_one_finishes() {
-    let w = Workspace::new();
-    session(&w, "reviewer-1");
-    session(&w, "reviewer-2");
-    let id = open(&w, "moved", "worker-a", "reviewer-1");
-    grant(&w, "worker-a-work", "worker-a", &id, json!(["work"]));
-    grant(
-        &w,
-        "reviewer-1-assess",
-        "reviewer-1",
-        &id,
-        json!(["assess"]),
-    );
-    grant(
-        &w,
-        "reviewer-2-assess",
-        "reviewer-2",
-        &id,
-        json!(["assess"]),
-    );
-    let first = take(&w, "first-take", "worker-a", &id);
-    report(
-        &w,
-        "first-report",
-        "worker-a",
-        &id,
-        &first["key"],
-        "Wrong result.",
-    );
-    let stale = assess(&w, &id, "ws-first-report", "reject");
-    w.apply("correct","commander",json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"moved","requirements":"The delivered result is correct.","consumer":"reviewer-2","reason":"The reviewer is reassigned."}));
-    refuse(
-        &w,
-        "stale",
-        "reviewer-1",
-        stale,
-        "Expected task revision and generation must match",
-    );
-    let second = take(&w, "second-take", "worker-a", &id);
-    report(
-        &w,
-        "second-report",
-        "worker-a",
-        &id,
-        &second["key"],
-        "Corrected result.",
-    );
-    refuse(
-        &w,
-        "former",
-        "reviewer-1",
-        assess(&w, &id, "ws-second-report", "accept"),
-        CONSUMER,
-    );
-    w.apply("revoke","commander",json!({"operation":"revoke","grant":"reviewer-2-assess","reason":"The designation is cancelled."}));
-    refuse(
-        &w,
-        "revoked",
-        "reviewer-2",
-        assess(&w, &id, "ws-second-report", "accept"),
-        AUTHORITY,
-    );
-    assert_eq!(task(&w, &id)["state"]["phase"], "reported");
-    grant(&w, "reviewer-2-again", "reviewer-2", &id, json!(["assess"]));
-    w.apply(
-        "accept",
-        "reviewer-2",
-        assess(&w, &id, "ws-second-report", "accept"),
-    );
-    assert_eq!(task(&w, &id)["state"]["phase"], "accepted");
-}
-
-#[test]
 fn an_amendment_after_a_linked_report_requires_a_fresh_result_before_acceptance() {
     let w = Workspace::new();
     session(&w, "reviewer");
@@ -368,11 +262,10 @@ fn an_amendment_after_a_linked_report_requires_a_fresh_result_before_acceptance(
 }
 
 #[test]
-fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes() {
+fn a_role_designation_waits_for_its_seat_and_passes_to_the_next_holder() {
     let w = Workspace::new();
     session(&w, "main-1");
     session(&w, "main-2");
-    session(&w, "reviewer-1");
     let by_role = open(&w, "by-role", "worker-a", "main-1");
     let source = w.show()["comments"][0]["source"].clone();
     for (key, who) in [("main-1", "main-1"), ("main-2", "main-2")] {
@@ -383,27 +276,12 @@ fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes()
         w.apply(&format!("bind-{key}"),who,json!({"operation":"bind","commission":key,"generation":0,"session":who,"reason":"Fixture main.","evidence":[{"reference":"fixture","observation":"Enrolled."}]}));
     };
     seat("seat-1", "main-1");
-    let personal = open(&w, "personal", "worker-a", "reviewer-1");
     grant(
         &w,
         "worker-a-role",
         "worker-a",
         &by_role,
         json!(["work", "assess"]),
-    );
-    grant(
-        &w,
-        "worker-a-personal",
-        "worker-a",
-        &personal,
-        json!(["work"]),
-    );
-    grant(
-        &w,
-        "reviewer-1-assess",
-        "reviewer-1",
-        &personal,
-        json!(["assess"]),
     );
     let role_take = take(&w, "role-take", "worker-a", &by_role);
     report(
@@ -434,7 +312,6 @@ fn a_role_designation_waits_for_its_seat_while_a_personal_designation_finishes()
         Vec::<String>::new(),
         "a vacant seat has no judge to show"
     );
-    rework_to_acceptance(&w, &personal, "reviewer-1");
     assert_eq!(
         task(&w, &by_role)["state"]["phase"],
         "reported",

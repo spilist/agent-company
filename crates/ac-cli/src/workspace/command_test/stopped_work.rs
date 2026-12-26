@@ -36,16 +36,8 @@ fn own_pane(more: Value) -> Value {
     pane("%1", "codex", "fixture-worker-a", "working", more)
 }
 
-fn message(w: &Workspace) {
-    w.apply(
-        "ask",
-        "commander",
-        json!({"operation":"comment","thread":TASK,"body":"How far is it?"}),
-    );
-}
-
 #[test]
-fn a_stop_leaves_home_once_the_worker_resumes_or_a_newer_episode_replaces_it() {
+fn a_stop_leaves_home_when_the_worker_goes_on_and_a_held_report_shows_its_answer() {
     let w = Workspace::new();
     let sortie = taken(&w);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -118,99 +110,7 @@ fn a_stop_leaves_home_once_the_worker_resumes_or_a_newer_episode_replaces_it() {
         row(&w).is_null(),
         "a later completion replaced the limit notice"
     );
-}
 
-#[test]
-fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
-    let (w, stand) = on_overlord(vec![own_pane(json!({"pending_questions":1}))]);
-    taken(&w);
-    message(&w);
-    let asked = until("the open question", || {
-        let row = row(&w);
-        (!row.is_null()).then_some(row)
-    });
-    assert_eq!(asked["state"], "stopped");
-    assert_eq!(asked["reason"], "its terminal has a question open");
-    assert!(asked["stopped"].is_null() && asked["dated_by"] == "sortie");
-    stand.set(vec![]);
-    until("the closed pane", || row(&w).is_null().then_some(()));
-    let waiting = w.show()["delivery"]["pending"].clone();
-    for pending in waiting.as_array().unwrap() {
-        for message in pending["messages"].as_array().unwrap() {
-            if pending["session"] == "worker-a" {
-                w.read_message(
-                    "worker-a",
-                    message["id"].as_str().unwrap(),
-                    message["body"].as_str().unwrap(),
-                );
-            }
-        }
-    }
-    let receivers = w.show()["delivery"]["receivers"].to_string();
-    assert!(receivers.contains("unmatched"), "{receivers}");
-    assert!(
-        row(&w).is_null(),
-        "a missing pane does not say the work stopped"
-    );
-}
-
-#[test]
-fn a_reading_from_before_a_restart_shows_only_after_the_pane_is_read_again() {
-    let (mut w, _stand) = on_overlord(vec![own_pane(json!({"pending_questions":1}))]);
-    taken(&w);
-    message(&w);
-    let shown = |w: &Workspace| {
-        until("the open question", || {
-            let row = row(w);
-            (row["reason"] == "its terminal has a question open").then_some(())
-        });
-    };
-    shown(&w);
-    w.stop();
-    let address = w.directory.path().join("overlord");
-    let answering = std::fs::read_to_string(&address).unwrap();
-    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = silent.local_addr().unwrap().port();
-    std::fs::write(&address, format!("http://127.0.0.1:{port}")).unwrap();
-    w.start();
-    let view = w.show();
-    let receivers = view["delivery"]["receivers"].to_string();
-    assert!(receivers.contains("question"), "{receivers}");
-    assert!(view["delivery"]["pending"][0]["count"].as_u64() > Some(0));
-    let blocked = view["home"]["blocked"].to_string();
-    assert!(
-        !blocked.contains(TASK),
-        "no pass has read it yet: {blocked}"
-    );
-    w.stop();
-    std::fs::write(&address, answering).unwrap();
-    w.start();
-    shown(&w);
-}
-
-#[test]
-fn an_unanswered_overlord_leaves_a_running_task_unknown_not_blocked() {
-    let mut w = Workspace::new();
-    w.stop();
-    let (_closed, base, _stand) = Overlord::unreachable(vec![]);
-    drop(_closed);
-    std::fs::write(w.directory.path().join("overlord"), base).unwrap();
-    w.start();
-    taken(&w);
-    message(&w);
-    let unread = until("the unanswered reading", || {
-        let row = row(&w);
-        (!row.is_null()).then_some(row)
-    });
-    assert_eq!(unread["state"], "unknown", "{unread}");
-    let reason = unread["reason"].as_str().unwrap();
-    assert!(reason.starts_with("Overlord did not answer"), "{reason}");
-}
-
-#[test]
-fn a_held_report_shows_the_answer_that_holds_it() {
-    let w = Workspace::new();
-    let sortie = taken(&w);
     let head = "b".repeat(40);
     w.apply("deliver", "worker-a", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"x"}],"gate":{"status":"pass","observation":"Verified"}}));
     let basis = || {
@@ -228,4 +128,54 @@ fn a_held_report_shows_the_answer_that_holds_it() {
     let answer = comments.iter().find(|c| c["body"] == "Hold").unwrap();
     assert_eq!(held["stopped"], answer["recorded_at"]);
     assert_ne!(held["stopped"], held["since"]);
+}
+
+#[test]
+fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
+    let (mut w, stand) = on_overlord(vec![own_pane(json!({"pending_questions":1}))]);
+    taken(&w);
+    w.apply(
+        "ask",
+        "commander",
+        json!({"operation":"comment","thread":TASK,"body":"How far is it?"}),
+    );
+    let shown = |w: &Workspace| {
+        until("a blocked row", || {
+            let row = row(w);
+            (!row.is_null()).then_some(row)
+        })
+    };
+    let asked = shown(&w);
+    assert_eq!(asked["state"], "stopped");
+    assert_eq!(asked["reason"], "its terminal has a question open");
+    assert!(asked["stopped"].is_null() && asked["dated_by"] == "sortie");
+
+    w.stop();
+    let address = w.directory.path().join("overlord");
+    let answering = std::fs::read_to_string(&address).unwrap();
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    std::fs::write(&address, format!("http://127.0.0.1:{port}")).unwrap();
+    w.start();
+    let view = w.show();
+    let receivers = view["delivery"]["receivers"].to_string();
+    assert!(receivers.contains("question"), "{receivers}");
+    assert!(view["delivery"]["pending"][0]["count"].as_u64() > Some(0));
+    let blocked = view["home"]["blocked"].to_string();
+    assert!(
+        !blocked.contains(TASK),
+        "no pass has read it yet: {blocked}"
+    );
+    drop(silent);
+    let unread = shown(&w);
+    assert_eq!(unread["state"], "unknown", "{unread}");
+    let reason = unread["reason"].as_str().unwrap();
+    assert!(reason.starts_with("Overlord did not answer"), "{reason}");
+
+    w.stop();
+    std::fs::write(&address, answering).unwrap();
+    w.start();
+    assert_eq!(shown(&w)["reason"], asked["reason"]);
+    stand.set(vec![]);
+    until("the closed pane", || row(&w).is_null().then_some(()));
 }

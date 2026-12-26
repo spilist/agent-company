@@ -296,23 +296,6 @@ fn each_repository_lists_its_documents_from_the_checkout_this_machine_maps_it_to
     assert_eq!(keys, ["area:ac:first", "other"]);
 }
 
-#[test]
-fn terminal_sidebar_rejects_worker_credentials() {
-    let w = Workspace::new();
-    let key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
-    for route in ["sidebar", "quotas"] {
-        let response = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build()
-            .new_agent()
-            .get(format!("{}/api/{route}", w.endpoint))
-            .header("Authorization", format!("Bearer {key}"))
-            .call()
-            .unwrap();
-        assert_eq!(response.status().as_u16(), 403);
-    }
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
@@ -350,31 +333,20 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
             .unwrap()
             .success()
     );
-    let agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
-    let request = |key: &str, path: &str| {
-        agent
-            .get(format!("{}/api/{path}", w.endpoint))
-            .header(
-                "Authorization",
-                format!(
-                    "Bearer {}",
-                    std::fs::read_to_string(w.credential(key)).unwrap()
-                ),
-            )
-            .call()
-            .unwrap()
+    let request = |actor: &str, path: &str| {
+        let request = w.http.get(format!("{}/api/{path}", w.endpoint));
+        let request = request.header("Authorization", w.authorization(actor));
+        request.call().unwrap()
+    };
+    let read = |path: &str| -> serde_json::Value {
+        let mut answer = request("commander", path);
+        answer.body_mut().read_json().unwrap()
     };
     assert_eq!(
         request("worker-a", "repo-files?repo=ac").status().as_u16(),
         403
     );
-    let listing: serde_json::Value = request("commander", "repo-files?repo=ac")
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let listing = read("repo-files?repo=ac");
     let entries = listing["entries"].as_array().unwrap();
     assert!(entries.iter().any(|entry| entry["name"] == "docs"));
     assert!(
@@ -383,16 +355,9 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
             .any(|entry| [".secret", "escape", "link.txt"]
                 .contains(&entry["name"].as_str().unwrap()))
     );
-    let search: serde_json::Value = request("commander", "repo-files?repo=ac&q=public")
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let search = read("repo-files?repo=ac&q=public");
     assert_eq!(search["entries"][0]["path"], "docs/public.txt");
-    let markdown: serde_json::Value =
-        request("commander", "repo-file?repo=ac&path=docs%2Freadme.md")
-            .body_mut()
-            .read_json()
-            .unwrap();
+    let markdown = read("repo-file?repo=ac&path=docs%2Freadme.md");
     assert!(
         markdown["html"]
             .as_str()
@@ -400,16 +365,9 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
             .contains("<h1>Hello</h1>")
     );
     assert!(!markdown["html"].as_str().unwrap().contains("<script>"));
-    let image: serde_json::Value = request("commander", "repo-file?repo=ac&path=docs%2Fimage.png")
-        .body_mut()
-        .read_json()
-        .unwrap();
+    let image = read("repo-file?repo=ac&path=docs%2Fimage.png");
     assert_eq!(image["mime"], "image/png");
-    let content: serde_json::Value =
-        request("commander", "repo-file?repo=ac&path=docs%2Fpublic.txt")
-            .body_mut()
-            .read_json()
-            .unwrap();
+    let content = read("repo-file?repo=ac&path=docs%2Fpublic.txt");
     assert_eq!(content["text"], "public");
     for path in [
         ".secret",

@@ -2,15 +2,7 @@ use super::Workspace;
 use serde_json::{Value, json};
 use std::process::Command;
 
-fn expected(w: &Workspace, task: &str) -> Value {
-    w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"]["task"]["expected"]
-        .clone()
-}
+use crate::fixture::expected;
 
 fn add_work(w: &Workspace, main: &str, mission: &str, title: &str) -> String {
     let basis = w.show()["threads"]
@@ -31,106 +23,6 @@ fn add_work(w: &Workspace, main: &str, mission: &str, title: &str) -> String {
         .to_owned()
 }
 
-#[test]
-fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected() {
-    let w = Workspace::new();
-    w.open();
-    let view = w.show();
-    let mission = view["journal"]["missions"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let main = w.apply(
-        "idle-thread",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"Add work under the goal.","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let held = add_work(&w, &main, &mission, "Held diagnosis");
-    let picked = w.apply(
-        "take-held",
-        "worker-a",
-        json!({"operation":"take","task":held,"expected":expected(&w, &held)}),
-    );
-    w.apply(
-        "wait-held",
-        "worker-a",
-        json!({"operation":"wait","task":held,"expected":expected(&w, &held),"sortie":picked["result"]["key"],"reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
-    );
-    let free = add_work(&w, &main, &mission, "Free candidate");
-    let picked = w.apply(
-        "take-first",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":expected(&w, "ws-request-task")}),
-    );
-    w.apply(
-        "report-first",
-        "worker-a",
-        json!({"operation":"report","task":"ws-request-task","expected":expected(&w, "ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
-    );
-    let blocked = add_work(&w, &main, &mission, "Revised candidate");
-    let view = w.show();
-    let basis = &view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == blocked)
-        .unwrap()["basis"];
-    w.apply("before-revision","commander",json!({"operation":"question","thread":blocked,"basis":basis,"body":"Which scope?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
-    w.apply("new-scope","commander",json!({"operation":"revise","task":blocked,"expected":expected(&w,&blocked),"title":"New scope","requirements":"Check the revised scope.","consumer":"commander","reason":"New evidence"}));
-    let view = w.show();
-    assert_eq!(view["questions"][0]["state"], "stale");
-    let offer = view["idle_offer"].clone();
-    let goals = offer["goals"].as_array().unwrap();
-    assert_eq!(goals.len(), 1);
-    let candidates = goals[0]["candidates"].as_array().unwrap();
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(candidates[0]["task"], free);
-    assert!(goals[0]["idle_seconds"].is_u64());
-    let held_list = offer["held"].as_array().unwrap();
-    assert_eq!(held_list.len(), 1);
-    assert_eq!(held_list[0]["task"], held);
-    assert_eq!(held_list[0]["grounds"], "The gate is blocked on CI");
-    assert_eq!(held_list[0]["by"], "worker-a");
-    assert_eq!(held_list[0]["resume_when"], "CI signal collected");
-    w.apply(
-        "hold-free",
-        "commander",
-        json!({"operation":"hold","thread":free,"seconds":60,"reason":"Wait for the gate"}),
-    );
-    let after = w.show()["idle_offer"].clone();
-    assert!(after["goals"].is_null() || after["goals"].as_array() == Some(&vec![]));
-    let held_list = after["held"].as_array().unwrap();
-    assert_eq!(held_list.len(), 2);
-    let held_free = held_list.iter().find(|item| item["task"] == free).unwrap();
-    assert_eq!(held_free["grounds"], "Wait for the gate");
-    assert_eq!(held_free["by"], "commander");
-    let board = w.show();
-    let turn = board["goals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
-        .find(|turn| turn["task"] == free)
-        .unwrap();
-    assert_eq!(turn["next"], "hold");
-    assert_eq!(turn["step"], "On hold until its recorded wait ends");
-    let held_phase = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == held)
-        .unwrap()["state"]["phase"]
-        .clone();
-    assert_eq!(held_phase, "waiting");
-    let text = look(&w, &w.directory.path().join("empty"), "3");
-    assert!(text.contains(&free), "{text}");
-    assert!(text.contains(&held), "{text}");
-    assert!(text.contains("empty slots 3 of 3"), "{text}");
-}
-
 fn look(w: &Workspace, slots: &std::path::Path, count: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "look", &w.endpoint])
@@ -144,7 +36,7 @@ fn look(w: &Workspace, slots: &std::path::Path, count: &str) -> String {
 }
 
 #[test]
-fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_its_holder() {
+fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
     let resume_prefix = |task: &str| {
         use sha2::{Digest, Sha256};
         let hash: String = Sha256::digest(task.as_bytes())
@@ -170,6 +62,24 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     let in_slot = add_work(&w, &main, &mission, "Slot held");
     let on_peer = add_work(&w, &main, &mission, "Peer held");
     let free = add_work(&w, &main, &mission, "Independent work");
+    let waiting = add_work(&w, &main, &mission, "Held diagnosis");
+    w.apply(
+        "take-held",
+        "worker-a",
+        json!({"operation":"take","task":waiting,"expected":expected(&w, &waiting)}),
+    );
+    w.apply(
+        "wait-held",
+        "worker-a",
+        json!({"operation":"wait","task":waiting,"expected":expected(&w, &waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
+    );
+    let asked = add_work(&w, &main, &mission, "Revised candidate");
+    let view = w.show();
+    let mut threads = view["threads"].as_array().unwrap().iter();
+    let basis = &threads.find(|t| t["id"] == asked).unwrap()["basis"];
+    w.apply("before-revision","commander",json!({"operation":"question","thread":asked,"basis":basis,"body":"Which scope?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("new-scope","commander",json!({"operation":"revise","task":asked,"expected":expected(&w,&asked),"title":"New scope","requirements":"Check the revised scope.","consumer":"commander","reason":"New evidence"}));
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
     let picked = w.apply(
         "take-first",
         "worker-a",
@@ -279,6 +189,16 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
             .find(|h| h["task"] == task)
             .cloned()
     };
+    let turn = |view: &Value, task: &str| {
+        view["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
+            .find(|turn| turn["task"] == task)
+            .unwrap()
+            .clone()
+    };
     let candidates = |view: &Value| -> Vec<Value> {
         view["idle_offer"]["goals"]
             .as_array()
@@ -321,13 +241,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
             row["start"],
             json!({"kind":kind,"by":by,"grounds":grounds,"next":next})
         );
-        let turn = view["goals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
-            .find(|turn| turn["task"] == *task)
-            .unwrap();
+        let turn = turn(&view, task);
         assert_eq!(turn["next"], "hold");
         assert_eq!(turn["step"], next);
         let pool = held(&view, task).unwrap();
@@ -337,6 +251,11 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         assert_eq!(pool["resume_when"], next);
     }
     assert_eq!(candidates(&view), vec![json!(free)]);
+    assert!(view["idle_offer"]["goals"][0]["idle_seconds"].is_u64());
+    let pool = held(&view, &waiting).unwrap();
+    assert_eq!(pool["grounds"], "The gate is blocked on CI");
+    assert_eq!(pool["by"], "worker-a");
+    assert_eq!(pool["resume_when"], "CI signal collected");
     let local = root.join("controller-slots");
     let damaged = root.join("unreadable");
     std::fs::create_dir(&damaged).unwrap();
@@ -360,27 +279,21 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
             "{text}"
         );
         assert!(offered.next().is_none());
+        assert!(text.contains(&waiting), "{text}");
     }
     assert_eq!(work(&view, &free)["standing"], "Ready for pickup");
     assert!(work(&view, &free).get("start").is_none());
     assert!(held(&view, &free).is_none());
-    let turn = |view: &Value, task: &str| {
-        view["goals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
-            .find(|turn| turn["task"] == task)
-            .unwrap()
-            .clone()
-    };
     let hold = |thread: &str, seconds: u64| json!({"operation":"hold","thread":thread,"seconds":seconds,"reason":"Wait for the gate"});
     drop(journal_frozen);
     w.apply("hold-slot", "commander", hold(&in_slot, 60));
     let both = w.show();
     let wait = "On hold until its recorded wait ends";
     assert_eq!(turn(&both, &in_slot)["step"], wait);
-    assert_eq!(held(&both, &in_slot).unwrap()["kind"], "hold");
+    let pool = held(&both, &in_slot).unwrap();
+    assert_eq!(pool["kind"], "hold");
+    assert_eq!(pool["grounds"], "Wait for the gate");
+    assert_eq!(pool["by"], "commander");
     w.apply("release-slot", "commander", hold(&in_slot, 0));
     let side = w.apply("side", "commander", json!({"operation":"discuss","target":{"kind":"task","id":free},"body":"Aside.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("hold-side", "commander", hold(&side, 60));

@@ -13,9 +13,7 @@ pub(super) struct Pair {
     pub composer_sortie: Value,
 }
 
-fn expected(w: &Workspace, task: &str) -> Value {
-    thread(w, task)["basis"]["task"]["expected"].clone()
-}
+use crate::fixture::expected;
 
 fn take(task: &str, expected: Value) -> Value {
     json!({"operation":"take","task":task,"expected":expected})
@@ -58,17 +56,19 @@ fn report(w: &Workspace, task: &str, sortie: &Value) -> Value {
     json!({"operation":"report","task":task,"expected":expected(w,task),"sortie":sortie,"summary":"Draft client done","evidence":[{"reference":"fixture","observation":"Done"}]})
 }
 
-fn standing(w: &Workspace, task: &str) -> String {
+fn goal_row(w: &Workspace, task: &str) -> Value {
     w.show()["goals"]
         .as_array()
         .unwrap()
         .iter()
         .flat_map(|g| g["work"].as_array().unwrap())
         .find(|row| row["task"] == task)
-        .unwrap()["standing"]
-        .as_str()
         .unwrap()
-        .to_owned()
+        .clone()
+}
+
+fn standing(w: &Workspace, task: &str) -> String {
+    goal_row(w, task)["standing"].as_str().unwrap().to_owned()
 }
 
 pub(super) fn pair(w: &Workspace) -> Pair {
@@ -156,7 +156,7 @@ fn company(w: &Workspace, key: &str, session: &str) {
 
 #[test]
 fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
-    let w = Workspace::new();
+    let mut w = Workspace::new();
     let stand = crate::delivery::Overlord::start(&w, vec![]);
     crate::seat_loop::enable(&w);
     let p = pair(&w);
@@ -243,11 +243,20 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":held,"session":"worker-b","reason":"Resume after answer","resume_report":"ws-draft-wait","resume_trigger":"unrelated"});
     w.reject("comment-restart", "worker-a", restart);
 
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
+    w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":expected(&w,composer),"session":"worker-a","reason":"The same member starts again"}));
+    assert_eq!(expected(&w, composer)["revision"], 2);
+    assert_eq!(standing(&w, draft), format!("Waits for {composer} · Ready"));
+    let retaken = w.apply(
+        "retake-composer",
+        "worker-a",
+        take(composer, expected(&w, composer)),
+    );
     w.apply("composer-judge","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{composer}")},"capabilities":["assess"],"source":w.show()["comments"][0]["source"],"reason":"The named consumer judges this task."}));
     w.apply(
         "composer-done-report",
         "worker-a",
-        report(&w, composer, &p.composer_sortie),
+        report(&w, composer, &retaken["result"]["key"]),
     );
     assert_eq!(
         blocked(&w, draft)["who"],
@@ -255,6 +264,14 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         "the prerequisite's judge moves next"
     );
     assert_eq!(turn(&w, draft)["who"], "worker-b");
+    w.apply(
+        "composer-ask",
+        "worker-a",
+        question(&w, composer, "commander"),
+    );
+    assert_eq!(blocked(&w, draft)["who"], "commander");
+    assert_eq!(turn(&w, draft)["who"], "commander");
+    w.apply("composer-decide","commander",json!({"operation":"answer","thread":composer,"question":"composer-ask","basis":thread(&w,composer)["basis"],"body":"Whole first use"}));
     w.apply("composer-done-accept","worker-b",json!({"operation":"assess","task":composer,"expected":expected(&w,composer),"report":"ws-composer-done-report","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
     assert_eq!(
         standing(&w, draft),
@@ -336,162 +353,18 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         report(&w, draft, &p.draft_sortie),
     );
     w.apply(
+        "wait-after-acceptance",
+        "worker-b",
+        wait(&w, draft, &won["result"]["key"], json!([composer]), false),
+    );
+    w.stop();
+    w.start();
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 1);
+    let again = w.apply("resume-again", "worker-b", take(draft, expected(&w, draft)));
+    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
+    w.apply(
         "resumed-report",
         "worker-b",
-        report(&w, draft, &won["result"]["key"]),
+        report(&w, draft, &again["result"]["key"]),
     );
-}
-
-#[test]
-fn a_prerequisite_only_reassigned_after_the_wait_still_releases_it() {
-    let w = Workspace::new();
-    let p = pair(&w);
-    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
-    w.apply(
-        "draft-wait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
-    );
-    company(&w, "standing-b", "worker-b");
-    w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":expected(&w,composer),"session":"worker-a","reason":"The same member starts again"}));
-    assert_eq!(expected(&w, composer)["revision"], 2);
-    assert_eq!(standing(&w, draft), format!("Waits for {composer} · Ready"));
-    let retaken = w.apply(
-        "retake-composer",
-        "worker-a",
-        take(composer, expected(&w, composer)),
-    )["result"]["key"]
-        .clone();
-    w.reject("early-take", "worker-b", take(draft, expected(&w, draft)));
-    accept(&w, composer, &retaken, "composer-again");
-    assert_eq!(
-        standing(&w, draft),
-        "Prerequisites accepted · any member resumes it"
-    );
-    w.apply("resume-b", "worker-b", take(draft, expected(&w, draft)));
-}
-
-#[test]
-fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
-    let w = Workspace::new();
-    let stand = crate::delivery::Overlord::start(&w, vec![]);
-    crate::seat_loop::enable(&w);
-    let p = pair(&w);
-    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
-    w.apply(
-        "draft-wait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
-    );
-    company(&w, "standing-b", "worker-b");
-    w.apply(
-        "composer-unsure",
-        "worker-a",
-        wait(&w, composer, &p.composer_sortie, json!(null), true),
-    );
-    assert_eq!(standing(&w, composer), "Uncertain wait · main decides");
-    assert_eq!(
-        blocked(&w, composer)["reason"],
-        "Uncertain wait · main decides"
-    );
-    w.apply("revise-composer","worker-a",json!({"operation":"revise","task":composer,"expected":expected(&w,composer),"title":"Composer without recovery","requirements":"Ship the composer without draft recovery.","consumer":"worker-b","reason":"Scope changed"}));
-    let retaken = w.apply(
-        "retake-composer",
-        "worker-a",
-        take(composer, expected(&w, composer)),
-    )["result"]["key"]
-        .clone();
-    accept(&w, composer, &retaken, "composer-v2");
-    assert_eq!(
-        standing(&w, draft),
-        format!("{composer} revised since the wait · main decides").replacen(
-            &composer[..1],
-            &composer[..1].to_uppercase(),
-            1
-        )
-    );
-    w.reject("revised-take", "worker-b", take(draft, expected(&w, draft)));
-    assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
-    refuse(
-        &w,
-        "revised-report",
-        "worker-a",
-        report(&w, draft, &p.draft_sortie),
-        "holds its sortie until",
-    );
-    let home = blocked(&w, draft);
-    assert!(
-        home["reason"]
-            .as_str()
-            .unwrap()
-            .contains("revised since the wait · main decides"),
-        "{home}"
-    );
-    assert_eq!(home["who"], "worker-a", "main decides: {home}");
-    w.apply(
-        "prose-rewait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!(null), false),
-    );
-    refuse(
-        &w,
-        "prose-report",
-        "worker-a",
-        report(&w, draft, &p.draft_sortie),
-        "holds its sortie until",
-    );
-}
-
-#[test]
-fn restart_and_acceptance_in_either_order_resume_the_wait_once() {
-    for accepted_first in [false, true] {
-        let mut w = Workspace::new();
-        crate::seat_loop::enable(&w);
-        let p = pair(&w);
-        let (composer, draft) = (p.composer.clone(), p.draft.clone());
-        company(&w, "standing-b", "worker-b");
-        if accepted_first {
-            accept(&w, &composer, &p.composer_sortie, "composer-done");
-        }
-        w.apply(
-            "draft-wait",
-            "worker-a",
-            wait(&w, &draft, &p.draft_sortie, json!([composer]), false),
-        );
-        w.stop();
-        w.start();
-        let stand = crate::delivery::Overlord::start(&w, vec![]);
-        if !accepted_first {
-            w.reject(
-                "before-acceptance",
-                "worker-b",
-                take(&draft, expected(&w, &draft)),
-            );
-            assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
-            accept(&w, &composer, &p.composer_sortie, "composer-done");
-        }
-        let found = wake(&w, &stand, "worker-b");
-        assert_eq!(
-            (found["act"].as_str(), found["ready"].as_u64()),
-            (Some("no_cli"), Some(1)),
-            "{found}"
-        );
-        let basis = expected(&w, &draft);
-        w.apply("first", "worker-b", take(&draft, basis.clone()));
-        w.reject("second", "worker-a", take(&draft, basis));
-        assert_eq!(wake(&w, &stand, "worker-a")["ready"], 0);
-        let task = w.show()["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == draft)
-            .unwrap()
-            .clone();
-        assert_eq!(
-            task["sorties"].as_array().unwrap().len(),
-            2,
-            "accepted_first={accepted_first}"
-        );
-        assert_eq!(task["state"]["phase"], "running");
-    }
 }

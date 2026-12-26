@@ -16,6 +16,27 @@ fn notification_events_follow_committed_commands_and_survive_immediate_close() {
         "worker-a",
         json!({"operation":"comment","thread":task,"body":"A new agent comment"}),
     );
+    let owed = || {
+        let owed = w.show()["owed_replies"].clone();
+        owed.as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["comment"] == "human-request")
+    };
+    let expected = || thread(&w, &task)["basis"]["task"]["expected"].clone();
+    w.apply(
+        "take",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":expected()}),
+    );
+    w.apply(
+        "human-request",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"Commander needs a reply"}),
+    );
+    assert!(owed());
+    w.apply("wait", "worker-a", json!({"operation":"wait","task":task,"expected":expected(),"sortie":"ws-take","reason":"Blocked","resume_when":"Main answers","uncertain":false}));
+    assert!(owed());
     let q = question(&w, &task, "commander");
     w.apply("agent-question", "worker-a", q.clone());
     // Replaying the same authenticated request cannot produce another notification.

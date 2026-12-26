@@ -47,31 +47,24 @@ fn restart_assignment_fences_the_exact_wait_and_newer_authorized_comment() {
 }
 
 #[test]
-fn automatic_assignment_does_not_reopen_a_report_after_its_read() {
+fn automatic_assignment_replays_its_receipt_and_never_reopens_a_report() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
+    let assignment = |session: &str| {
+        let now = thread(&w, &task);
+        json!({"operation":"assign","thread":task,"generation":now["generation"],"expected":now["basis"]["task"]["expected"],"session":session,"reason":"automatic start","seat_ready":true})
+    };
+    let start = assignment("worker-a");
+    let receipt = w.apply("seat-replay", "worker-a", start.clone());
     let picked = w.apply("seat-race-take", "worker-a", json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
-    let before = thread(&w, &task);
-    let assignment = json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"automatic start","seat_ready":true});
-    w.apply("seat-race-report", "worker-a", json!({"operation":"report","task":task,"expected":before["basis"]["task"]["expected"],"sortie":picked["result"]["key"],"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let reported = w.show();
-    w.reject("seat-race-assign", "worker-a", assignment);
-    let after = w.show();
-    assert_eq!(reported["journal"]["tasks"], after["journal"]["tasks"]);
-    assert_eq!(thread(&w, &task)["session"], before["session"]);
-}
-
-#[test]
-fn automatic_assignment_receipt_replays_after_success() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    let before = thread(&w, &task);
-    let assignment = json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"automatic start","seat_ready":true});
-    let receipt = w.apply("seat-replay", "worker-a", assignment.clone());
-    let after = w.show();
-    assert_eq!(w.apply("seat-replay", "worker-a", assignment), receipt);
-    assert_eq!(w.show()["journal"]["tasks"], after["journal"]["tasks"]);
-    assert_eq!(thread(&w, &task)["session"], "worker-b");
+    let running = w.show()["journal"]["tasks"].clone();
+    assert_eq!(w.apply("seat-replay", "worker-a", start), receipt);
+    assert_eq!(w.show()["journal"]["tasks"], running);
+    let late = assignment("worker-b");
+    w.apply("seat-race-report", "worker-a", json!({"operation":"report","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"sortie":picked["result"]["key"],"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
+    let reported = w.show()["journal"]["tasks"].clone();
+    w.reject("seat-race-assign", "worker-a", late);
+    assert_eq!(w.show()["journal"]["tasks"], reported);
+    assert_eq!(thread(&w, &task)["session"], "worker-a");
 }

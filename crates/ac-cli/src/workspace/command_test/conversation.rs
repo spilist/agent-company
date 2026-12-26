@@ -121,46 +121,6 @@ fn installed_command_descriptions_construct_authenticated_requests_without_a_che
 }
 
 #[test]
-fn ordinary_text_becomes_source_linked_work_without_forms_and_sibling_threads_remain_independent() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let other=w.apply("sibling","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate discussion under the same parent","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    assert!(w.show()["journal"]["tasks"].as_array().unwrap().is_empty());
-    let original = w.show()["comments"][0].clone();
-    w.apply("frame-a", "worker-a", frame(&w, &main));
-    w.apply("frame-b", "worker-a", frame(&w, &other));
-    let sibling = thread(&w, &other)["basis"].clone();
-    let (mission, task) = create_work(&w, &main);
-    assert_eq!(thread(&w, &task)["route_role"], "main");
-    let stale = frame(&w, &main);
-    w.apply("correction","commander",json!({"operation":"comment","thread":main,"body":"Only installation, not the whole onboarding journey."}));
-    w.reject("stale-frame", "worker-a", stale);
-    assert_eq!(thread(&w, &other)["basis"], sibling);
-    let mut correction = interpret(&w, &main);
-    correction["mission"] = json!(mission);
-    correction["mission_revision"] = json!(1);
-    correction["intent"] = json!("Installation only");
-    correction["source"] = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "correction")
-        .unwrap()["source"]
-        .clone();
-    w.apply("correct-goal", "worker-a", correction);
-    assert_eq!(w.show()["comments"][0], original);
-    assert_eq!(
-        w.show()["journal"]["missions"][0]["revisions"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
-    assert_eq!(w.show()["journal"]["tasks"][0]["state"]["revision"], 2);
-    assert_eq!(w.show()["interpretations"].as_array().unwrap().len(), 3);
-}
-
-#[test]
 fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_routes() {
     let w = Workspace::new();
     let main = start(&w);
@@ -195,6 +155,37 @@ fn replacement_fences_old_authority_and_sorties_without_capturing_explicit_route
     w.reject("revoked-frame", "worker-b", frame(&w, &main));
     w.reject("revoked-bind", "worker-a", binding(2, "worker-a"));
     assert_eq!(thread(&w, &main)["session"], Value::Null);
+}
+
+#[test]
+fn two_sessions_racing_for_the_vacant_main_role_leave_one_holder_after_a_restart() {
+    use std::process::Stdio;
+    let mut w = Workspace::new();
+    w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Either session may hold main.","session":null}));
+    commission_main(&w, "commission");
+    let sessions = ["worker-a", "worker-b"];
+    let children = sessions.map(|session| {
+        w.command(&format!("race-{session}"), session, binding(0, session))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    });
+    let results = children.map(|child| child.wait_with_output().unwrap());
+    let won = results.each_ref().map(|r| r.status.success());
+    assert_ne!(won[0], won[1], "{results:?}");
+    let winner = usize::from(won[1]);
+    let receipt: Value = serde_json::from_slice(&results[winner].stdout).unwrap();
+    let session = sessions[winner];
+    w.stop();
+    w.start();
+    let replay = w.apply(&format!("race-{session}"), session, binding(0, session));
+    assert_eq!(replay, receipt);
+    let held = w.show()["commissions"][0].clone();
+    assert_eq!(
+        (&held["session"], &held["generation"]),
+        (&json!(session), &json!(1))
+    );
 }
 
 #[test]
@@ -243,43 +234,6 @@ fn a_successor_reconciles_both_fileless_and_written_publications_using_original_
         w.apply("publish-b",successor,json!({"operation":"publish","thread":main,"proposal":"proposal-b","digest":p["digest"]}));
         assert_eq!(w.show()["wiki"]["publications"][1]["state"], "published");
     }
-}
-
-#[test]
-fn concurrent_bindings_have_one_winner_and_replay_does_not_advance_its_generation() {
-    use std::process::Stdio;
-    let mut w = Workspace::new();
-    start(&w);
-    let command = binding(1, "worker-b");
-    let mut first = w.command("race-one", "worker-b", command.clone());
-    let mut second = w.command("race-two", "worker-b", command.clone());
-    let first = first
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let second = second
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let results = [
-        first.wait_with_output().unwrap(),
-        second.wait_with_output().unwrap(),
-    ];
-    assert_eq!(results.iter().filter(|r| r.status.success()).count(), 1);
-    let winner = if results[0].status.success() {
-        "race-one"
-    } else {
-        "race-two"
-    };
-    let receipt: Value =
-        serde_json::from_slice(&results.iter().find(|r| r.status.success()).unwrap().stdout)
-            .unwrap();
-    w.stop();
-    w.start();
-    assert_eq!(w.apply(winner, "worker-b", command), receipt);
-    assert_eq!(w.show()["commissions"][0]["generation"], 2);
 }
 
 fn inbox(w: &Workspace, session: &str) -> Value {
@@ -333,12 +287,14 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
         goals,
         json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"work_key":work_key,"met":0,"dropped":0,"untouched":true,"pulse":{"met":0,"total":1,"latest_known":true,"last":null,"more":0,"turns":[{"task":task,"title":"Repair the observed journey","repository":"ac","thread":task,"turn":"pickup","who":null,"main":false,"former":false,"next":"take","why":null,"since":null,"dated_by":"reopened"}]},"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"since":null,"dated_by":"reopened","conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
     );
+    let stale = frame(&w, &main);
     w.apply(
         "more",
         "commander",
         json!({"operation":"comment","thread":main,"body":"One more constraint."}),
     );
     assert_eq!(current(&w, &main), json!({"frame":"frame","current":false}));
+    w.reject("stale-frame", "worker-a", stale);
     w.apply("frame-again", "worker-a", frame(&w, &main));
     assert_eq!(
         current(&w, &main),

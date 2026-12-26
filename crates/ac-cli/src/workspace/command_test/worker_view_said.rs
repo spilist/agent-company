@@ -78,14 +78,7 @@ fn the_latest_reply_is_an_ordinary_one_behind_a_relay_and_its_answer() {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("UPDATE workspace_comments SET source=json_set(source,'$.record.relay',json('true')) WHERE id='mcp-one'", []).unwrap();
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES ('told',?1,'mcp-one','answered','told')", [&thread]).unwrap();
-    let (status, body) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
-    let screen: Value = serde_json::from_slice(&body).unwrap();
+    let screen = board(&w, &[REFRESH]);
     let shown: Vec<&str> = screen["comments"]
         .as_array()
         .unwrap()

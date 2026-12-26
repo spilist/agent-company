@@ -110,6 +110,31 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
   } finally { await context.close(); await f.close(); }
 });
 
+test('a large picture arrives smaller although the phone drops the request, then its answer', async ({ browser }) => {
+  const { context, page, f } = await keyboardContext(browser, 'light');
+  try {
+    const noise = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 500, height: 2500 }), pen = canvas.getContext('2d')!, picture = pen.createImageData(500, 2500);
+      picture.data.forEach((_, i) => { picture.data[i] = i % 4 === 3 ? 255 : 120 + Math.random() * 40; });
+      pen.putImageData(picture, 0, 0);
+      return canvas.toDataURL('image/png').split(',')[1]!;
+    });
+    const large = Buffer.from(noise, 'base64'), sent: number[] = [];
+    await page.route('**/images', route => {
+      sent.push(route.request().postDataBuffer()!.length);
+      if (sent.length === 1) return route.abort('connectionreset');
+      return sent.length === 2 ? route.fulfill({ contentType: 'application/json', body: '{"id":' }) : route.continue();
+    });
+    await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: large });
+    await expect(pane(page).locator('.thumb img')).toBeVisible();
+    const [row, field] = [(await pane(page).locator('.thumbs').boundingBox())!, (await message(page).boundingBox())!];
+    expect(row.y + row.height, 'pictures stand above the words, which keep the whole width').toBeLessThanOrEqual(field.y);
+    expect(field.width).toBeGreaterThanOrEqual(row.width - 1);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toBeLessThan(large.length / 2);
+  } finally { await context.close(); await f.close(); }
+});
+
 test.describe('phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('board and conversation taps, focus and held actions never expose mouse hints', async ({ page, browserName }, info) => {

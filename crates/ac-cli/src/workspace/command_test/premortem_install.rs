@@ -36,13 +36,7 @@ fn queued(w: &Workspace) -> String {
     w.apply("report-own","worker-a",json!({"operation":"report","task":task,"expected":expected(),"sortie":"ws-take-own","summary":"Delivered.","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verified"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute("UPDATE tasks SET document=json_set(document,'$.reports[0].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE id=?1",[&task]).unwrap();
-    until("premortem registration", || {
-        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
-            .unwrap()
-            .exists([])
-            .unwrap()
-            .then_some(())
-    });
+    registered(&db);
     task
 }
 

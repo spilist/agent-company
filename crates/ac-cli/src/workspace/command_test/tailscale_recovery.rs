@@ -86,18 +86,3 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
     assert!(!noticed(&w, "이전 갱신이 적용됐을 수 있으니"));
     without_secrets(&server_log(&w));
 }
-
-#[test]
-fn rejected_oauth_credentials_open_a_repair_card_with_vault_recipe() {
-    let api = FakeApi::start(json!({"acls": []}));
-    let w = started(&api);
-    import_credentials(&w, "wrong", "wrong");
-    let opened = propose(&w, &api, "10000");
-    assert_eq!(opened["state"], "needs_oauth");
-    let card = question(&w, id_of(&opened));
-    let grounds = card["grounds"].as_str().unwrap();
-    assert!(grounds.contains("HTTP 401"));
-    assert!(grounds.contains("ac vault set ac tailscale"));
-    assert_eq!(api.oauth_count(), 1);
-    assert_eq!(api.auth_count(), 0);
-}

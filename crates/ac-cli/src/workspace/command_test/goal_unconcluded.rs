@@ -1,5 +1,5 @@
 use super::super::*;
-use super::goal_outcome::{accept, conclude, goal, open_goal, take_report};
+use super::goal_outcome::{accept, goal, open_goal, take_report};
 use super::{main_pending, sample, until};
 
 fn notices(w: &Workspace, mission: &str) -> Vec<String> {
@@ -67,34 +67,4 @@ fn main_hears_once_that_finished_work_lacks_an_outcome_and_can_apply_the_offered
     let last = sample(&mut w, 4);
     assert_eq!(last["unconcluded"], json!({}), "{last}");
     assert_eq!(notices(&w, &mission).len(), 2);
-}
-
-#[test]
-fn a_full_goal_limit_names_the_finished_goals_that_would_free_room() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (finished, task) = open_goal(&w, "finished", "Finished goal");
-    take_report(&w, "finished", &task, "worker-a");
-    accept(&w, "finished", &task);
-    let (unfinished, _) = open_goal(&w, "unfinished", "Unfinished goal");
-    w.apply(
-        "limit",
-        "commander",
-        json!({"operation":"wip","limit":2,"reason":"Fill the limit"}),
-    );
-    let refused = w
-        .command("one-more", "worker-a", interpret(&w, &main))
-        .output()
-        .unwrap();
-    assert!(!refused.status.success());
-    let message = String::from_utf8(refused.stderr).unwrap();
-    assert!(
-        message.contains(&format!(
-            "Work is finished on {finished}; close it with `conclude_goal`"
-        )),
-        "{message}"
-    );
-    assert!(!message.contains(&unfinished), "{message}");
-    conclude(&w, "close-finished", &finished, "achieved");
-    w.apply("one-more-again", "worker-a", interpret(&w, &main));
 }

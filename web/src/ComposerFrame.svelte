@@ -54,7 +54,7 @@
   .row :global(.tip) { position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: var(--width-tip); padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); font-weight: 400; z-index: 10; }
   .composer :global(input[type=file]) { display: none; }
   .composer :global(.thumbs) { display: flex; flex: none; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: min(90px, calc(var(--app-height, 100dvh) * .16)); overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }
-  .dock > :global(.thumbs) { max-width: 100%; margin-right: auto; }
+  .dock > :global(.thumbs) { flex: none; width: 100%; }
   .composer :global(.thumbs a:focus-visible) { display: block; outline-offset: -2px; }
   .composer :global(.thumbs img) { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }
   .composer :global(.thumb) { position: relative; display: block; }
@@ -74,16 +74,24 @@
   }
   @media (max-width: 650px) { .composer .dock > :global(.text) { flex-basis: auto; } }
   @media (pointer: coarse) { .row > :global(.voice) { display: grid; } }
-  .composer.compact > .dock { --strip: 45%; display: grid; grid-template: minmax(var(--tap), auto) / fit-content(var(--strip)) minmax(0, 1fr) auto; }
-  .composer.compact > .dock > :global(.text) { grid-column: 1 / 3; align-self: stretch; }
-  .composer.compact > .dock > :global(.thumbs + .text) { grid-column: 2; }
+  .composer.compact > .dock { --words: minmax(var(--tap), auto); --actions: ; --pictures: ; display: grid; grid-template: var(--pictures) var(--words) var(--actions) / minmax(0, 1fr) auto; }
+  .composer.compact > .dock > :global(.text) { align-self: stretch; }
+  .composer.compact > .dock > :global(.thumbs) { grid-column: 1 / -1; flex-wrap: nowrap; overflow: auto hidden; }
   .composer.compact > .dock > .row > :global(.labeled) { padding: 0 var(--g1); }
   .composer.compact > .dock > .row > :global(.send.labeled) { padding: 0 var(--g2); }
-  @media (max-height: 740px) { .composer.compact > .dock { --strip: calc(var(--width-thumb) + var(--space-thumb)); } }
-  @media (max-height: 500px) { .composer.compact > .dock > .row > :global(.voice) { display: none; } }
   @media (max-width: 650px), (min-width: 900px) {
-    .composer.compact > .dock { grid-template: minmax(var(--tap), auto) var(--tap) / fit-content(var(--strip)) minmax(0, 1fr); min-height: calc(var(--tap) * 2 + var(--g1)); }
-    .composer.compact > .dock > .row { grid-column: 1 / -1; justify-self: end; }
+    .composer.compact > .dock { --actions: var(--tap); min-height: calc(var(--tap) * 2 + var(--g1)); }
+    .composer.compact > .dock > :global(.text), .composer.compact > .dock > .row { grid-column: 1 / -1; }
+    .composer.compact > .dock > .row { justify-self: end; }
+  }
+  @media (min-height: 741px) {
+    .composer.compact > .dock:has(> :global(.thumbs)) { --pictures: auto; min-height: calc(var(--tap) * 2 + 56px + var(--space-thumb) + var(--g1) * 2); }
+  }
+  @media (max-height: 500px) { .composer.compact > .dock > .row > :global(.voice) { display: none; } }
+  @media (max-height: 740px) {
+    .composer.compact > .dock:has(> :global(.thumbs)) { grid-template-columns: calc(var(--width-thumb) + var(--space-thumb)) minmax(0, 1fr) auto; }
+    .composer.compact > .dock > :global(.thumbs) { grid-column: 1; flex-wrap: wrap; overflow: hidden auto; }
+    .composer.compact > .dock > :global(.thumbs + .text) { grid-column: 2; }
   }
   @media (max-width: 340px) { .composer.compact > .dock > .row > :global(.voice) { display: none; } }
   @media (max-width: 650px), (pointer: coarse) { :global(.board-stack) > .composer.board-keyboard { padding: var(--g3) var(--g5); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } }

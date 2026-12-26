@@ -405,14 +405,6 @@ pub(super) fn green(save: impl Fn(&str, Value), sha: &str) {
     save("original", original);
 }
 
-pub(super) fn running(save: impl Fn(&str, Value), head: &str, pr: &Value, status: &str) {
-    save(
-        "ci",
-        json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
-                "head_branch":pr["head"]["ref"],"status":status,"conclusion":null,"pull_requests":[pr]}]}),
-    );
-}
-
 pub(super) fn pending(root: &Path, head: &str) -> usize {
     fs::read_to_string(root.join("server.stderr"))
         .unwrap_or_default()

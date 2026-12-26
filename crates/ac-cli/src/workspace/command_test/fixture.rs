@@ -219,6 +219,33 @@ impl Workspace {
     }
 }
 
+pub(crate) fn amend(thread: &str, comment: &str, body: &str) -> Value {
+    json!({"operation":"amend","thread":thread,"comment":comment,"body":body})
+}
+
+pub(crate) fn without_messages(mut pending: Value) -> Value {
+    for row in pending.as_array_mut().into_iter().flatten() {
+        if let Some(object) = row.as_object_mut() {
+            object.remove("messages");
+        }
+    }
+    pending
+}
+
+pub(crate) fn now() -> u64 {
+    std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
+}
+
+pub(crate) fn expected(w: &Workspace, task: &str) -> Value {
+    w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["basis"]["task"]["expected"]
+        .clone()
+}
+
 fn workspace_json(mut response: ureq::http::Response<ureq::Body>, label: &str) -> Value {
     let status = response.status();
     let body = response.body_mut().read_to_string().unwrap();

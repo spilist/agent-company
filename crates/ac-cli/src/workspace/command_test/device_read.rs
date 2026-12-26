@@ -8,62 +8,7 @@ use std::{
 };
 
 #[test]
-fn settings_get_and_conditional_state_share_a_prepared_registry() {
-    let w = Workspace::new();
-    let id = "test_device_123456";
-    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
-    devices
-        .execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL CHECK(route IN ('off','ac','overlord')), endpoint TEXT UNIQUE, decisions INTEGER NOT NULL CHECK(decisions IN (0,1)), comments INTEGER NOT NULL CHECK(comments IN (0,1)), decision_after INTEGER NOT NULL DEFAULT 0, comment_after INTEGER NOT NULL DEFAULT 0, CHECK((route = 'off' AND endpoint IS NULL) OR (route <> 'off' AND endpoint IS NOT NULL))); INSERT OR REPLACE INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','ac','https://push.example.test/ac',1,1);")
-        .unwrap();
-    drop(devices);
-    let journal = w.hold_revision();
-    let (s0, tag) = state(&w, "none");
-    assert_eq!(s0, 200);
-    assert_eq!(state(&w, &tag).0, 304);
-    let shown = w.show();
-    assert_eq!(shown["push_devices"], 1);
-    assert_eq!(shown["push_decisions"], 1);
-    let reader = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
-    reader.execute_batch("BEGIN").unwrap();
-    let n: i64 = reader
-        .query_row("SELECT count(*) FROM devices", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(n, 1);
-    let token = std::fs::read_to_string(w.credential("commander")).unwrap();
-    let url = format!("{}/api/push/settings/{id}", w.endpoint);
-    let request = std::thread::spawn(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build()
-            .into();
-        let mut response = agent
-            .get(&url)
-            .header("authorization", format!("Bearer {}", token.trim()))
-            .call()
-            .unwrap();
-        let status = response.status().as_u16();
-        let body: Value = response.body_mut().read_json().unwrap();
-        (status, body)
-    });
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !request.is_finished() && Instant::now() < deadline {
-        assert_eq!(
-            state(&w, &tag).0,
-            304,
-            "conditional state changed while a settings read used the prepared registry"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let (status, body) = request.join().unwrap();
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["route"], "ac");
-    assert_eq!(state(&w, &tag).0, 304);
-    reader.execute_batch("ROLLBACK").unwrap();
-    journal.execute_batch("ROLLBACK").unwrap();
-}
-
-#[test]
-fn push_settings_route_switch_with_constant_counts_changes_the_state_tag() {
+fn reading_push_settings_keeps_the_state_tag_and_a_route_switch_with_constant_counts_changes_it() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -113,27 +58,14 @@ fn push_settings_route_switch_with_constant_counts_changes_the_state_tag() {
         stable, 2,
         "background writes did not settle before the route switch"
     );
-    let auth = format!(
-        "Bearer {}",
-        std::fs::read_to_string(w.credential("commander"))
-            .unwrap()
-            .trim()
-    );
+    let auth = w.authorization("commander");
     let url = format!("{}/api/push/settings/{id}", w.endpoint);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
     let read_settings = || {
-        let mut response = agent
-            .get(&url)
-            .header("authorization", &auth)
-            .call()
-            .unwrap();
+        let request = w.http.get(&url).header("Authorization", &auth);
+        let mut response = request.call().unwrap();
         assert_eq!(response.status().as_u16(), 200);
         response.body_mut().read_json::<Value>().unwrap()
     };
-    assert_eq!(read_settings()["route"], "ac");
     let journal = w.hold_revision();
     let (s0, tag) = state(&w, "none");
     assert_eq!(s0, 200);
@@ -141,8 +73,24 @@ fn push_settings_route_switch_with_constant_counts_changes_the_state_tag() {
     let shown = w.show();
     assert_eq!(shown["push_devices"], 1);
     assert_eq!(shown["push_decisions"], 1);
+    let reader = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT count(*) FROM devices")
+        .unwrap();
+    std::thread::scope(|scope| {
+        let request = scope.spawn(read_settings);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !request.is_finished() && Instant::now() < deadline {
+            assert_eq!(state(&w, &tag).0, 304, "a settings read changed the state");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(request.join().unwrap()["route"], "ac");
+    });
+    assert_eq!(state(&w, &tag).0, 304);
+    reader.execute_batch("ROLLBACK").unwrap();
     journal.execute_batch("ROLLBACK").unwrap();
-    let mut response = agent
+    let mut response = w
+        .http
         .put(&url)
         .header("authorization", &auth)
         .send_json(json!({"route":"overlord","decisions":true,"comments":true,"overlordEndpoint":"https://push.example.test/overlord"}))

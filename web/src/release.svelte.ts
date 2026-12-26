@@ -1,5 +1,6 @@
 import { version } from '$app/env';
 import { shiftConversation, syncConversationLayout } from './reading.ts';
+import { smallerPicture } from './shrink.ts';
 import type { ImageRef } from './workspace.ts';
 
 const attemptKey = 'ac.release.attempt';
@@ -108,12 +109,17 @@ export class PageRelease {
   constructor(private root: string, private writing: () => boolean, private terminalOpen: () => boolean, private view: () => View, private actor: () => string | undefined) {}
 
   async upload(file: File, endpoint: string, token: string): Promise<ImageRef> {
-    if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
     ++this.uploads;
     try {
-      const response = await fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: file, signal: AbortSignal.timeout(30000) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
+      const body = await smallerPicture(file);
+      if (body.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
+      const send = async () => {
+        const response = await fetch(`${endpoint}/images`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal: AbortSignal.timeout(45000) });
+        return { ok: response.ok, result: await response.json() };
+      };
+      const afterDrop = async () => { await new Promise(next => setTimeout(next, 1500)); return send(); };
+      const { ok, result } = await send().catch(afterDrop).catch(afterDrop).catch(() => { throw new TypeError('The image did not arrive.'); });
+      if (!ok) throw new Error(result.error ?? 'The image could not be preserved.');
       return { ...result, client_release: this.version };
     } finally { --this.uploads; }
   }
@@ -175,7 +181,7 @@ export class PageRelease {
   watch() {
     const events = new AbortController();
     const options = { signal: events.signal, capture: true };
-    const wake = () => { if (document.hidden) this.pressing = false; void this.check(); };
+    const wake = () => { void this.check(); };
     const edit = (event: Event) => {
       const field = event.target;
       if (!(field instanceof Element)) return;
@@ -196,7 +202,7 @@ export class PageRelease {
     document.addEventListener('pointerup', () => setTimeout(release, 0), options);
     document.addEventListener('pointercancel', release, options);
     document.addEventListener('focusout', () => { if (!this.pressing) this.settled(); }, options);
-    document.addEventListener('visibilitychange', wake, options);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.pressing = false; }, options);
     window.addEventListener('pageshow', wake, options);
     window.addEventListener('online', wake, options);
     const timer = setInterval(wake, 3000);

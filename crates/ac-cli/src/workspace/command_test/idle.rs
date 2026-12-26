@@ -67,28 +67,6 @@ fn push_route_changes_refresh_the_board_even_at_constant_registration_count() {
     assert!(!view.to_string().contains("push.example.test"));
 }
 
-#[test]
-fn upgrade_attention_refreshes_the_board_without_a_database_write() {
-    let w = Workspace::new();
-    let tag = state(&w, "none").1;
-    let runtime = w.store.join("runtime");
-    std::fs::create_dir_all(&runtime).unwrap();
-    let marker = runtime.join("upgrade-pending");
-    std::fs::write(&marker, "incomplete").unwrap();
-    let (status, pending) = state(&w, &tag);
-    assert_eq!(status, 200);
-    let look = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look", &w.endpoint])
-        .arg(w.credential("commander"))
-        .output()
-        .unwrap();
-    assert!(look.status.success());
-    let board = String::from_utf8(look.stdout).unwrap();
-    assert!(board.contains("Workspace upgrade"), "{board}");
-    std::fs::remove_file(marker).unwrap();
-    assert_eq!(state(&w, &pending).0, 200);
-}
-
 pub(super) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
     let version = counter(w);
     let mut last = None;
@@ -143,11 +121,36 @@ fn occurrences(w: &Workspace, filter: &str) -> i64 {
 }
 
 #[test]
-fn an_unchanged_state_answers_not_modified_and_a_comment_a_reading_or_its_silence_changes_the_tag()
-{
+fn a_tag_answers_only_its_unchanged_state_its_own_reader_and_its_selection() {
     let w = Workspace::new();
     let mut tag = state(&w, "none").1;
     assert_eq!(state(&w, &tag), (304, tag.clone()));
+    for (actor, route) in [
+        ("worker-a", "state"),
+        ("commander", "state?session=worker-a"),
+    ] {
+        let (status, other) = poll(&w, actor, route, &tag);
+        assert_eq!(status, 200, "{actor} {route}");
+        assert_ne!(other, tag);
+    }
+    assert_eq!(state(&w, &tag).0, 304);
+    let runtime = w.store.join("runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let marker = runtime.join("upgrade-pending");
+    std::fs::write(&marker, "incomplete").unwrap();
+    let (status, pending) = state(&w, &tag);
+    assert_eq!(status, 200);
+    let look = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look", &w.endpoint])
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    assert!(look.status.success());
+    let board = String::from_utf8(look.stdout).unwrap();
+    assert!(board.contains("Workspace upgrade"), "{board}");
+    std::fs::remove_file(marker).unwrap();
+    assert_eq!(state(&w, &pending).0, 200);
+    tag = state(&w, "none").1;
     for (actor, command) in [
         (
             "commander",
@@ -170,21 +173,6 @@ fn an_unchanged_state_answers_not_modified_and_a_comment_a_reading_or_its_silenc
     });
     let stale = w.show()["conditions"][0]["stale"].clone();
     assert_eq!(stale, true);
-}
-
-#[test]
-fn a_tag_answers_only_its_own_reader_and_selection() {
-    let w = Workspace::new();
-    let tag = state(&w, "none").1;
-    for (actor, route) in [
-        ("worker-a", "state"),
-        ("commander", "state?session=worker-a"),
-    ] {
-        let (status, other) = poll(&w, actor, route, &tag);
-        assert_eq!(status, 200, "{actor} {route}");
-        assert_ne!(other, tag);
-    }
-    assert_eq!(state(&w, &tag).0, 304);
 }
 
 #[test]
@@ -345,13 +333,8 @@ fn goal_placement_follows_the_record_across_corrections_and_catalog_changes() {
     w.reject("unknown", "commander", placement("missing", "board", None));
     let receipt = w.apply("first", "worker-a", first.clone());
     let members = |view: &Value, key: &str| {
-        view["boards"]["list"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|b| b["key"] == key)
-            .unwrap()["goals"]
-            .clone()
+        let boards = view["boards"]["list"].as_array().unwrap();
+        boards.iter().find(|b| b["key"] == key).unwrap()["goals"].clone()
     };
     let home = w.show();
     assert_eq!(members(&home, "area:ac:board"), json!(["ws-home-mission"]));

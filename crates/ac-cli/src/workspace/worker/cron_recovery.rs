@@ -55,6 +55,14 @@ fn branch(tree: &Path) -> Result<String> {
 }
 
 pub(super) fn note(request: &Value) -> Result<()> {
+    mark('-', request)
+}
+
+pub(super) fn retract(request: &Value) -> Result<()> {
+    mark('+', request)
+}
+
+fn mark(sign: char, request: &Value) -> Result<()> {
     use std::io::Write;
     let Some(path) = std::env::var_os(TASKS_ENV) else {
         return Ok(());
@@ -64,7 +72,7 @@ pub(super) fn note(request: &Value) -> Result<()> {
         .append(true)
         .create(true)
         .open(path)?
-        .write_all(format!("-{task}\n").as_bytes())?;
+        .write_all(format!("{sign}{task}\n").as_bytes())?;
     Ok(())
 }
 
@@ -81,9 +89,18 @@ pub(super) fn named(slot: &Value) -> BTreeSet<String> {
     };
     let handed = record["handed"].as_str().map(str::to_owned);
     let noted = tasks_file(Path::new(tree)).and_then(|path| Ok(fs::read_to_string(path)?));
-    let noted = noted.unwrap_or_default();
-    let noted = noted.lines().filter_map(|line| line.strip_prefix('-'));
-    handed.into_iter().chain(noted.map(str::to_owned)).collect()
+    let mut written = Vec::new();
+    for line in noted.unwrap_or_default().lines() {
+        if let Some(task) = line.strip_prefix('-') {
+            written.push(task.to_owned());
+        } else if let Some(at) = written
+            .iter()
+            .rposition(|t| line.strip_prefix('+') == Some(t))
+        {
+            written.remove(at);
+        }
+    }
+    handed.into_iter().chain(written).collect()
 }
 
 #[derive(Debug, Default, PartialEq)]

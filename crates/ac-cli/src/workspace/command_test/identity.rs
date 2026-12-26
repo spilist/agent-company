@@ -108,25 +108,15 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
         granted["credential"].as_str().unwrap(),
         std::fs::read_to_string(w.credential("commander")).unwrap()
     );
-}
 
-#[test]
-#[cfg(target_os = "linux")]
-fn an_unlisted_local_socket_learns_nothing_about_the_configured_login() {
-    let w = Workspace::new();
     let port = w.endpoint.rsplit(':').next().unwrap();
-    let mapped = format!(
-        "[::ffff:127.0.0.1]:{}",
-        port.trim_end_matches("/agent-company")
-    );
-    let answer = |headers: &str| ask(&mapped, "identity", headers);
-    let (status, body) = answer(&via_proxy("commander"));
-    assert!(status.contains("503"), "{status}");
-    assert!(!body.contains("credential"));
-    let strip = |(status, body): (String, String)| (status, body.contains("could not be checked"));
-    let right = strip((status, body));
-    assert_eq!(strip(answer(&via_proxy("visitor"))), right);
-    assert_eq!(strip(answer("X-Forwarded-For: 100.64.0.1\r\n")), right);
+    let port = port.trim_end_matches("/agent-company");
+    let unlisted = format!("[::ffff:127.0.0.1]:{port}");
+    for sent in [login, &via_proxy("visitor"), &from("100.64.0.1")] {
+        let (status, body) = ask(&unlisted, "identity", sent);
+        assert!(status.contains("503"), "{status}");
+        assert!(body.contains("could not be checked") && !body.contains("credential"));
+    }
 }
 
 #[test]
