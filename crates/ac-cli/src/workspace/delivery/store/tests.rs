@@ -59,13 +59,8 @@ fn schema_12_keeps_every_stored_attempt_readable_and_an_unseen_age_is_whole_seco
 
 #[test]
 fn an_undone_refusal_is_worded_not_delivered_without_a_delivered_prefix() {
-    let problem = undo_failed_problem("database is locked");
-    assert!(
-        problem.starts_with("Not delivered: "),
-        "words stay outside Delivered"
-    );
     assert_eq!(
-        problem,
+        undo_failed_problem("database is locked"),
         "Not delivered: the refusal could not be taken back (database is locked)"
     );
 }
