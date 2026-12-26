@@ -222,6 +222,10 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     assert_eq!(phase(&w), "waiting", "a live worker holds the task");
     slot(&root, &["release", claim["token"].as_str().unwrap()]);
     until("the answered wait to become ready", || (phase(&w) == "ready").then_some(()));
+    // The server's patrol sends this under main's key; the mark keeps it from ending main's silence.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let origins: (i64, i64) = db.query_row("SELECT sum(key GLOB 'return-*' AND json_extract(receipt,'$.origin')='patrol'), sum(key='resume-answer' AND json_extract(receipt,'$.origin') IS NOT NULL) FROM workspace_requests", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(origins, (1, 0));
 
     let wakes = machines.each_ref().map(|machine| machine.wake(&w, &stand, &root));
     let members = machines.each_ref().map(|machine| machine.member(&w));

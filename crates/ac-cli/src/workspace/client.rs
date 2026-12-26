@@ -205,6 +205,14 @@ pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
     )
 }
 
+thread_local!(static PATROL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// Every command this thread sends from now on comes from a periodic job, not from the
+/// session whose key it carries, so it does not end main's silence.
+pub(super) fn patrol() {
+    PATROL.set(true);
+}
+
 fn send(
     agent: ureq::Agent,
     url: String,
@@ -222,6 +230,7 @@ fn send(
             .post(&url)
             .header("authorization", &authorization)
             .header("acting-authorization", acting)
+            .header("ac-origin", if PATROL.get() { "patrol" } else { "" })
             .send_json(request),
         None if state => {
             let mut request = agent

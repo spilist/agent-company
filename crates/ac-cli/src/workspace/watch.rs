@@ -226,6 +226,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     let mut open: HashSet<String> = HashSet::new();
     let mut owed: HashMap<String, Value> = HashMap::new();
     let mut refused: HashSet<String> = HashSet::new();
+    super::client::patrol();
     loop {
         let readings: Vec<Value> = checks.checks.iter().map(reading).collect();
         let renew =

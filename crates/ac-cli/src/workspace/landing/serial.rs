@@ -333,7 +333,12 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         head,
         hold["base"].as_str().ok_or("Missing reserved base")?,
     )?;
-    let view = super::evidence::decision_view(root, actor)?;
+    let mut view = super::evidence::decision_view(root, actor)?;
+    // The merge already found main silent for this review. A later post by main must not
+    // stall what is merged; an explicit decision by main still counts.
+    if receipt.matches(&hold["review"]) {
+        view["main_quiet_ms"] = json!(u64::MAX);
+    }
     let report = manual::report(&view, &work.task)?;
     if report["id"] != work.report {
         return Err("Installation report changed".into());

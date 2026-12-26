@@ -135,6 +135,16 @@ pub fn initialize(root: &Path) -> Result<()> {
 }
 
 pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Value> {
+    apply_from(root, request, boundary, None)
+}
+
+/// `origin` marks a receipt that the named actor did not write in person.
+pub(super) fn apply_from(
+    root: &Path,
+    request: &Request,
+    boundary: &str,
+    origin: Option<&str>,
+) -> Result<Value> {
     if matches!(request.command, Command::RecognizeAnswer { .. })
         && boundary != "authenticated_workspace"
     {
@@ -195,6 +205,9 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {
         receipt["acting"] = json!(acting);
+    }
+    if let Some(origin) = origin {
+        receipt["origin"] = json!(origin);
     }
     tx.execute(
         "INSERT INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",

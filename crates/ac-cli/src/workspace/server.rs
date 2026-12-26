@@ -337,7 +337,8 @@ async fn command(
 ) -> ApiResult {
     blocking(move || {
         super::credentials::acting(&app.root, &headers, &actor.0, input.acting.as_deref())?;
-        let receipt = store::apply(
+        let patrol = headers.get("ac-origin").is_some_and(|v| v == "patrol");
+        let receipt = store::apply_from(
             &app.root,
             &Request {
                 key: input.key,
@@ -346,6 +347,7 @@ async fn command(
                 command: input.command,
             },
             "authenticated_workspace",
+            patrol.then_some("patrol"),
         )?;
         let local = format!("http://{}/agent-company", app.address);
         refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| store::ReceiptUncertain(

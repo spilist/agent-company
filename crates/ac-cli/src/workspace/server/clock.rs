@@ -8,7 +8,10 @@ use std::{
 pub(super) fn named(name: &'static str, run: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .name(name.into())
-        .spawn(run)
+        .spawn(move || {
+            super::super::client::patrol();
+            run()
+        })
         .expect("a patrol thread starts");
 }
 
