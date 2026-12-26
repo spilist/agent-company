@@ -56,7 +56,6 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    // A promise made as main is a duty of the seat, so the live main may close it.
     facts.author = owner
         .is_some_and(|(wrote, as_main)| wrote || resolves && judges(false, as_main, live, false));
     Ok(())

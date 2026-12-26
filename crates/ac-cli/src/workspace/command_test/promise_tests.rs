@@ -131,7 +131,6 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     w.reject("resolve-after-close", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"promise-match","evidence":task,"reason":null}));
 }
 
-/// A promise made while holding main passes to the next main; any other promise stays its owner's.
 #[test]
 fn the_live_main_closes_a_promise_a_former_main_made_as_main() {
     let w = Workspace::new();
@@ -160,7 +159,6 @@ fn the_live_main_closes_a_promise_a_former_main_made_as_main() {
         .find(|c| c["id"] == "close-kept")
         .unwrap();
     assert_eq!(closer["actor"], "worker-b");
-    // The former main still owns what it wrote and gains nothing over another's.
     w.apply("own-still", "worker-a", close("after-tenure"));
     w.reject("other-worker", "worker-a", close("worker-vow"));
 }
