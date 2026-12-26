@@ -67,13 +67,7 @@ fn an_amended_request_is_citable_and_intent_read_from_an_earlier_text_shows_the_
         "commander",
         amend("ws-elsewhere-thread", "elsewhere", "Another, amended"),
     );
-    let other = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "elsewhere")
-        .unwrap()["amended"]["digest"]
-        .clone();
+    let other = found(&w.show(), "comments", "id", "elsewhere")["amended"]["digest"].clone();
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.reject("not-here", "worker-b", cite("fix-elsewhere", &other));
 
@@ -85,50 +79,11 @@ fn an_amended_request_is_citable_and_intent_read_from_an_earlier_text_shows_the_
         amend(&main, "note", "An agent's corrected note"),
     );
     let view = w.show();
-    let noted = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "note")
-        .unwrap();
+    let noted = found(&view, "comments", "id", "note");
     w.reject(
         "agent-amendment-as-human",
         "worker-b",
         cite("fix-note", &noted["amended"]["digest"]),
-    );
-}
-
-#[test]
-fn an_answer_is_not_amended_and_the_refusal_names_how_the_question_is_replaced() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let q = w.apply("question", "worker-a", question(&w, &main, "commander"))["result"].clone();
-    w.apply("answer","commander",json!({"operation":"answer","thread":main,"question":"question","basis":q["response_basis"],"body":"Installation"}));
-    let change = amend(&main, "answer", "Whole first use");
-    let refused = w
-        .command("change-answer", "commander", change)
-        .output()
-        .unwrap();
-    assert!(!refused.status.success());
-    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
-    assert!(
-        said.contains("An answer to a question is not amended") && said.contains("supersedes"),
-        "{said}"
-    );
-    let view = w.show();
-    let answer = view["comments"].as_array().unwrap().iter();
-    let answer = answer.clone().find(|c| c["id"] == "answer").unwrap();
-    assert_eq!(answer["body"], "Installation");
-    assert_eq!(answer["amended"], Value::Null);
-    assert_eq!(view["questions"][0]["state"], "answered");
-    w.apply(
-        "reword",
-        "worker-a",
-        amend(
-            &main,
-            "question",
-            "Which boundary does this observation cover?",
-        ),
     );
 }
 

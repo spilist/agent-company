@@ -27,13 +27,7 @@ fn held_open_question_survives_unrelated_unnamed_ask_and_restart() {
     )["result"]
         .clone();
     say(&w, "hold", "commander", &main, "Hold until the review.");
-    let digest = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "hold")
-        .unwrap()["source"]["snapshot"]
-        .clone();
+    let digest = found(&w.show(), "comments", "id", "hold")["source"]["snapshot"].clone();
     w.apply(
         "ack-hold",
         "worker-a",

@@ -5,11 +5,12 @@ fn decisions(w: &Workspace) -> Value {
 }
 
 #[test]
-fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_goal() {
+fn level_zero_and_the_inbox_list_the_viewers_open_current_questions_oldest_first_with_their_goal() {
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    let about = w.apply("about", "commander", json!({"operation":"discuss","target":{"kind":"mission","id":mission},"body":"How far does this goal reach?","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     assert_eq!(decisions(&w), json!([]));
     let mut routed = work(&w, &main, &mission);
     routed["session"] = json!("worker-b");
@@ -20,12 +21,20 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     w.apply("first", "worker-a", question(&w, &task, "commander"));
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
     let second = w.apply("second", "worker-a", question(&w, &main, "commander"))["result"].clone();
+    w.apply("on-goal", "worker-a", question(&w, &about, "commander"));
     let listed = json!([
         {"question":"first","thread":task,"goal":mission,"repository":"ac"},
-        {"question":"second","thread":main,"goal":null,"repository":null}
+        {"question":"second","thread":main,"goal":null,"repository":null},
+        {"question":"on-goal","thread":about,"goal":mission,"repository":"ac"}
     ]);
     assert_eq!(decisions(&w), listed);
     assert_eq!(inbox(&w, "worker-a")["decisions"], json!([]));
+    let theirs = json!([
+        {"question":"asked","thread":routed,"goal":mission,"repository":"ac"},
+        {"question":"theirs","thread":other,"goal":null,"repository":null}
+    ]);
+    assert_eq!(w.show_as("worker-b")["decisions"], theirs);
+    assert_eq!(inbox(&w, "worker-b")["decisions"], theirs);
     let standing = |id: &str| thread(&w, id)["status"].clone();
     assert_eq!(standing(&task)["needs_me"], true);
     assert_eq!(standing(&task)["also_needs_me"], false);
@@ -40,48 +49,31 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
 
     change_requirements(&w, "changed", &task);
     assert_eq!(standing(&task)["needs_me"], false);
-    assert_eq!(decisions(&w), json!([listed[1]]));
+    assert_eq!(decisions(&w), json!([listed[1], listed[2]]));
     let mut again = question(&w, &task, "commander");
     again["supersedes"] = json!("first");
     w.apply("first-again", "worker-a", again);
     assert_eq!(
         decisions(&w),
-        json!([listed[1], {"question":"first-again","thread":task,"goal":mission,"repository":"ac"}])
+        json!([listed[1], listed[2], {"question":"first-again","thread":task,"goal":mission,"repository":"ac"}])
     );
     w.apply(
         "answer",
         "commander",
         answer(&main, "second", &second["response_basis"]),
     );
-    assert_eq!(decisions(&w).as_array().unwrap().len(), 1);
+    assert_eq!(decisions(&w).as_array().unwrap().len(), 2);
     assert_eq!(standing(&main)["needs_me"], false);
-}
-
-#[test]
-fn inbox_and_show_list_the_same_decisions_and_cancelled_work_asks_nothing() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (mission, task) = create_work(&w, &main);
-    let about = w.apply("about", "commander", json!({"operation":"discuss","target":{"kind":"mission","id":mission},"body":"How far does this goal reach?","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    w.apply("on-goal", "worker-a", question(&w, &about, "commander"));
-    w.apply("on-work", "worker-a", question(&w, &task, "commander"));
-    w.apply("elsewhere", "worker-a", question(&w, &main, "worker-b"));
-    assert_eq!(
-        decisions(&w),
-        json!([
-            {"question":"on-goal","thread":about,"goal":mission,"repository":"ac"},
-            {"question":"on-work","thread":task,"goal":mission,"repository":"ac"}
-        ])
-    );
-    let theirs = json!([{"question":"elsewhere","thread":main,"goal":null,"repository":null}]);
-    assert_eq!(w.show_as("worker-b")["decisions"], theirs);
-    assert_eq!(inbox(&w, "worker-b")["decisions"], theirs);
 
     cancel(&w, "cancel", &task);
-    assert_eq!(w.show()["questions"][1]["state"], "yours");
-    assert_eq!(decisions(&w).as_array().unwrap().len(), 1);
-    assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
-    assert_ne!(thread(&w, &task)["status"]["state"], "your_decision");
+    let view = w.show();
+    assert_eq!(
+        found(&view, "questions", "id", "first-again")["state"],
+        "yours"
+    );
+    assert_eq!(view["decisions"], json!([listed[2]]));
+    assert_eq!(standing(&task)["needs_me"], false);
+    assert_ne!(standing(&task)["state"], "your_decision");
 }
 
 #[test]
@@ -198,14 +190,6 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
     assert_eq!(list[1]["readings"], json!([]));
 }
 
-fn work_with_worker_grant(w: &Workspace) -> String {
-    let main = start(w);
-    let (_, task) = create_work(w, &main);
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("worker-b-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}));
-    task
-}
-
 #[test]
 fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently() {
     let w = Workspace::new();
@@ -255,93 +239,53 @@ fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently()
 }
 
 #[test]
-fn upgrade_returns_an_ended_worker_and_redelivers_commander_but_not_own_messages() {
+fn upgrade_returns_an_ended_worker_with_the_commanders_messages_but_keeps_a_later_assignment() {
     let mut w = Workspace::new();
-    let task = work_with_worker_grant(&w);
-    let current = thread(&w, &task);
-    w.apply("assign-worker", "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}));
-    w.apply(
-        "backlog",
-        "commander",
-        json!({"operation":"comment","thread":task,"body":"Please see this when you resume."}),
-    );
-    w.apply(
-        "own-backlog",
-        "worker-a",
-        json!({"operation":"comment","thread":task,"body":"Own missed note."}),
-    );
-    w.apply(
-        "worker-ended",
-        "commander",
-        json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
-    );
-    let previous = w.show()["journal"]["tasks"].clone();
-    super::super::migration::upgrade_from_15(&mut w);
-    assert_eq!(thread(&w, &task)["session"], "worker-a");
-    assert_eq!(thread(&w, &task)["route_role"], "main");
-    assert_eq!(w.show()["journal"]["tasks"], previous);
-    let pending = w.show()["delivery"]["pending"].clone();
-    let entry = pending
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["thread"] == task && p["session"] == "worker-a")
-        .cloned();
-    assert!(
-        entry.is_some(),
-        "the missed commander message returns to main: {pending}"
-    );
-    assert_eq!(
-        entry.unwrap()["count"],
-        1,
-        "own messages are not redelivered on return: {pending}"
-    );
-}
-
-#[test]
-fn upgrade_does_not_reverse_an_assignment_made_after_the_worker_ended() {
-    let mut w = Workspace::new();
-    let task = work_with_worker_grant(&w);
-    let assign = |key: &str| {
-        let current = thread(&w, &task);
-        w.apply(key, "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Explicit routing decision"}));
-    };
-    let observed = thread(&w, &task)["generation"].clone();
-    assign("old-assignment");
-    w.apply(
-        "ended",
-        "commander",
-        json!({"operation":"revoke","grant":"worker-b-grant","reason":"The worker session ended"}),
-    );
-    let current = thread(&w, &task);
-    w.apply("new-assignment", "worker-a", json!({"operation":"assign","thread":task,"generation":observed,"expected":current["basis"]["task"]["expected"],"session":"worker-b","reason":"Explicit routing decision"}));
-    let before = thread(&w, &task);
-    super::super::migration::upgrade_from_15(&mut w);
-    assert_eq!(thread(&w, &task)["session"], "worker-b");
-    assert_eq!(thread(&w, &task)["generation"], before["generation"]);
-}
-
-#[test]
-fn a_decision_notifies_once_across_replies_and_a_requirement_flip() {
-    let w = Workspace::new();
     let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
-    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
-    let title = "Repair the observed journey";
-    w.apply("asked", "worker-a", question(&w, &task, "commander"));
-    for actor in ["worker-a", "commander"] {
+    let (mission, ended) = create_work(&w, &main);
+    let kept = w.apply("kept-work", "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("register", "commander", json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
+    let workers = [(&ended, "worker-b"), (&kept, "worker-c")];
+    let assign = |key: &str, task: &str, session: &str, generation: &Value| {
+        w.apply(key, "worker-a", json!({"operation":"assign","thread":task,"generation":generation,"expected":thread(&w, task)["basis"]["task"]["expected"],"session":session,"reason":"Explicit routing decision"}));
+    };
+    let observed = thread(&w, &kept)["generation"].clone();
+    for (task, session) in workers {
+        w.apply(&format!("{session}-grant"), "commander", json!({"operation":"grant","session":session,"scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"}));
+        assign(&format!("start-{session}"), task, session, &observed);
+    }
+    for (key, actor) in [("backlog", "commander"), ("own-backlog", "worker-a")] {
         w.apply(
-            &format!("reply-{actor}"),
+            key,
             actor,
-            json!({"operation":"comment","thread":task,"body":"A reply."}),
+            json!({"operation":"comment","thread":ended,"body":"Please see this when you resume."}),
         );
     }
-    change_requirements(&w, "changed", &task);
-    w.apply("back", "commander", revise(&w, &task, title, REQUIREMENTS));
-    assert_eq!(w.show()["questions"][0]["state"], "yours");
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let sent = "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1";
-    let count: i64 = db.query_row(sent, [&task], |r| r.get(0)).unwrap();
-    assert_eq!(count, 1);
+    for (_, session) in workers {
+        w.apply(
+            &format!("end-{session}"),
+            "commander",
+            json!({"operation":"revoke","grant":format!("{session}-grant"),"reason":"The worker session ended"}),
+        );
+    }
+    assign("new-assignment", &kept, "worker-c", &observed);
+    let (route, tasks) = (thread(&w, &kept), w.show()["journal"]["tasks"].clone());
+    super::super::migration::upgrade_from_15(&mut w);
+    assert_eq!(thread(&w, &kept)["session"], "worker-c");
+    assert_eq!(thread(&w, &kept)["generation"], route["generation"]);
+    assert_eq!(thread(&w, &ended)["session"], "worker-a");
+    assert_eq!(thread(&w, &ended)["route_role"], "main");
+    assert_eq!(w.show()["journal"]["tasks"], tasks);
+    let pending = w.show()["delivery"]["pending"].clone();
+    let mut rows = pending.as_array().unwrap().iter();
+    let returned = rows.find(|p| p["thread"] == ended && p["session"] == "worker-a");
+    assert_eq!(
+        returned.unwrap()["count"],
+        1,
+        "only the commander's missed message returns to main: {pending}"
+    );
 }

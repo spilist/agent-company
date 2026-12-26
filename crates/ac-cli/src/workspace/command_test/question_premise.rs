@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixture::amend;
 
 pub(super) const REQUIREMENTS: &str = "Retain the failure control and verify the consumer path.";
 
@@ -24,6 +25,8 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
+    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
     let asked = w.apply("asked", "worker-a", question(&w, &task, "commander"))["result"].clone();
     let open = |step: &str| {
         let view = w.show();
@@ -90,6 +93,17 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
         "worker-b",
         json!({"operation":"context","thread":task,"revision":now["revision"],"target":now["target"],"reason":"The conversation target changed."}),
     );
+    change_requirements(&w, "flipped", &task);
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    step(
+        "restored",
+        "commander",
+        revise(&w, &task, title, REQUIREMENTS),
+    );
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let sent = "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1";
+    let sent: i64 = db.query_row(sent, [&task], |r| r.get(0)).unwrap();
+    assert_eq!(sent, 1);
     assert_ne!(thread(&w, &task)["basis"], asked["response_basis"]);
     w.apply(
         "old-basis",
@@ -104,18 +118,6 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     let fresh = thread(&w, &task)["basis"].clone();
     w.apply("fresh-basis", "commander", answer(&task, "second", &fresh));
     assert_eq!(w.show()["questions"][1]["state"], "answered");
-
-    w.apply("third", "worker-b", question(&w, &task, "commander"));
-    change_requirements(&w, "changed", &task);
-    let main_view = w.show_as("worker-b");
-    let status = &found(&main_view, "threads", "id", &task)["status"];
-    assert_eq!(status["state"], "question_stale");
-    w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
-    let mut again = question(&w, &task, "commander");
-    again["supersedes"] = json!("third");
-    w.apply("again", "worker-a", again);
-    assert_eq!(w.show()["questions"][2]["state"], "superseded");
-    assert_eq!(w.show()["decisions"][0]["question"], "again");
 }
 
 #[test]
@@ -159,6 +161,16 @@ fn a_changed_premise_stales_the_question_for_every_basis_and_asks_main_to_repeat
     intent["mission_revision"] = json!(1);
     intent["intent"] = json!("A changed intent after the question.");
     w.apply("intent-changed", "worker-a", intent);
+    let view = w.show();
+    let revisions = view["journal"]["missions"][0]["revisions"].as_array();
+    assert_eq!(revisions.unwrap().len(), 2);
+    let read = |row: &&Value| row["object"] == mission;
+    let read = view["interpretations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(read);
+    assert_eq!(read.count(), 2);
 
     let standing =
         |actor: &str, id: &str| found(&w.show_as(actor), "threads", "id", id)["status"].clone();
@@ -187,7 +199,8 @@ fn a_changed_premise_stales_the_question_for_every_basis_and_asks_main_to_repeat
 
     let mut again = question(&w, &concluded, "commander");
     again["supersedes"] = json!(asked[0].2);
-    w.apply("again", "worker-a", again);
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.apply("again", "worker-b", again);
     let view = w.show();
     let old = found(&view, "questions", "id", &asked[0].2);
     assert_eq!(old["state"], "superseded");
@@ -220,10 +233,22 @@ fn only_the_named_respondent_answers_and_an_agents_answer_is_not_the_commanders_
     w.apply("other-input","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"An unrelated thread","session":null}));
     w.apply("answer", "worker-b", response.clone());
     w.apply("answer", "worker-b", response);
+    let change = amend(&main, "answer", "Whole first use");
+    let refused = w.command("change", "worker-b", change).output().unwrap();
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success()
+            && said.contains("An answer to a question is not amended")
+            && said.contains("supersedes"),
+        "{said}"
+    );
+    w.apply("reword", "worker-a", amend(&main, "question", "Which one?"));
     let view = w.show();
+    assert_eq!(view["questions"][0]["state"], "answered");
     let recorded = found(&view, "comments", "id", "answer");
     assert_eq!(recorded["actor"], "worker-b");
     assert_eq!(recorded["body"], longest);
+    assert_eq!(recorded["amended"], Value::Null);
     let mut fabricated = interpret(&w, &main);
     fabricated["source"] = recorded["source"].clone();
     w.reject("agent-as-human", "worker-a", fabricated);

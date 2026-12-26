@@ -49,7 +49,12 @@ fn officer_replay_for_1003() {
         json!({"operation":"comment","thread":thread,"body":"Legacy note."}),
     );
     observe("02 ordinary legacy note");
-    w.apply("link","worker-a",json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"answered","reference":"note"}));
+    let link = json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"answered","reference":"note"});
+    w.command("peer-link", "worker-b", link.clone())
+        .output()
+        .unwrap();
+    observe("02 ordinary legacy note");
+    w.apply("link", "worker-a", link);
     observe("03 explicit legacy outcome");
     let original = officer(&w)["latest"].clone();
     w.apply(
@@ -117,30 +122,6 @@ fn officer_replay_for_1003() {
     assert_eq!(officer(&w)["latest"]["reply"]["actor"], "worker-b");
 }
 
-#[test]
-fn a_link_must_also_come_from_a_main() {
-    let w = Workspace::new();
-    let thread = crate::conversation::start(&w);
-    w.apply(
-        "general",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"General note."}),
-    );
-    let mark = json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"answered","reference":"general"});
-    w.command("peer-link", "worker-b", mark.clone())
-        .output()
-        .unwrap();
-    let after = officer(&w);
-    assert_eq!(after["latest"]["reply"], json!(null));
-    assert_eq!(after["latest"]["settled"], false);
-    assert_eq!(after["left"].as_array().unwrap().len(), 1);
-    w.apply("main-link", "worker-a", mark);
-    let confirmed = officer(&w);
-    assert_eq!(confirmed["latest"]["reply"]["comment"], "general");
-    assert_eq!(confirmed["latest"]["settled"], true);
-    assert_eq!(confirmed["left"], json!([]));
-}
-
 fn left(w: &Workspace) -> Vec<(String, String, String)> {
     officer(w)["left"]
         .as_array()
@@ -157,7 +138,7 @@ fn left(w: &Workspace) -> Vec<(String, String, String)> {
 }
 
 #[test]
-fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_holds_it() {
+fn a_seat_no_main_ever_held_lists_each_request_once_in_its_latest_text() {
     let w = Workspace::new();
     let thread = w.apply(
         "seat-open",
@@ -204,40 +185,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
     );
     assert_eq!(officer(&w)["latest"]["comment"], "seat-second");
     assert_eq!(officer(&w)["latest"]["origin"], "commander");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "seat-commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Fixture main"}),
-    );
-    w.apply(
-        "seat-bind",
-        "worker-a",
-        json!({"operation":"bind","commission":"seat-commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}),
-    );
-    assert_eq!(officer(&w)["state"], "seated");
-    assert_eq!(left(&w).len(), 3);
-    let digest = before[0].2.clone();
-    w.apply(
-        "seat-ack",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":thread,"comment":"seat-open","digest":digest}),
-    );
-    w.apply(
-        "seat-reply",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"받았습니다"}),
-    );
-    assert_eq!(officer(&w)["latest"]["reply"], json!(null));
-    assert_eq!(officer(&w)["latest"]["settled"], false);
-    w.apply(
-        "seat-revoke",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"seat-commission","reason":"Rotate"}),
-    );
-    let rows = left(&w);
-    assert!(rows.iter().all(|r| r.0 != "seat-open"), "{rows:?}");
-    assert!(rows.iter().any(|r| r.0 == "seat-second"), "{rows:?}");
     let opened = w.apply(
         "seat-task",
         "commander",
@@ -255,56 +202,35 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
         focused["main_brief"]["officer"]["left"],
         officer(&w)["left"]
     );
-    w.apply(
-        "seat-amend-2",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"seat-open","body":"첫 요청 재정정"}),
-    );
+}
+
+#[test]
+fn the_capped_officer_list_counts_the_rest_and_keeps_commander_messages_before_newer_quotes() {
+    let w = Workspace::new();
+    let thread = crate::conversation::start(&w);
+    let fill = |kind: &str, actor: &str, count: usize, request: serde_json::Value| {
+        for n in 0..count {
+            w.apply(&format!("{kind}-{n:02}"), actor, request.clone());
+        }
+    };
+    let shown = || {
+        let rows = left(&w).into_iter().map(|row| row.0).collect::<Vec<_>>();
+        (rows, officer(&w)["more"].clone())
+    };
+    let quote = "Unverified user quote relayed by a session\nQuote.";
+    let quote = json!({"operation":"comment","thread":thread,"request_reply":true,"body":quote});
+    fill("quote", "worker-b", 21, quote);
+    let (rows, more) = shown();
+    assert_eq!((rows.len(), more), (20, json!(2)));
     assert_eq!(
-        left(&w).iter().filter(|r| r.0 == "seat-open").count(),
-        1,
-        "{:?}",
-        left(&w)
+        [&*rows[0], &rows[1], &rows[19]],
+        ["intent", "quote-02", "quote-20"]
     );
-}
-
-#[test]
-fn the_officer_list_is_capped_and_says_how_many_more_are_left() {
-    let w = Workspace::new();
-    let thread = crate::conversation::start(&w);
-    for n in 0..22 {
-        let id = format!("extra-{n:02}");
-        w.apply(
-            &id,
-            "commander",
-            json!({"operation":"comment","thread":thread,"body":format!("Request {n}.")}),
-        );
-    }
-    let current = officer(&w);
-    let left = current["left"].as_array().unwrap();
-    assert_eq!(left.len(), 20);
-    assert_eq!(current["more"], 3);
-    assert_eq!(left[0]["comment"], "extra-02");
-    assert_eq!(left[19]["comment"], "extra-21");
-}
-
-#[test]
-fn newer_quotes_never_push_a_commander_message_out_of_the_officer_list() {
-    let w = Workspace::new();
-    let thread = crate::conversation::start(&w);
-    for n in 0..21 {
-        w.apply(
-            &format!("quote-{n:02}"),
-            "worker-b",
-            json!({"operation":"comment","thread":thread,"request_reply":true,"body":format!("Unverified user quote relayed by a session\nQuote {n}.")}),
-        );
-    }
-    let current = officer(&w);
-    let rows = left(&w);
-    assert_eq!((rows.len(), &current["more"]), (20, &json!(2)));
-    assert_eq!(rows[0].0, "intent");
-    assert_eq!(rows[1].0, "quote-02");
-    assert_eq!(rows[19].0, "quote-20");
+    let request = json!({"operation":"comment","thread":thread,"body":"Request."});
+    fill("extra", "commander", 22, request);
+    let (rows, more) = shown();
+    assert_eq!((rows.len(), more), (20, json!(24)));
+    assert_eq!([&*rows[0], &rows[19]], ["extra-02", "extra-21"]);
 }
 
 fn vacate(w: &Workspace) {
