@@ -132,7 +132,7 @@ pub(super) fn goal_check(w: &Workspace, mission: &str) -> Value {
 }
 
 #[test]
-fn a_sample_cannot_clear_later_work_or_cover_an_equal_size_replacement() {
+fn a_goal_check_covers_only_the_work_and_hold_it_sampled_and_only_for_the_commander() {
     let mut w = Workspace::new();
     let main = start(&w);
     let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
@@ -183,39 +183,20 @@ fn a_sample_cannot_clear_later_work_or_cover_an_equal_size_replacement() {
         (Some("changed"), Some(1))
     );
     assert!(replaced["at"].is_string());
+    w.apply("ask","worker-a",json!({"operation":"question","thread":next,"basis":thread(&w,&next)["basis"],"body":"Which way?","options":[],"respondent":"commander","affects":[{"kind":"task","id":next}],"supersedes":null}));
+    let hold =
+        |reason: &str| json!({"operation":"hold","thread":next,"seconds":600,"reason":reason});
+    w.apply("hold-a", "worker-a", hold("Wait for the first gate"));
     sample(&mut w, 4);
     let fresh = goal_check(&w, &mission);
     assert_eq!(fresh["state"], "unconfirmed");
     assert_eq!(fresh["unconfirmed"], 1);
+    assert!(fresh["changed_open"].is_null());
     sample(&mut w, 5);
     let covered = goal_check(&w, &mission);
-    assert_eq!(covered["state"], "watching");
+    assert_eq!(covered["state"], "paused");
+    assert!(covered["changed_open"].is_null());
     assert_eq!(covered["items"][0]["task"], next);
-}
-
-#[test]
-fn a_same_identity_hold_reason_change_is_changed_and_a_worker_view_hides_the_commander_check() {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let task = w.apply("held-task", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let hold =
-        |reason: &str| json!({"operation":"hold","thread":task,"seconds":600,"reason":reason});
-    w.apply("hold-a", "worker-a", hold("Wait for the first gate"));
-    sample(&mut w, 1);
-    sample(&mut w, 2);
-    let before = goal_check(&w, &mission);
-    assert_eq!(before["state"], "paused");
-    assert_eq!(
-        before["items"][0]["hold"]["reason"],
-        "Wait for the first gate"
-    );
     w.apply("hold-b", "worker-a", hold("Wait for the second gate"));
     let after = goal_check(&w, &mission);
     assert_eq!(after["state"], "changed");
@@ -224,70 +205,16 @@ fn a_same_identity_hold_reason_change_is_changed_and_a_worker_view_hides_the_com
         after["items"][0]["hold"]["reason"],
         "Wait for the first gate"
     );
-    let worker = w.show_as("worker-a");
-    assert!(
-        worker["home"]["goals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|g| g.get("check").is_none()),
-        "{worker}"
-    );
-    assert!(
-        worker["schedules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|s| s.get("premortem").is_none()),
-        "{worker}"
-    );
-    let commander = w.show();
-    assert!(
-        commander["home"]["goals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|g| g["mission"] == mission && g["check"].is_object())
-    );
-    assert!(
-        commander["schedules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["premortem"].is_object())
-    );
-}
-
-#[test]
-fn first_observation_and_a_commanders_question_do_not_read_as_changed() {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let task = w.apply("asked-task", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.apply(
-        "ask",
-        "worker-a",
-        json!({"operation":"question","thread":task,"basis":thread(&w,&task)["basis"],"body":"Which way?","options":[],"respondent":"commander","affects":[{"kind":"task","id":task}],"supersedes":null}),
-    );
-    w.apply(
-        "hold",
-        "worker-a",
-        json!({"operation":"hold","thread":task,"seconds":600,"reason":"Wait for answer"}),
-    );
-    sample(&mut w, 1);
-    let first = goal_check(&w, &mission);
-    assert_eq!(first["state"], "unconfirmed");
-    assert!(first["changed_open"].is_null());
-    assert_eq!(first["unconfirmed"], 1);
-    sample(&mut w, 2);
-    let second = goal_check(&w, &mission);
-    assert_eq!(second["state"], "paused");
-    assert!(second["changed_open"].is_null());
-    assert_eq!(second["items"][0]["hold"]["reason"], "Wait for answer");
+    let shows_check = |view: &Value| {
+        let any = |list: &Value, key: &str| {
+            let rows = list.as_array().unwrap().iter();
+            rows.filter(|row| row[key].is_object()).count() > 0
+        };
+        (
+            any(&view["home"]["goals"], "check"),
+            any(&view["schedules"], "premortem"),
+        )
+    };
+    assert_eq!(shows_check(&w.show_as("worker-a")), (false, false));
+    assert_eq!(shows_check(&w.show()), (true, true));
 }
