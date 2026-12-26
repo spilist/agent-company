@@ -174,7 +174,7 @@ fn finding_debts_seeks_its_rows_and_leaves_the_history_other_readers_loaded() {
         let plan = plan(
             &db,
             messages::MESSAGES,
-            rusqlite::params![session, peers, true],
+            rusqlite::params![session, peers, true, false],
         );
         let reads_all_comments = |line: &String| {
             line == "SCAN c"

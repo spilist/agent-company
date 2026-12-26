@@ -92,9 +92,6 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     owed(db, None, true, false)
 }
 
-/// The conversations still waiting on somebody: a message without a reply, an open question or an
-/// open promise. Words said in the terminal and messages with nobody assigned count here, though no
-/// session is reminded of them.
 pub fn waiting(db: &Connection, asked: &[QuestionView]) -> Result<HashSet<String>> {
     let mut waiting: HashSet<String> = owed(db, None, true, true)?
         .into_iter()
@@ -150,21 +147,17 @@ fn owed(
          AND {}",
         threads::MESSAGE
     ))?;
-    let mut rows = messages.query(params![only, peers, commander])?;
+    let mut rows = messages.query(params![only, peers, commander, every])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get(6)?;
         let assigned: Option<String> = row.get(7)?;
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
-        let comment: String = row.get(2)?;
-        if (!peer && !every && super::store::copied_from_terminal(&thread, &comment))
-            || (peer && main.as_deref() == Some(actor.as_str()))
-        {
+        if peer && main.as_deref() == Some(actor.as_str()) {
             continue;
         }
         let follows_main = peer || row.get::<_, bool>(8)?;
-        // Nobody to remind still leaves the message unanswered.
         let nobody = String::new();
         let Some(session) = (if peer { &main } else { &assigned })
             .as_ref()
@@ -175,6 +168,7 @@ fn owed(
         if only.is_some_and(|only| only != session.as_str()) {
             continue;
         }
+        let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
         let reply_order: i64 = if !peer {
             replies.query_row(params![thread, session, follows_main], |r| r.get(0))?

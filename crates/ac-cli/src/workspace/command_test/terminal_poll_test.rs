@@ -144,7 +144,6 @@ fn said(uuid: &str, second: u8, stop: &str, text: &str) -> Value {
     })
 }
 
-/// Only words heard since main took its seat are copied, so these are dated past it.
 fn after_the_seat(rows: &[Value]) -> Vec<Value> {
     rows.iter()
         .cloned()
@@ -193,7 +192,7 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
             std::thread::sleep(Duration::from_millis(100));
         }
     };
-    settles(&[Value::Null]); // A note on the way is no answer.
+    settles(&[Value::Null]);
 
     let mut notice = typed(A, "notice", 4, "A task finished.");
     notice["origin"] = json!({"kind": "task-notification"});

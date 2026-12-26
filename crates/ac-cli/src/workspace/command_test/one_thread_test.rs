@@ -57,7 +57,6 @@ fn import(w: &Workspace, path: &Path) {
     );
 }
 
-/// The server copies terminal words on its own pass, never inside a read.
 fn copied(w: &Workspace, body: &str) -> Value {
     let until = Instant::now() + Duration::from_secs(30);
     loop {
@@ -332,6 +331,12 @@ fn words_nothing_replied_to_stay_open_until_someone_answers_them() {
         assert!(list.to_string().contains("typed-on-the-page"), "{view}");
     }
     assert!(!folds(&w, terminal));
+    let later = typed("fixture-worker-a", "typed-3", 4, "And the board?", false);
+    let next = w.directory.path().join("later.jsonl");
+    write_log(&next, &[later]);
+    import(&w, &next);
+    let owed = copied(&w, "And the board?")["owed_replies"].to_string();
+    assert!(owed.contains("typed-on-the-page"), "{owed}");
 }
 
 #[test]

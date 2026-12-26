@@ -239,7 +239,7 @@ test('Recent shows terminal words as ordinary rows with their answer and without
     await f.start();
     await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Said on the web', session: 'fixture-codex' });
     await f.enroll();
-    const seated = Date.now(); // Only words heard since main took its seat are copied.
+    const seated = Date.now();
     const row = (uuid: string, second: number, text: string, automated = false) => JSON.stringify({
       parentUuid: '00000000-0000-4000-8000-0000000000aa', isSidechain: false, promptId: '00000000-0000-4000-8000-0000000000bb', type: 'user',
       message: { role: 'user', content: text }, origin: automated ? { kind: 'task-notification', producer: 'session-task', runId: '0aaaaaaaa-00000000' } : { kind: 'human' },

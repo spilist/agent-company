@@ -189,7 +189,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "keep what main heard in its terminal",
         |store| {
             super::store::terminal::sync(store)?;
-            Ok(None) // A provider log grows without changing the journal revision.
+            Ok(None)
         },
     );
     push::start(state.clone());

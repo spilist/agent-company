@@ -20,7 +20,6 @@ struct Event {
     reply_to: Option<String>,
 }
 
-/// The log state each store was last brought up to, so an unchanged log is not read again.
 static SYNCED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 fn key(prefix: &str, parts: &[&str]) -> String {
@@ -52,7 +51,6 @@ fn normalize(raw: &str) -> String {
     )
 }
 
-/// The session holding the main seat, its provider session and when it took the seat.
 fn seat(db: &Connection) -> Result<Option<(String, String, String)>> {
     let Some(session) = Mains::read(db)?.live else {
         return Ok(None);
@@ -87,9 +85,6 @@ fn known(db: &Connection, id: &str) -> Result<bool> {
     )?)
 }
 
-/// The seat's words and closing replies that the conversation does not hold yet. Every word since
-/// the seat was taken is asked for its reply: one queued during a turn is older than that turn's
-/// reply and gets its own later.
 fn unheld(
     root: &Path,
     db: &Connection,
@@ -122,7 +117,6 @@ fn unheld(
             let answer = key("terminal-reply", &[session, &reply.event]);
             if !known(db, &answer)? {
                 events.push(Event {
-                    // Never written ahead of the words it answers.
                     time: match timestamp(&reply.timestamp) < typed {
                         true => normalize(&time),
                         false => normalize(&reply.timestamp),
@@ -134,7 +128,6 @@ fn unheld(
             }
         }
     }
-    // Stable, so words and a reply of one instant keep that order.
     events.sort_by_key(|event| timestamp(&event.time));
     Ok(events)
 }
@@ -179,7 +172,6 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
             [id],
         )?;
     } else {
-        // Main heard these as they were typed, so they are not delivered back.
         db.execute(
             "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,0)",
             params![session, id, time],
@@ -188,7 +180,6 @@ fn write(db: &Connection, session: &str, event: &Event) -> Result<()> {
     Ok(())
 }
 
-/// Copies what the current main seat heard and answered in its terminal since the last copy.
 pub(in crate::workspace) fn run(root: &Path) -> Result<()> {
     if !root.join("conversations.sqlite3").is_file() {
         return Ok(());
@@ -213,7 +204,6 @@ pub(in crate::workspace) fn run(root: &Path) -> Result<()> {
         db.busy_timeout(Duration::from_secs(1))?;
         db.execute_batch("PRAGMA foreign_keys = ON;")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // The seat may have changed hands while the log was read.
         if seat(&tx)?.is_none_or(|now| (now.0, now.2) != (session.clone(), since.clone())) {
             return Ok(());
         }

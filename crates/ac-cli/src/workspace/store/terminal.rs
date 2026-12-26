@@ -17,7 +17,6 @@ pub use reach::Reach;
 mod sync;
 pub(in crate::workspace) const THREADS: &str = "terminal-thread-";
 
-/// A comment copied from the terminal, not one posted on the page in the same conversation.
 pub(in crate::workspace) fn copied(thread: &str, comment: &str) -> bool {
     said_there(thread) && comment.starts_with("terminal-")
 }
