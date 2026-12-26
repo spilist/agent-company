@@ -15,6 +15,7 @@ use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 const ADR_DIR: &str = "docs/adr";
@@ -221,7 +222,7 @@ distinct from current documents; this command does not fetch historical content.
 
 Exit status: 0 valid, 1 invalid documents, 2 unavailable input or invalid arguments.";
 
-pub fn run(args: &[String]) -> Result<bool, String> {
+pub fn run(args: &[String], node: fn() -> Command) -> Result<bool, String> {
     let values: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(
         values.as_slice(),
@@ -359,7 +360,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     .map_err(|error| error.to_string())?;
     if lengths {
         reports.extend(
-            length::check(Path::new("."), base.as_deref(), comments)
+            length::check(Path::new("."), base.as_deref(), comments, node)
                 .map_err(|error| error.to_string())?,
         );
     }

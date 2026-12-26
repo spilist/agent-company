@@ -1,10 +1,7 @@
 pub(in crate::workspace) mod png;
 pub(crate) mod rules;
 use super::Result;
-use ac_agents::{
-    copy::{Scratch, copy_store},
-    node_command,
-};
+use ac_agents::copy::{Scratch, copy_store};
 use std::{
     fmt, fs,
     net::TcpListener,
@@ -125,6 +122,10 @@ fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
 }
 
 use super::landing::{key_text, stop_child};
+
+pub fn node_command() -> Command {
+    Command::new("node")
+}
 
 pub fn run(args: &[&str]) -> Result<()> {
     match args {

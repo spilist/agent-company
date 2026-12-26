@@ -18,7 +18,6 @@ use std::{
     collections::HashMap,
     ffi::OsString,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -204,10 +203,6 @@ pub trait Agent: Sync {
         }
         format!("{output}\n")
     }
-}
-
-pub fn node_command() -> Command {
-    Command::new("node")
 }
 
 type Named = (&'static str, &'static dyn Agent);

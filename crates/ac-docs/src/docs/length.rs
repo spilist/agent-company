@@ -1,7 +1,12 @@
 use super::{Report, Violation, generated};
 use std::{collections::BTreeMap, fs, io, path::Path, process::Command};
 
-pub fn check(root: &Path, base_flag: Option<&str>, list: bool) -> io::Result<Vec<Report>> {
+pub fn check(
+    root: &Path,
+    base_flag: Option<&str>,
+    list: bool,
+    node: fn() -> Command,
+) -> io::Result<Vec<Report>> {
     if let Some(rev) = base_flag {
         let spec = format!("{rev}^{{commit}}");
         if git_output(root, &["rev-parse", "--verify", &spec]).is_none() {
@@ -19,7 +24,7 @@ pub fn check(root: &Path, base_flag: Option<&str>, list: bool) -> io::Result<Vec
     let recorded = base_flag
         .map(str::to_owned)
         .or_else(|| super::sources::base().ok());
-    let mut reports = super::comments::check(root, recorded.as_deref(), &files, list)?;
+    let mut reports = super::comments::check(root, recorded.as_deref(), &files, list, node)?;
     let mut rows = Vec::new();
     for path in files {
         let name = path.to_string_lossy();

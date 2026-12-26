@@ -6,6 +6,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 pub const KINDS: [&str; 3] = ["rust", "rust-doc", "web"];
@@ -177,6 +178,7 @@ pub fn check(
     base: Option<&str>,
     walked: &[PathBuf],
     list: bool,
+    node: fn() -> Command,
 ) -> io::Result<Vec<Report>> {
     let prefix = length::git_output(root, &["rev-parse", "--show-prefix"])
         .map(|prefix| String::from_utf8_lossy(&prefix).trim().to_owned());
@@ -228,7 +230,7 @@ pub fn check(
         }
     }
     let directives = generated::comment_directives();
-    let web_now = node::web_results(root, &web_input)?;
+    let web_now = node::web_results(root, &web_input, node)?;
     for (name, kind, _) in &web_input {
         let comments = web_now.get(name).cloned().unwrap_or_default();
         now.insert(name.clone(), node::web_lines(*kind, comments, &directives));
@@ -305,7 +307,7 @@ pub fn check(
                     ));
                 }
             }
-            let web_base = node::web_results(root, &base_web)?;
+            let web_base = node::web_results(root, &base_web, node)?;
             for (name, kind, _) in &base_web {
                 let comments = web_base.get(name).cloned().unwrap_or_default();
                 previous.insert(name.clone(), node::web_lines(*kind, comments, &directives));

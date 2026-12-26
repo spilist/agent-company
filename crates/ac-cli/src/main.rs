@@ -67,7 +67,7 @@ fn run() -> Result<bool, String> {
         return issues::run(&args[1..]).map_err(|error| error.to_string());
     }
     if args.first().is_some_and(|arg| arg == "docs") {
-        return docs::run(&args[1..]);
+        return docs::run(&args[1..], workspace::look::node_command);
     }
     Err(usage.into())
 }

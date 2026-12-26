@@ -5,7 +5,7 @@ use std::{
     env,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Command, Stdio},
 };
 
 mod tokenizer;
@@ -79,6 +79,7 @@ fn node_modules(root: &Path) -> io::Result<PathBuf> {
 pub(super) fn web_results(
     root: &Path,
     files: &[(String, Kind, String)],
+    node: fn() -> Command,
 ) -> io::Result<BTreeMap<String, Vec<WebComment>>> {
     if files.is_empty() {
         return Ok(BTreeMap::new());
@@ -97,7 +98,7 @@ pub(super) fn web_results(
         })
         .collect::<Vec<_>>();
     let payload = serde_json::to_vec(&input).map_err(io::Error::other)?;
-    let mut child = ac_agents::node_command()
+    let mut child = node()
         .arg("-e")
         .arg(TOKENIZER)
         .env("NODE_PATH", &modules)
