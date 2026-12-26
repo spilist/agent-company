@@ -670,9 +670,11 @@ test('one field per CLI saves its ordered models and shows a refusal', async ({ 
         await expect(modal.getByText('agy cannot use Neon or Carbon models', { exact: false })).toBeVisible();
         await shot(page, info, `models-refused-${width}`);
         await field.fill('gemini-helium-high,claude-sonnet-5-5-high');
-        await page.route('**/api/commands', async route => { await new Promise(done => setTimeout(done, 1500)); await route.continue(); }, { times: 1 });
+        let answer = () => {};
+        const held = new Promise<void>(done => { answer = done; });
+        await page.route('**/api/commands', async route => { await held; await route.continue(); }, { times: 1 });
         await field.press('Enter');
-        await expect(field.locator('..').getByText('Saving…')).toBeVisible();
+        try { await expect(field.locator('..').getByText('Saving…')).toBeVisible(); } finally { answer(); }
         await expect.poll(async () => (await f.state()).seat?.models?.agy).toEqual(['gemini-helium-high', 'claude-sonnet-5-5-high']); await expect(field.locator('..').getByText('Saving…')).toHaveCount(0);
         expect(sent.at(-1)).toMatchObject({ operation: 'seat_loop', enabled: false, skip: [], models: { agy: ['gemini-helium-high', 'claude-sonnet-5-5-high'] } });
         expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);

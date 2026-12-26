@@ -176,7 +176,8 @@ class TerminalInputController {
   }
 
   private scheduleRetry(): void {
-    this.reportQueue(this.queue.length);
+    // The first failure is retried at once and asks nothing of the person, so it is not reported.
+    if (this.retries > 0) this.reportQueue(this.queue.length);
     // Retry one transient failure quickly: it is usually one dropped packet,
     // and waiting on it freezes fast typing mid-word. Later failures back off.
     const delay = Math.min(2000, this.retries === 0 ? 50 : 300 * 2 ** Math.min(this.retries - 1, 3));

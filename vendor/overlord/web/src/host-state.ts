@@ -32,6 +32,12 @@ export function backoffMs(fails: number): number {
   return BACKOFF[Math.max(0, Math.min(fails, BACKOFF.length) - 1)] ?? 30000;
 }
 
+/** Failures from before the page slept say nothing about the host now, so short looks do not add up to an outage. */
+export function forgetFailures(host: { error: string | null; fails: number }): void {
+  host.fails = 0;
+  host.error = null;
+}
+
 export function isHostFailed(host: { error: string | null; fails: number }): boolean {
   return !!host.error && host.fails >= 3;
 }
