@@ -9,6 +9,16 @@ const PERSISTED: [(&str, &str); 3] = [
     ),
 ];
 
+const ADAPTERS: [&str; 8] = [
+    "account", "claude", "codex", "lib", "limit", "trust", "usage", "worker",
+];
+
+fn adapter(name: &str) -> bool {
+    let module = name.strip_prefix("crates/ac-agents/src/");
+    let module = module.and_then(|file| file.split(['/', '.']).next());
+    module.is_some_and(|module| ADAPTERS.contains(&module))
+}
+
 fn walk(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -51,7 +61,7 @@ fn named(name: &str, text: &str) -> (Vec<usize>, Vec<usize>) {
 fn core_names_no_agent_outside_persisted_names() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
-    for core in ["crates/ac-cli", "web/src", "deploy"] {
+    for core in ["crates", "web/src", "deploy"] {
         walk(&root.join(core), &mut files);
     }
     let (mut found, mut used) = (Vec::new(), Vec::new());
@@ -60,7 +70,7 @@ fn core_names_no_agent_outside_persisted_names() {
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        if !test_file(&name) && !name.ends_with(".md") {
+        if !adapter(&name) && !test_file(&name) && !name.ends_with(".md") {
             let (lines, entries) = named(&name, &text);
             found.extend(lines.iter().map(|line| format!("{name}:{line}")));
             used.extend(entries);

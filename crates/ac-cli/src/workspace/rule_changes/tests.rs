@@ -197,7 +197,7 @@ fn no_changed_suite_is_skipped() {
         assert_eq!(names(&[path]).unwrap(), ["journalspec"]);
     }
     assert_eq!(names(&[top[0], journal]).unwrap(), ["journalspec"]);
-    let build = "crates/ac-cli/src/docs/spec/lakefile.toml";
+    let build = "crates/ac-docs/src/docs/spec/lakefile.toml";
     assert_eq!(names(&[build]).unwrap(), ["docspec"]);
     assert_eq!(generated(&["docs/Concept Map.md"]).len(), 1);
     for shared in ["lean-toolchain", "crates/ac-cli/spec/Translate.lean"] {

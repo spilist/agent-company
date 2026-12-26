@@ -31,9 +31,9 @@ Review and qualification records under `docs/design/` and ADRs may name the revi
 - Link with relative Markdown links to existing files, beside the words that explain them. Put destinations with spaces in angle brackets.
 - Move a page with `.tools/bin/awiki rename -root . -recursive`, so inbound links follow.
 - Ordinary topic pages need no frontmatter; use metadata when a consumer needs it.
-  An ADR carries its state, date and sources, as the [Lean rules](../crates/ac-cli/src/docs/spec/Rules.lean) require.
-- Typed relations follow the [relation contract](<../crates/ac-cli/src/docs/Relation Contract.md>); `ac docs graph` checks them.
-- A Markdown file directly in `docs/design` is a design. Start it from `ac docs template design` and keep its `profile: design` frontmatter, which [design admission](<../crates/ac-cli/src/issues/Issue Contract.md>) checks.
+  An ADR carries its state, date and sources, as the [Lean rules](../crates/ac-docs/src/docs/spec/Rules.lean) require.
+- Typed relations follow the [relation contract](<../crates/ac-docs/src/docs/Relation Contract.md>); `ac docs graph` checks them.
+- A Markdown file directly in `docs/design` is a design. Start it from `ac docs template design` and keep its `profile: design` frontmatter, which [design admission](<../crates/ac-docs/src/issues/Issue Contract.md>) checks.
 - Put new qualification records and other records that are not designs in a subfolder, using `docs/design/qualification/` for qualifications; existing files stay where they are.
 - `docs/design/design-baseline.txt` lists older notes without the profile. Remove a line when its note is removed or adopts the profile, and do not add lines.
 

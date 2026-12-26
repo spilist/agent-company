@@ -276,7 +276,7 @@ mod tests {
             .to_string();
         assert!(!error.contains("key store unreadable"), "{error}");
         assert!(!error.contains("secret-key"), "{error}");
-        let kept = crate::host_output::kept_text(&error);
+        let kept = crate::audit_tests::kept_text(&error);
         assert!(kept.contains("key store unreadable"), "{kept}");
         assert!(!kept.contains("secret-key"), "{kept}");
     }

@@ -388,7 +388,7 @@ Main alone merges and installs.
 
 ### Before every push
 
-- Review the branch name, author identity, outgoing commits, attachments and PR text for private names, addresses, internal paths, quotations and screenshots. The [public check](<../crates/ac-cli/src/docs/Document Contract.md#public-repository>) cannot recognize arbitrary quotations or personal names, inspect images, or review PR text.
+- Review the branch name, author identity, outgoing commits, attachments and PR text for private names, addresses, internal paths, quotations and screenshots. The [public check](<../crates/ac-docs/src/docs/Document Contract.md#public-repository>) cannot recognize arbitrary quotations or personal names, inspect images, or review PR text.
 - Use a public-safe Git identity, and check that origin has one fetch and push URL for this repository.
 - Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 - If the hook refuses, preserve workspace content privately, start a clean branch from current main and carry over only public edits. Deleting the draft in a later commit leaves it in history.

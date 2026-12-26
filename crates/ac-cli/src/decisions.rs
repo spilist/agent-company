@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use ac_agents::Result;
 
 pub const SLUG: &str = "ac";
 pub const DESTINATION: &str = "decisions";

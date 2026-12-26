@@ -16,7 +16,7 @@ mod trust;
 use git::git;
 pub(crate) use moved::{moved, wait_moved};
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+use ac_agents::Result;
 
 const HELP: &str = "usage: ac slot claim REPOSITORY OWNER [--ref REVISION]
        ac slot release TOKEN [--discard]

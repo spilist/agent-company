@@ -3,7 +3,7 @@ profile: design
 ---
 
 Decision rules belong in Lean and concurrency in TLA+, yet agents kept writing rules by hand in Rust with tests, because nothing at the start of work asks where each rule should live.
-The generated [design template](<../../crates/ac-cli/src/issues/Issue Contract.md>) covers GitHub issues only, has no place for that question, and is not used by design notes in this directory.
+The generated [design template](<../../crates/ac-docs/src/issues/Issue Contract.md>) covers GitHub issues only, has no place for that question, and is not used by design notes in this directory.
 Authors of designs and their reviewers need one structure that asks the question first and one check that rejects a design without an answer.
 
 ## Existing practice

@@ -26,7 +26,7 @@ Review derived behavior against intent using allowed cases, rejected cases, and 
 Rejecting every operation is not a valid substitute for allowing the intended progress.
 Connect proofs, generated code, and readable contracts to the same source revision.
 
-Begin with an actual contract consumed by ac: [ADR metadata validation](<../../crates/ac-cli/src/docs/Document Contract.md>).
+Begin with an actual contract consumed by ac: [ADR metadata validation](<../../crates/ac-docs/src/docs/Document Contract.md>).
 Compare existing tools and own only the missing capability; broader extraction candidates remain in the [research record](<../design/Initial Design Research.md#formal-methods>).
 Use repository paths and Git history instead of duplicated identity and revision fields.
 Keep decision metadata consumed by the checker, and render its readable rules on demand so changes do not require a second document edit.

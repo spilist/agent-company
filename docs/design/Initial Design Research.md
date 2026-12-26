@@ -62,7 +62,7 @@ Proof terms alone do not supply executable behavior; executable definitions and 
 Generated documents must expose conditions, outcomes, invariants, and assumptions for comparison with intent.
 Integer representations, foreign functions, generators, runtimes, and real I/O remain explicit trust boundaries.
 These distinctions support [specification origin](<../adr/Specification Origin.md>){rel="supports" scope="proof-boundaries"}.
-The operator subsequently selected a small ADR rule IL as the first concrete experiment, recorded in the [implementation contract](<../../crates/ac-cli/src/docs/Document Contract.md>).
+The operator subsequently selected a small ADR rule IL as the first concrete experiment, recorded in the [implementation contract](<../../crates/ac-docs/src/docs/Document Contract.md>).
 
 ## Sessions and shared memory
 
