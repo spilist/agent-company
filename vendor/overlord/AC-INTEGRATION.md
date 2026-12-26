@@ -43,6 +43,10 @@ The workspace builds elements from that tree in `web/src/messageText.ts`.
 Keep the flag's cases with the message test in `web/tests/decision-rich.spec.ts` when the parser is updated.
 The design page's sample agents live in `web/src/design-agents.ts`, so the workspace specimen can use them without naming an agent.
 
+Returning to the page forgets unconfirmed session poll failures from before it slept, so short looks at a phone do not add up to "not answering" with the terminal input disabled. A confirmed outage stays until a poll succeeds.
+A failed key send is reported as reconnecting only once its immediate retry has also failed.
+Upstream does neither.
+
 ## Daily exchange
 
 Reviewed upstream `6e572b33f37a40bb33798dab41feff0711460bc7` on 2026-12-25 for phone terminal pacing and the tmux client review.

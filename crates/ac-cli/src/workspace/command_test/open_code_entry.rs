@@ -1,11 +1,9 @@
 use super::*;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 const ACCOUNT: &str = "go:1a40d318853e04e906f7";
 
-fn now() -> u64 {
-    UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
-}
+use crate::fixture::now;
 
 fn feed(id: &str) -> Value {
     json!({"accounts":[{"id":id,"provider":"go","updated_at":now(),"windows":go_windows()}]})

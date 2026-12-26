@@ -1,8 +1,6 @@
 use super::*;
 
-fn amend(thread: &str, comment: &str, body: &str) -> Value {
-    json!({"operation":"amend","thread":thread,"comment":comment,"body":body})
-}
+use crate::fixture::amend;
 
 #[test]
 fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_once_as_a_correction()

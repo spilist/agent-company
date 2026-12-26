@@ -17,7 +17,8 @@ theorem cron_quiet_exact (live unknown : Bool) :
 
 /-- Whether one cron slot may still be working on one task. `gone`: its turn's process group is
 proven empty. `tracked`: the slot recorded which sorties preceded its turn. `named`: the task was
-handed to or written by the turn, or its handoff branch is checked out in the slot. `recording`:
+handed to the turn or named by a write of it that the server did not refuse, or its handoff branch
+is checked out in the slot. `recording`:
 the turn has been seen recording its writes. `later`: the task's sortie did not exist at launch.
 `fresh`: its take is recent enough that a member may not have reached the handoff branch. -/
 def cronCovers (gone tracked named recording later fresh : Bool) : Bool :=
