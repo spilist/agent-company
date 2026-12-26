@@ -1,5 +1,5 @@
 use crate::{
-    conversations::{Found, input_db_path, replies},
+    conversations::{Found, Reply, input_db_path, replies},
     workspace::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
 use rusqlite::{Connection, OpenFlags};
@@ -41,7 +41,7 @@ pub struct Terminal {
     pub unread: Vec<String>,
 }
 
-type Heard = (String, Option<Found>, Reach, HashMap<String, String>);
+type Heard = (String, Option<Found>, Reach, HashMap<String, Reply>);
 pub(in crate::workspace) type Speech = std::thread::JoinHandle<Vec<Heard>>;
 
 pub(in crate::workspace) fn hear(root: &Path, mains: &Mains, sessions: &[Session]) -> Speech {
@@ -82,7 +82,7 @@ pub(in crate::workspace) fn read(speech: Speech) -> Result<Terminal> {
         for s in found.statements {
             terminal.statements.push(TerminalStatement {
                 session: session.clone(),
-                reply: replies.remove(&s.event),
+                reply: replies.remove(&s.event).map(|reply| reply.text),
                 event: s.event,
                 recorded_at: s.time,
                 text: s.text,

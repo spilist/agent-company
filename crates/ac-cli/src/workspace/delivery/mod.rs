@@ -1,8 +1,5 @@
-mod fault;
 pub(super) mod generated;
 mod hook;
-pub(crate) mod memory;
-mod mention;
 mod nudge;
 pub(super) mod overlord;
 mod panes;
@@ -18,11 +15,7 @@ pub(super) enum Mark {
     Refresh,
     Dispatch,
 }
-pub(crate) use fault::{RECEIPT, replay};
 pub use hook::{ask, hand, replies};
-#[cfg(test)]
-pub(crate) use mention::NOTICE;
-pub(crate) use mention::mentions;
 pub use overlord::host;
 pub(super) use panes::facts;
 pub(super) use store::{Backlog, check_report, hosts::reach::reach, main_history};

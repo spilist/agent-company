@@ -17,7 +17,7 @@ fn item(name: &str, kind: &'static str, text: &str, from: &str, to: &str) -> ite
     let start = text.find(from).unwrap();
     items::Item {
         rule: items::Rule {
-            spec: "journal",
+            spec: "journal".into(),
             module: "m".into(),
             rule: "r".into(),
             file: "generated.rs".into(),
@@ -59,7 +59,7 @@ fn every_mutant_is_judged_and_only_an_active_one_survives_or_dies() {
     let mut items: Vec<_> = names.map(|name| item(name, "eq", text, text, text)).into();
     let built = Built {
         tests: [(
-            "ac-cli".into(),
+            items[0].rule.test.clone(),
             (".".into(), std::env::current_exe().unwrap()),
         )]
         .into(),
@@ -188,7 +188,7 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
         ("delivery", "workspace/delivery"),
     ]
     .map(|(module, path)| items::Rule {
-        spec: "journal",
+        spec: "journal".into(),
         module: module.into(),
         rule: "granted".into(),
         file: format!(

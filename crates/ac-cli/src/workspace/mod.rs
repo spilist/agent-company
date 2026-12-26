@@ -12,8 +12,6 @@ mod client;
 mod conversation;
 mod credentials;
 mod delivery;
-pub(crate) use delivery::memory as fault_memory;
-pub(crate) use delivery::{RECEIPT as HOOK_RECEIPT, replay as replay_hook_receipt};
 mod describe;
 mod drafts;
 pub(crate) mod duty;
@@ -51,7 +49,6 @@ mod server;
 mod settings;
 mod settings_write;
 mod show;
-mod source_inventory;
 mod store;
 pub mod tailscale;
 mod task_origin;
@@ -74,7 +71,6 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
         "journal",
         &[
             ("journal", crate::journal::generated::rule),
-            ("origin", source_inventory::generated::rule),
             ("board", board::generated::rule),
             ("delivery", delivery::generated::rule),
             ("wiki", wiki::generated::rule),
@@ -90,11 +86,7 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 }
 
 use ac_agents::{Result, copy, provider};
-#[cfg(test)]
-pub(crate) use delivery::NOTICE as DELIVERY_NOTICE;
-pub(crate) use delivery::ask as ask_hook;
-pub(crate) use delivery::mentions as delivery_mentions;
-pub(crate) use source_inventory::{attribute_all, generated as origin};
+pub use delivery::ask as ask_hook;
 use std::{
     fs,
     io::Write,

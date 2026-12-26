@@ -4,7 +4,6 @@ import Publication
 import Delivery
 import Delivery.Receipt
 import Provider
-import SourceOrigin
 import Board
 import Worker
 import Landing
@@ -17,7 +16,6 @@ import Lean
 open AcJournal Lean
 
 def outputs : List (String × String) := [
-  ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/promise_generated.rs", AcPromise.rustSource),
   ("crates/ac-agents/src/provider/generated.rs", AcProvider.rustSource),
@@ -50,7 +48,7 @@ def main (args : List String) : IO UInt32 := do
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules)])).compress
     return 0
   | ["receipt-cases"] =>

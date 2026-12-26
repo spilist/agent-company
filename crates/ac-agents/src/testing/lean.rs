@@ -11,17 +11,9 @@ pub fn evaluate_args<T: Serialize, R: DeserializeOwned>(
     arguments: &[&str],
     cases: &T,
 ) -> R {
-    let binary = match domain {
-        "docs" => "docspec".to_owned(),
-        "issues" => "issuespec".to_owned(),
-        "conversations" => "conversationspec".to_owned(),
-        "slots" => "slotspec".to_owned(),
-        "workspace/duty" => "dutyspec".to_owned(),
-        "workspace/schedule" => "schedulespec".to_owned(),
-        _ => format!("{domain}spec"),
-    };
+    let name = domain.rsplit('/').next().unwrap().trim_end_matches('s');
     let executable = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("src/{domain}/spec/.lake/build/bin/{binary}"));
+        .join(format!("src/{domain}/spec/.lake/build/bin/{name}spec"));
     let mut child = Command::new(&executable)
         .args(arguments)
         .stdin(Stdio::piped())

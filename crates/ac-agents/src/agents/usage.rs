@@ -1,0 +1,459 @@
+//! Locate registered sessions and their children, and expose only usage fields.
+use crate::Result;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{BufRead, BufReader, Read},
+    path::{Path, PathBuf},
+};
+
+fn descendants(db: &Connection, sessions: &mut Sessions, cli: &str, sql: &str) -> Result<()> {
+    let mut pending: Vec<_> = sessions
+        .keys()
+        .filter(|(c, _)| c == cli)
+        .map(|(_, id)| id.clone())
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut children = BTreeMap::<String, Vec<String>>::new();
+    let mut parents = BTreeMap::<String, Option<String>>::new();
+    let mut stmt = db.prepare(sql)?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let parent: String = row.get(0)?;
+        let child: String = row.get(1)?;
+        parents
+            .entry(child.clone())
+            .and_modify(|p| {
+                if p.as_ref() != Some(&parent) {
+                    *p = None;
+                }
+            })
+            .or_insert(Some(parent.clone()));
+        children.entry(parent).or_default().push(child);
+    }
+    // Finish discovery before resolving ownership. A registered intermediate
+    // node can be visited before its own parent, in either provider.
+    while let Some(id) = pending.pop() {
+        if let Some(ids) = children.remove(&id) {
+            for child in ids {
+                sessions.entry((cli.to_owned(), child.clone())).or_default();
+                pending.push(child);
+            }
+        }
+    }
+    for ((engine, id), session) in sessions {
+        if engine != cli || !parents.contains_key(id) {
+            continue;
+        }
+        session.child = true;
+        let mut seen = BTreeSet::new();
+        let mut at = id;
+        while let Some(Some(parent)) = parents.get(at) {
+            if !seen.insert(at) {
+                break;
+            }
+            at = parent;
+        }
+        if !parents.contains_key(at) {
+            session.starter = Some(at.clone());
+        }
+    }
+    Ok(())
+}
+
+fn codex(sessions: &mut Sessions, home: &Path) -> Result<()> {
+    let mut vars = crate::Vars::from([(std::ffi::OsString::from("HOME"), home.as_os_str().into())]);
+    if let Some(path) = std::env::var_os("CODEX_HOME") {
+        vars.insert("CODEX_HOME".into(), path);
+    }
+    let db = super::codex_state(&vars)?;
+    let edges = descendants(
+        &db,
+        sessions,
+        "codex",
+        "SELECT parent_thread_id,child_thread_id FROM thread_spawn_edges",
+    );
+    let mut paths = db.prepare("SELECT rollout_path FROM threads WHERE id=?")?;
+    for ((cli, id), s) in sessions {
+        if cli == "codex" {
+            s.path = paths
+                .query_row([id], |r| r.get::<_, String>(0))
+                .optional()?
+                .map(PathBuf::from);
+        }
+    }
+    edges
+}
+
+fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".claude"));
+    for project in fs::read_dir(dir.join("projects"))? {
+        let project = project?;
+        if !project.file_type()?.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(project.path())? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|ext| ext != "jsonl") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|v| v.to_str()) else {
+                continue;
+            };
+            let Some(s) = sessions.get_mut(&("claude".into(), id.into())) else {
+                continue;
+            };
+            s.path = Some(path.clone());
+            let folder = path.with_extension("").join("subagents");
+            if !folder.is_dir() {
+                continue;
+            }
+            for sub in fs::read_dir(folder)? {
+                let file = sub?.path();
+                if file.extension().is_some_and(|ext| ext == "jsonl") {
+                    let key = format!(
+                        "{id}/{}",
+                        file.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                    sessions.insert(
+                        ("claude".into(), key),
+                        Session {
+                            starter: Some(id.to_owned()),
+                            child: true,
+                            path: Some(file),
+                            ..Session::default()
+                        },
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn pi(sessions: &mut Sessions, home: &Path) -> Result<()> {
+    let root = std::env::var_os("PI_CODING_AGENT_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".pi/agent"))
+        .join("sessions");
+    let mut files = Vec::new();
+    let mut folders = vec![root];
+    while let Some(folder) = folders.pop() {
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "jsonl") {
+                files.push(path);
+            }
+        }
+    }
+    for path in files {
+        let mut first = Vec::new();
+        BufReader::new(fs::File::open(&path)?)
+            .take(64 * 1024)
+            .read_until(b'\n', &mut first)?;
+        let Ok(header) = serde_json::from_slice::<Value>(&first) else {
+            continue;
+        };
+        if header["type"] != "session" {
+            continue;
+        }
+        let Some(id) = header["id"].as_str() else {
+            continue;
+        };
+        if let Some(session) = sessions.get_mut(&("pi".into(), id.into())) {
+            session.path = Some(path);
+        }
+    }
+    Ok(())
+}
+
+pub struct Discovery {
+    messages: Option<Connection>,
+    complete: BTreeMap<&'static str, bool>,
+}
+
+impl Discovery {
+    pub fn complete(&self, cli: &str) -> bool {
+        self.complete.get(cli).copied().unwrap_or(false)
+    }
+    pub fn database(&self, cli: &str) -> Option<&Connection> {
+        self.messages.as_ref().filter(|_| cli == "opencode")
+    }
+}
+
+pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
+    let codex_ok = codex(sessions, home).is_ok();
+    let claude_ok = claude(sessions, home).is_ok();
+    let pi_ok = pi(sessions, home).is_ok();
+    let path = std::env::var_os("OPENCODE_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share/opencode/opencode.db"));
+    let open = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok();
+    let open_ok = open.as_ref().is_some_and(|db| {
+        descendants(
+            db,
+            sessions,
+            "opencode",
+            "SELECT parent_id,id FROM session WHERE parent_id IS NOT NULL",
+        )
+        .is_ok()
+    });
+
+    Discovery {
+        messages: open,
+        complete: BTreeMap::from([
+            ("codex", codex_ok),
+            ("claude", claude_ok),
+            ("opencode", open_ok),
+            ("pi", pi_ok),
+        ]),
+    }
+}
+
+mod model;
+use model::label;
+pub use model::{Counts, Record, Session, Sessions, Spans};
+
+mod pi_parse;
+pub use pi_parse::{SubagentExpected, SubagentResult};
+use pi_parse::{pi_usage, subagent_expected};
+
+pub fn record(cli: &str, id: &str, v: &Value) -> Result<Record> {
+    let p = &v["payload"];
+    Ok(match (cli, v["type"].as_str()) {
+        ("pi", Some("message")) if v["message"]["role"] == "assistant" => {
+            let message = &v["message"];
+            let usage = &message["usage"];
+            let key = message["responseId"]
+                .as_str()
+                .filter(|key| !key.is_empty())
+                .or_else(|| v["id"].as_str())
+                .unwrap_or_default();
+            if key.is_empty() || usage["input"].as_u64().is_none() {
+                return Ok(Record::Gap);
+            }
+            let counts = ["input", "cacheRead", "cacheWrite", "output"].map(|k| usage[k].as_u64());
+            let opens = message["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|part| part["type"] == "toolCall" && part["name"] == "subagent")
+                .filter_map(|part| {
+                    part["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(|id| (id.to_owned(), subagent_expected(part)))
+                })
+                .collect();
+            Record::Message {
+                key: key.into(),
+                model: label(&message["model"]),
+                provider: label(&message["provider"]),
+                gap: counts.iter().any(Option::is_none),
+                counts,
+                opens,
+            }
+        }
+        ("pi", Some("message")) if v["message"]["role"] == "toolResult" => {
+            let message = &v["message"];
+            if message["toolName"] != "subagent" {
+                return Ok(Record::Skip);
+            }
+            let Some(results) = message["details"]["results"].as_array() else {
+                return Ok(Record::Gap);
+            };
+            let call = message["toolCallId"]
+                .as_str()
+                .or_else(|| v["id"].as_str())
+                .unwrap_or_default();
+            let call = (!call.is_empty()).then(|| call.to_owned());
+            let mut messages = Vec::new();
+            let mut gap = results.is_empty();
+            for (index, result) in results.iter().enumerate() {
+                if result["provider"].as_str().is_none() {
+                    gap = true;
+                    continue;
+                }
+                let usage = &result["usage"];
+                let counts =
+                    ["input", "cacheRead", "cacheWrite", "output"].map(|key| usage[key].as_u64());
+                if counts.iter().all(Option::is_none) || call.is_none() {
+                    gap = true;
+                    continue;
+                }
+                if counts.iter().any(Option::is_none) {
+                    gap = true;
+                }
+                if result["status"].as_str() != Some("completed") {
+                    gap = true;
+                }
+                let step = result["step"].as_u64().unwrap_or(index as u64);
+                if result["usageComplete"] != true {
+                    gap = true;
+                }
+                let Some(events) = result["usageEvents"]
+                    .as_array()
+                    .filter(|events| !events.is_empty())
+                else {
+                    gap = true;
+                    continue;
+                };
+                let mut totals = [Some(0u64); 4];
+                let mut identities = BTreeSet::new();
+                let mut event_rows = Vec::new();
+                for event in events {
+                    let Some(id) = event["id"].as_str().filter(|id| !id.is_empty()) else {
+                        gap = true;
+                        continue;
+                    };
+                    let Some(at) = event["at"].as_u64().filter(|at| *at > 0) else {
+                        gap = true;
+                        continue;
+                    };
+                    let Some(event_model) = event["model"].as_str() else {
+                        gap = true;
+                        continue;
+                    };
+                    let Some(event_provider) = event["provider"].as_str() else {
+                        gap = true;
+                        continue;
+                    };
+                    let event_counts = ["input", "cacheRead", "cacheWrite", "output"]
+                        .map(|key| event[key].as_u64());
+                    if event_counts.iter().any(Option::is_none) {
+                        gap = true;
+                        continue;
+                    }
+                    let event_counts = event_counts.map(Option::unwrap);
+                    if totals.iter_mut().zip(event_counts).any(|(total, value)| {
+                        total
+                            .and_then(|sum| sum.checked_add(value))
+                            .map(|sum| *total = Some(sum))
+                            .is_none()
+                    }) {
+                        gap = true;
+                    }
+                    if !identities.insert(id) {
+                        gap = true;
+                        continue;
+                    }
+                    let event_model = event_model
+                        .strip_prefix(&format!("{event_provider}/"))
+                        .unwrap_or(event_model);
+                    event_rows.push((
+                        format!(
+                            "{}:{step}:{index}:{id}",
+                            call.as_deref().unwrap_or_default()
+                        ),
+                        label(&Value::String(event_model.into())),
+                        label(&Value::String(event_provider.into())),
+                        event_counts.map(Some),
+                        Some(at),
+                    ));
+                }
+                if totals != counts
+                    || result["usage"]["turns"].as_u64() != Some(events.len() as u64)
+                {
+                    gap = true;
+                }
+                messages.extend(event_rows);
+            }
+            let result = Some(SubagentResult {
+                mode: message["details"]["mode"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into(),
+                agents: results
+                    .iter()
+                    .map(|result| result["agent"].as_str().map(str::to_owned))
+                    .collect(),
+                steps: results
+                    .iter()
+                    .map(|result| result["step"].as_u64())
+                    .collect(),
+                terminal_failure: results
+                    .last()
+                    .and_then(|result| result["status"].as_str())
+                    .is_some_and(|status| matches!(status, "failed" | "aborted")),
+            });
+            if messages.is_empty() {
+                Record::Gap
+            } else {
+                Record::Messages {
+                    call,
+                    rows: messages,
+                    gap,
+                    result,
+                }
+            }
+        }
+        ("pi", Some("usage")) => pi_usage(v),
+        ("pi", Some("compaction" | "branch_summary")) if v["usage"].is_object() => pi_usage(v),
+        ("pi", Some("tool_execution_start"))
+            if v["toolName"] == "subagent" && v["toolCallId"].is_string() =>
+        {
+            Record::SubagentStarted(v["toolCallId"].as_str().unwrap_or_default().into(), None)
+        }
+        ("codex", Some("session_meta")) => {
+            if p["id"] != id {
+                return Err("session mismatch".into());
+            }
+            Record::Provider(label(&p["model_provider"]))
+        }
+        ("codex", Some("turn_context")) => Record::Model(label(&p["model"])),
+        ("codex", Some("event_msg")) if p["type"] == "token_count" && !p["info"].is_null() => {
+            let u = &p["info"]["total_token_usage"];
+            Record::Cumulative(
+                [
+                    "input_tokens",
+                    "cached_input_tokens",
+                    "cache_write_input_tokens",
+                    "output_tokens",
+                ]
+                .map(|k| u[k].as_u64()),
+            )
+        }
+        ("claude", Some("assistant")) => {
+            let m = &v["message"];
+            if v["sessionId"] != id.split('/').next().unwrap_or_default() || !m["id"].is_string() {
+                return Ok(Record::Gap);
+            }
+            let u = &m["usage"];
+            Record::Message {
+                key: format!("{}:{}", v["requestId"], m["id"]),
+                model: label(&m["model"]),
+                provider: "anthropic".into(),
+                counts: [
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                    "output_tokens",
+                ]
+                .map(|k| u[k].as_u64()),
+                gap: false,
+                opens: Vec::new(),
+            }
+        }
+        ("pi", _) if v["usage"].is_object() => Record::Gap,
+        _ => Record::Skip,
+    })
+}
+
+mod messages;
+pub use messages::messages;
+#[cfg(test)]
+#[path = "usage_tests.rs"]
+mod tests;

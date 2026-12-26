@@ -1,6 +1,6 @@
 use super::{THREADS, stamps};
 use crate::{
-    conversations::reply_events,
+    conversations::replies,
     storage,
     workspace::{Result, lifecycle::Mains, task_time::timestamp, types::Session},
 };
@@ -102,7 +102,7 @@ fn unheld(
         .filter(|one| timestamp(&one.time) >= seated)
         .collect();
     let asked: Vec<&str> = said.iter().map(|one| one.event.as_str()).collect();
-    let mut replies = reply_events(root, provider, &asked)?;
+    let mut replies = replies(root, provider, &asked)?;
     let mut events = Vec::new();
     for one in said {
         let id = key("terminal", &[session, &one.event]);

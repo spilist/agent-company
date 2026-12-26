@@ -5,10 +5,6 @@ import Worker.Observation
 
 namespace AcWorker
 
-/-- Trust is granted only by recorded consent for this machine and agent. A pre-existing entry is never owned by ac, and revocation removes only an entry ac previously added. -/
-def trustAdd (consented present : Bool) : Bool := consented && !present
-def trustRemove (consented owned unchanged : Bool) : Bool := !consented && owned && unchanged
-
 /-- A waiting sortie or explicitly requested reported repair may be restarted only after an authorized newer message, once its old worker is gone. A registered next name is not retried. -/
 def resume (eligible newer held registered : Bool) : Bool :=
   eligible && newer && !held && !registered
@@ -67,14 +63,6 @@ theorem resume_needs_new_message_and_a_released_worker
     resume eligible newer held registered = true ↔
       eligible = true ∧ newer = true ∧ held = false ∧ registered = false := by
   cases eligible <;> cases newer <;> cases held <;> cases registered <;> decide
-
-theorem trust_never_added_without_consent (present : Bool) :
-    trustAdd false present = false := by simp [trustAdd]
-
-theorem trust_removal_requires_ownership_and_unchanged_entry (consented owned unchanged : Bool) :
-    trustRemove consented owned unchanged = true ↔
-      consented = false ∧ owned = true ∧ unchanged = true := by
-  cases consented <;> cases owned <;> cases unchanged <;> decide
 
 /-- What a pass knows of one worker session. `gone`: overlord lists no pane with the recorded id
 whose process is the recorded shell or, while it runs, the agent that `enter` started; `matching`:
@@ -248,8 +236,6 @@ rust_module rules where
   emit_fn cronRelease
   emit_fn cronReturn
   emit_fn cronResume
-  emit_fn trustAdd
-  emit_fn trustRemove
   emit_fn resume
   emit_fn retryAllowed
   emit_fn seatCandidate

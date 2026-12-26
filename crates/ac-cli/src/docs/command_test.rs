@@ -341,6 +341,12 @@ fn source_check_refuses_new_paths_growth_and_reintroduction() {
         &serde_json::json!({"before":base,"pull_request":{"base":{"sha":base}}}).to_string(),
     );
     assert!(check("push").status.success());
+    git(&["mv", "old.rs", "moved.rs"]);
+    assert!(check("push").status.success());
+    write("moved.rs", &call.repeat(2));
+    assert_eq!(check("push").status.code(), Some(1));
+    git(&["mv", "moved.rs", "old.rs"]);
+    write("old.rs", call);
     write(
         "runner.rs",
         "command(\"sh\").arg(\"-c\"); suite(\"/usr/bin/bash\", false); run(\"sh\", &[]);",

@@ -144,11 +144,11 @@ fn docs() -> Result<String> {
 fn document_checks(binary: &str) -> Result {
     for args in [
         "sources",
-        "check docs .github .agents AGENTS.md README.md crates/ac-cli/src crates/ac-docs/src",
+        "check docs .github .agents AGENTS.md README.md crates",
         "check --profile adr",
         "check --profile design docs/design",
         "check --profile files --lengths docs",
-        "graph docs .github AGENTS.md README.md crates/ac-cli/src crates/ac-docs/src",
+        "graph docs .github AGENTS.md README.md crates",
     ] {
         run(command(binary).arg("docs").args(args.split_whitespace()))?;
     }
@@ -333,12 +333,26 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
-    let done = phase::report(|| dispatch(&args));
+    let done = phase::report(|| {
+        let _using = using_target(&args)?;
+        dispatch(&args)
+    });
     let counts = passed::counts();
     if counts.ran + counts.reused > 0 {
         eprintln!("{}", counts.told());
     }
     done
+}
+
+fn using_target(args: &[&str]) -> Result<Option<fs::File>> {
+    if args == ["context-hook-build"] {
+        return Ok(None);
+    }
+    fs::create_dir_all("target")?;
+    let path = "target/tests.lock";
+    let lock = fs::File::open(path).or_else(|_| fs::File::create(path))?;
+    lock.lock_shared()?;
+    Ok(Some(lock))
 }
 
 fn dispatch(args: &[&str]) -> Result {

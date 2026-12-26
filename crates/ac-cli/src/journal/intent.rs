@@ -29,40 +29,5 @@ pub fn preserved(db: &rusqlite::Connection, root: &Path, source: &Source) -> Res
         }
         return Ok((event, vec![], vec![]));
     }
-    conversations::open_snapshot(root, &source.snapshot)
-        .and_then(|stored| stored.verify(|_| Ok(())))
-        .map_err(|error| {
-            format!(
-                "Preserved source snapshot is damaged ({error}); restore it before adopting intent."
-            )
-        })?;
-    let mut events: Vec<_> = conversations::history(root, &source.session, None)?
-        .entries
-        .into_iter()
-        .filter_map(|entry| {
-            let cited = |s: conversations::Source| (s.snapshot == source.snapshot).then_some(s);
-            let cited = entry.sources.into_iter().find_map(cited)?;
-            Some((cited.line, cited.agent, entry.event))
-        })
-        .collect();
-    events.sort_by_key(|(line, ..)| *line);
-    let index = events
-        .iter()
-        .position(|(_, agent, event)| {
-            event.id == source.event && conversations::citable(agent.as_deref(), event)
-        })
-        .ok_or("The source must identify a preserved user event in the specified snapshot.")?;
-    events.truncate(index + 3);
-    let after = events
-        .split_off(index + 1)
-        .into_iter()
-        .map(|(.., event)| event)
-        .collect();
-    let original = events.pop().ok_or("Preserved source disappeared")?.2;
-    let before = events
-        .into_iter()
-        .skip(index.saturating_sub(2))
-        .map(|(.., event)| event)
-        .collect();
-    Ok((original, before, after))
+    conversations::preserved(root, &source.session, &source.event, &source.snapshot)
 }

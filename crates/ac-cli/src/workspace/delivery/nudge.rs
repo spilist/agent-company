@@ -1,8 +1,9 @@
-use super::{generated, mention::REMINDER, overlord, store};
+use super::{generated, overlord, store};
 use crate::{
     journal,
     workspace::{self, Result},
 };
+use ac_sessions::mention::REMINDER;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Reserve before sending so a crash or an uncertain response cannot cause a rapid duplicate.

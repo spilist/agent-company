@@ -1,8 +1,9 @@
-use crate::{
-    conversations::{Found, input_db_path, statements},
-    workspace::{
-        attribute_all, delivery_mentions,
-        origin::{self, Sender},
+use crate::conversations::{Found, input_db_path, statements};
+use ac_sessions::{
+    mention::mentions,
+    source_inventory::{
+        attribute_all,
+        generated::{self as origin, Sender},
     },
 };
 use rusqlite::{Connection, OpenFlags, params};
@@ -309,7 +310,7 @@ fn tail_events(tail: &TailRead, archived: u64, current: u64, budget: &mut Budget
         texts.push(text);
         events.push(event);
     }
-    let (deliveries_read, mentions) = delivery_mentions(tail.root, tail.session, &texts).ok()?;
+    let (deliveries_read, mentions) = mentions(tail.root, tail.session, &texts).ok()?;
     if !deliveries_read {
         return None;
     }

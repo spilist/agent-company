@@ -184,24 +184,26 @@ fn rows_come_before_names_and_every_rule_without_a_row_is_counted() {
 
 #[test]
 fn no_changed_suite_is_skipped() {
+    let specs = ["journal", "docs"].map(|domain| format!("crates/ac-x/src/{domain}/spec"));
+    let specs = specs.into();
     let names = |paths: &[&str]| {
-        suites(paths).map(|found| found.iter().map(|(_, name)| *name).collect::<Vec<_>>())
+        suites(paths, &specs).map(|found| found.iter().map(|root| suite(root)).collect::<Vec<_>>())
     };
-    let journal = "crates/ac-cli/src/journal/spec/Workspace/변경.lean";
+    let journal = "crates/ac-x/src/journal/spec/Workspace/변경.lean";
     assert_eq!(names(&[journal]).unwrap(), ["journalspec"]);
     let top = [
-        "crates/ac-cli/src/journal/spec/Workspace.lean",
-        "crates/ac-cli/src/journal/spec/Main.lean",
+        "crates/ac-x/src/journal/spec/Workspace.lean",
+        "crates/ac-x/src/journal/spec/Main.lean",
     ];
     for path in top {
         assert_eq!(names(&[path]).unwrap(), ["journalspec"]);
     }
     assert_eq!(names(&[top[0], journal]).unwrap(), ["journalspec"]);
-    let build = "crates/ac-docs/src/docs/spec/lakefile.toml";
+    let build = "crates/ac-x/src/docs/spec/lakefile.toml";
     assert_eq!(names(&[build]).unwrap(), ["docspec"]);
     assert_eq!(generated(&["docs/Concept Map.md"]).len(), 1);
     for shared in ["lean-toolchain", "crates/ac-cli/spec/Translate.lean"] {
-        assert_eq!(names(&[shared]).unwrap().len(), SUITES.len());
+        assert_eq!(names(&[shared]).unwrap().len(), specs.len());
     }
     assert!(names(&["crates/ac-cli/src/new/spec/New.lean"]).is_err());
 }

@@ -361,6 +361,18 @@ fn scan(revision: Option<&str>) -> Result<Counts> {
     Ok(counts)
 }
 
+fn moved(revision: &str, mut counts: Counts) -> Result<Counts> {
+    let args = ["diff", "-z", "-M100%", "--diff-filter=R", "--name-status"];
+    let rows = git(&[&args[..], &[revision]].concat())?;
+    let mut rows = std::str::from_utf8(&rows)?.split_terminator('\0');
+    while let (Some(_), Some(from), Some(to)) = (rows.next(), rows.next(), rows.next()) {
+        if let Some(count) = counts.remove(from) {
+            counts.insert(to.into(), count);
+        }
+    }
+    Ok(counts)
+}
+
 pub(super) fn check() -> Result<bool> {
     let hook = super::public::HOOK;
     let meta = fs::symlink_metadata(hook).map_err(|_| format!("Missing {hook} public check"))?;
@@ -371,8 +383,8 @@ pub(super) fn check() -> Result<bool> {
         return Err(format!("Restore the executable {hook} public check").into());
     }
     let base = base()?;
-    let prior = scan(Some(&base))?;
-    let head = scan(Some("HEAD"))?;
+    let prior = moved(&base, scan(Some(&base))?)?;
+    let head = moved("HEAD", scan(Some("HEAD"))?)?;
     let found = scan(None)?;
     println!(
         "Non-Rust paths: {} at base, {} now",

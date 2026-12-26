@@ -5,7 +5,7 @@ The [company vocabulary](<../../../../docs/Company Vocabulary.yaml>) owns the do
 ## Use
 
 Run `ac journal --help` for the command surface and recovery instructions, and `ac journal rules` for the derived state table and guards.
-Choose the same persistent directory used by the [conversation archive](<../conversations/Conversation Contract.md>), outside the source checkout.
+Choose the same persistent directory used by the [conversation archive](<../../../ac-sessions/src/conversations/Conversation Contract.md>), outside the source checkout.
 
 Every write uses a JSON file containing `key`, `actor` and `command`.
 The [request types](types.rs) own accepted fields; unknown fields and unknown operations are errors.
@@ -38,7 +38,7 @@ ac journal apply "$STORE" mission.json
 ```
 
 A mission stores interpretation separately from the exact user event and up to two preceding and following preserved events from that same immutable snapshot.
-An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event; the journal reads it only through the archive's [one reader](<../conversations/Conversation Contract.md#stored-sources>).
+An imported snapshot must exist, match its SHA-256 digest and contain the referenced user event; the journal reads it only through the archive's [one reader](<../../../ac-sessions/src/conversations/Conversation Contract.md#stored-sources>).
 Workspace sources instead identify a native user event and digest stored atomically in the same database; this does not fabricate a provider log.
 Adoption does not select or change the provider's conversation head; an intentionally adopted historical request remains identifiable as that version.
 

@@ -128,7 +128,7 @@ Codex takes Enter inside a rapid paste burst as newline, so paste through a name
 
 ## The hook channel
 
-Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's hook as additional context at its next tool boundary or stop, which then continues.
+Input the commander wrote for a session whose [adapter](<../../../../ac-sessions/src/conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's hook as additional context at its next tool boundary or stop, which then continues.
 Nothing is typed for it, and idle delivery stays as above.
 At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding loopback endpoint and session credential path, for sessions with such unread input.
 

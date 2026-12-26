@@ -1,4 +1,4 @@
-A worker session is one agent CLI started for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
+A worker session is one agent CLI started for one journal task in a [work slot](<../../../../ac-sessions/src/slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
 
 [Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
 
@@ -147,7 +147,7 @@ Automatic Muse selection also requires an enabled built-in `muse-quota` collecto
 ac matches that fingerprint to the starter's local profile and never launches a separate usage probe.
 A cold or failed feed may delay selection until a later refresh.
 
-The [worker registry](../../../../ac-agents/src/worker.rs) owns the name, profile and JSON pointer, quota provider, arguments and exit input.
+The [worker registry](../../../../ac-agents/src/agents/worker.rs) owns the name, profile and JSON pointer, quota provider, arguments and exit input.
 Add a row for another CLI whose login file and quota follow these conventions.
 A new usage protocol or session observer requires its own adapter.
 Worker launch support alone does not implement transcript import or folder trust editing.
@@ -208,7 +208,7 @@ Put it where the model pair goes: in `workspace.env` on the controller, and in t
 A named start reads the environment of the shell that runs `ac worker start`.
 Every Codex start from such an environment, automatic or named, including a resumed one, passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
 Named Codex starts with no profile setting bind and recheck the verified default sign-in through the same path; every automatic, peer or named Codex start records that binding in the slot, and `enter` rechecks and applies the same effective settings.
-The [registry row](../../../../ac-agents/src/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
+The [registry row](../../../../ac-agents/src/agents/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
 
 A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
 Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts, and so does a `config.toml` that cannot be read.

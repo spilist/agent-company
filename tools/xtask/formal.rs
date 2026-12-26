@@ -1,9 +1,10 @@
 use super::{
-    Result, command, env, fs,
+    Result, command, env, fs, git,
     passed::{self, Book},
     pins, run,
 };
 use std::{
+    collections::BTreeSet,
     io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
@@ -11,110 +12,66 @@ use std::{
     thread,
 };
 
-const DOMAINS: &[&str] = &[
-    "docs",
-    "conversations",
-    "issues",
-    "company",
-    "journal",
-    "slots",
-    "workspace/duty",
-    "workspace/schedule",
-];
 const GROUPS: &[&str] = &["push", "duty", "conversations", "journal", "schedule"];
 
-fn source(domain: &str) -> &'static str {
-    match domain {
-        "docs" | "issues" | "company" | "mutation" => "crates/ac-docs/src",
-        "provider" => "crates/ac-agents/src",
-        _ => "crates/ac-cli/src",
-    }
+fn tracked(pattern: &str) -> Result<Vec<String>> {
+    let list = ["ls-files", "--cached", "--others", "--exclude-standard"];
+    let paths = git(&[&list[..], &[pattern]].concat())?;
+    let paths = paths.lines().filter(|path| Path::new(path).is_file());
+    Ok(paths.map(str::to_owned).collect())
 }
 
-fn spec(domain: &str) -> String {
-    format!("{}/{domain}/spec", source(domain))
+fn spec(domain: &str) -> Result<String> {
+    let files = tracked(&format!("crates/*/src/{domain}/spec/*"))?;
+    let root = files.first().and_then(|file| file.split_once("/spec/"));
+    Ok(root.map_or_else(String::new, |(root, _)| format!("{root}/spec")))
 }
 
-fn lake(domain: &str) -> Result {
-    run(command("lake").arg("build").current_dir(spec(domain)))
+fn specs() -> Result<Vec<String>> {
+    let files = tracked("crates/*/src/*/spec/lakefile.toml")?;
+    let roots = files
+        .iter()
+        .filter_map(|f| f.strip_suffix("/lakefile.toml"));
+    Ok(roots.map(str::to_owned).collect())
 }
 
-fn uncovered(root: &Path, kind: &str, covered: &[String]) -> Result<Vec<String>> {
-    let mut found = Vec::new();
-    let mut folders = vec![root.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(&folder)? {
-            let path = entry?.path();
-            if path.is_dir() && !path.ends_with(".lake") && !path.ends_with("generated") {
-                folders.push(path);
-            } else if path.is_file() && path.to_str().is_some_and(|name| name.ends_with(kind)) {
-                found.push(folder.to_str().ok_or("Invalid folder name")?.to_owned());
-            }
-        }
-    }
-    found.sort();
-    found.dedup();
-    found.retain(|folder| !covered.contains(folder));
-    Ok(found)
+fn lake(spec: &str) -> Result {
+    run(command("lake").arg("build").current_dir(spec))
 }
 
-fn cover(kind: &str, covered: &[String]) -> Result {
-    let mut left = Vec::new();
-    for root in ["crates/ac-cli/src", "crates/ac-docs/src"] {
-        left.extend(uncovered(Path::new(root), kind, covered)?);
-    }
-    if left.is_empty() {
-        return Ok(());
-    }
-    Err(format!("No check covers the {kind} files in {}", left.join(", ")).into())
+fn uncovered<'a>(files: &'a [String], covered: &[String]) -> BTreeSet<&'a str> {
+    let folders = files.iter().filter_map(|file| file.rsplit_once('/'));
+    let folders = folders.map(|(folder, _)| folder);
+    folders
+        .filter(|at| !at.ends_with("/generated") && !covered.iter().any(|dir| dir == at))
+        .collect()
 }
 
 pub(super) fn cases() -> Result {
-    let temp = tempfile::tempdir()?;
-    let root = temp.path();
-    let covered = root.join("old/spec").to_str().ok_or("Path")?.to_owned();
-    for folder in [
-        "old/spec",
-        "old/spec/generated",
-        "new/spec/.lake",
-        "new/spec",
-    ] {
-        fs::create_dir_all(root.join(folder))?;
-    }
-    for file in [
+    let files = [
         "old/spec/A.tla",
         "old/spec/generated/B.tla",
-        "new/spec/.lake/C.tla",
-    ] {
-        fs::write(root.join(file), "")?;
-    }
-    let covered = std::slice::from_ref(&covered);
-    assert!(uncovered(root, ".tla", covered)?.is_empty());
-    fs::write(root.join("new/spec/D.tla"), "")?;
-    let new = root.join("new/spec").to_str().ok_or("Path")?.to_owned();
-    assert_eq!(uncovered(root, ".tla", covered)?, [new]);
+        "new/spec/D.tla",
+    ];
+    let files = files.map(str::to_owned);
+    let covered = ["old/spec".to_owned()];
+    assert!(uncovered(&files[..2], &covered).is_empty());
+    assert!(uncovered(&files, &covered).into_iter().eq(["new/spec"]));
     Ok(())
 }
 
 pub fn build() -> Result {
-    let lean: Vec<_> = DOMAINS.iter().map(|domain| spec(domain)).collect();
-    cover("lakefile.toml", &lean)?;
-    for domain in DOMAINS {
-        lake(domain)?;
-    }
-    Ok(())
+    specs()?.iter().try_for_each(|spec| lake(spec))
 }
 
-fn check(domain: &str, action: &str) -> Result {
-    let name = domain.rsplit('/').next().unwrap().trim_end_matches('s');
-    run(command(&format!("{}/.lake/build/bin/{name}spec", spec(domain))).arg(action))
+fn check(spec: &str, action: &str) -> Result {
+    let name = spec.trim_end_matches("/spec").rsplit('/').next();
+    let name = name.unwrap_or_default().trim_end_matches('s');
+    run(command(&format!("{spec}/.lake/build/bin/{name}spec")).arg(action))
 }
 
 pub fn each(action: &str) -> Result {
-    for domain in DOMAINS {
-        check(domain, action)?;
-    }
-    Ok(())
+    specs()?.iter().try_for_each(|spec| check(spec, action))
 }
 
 struct Model {
@@ -194,7 +151,11 @@ fn all() -> Result<Vec<Model>> {
         jobs.extend(group_models(name)?);
     }
     let dirs: Vec<_> = jobs.iter().map(|job| job.dir.clone()).collect();
-    cover(".tla", &dirs)?;
+    let files = tracked("crates/*.tla")?;
+    let left = uncovered(&files, &dirs);
+    if !left.is_empty() {
+        return Err(format!("No check covers the models in {left:?}").into());
+    }
     // Start full searches first. Broken variants usually stop at a short counterexample.
     jobs.sort_by_key(|job| job.variant.is_some());
     Ok(jobs)
@@ -302,7 +263,7 @@ fn variants(dir: &str) -> Result<Vec<Model>> {
 }
 
 fn domain_models(domain: &str) -> Result<Vec<Model>> {
-    let dir = spec(domain);
+    let dir = spec(domain)?;
     let names = files(&dir, ".tla")?;
     let expected: &[&str] = match domain {
         "journal" => &[
@@ -343,20 +304,21 @@ pub fn focused(domain: &str) -> Result {
     if domain
         .split('/')
         .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        || !Path::new(source(domain)).join(domain).is_dir()
+        || tracked(&format!("crates/*/src/{domain}/*"))?.is_empty()
     {
         return Err("Expected a domain such as slots or workspace/duty".into());
     }
     // Journal emits into workspace, as mutation/items.rs also maps it.
-    let local = DOMAINS.contains(&domain) && domain != "journal";
+    let spec = spec(domain)?;
+    let local = specs()?.contains(&spec) && domain != "journal";
     if local {
-        lake(domain)?;
-        check(domain, "check-generated")?;
+        lake(&spec)?;
+        check(&spec, "check-generated")?;
     } else {
         build()?;
         each("check-generated")?;
     }
-    if Path::new(&spec(domain)).is_dir() {
+    if !spec.is_empty() {
         let checker = Checker::new()?;
         let mut models = domain_models(domain)?.into_iter();
         models.try_for_each(|model| checker.check(false, model))?;

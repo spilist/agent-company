@@ -63,6 +63,7 @@ Source-link existence and document structure are checked by awiki under the [doc
 
 `ac docs sources` enforces the [language decision](../../../../docs/Decisions.md#implementation-language) by counting violations in each path.
 A count may not exceed the lower of its counts at `HEAD` and at the base, so a removed violation cannot return.
+A file moved without any change keeps the counts of its old path.
 The base is the pull request base or push predecessor in CI, and locally the merge base with `origin/main`, or the first parent on main.
 Missing history fails the check.
 
