@@ -65,26 +65,12 @@ impl Observe for Host {
     }
 
     fn group_live(&self, group: i32) -> Result<bool> {
-        for entry in fs::read_dir("/proc")? {
-            let entry = entry?;
-            if entry.file_name().to_string_lossy().parse::<u32>().is_err() {
-                continue;
-            }
-            let stat = match fs::read_to_string(entry.path().join("stat")) {
-                Ok(s) => s,
-                Err(e) if disappeared(&e) => continue,
-                Err(e) => return Err(e.into()),
-            };
-            let tail = stat.rsplit_once(')').ok_or("Unreadable process stat")?.1;
-            let mut fields = tail.split_whitespace();
-            let state = fields.next().ok_or("Missing process state")?;
-            let _parent = fields.next().ok_or("Missing process parent")?;
-            let process_group: i32 = fields.next().ok_or("Missing process group")?.parse()?;
-            if process_group == group && state != "Z" && state != "X" {
-                return Ok(true);
-            }
+        let group = rustix::process::Pid::from_raw(group).ok_or("No process group")?;
+        match rustix::process::test_kill_process_group(group) {
+            Ok(()) | Err(rustix::io::Errno::PERM) => Ok(true),
+            Err(rustix::io::Errno::SRCH) => Ok(false),
+            Err(error) => Err(error.into()),
         }
-        Ok(false)
     }
 
     fn tree_busy(&self, tree: &Path, since: u64) -> Result<bool> {
