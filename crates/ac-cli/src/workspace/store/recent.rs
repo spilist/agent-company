@@ -2,6 +2,7 @@ use crate::workspace::{
     Result,
     board::Goal,
     delivery::main_history::ensure_binds,
+    lifecycle::Mains,
     mcp, owed,
     threads::MESSAGE,
     types::{QuestionView, Target, Thread},
@@ -84,8 +85,7 @@ pub(super) fn read(
     viewer: Option<&str>,
     visible: &[Thread],
     goals: &[Goal],
-    asked: &[QuestionView],
-    main: Option<&str>,
+    (asked, mains): (&[QuestionView], &Mains),
 ) -> Result<Option<Recent>> {
     let Some(viewer) = viewer else {
         return Ok(None);
@@ -107,7 +107,7 @@ pub(super) fn read(
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
     let waiting = owed::waiting(tx, asked)?;
-    let live = main.map(super::terminal::conversation);
+    let live = mains.live.as_deref().map(super::terminal::conversation);
     let mut said = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, thread): (String, String) = (row.get(0)?, row.get(1)?);
