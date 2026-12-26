@@ -16,7 +16,6 @@ fn notification_events_follow_committed_commands_and_survive_immediate_close() {
         "worker-a",
         json!({"operation":"comment","thread":task,"body":"A new agent comment"}),
     );
-    // The commander's message is still owed after a wait, which is no answer.
     let owed = || {
         let owed = w.show()["owed_replies"].clone();
         owed.as_array()

@@ -14,7 +14,6 @@ pub(super) fn key(w: &Workspace, id: &str) {
             .success()
     );
 }
-/// Commission `session` as main and bind it, under these two request keys.
 pub(super) fn install_main(w: &Workspace, session: &str, commission: &str, bind: &str) {
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -29,7 +28,6 @@ pub(super) fn install_main(w: &Workspace, session: &str, commission: &str, bind:
     );
 }
 
-/// Register a Codex session `worker-X` whose provider session is `fixture-X`.
 pub(super) fn register(w: &Workspace, letter: &str) {
     let id = format!("worker-{letter}");
     w.apply(

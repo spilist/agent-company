@@ -57,7 +57,6 @@ impl Probe {
         self.set(status);
         assert!(self.watch(w).arg("--once").status().unwrap().success());
     }
-    /// The occurrences in the receipt of a report of the same failure under this probe's identity.
     fn observe(&self, w: &Workspace, key: &str) -> Value {
         w.apply(key,"probe",json!({"operation":"observe","valid_seconds":22,"unknown_seconds":1,"settle_seconds":300,"readings":[{"subject":"probe unit","level":"attention","summary":"probing"}]}))["result"]["occurrences"].clone()
     }
@@ -209,7 +208,6 @@ fn flaps_then_settle(w: &Workspace, probe: &Probe) {
 #[test]
 fn a_check_without_an_eligible_owner_waits_until_it_opts_in_to_telling_main_once() {
     let mut w = Workspace::new();
-    // Main itself is no eligible owner, even with a conversation of its own.
     let probe = Probe::settling(&w, Some("worker-a"), 300);
     let thread = main(&w);
     conversation(&w, "main-session", "worker-a");

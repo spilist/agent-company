@@ -238,7 +238,6 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert!(recovered["home"]["stalled"]["main_receiver"].is_null());
     assert!(main_pending(&recovered).is_empty());
 
-    // A dialog in front of main asks a person for help, and plain work asks nothing.
     stand.set(vec![pane("%1", "codex", "fixture-c", "needs_you", json!({"pending_questions":1}))]);
     say(&w, "commander", &main_thread, "Decide-now");
     let stalled = until("a question at main reads as needing a person", || {

@@ -35,7 +35,6 @@ fn a_long_report_types_once_to_main_and_never_to_a_successor_or_a_new_main() {
     let kept = &view["journal"]["tasks"][0]["reports"][0];
     assert_eq!((&kept["summary"], &kept["evidence"]), (&report["summary"], &report["evidence"]));
 
-    // Neither a plan comment, a replayed report nor an edit of a received notice types again.
     say(&w, "worker-b", &thread, "a-plan-record");
     w.apply("report-b", "worker-b", report);
     w.apply("amend-notice", "worker-b", json!({"operation":"amend","thread":thread,"comment":"report-b","body":"I changed my notice."}));

@@ -115,8 +115,6 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let (_, task) = create_work(&w, &main);
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("promise-match", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the task accepted.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
-    // A second promise bound elsewhere must not close with the first. It is overdue when made,
-    // which its own write records once.
     w.apply("promise-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will wait for a comment.","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
     w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the missing task.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing-task","outcome_phase":"accepted"}));
     w.apply("promise-junk", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown kind.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"anything"}));
@@ -157,7 +155,6 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     assert_eq!(other["checkable"], false);
     w.reject("rebind-stranger", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     w.apply("rebind-other", "worker-a", json!({"operation":"rebind_promise","thread":main,"promise":"promise-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
-    // The corrected condition is judged again: no silent close and no second alert.
     let view = w.show();
     let other = bound_promise(&view, "promise-other");
     assert_eq!(other["status"], "open");
@@ -230,7 +227,6 @@ fn git(directory: &std::path::Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-/// A checkout and the feature commit in it that is not on main.
 fn commit_checkout(w: &Workspace) -> (std::path::PathBuf, String) {
     let repo = w.directory.path().join("checkout");
     std::fs::create_dir_all(&repo).unwrap();

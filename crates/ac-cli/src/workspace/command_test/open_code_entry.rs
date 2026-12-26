@@ -70,7 +70,6 @@ impl Case {
         assert_eq!(record["go_fallback"], listed, "{self:?}");
         match self {
             Self::Lost => stand.quota_feed(|| None),
-            // The reply crosses the age limit. A clock read before the request admits Go.
             Self::Expire => stand.quota_feed(|| {
                 let deadline_ms = now() + 1000;
                 let reply = fresh_through(deadline_ms);

@@ -115,7 +115,6 @@ fn only_decisions_are_handed_off_and_an_unknown_outcome_is_not_retried() {
         "worker-a",
         json!({"operation":"comment","thread":task,"body":"This category is muted"}),
     );
-    // A comment left queued before an upgrade must not go; the decision beside it must.
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute_batch(&format!(
