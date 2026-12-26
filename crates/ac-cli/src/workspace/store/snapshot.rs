@@ -1,4 +1,4 @@
-use super::{comments, load_session, reach, read_comments, sessions, task_view};
+use super::{View, comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
     perf::Phase, promises, push, readings, repositories, retro, schedule, store::history, threads,

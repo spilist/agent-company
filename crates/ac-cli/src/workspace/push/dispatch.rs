@@ -7,7 +7,7 @@ use super::{devices, direct::Direct};
 use crate::workspace::delivery::generated::{PushOutcome as Outcome, push_receipt, push_status};
 use crate::{
     storage,
-    workspace::{Result, store, types::View},
+    workspace::{Result, store},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
@@ -28,7 +28,7 @@ fn part(value: &str) -> String {
     }
     out
 }
-fn path(view: &View, thread: &str) -> Option<String> {
+fn path(view: &store::View, thread: &str) -> Option<String> {
     let board = view
         .boards
         .list

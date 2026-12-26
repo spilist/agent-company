@@ -35,7 +35,7 @@ pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
 use settings::readings;
-pub(crate) use settings::{seat, settings};
+pub(crate) use settings::{SeatStatus, seat, settings};
 pub(super) mod peer;
 pub(super) use history::registered;
 pub(in crate::workspace) use peer::serve_facts;

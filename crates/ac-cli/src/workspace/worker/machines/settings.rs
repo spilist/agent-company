@@ -43,14 +43,27 @@ pub(crate) fn settings(
         .collect()
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct SeatStatus {
+    pub automatic_queue: bool,
+    pub(crate) machines: Vec<super::Machine>,
+    pub enabled: bool,
+    pub skip: Vec<String>,
+    pub models: BTreeMap<String, Vec<String>>,
+    /// Skip entries naming a machine that no reading or roster knows, so they skip nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_skip: Vec<String>,
+    pub version: u64,
+}
+
 pub(crate) fn seat(
     root: &Path,
     tx: &rusqlite::Connection,
     journal: &crate::journal::Journal,
     sessions: &[super::Session],
-) -> crate::workspace::types::SeatStatus {
+) -> SeatStatus {
     let status = super::super::seat::status(tx);
-    crate::workspace::types::SeatStatus {
+    SeatStatus {
         automatic_queue: crate::workspace::landing::serial::enabled(),
         machines: super::project(root, journal, sessions, &status),
         enabled: status.enabled,

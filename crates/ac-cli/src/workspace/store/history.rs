@@ -3,7 +3,7 @@ use crate::journal;
 use crate::workspace::{
     self, Result,
     promises::Promise,
-    types::{Comment, History, Thread},
+    types::{Comment, Thread},
 };
 use rusqlite::Connection;
 use serde_json::Value;
@@ -11,6 +11,16 @@ use std::collections::HashMap;
 
 #[path = "terminal.rs"]
 pub(in crate::workspace) mod terminal;
+
+#[derive(Default, serde::Serialize)]
+pub struct History {
+    pub work_sources: Vec<Value>,
+    pub owed_replies: Vec<workspace::owed::OwedReply>,
+    pub promises: Vec<Promise>,
+    pub message_outcomes: Vec<workspace::promises::MessageOutcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<terminal::Terminal>,
+}
 
 pub(super) fn read(
     tx: &Connection,
