@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Fixture, pauseClock } from './workspace-fixture.ts';
-import { captureShot } from './comment-fixture.ts';
 
 async function pushBrowser(page: Page) {
   await page.addInitScript(() => {
@@ -115,13 +114,30 @@ test('device settings preserve the selected route on errors and verify Overlord 
   } finally { await fixture.closeRouted(page); }
 });
 
+const origin = 'https://ac.test', target = origin + '/agent-company/ac/mission:test/thread', other = origin + '/agent-company/other';
+
+/** The service worker with stand-ins for the browser around it; each fired event resolves with the work it waits for. */
+async function worker(matchAll: () => Promise<unknown[]>, actions: string[], shown: Record<string, unknown>[] = []) {
+  const handlers: Record<string, (event: object) => void> = {};
+  new Function('self', await readFile('static/sw.js', 'utf8'))({
+    location: { origin },
+    clients: { matchAll, openWindow: async (to: string) => { actions.push(to); } },
+    registration: { showNotification: async (title: string, options: object) => { shown.push({ title, ...options }); actions.push('shown'); } },
+    addEventListener: (type: string, callback: (event: object) => void) => { handlers[type] = callback; },
+  });
+  const fire = (type: string, event: object) => {
+    let work: Promise<unknown> | undefined;
+    handlers[type]!({ ...event, waitUntil: (promise: Promise<unknown>) => { work = promise; } });
+    return work;
+  };
+  return {
+    push: (data: object) => fire('push', { data: { json: () => data } }),
+    click: (url: string) => fire('notificationclick', { notification: { data: { url }, close() {} } }),
+  };
+}
+
 test('worker waits for the visible conversation instead of trusting the first document URL', async () => {
-  const code = await readFile('static/sw.js', 'utf8');
-  const origin = 'https://ac.test';
-  const target = origin + '/agent-company/ac/mission:test/thread';
-  const other = origin + '/agent-company/other';
   async function click(clients: { url: string; match?: boolean; deliver?: boolean }[], url = target, overtake = false) {
-    const handlers: Record<string, (event: any) => void> = {};
     const actions: string[] = [];
     const pages = clients.map((client, i) => ({
       url: client.url,
@@ -134,19 +150,9 @@ test('worker waits for the visible conversation instead of trusting the first do
       focus: async () => { actions.push('focus' + i); },
       navigate: async () => { actions.push('replaced' + i); },
     }));
-    const fake = {
-      location: { origin },
-      clients: { matchAll: async () => pages, openWindow: async (to: string) => { actions.push(to); } },
-      addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
-    };
-    new Function('self', code)(fake);
-    function dispatch(url: string) {
-      let waiting: Promise<unknown> | undefined;
-      handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil(promise: Promise<unknown>) { waiting = promise; } });
-      return waiting;
-    }
-    const first = dispatch(url);
-    if (overtake) await dispatch(other);
+    const sw = await worker(async () => pages, actions);
+    const first = sw.click(url);
+    if (overtake) await sw.click(other);
     await first;
     return actions;
   }
@@ -160,25 +166,21 @@ test('worker waits for the visible conversation instead of trusting the first do
   expect(await click([{ url: target, match: true, deliver: false }])).toEqual(['ac-push-match0', 'ac-push-open0', target]);
   // The first page can accept delivery before acknowledging it. A later click must
   // still be the only one that focuses or opens a target after that acknowledgement.
-  const handlers: Record<string, (event: any) => void> = {}, actions: string[] = [];
-  let release!: () => void, delivered!: () => void;
-  const pending = new Promise<void>(resolve => { release = resolve; });
-  const sent = new Promise<void>(resolve => { delivered = resolve; });
+  const actions: string[] = [], pending = Promise.withResolvers<void>(), sent = Promise.withResolvers<void>();
   const page = { url: target, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => {
-    if (message.type === 'ac-push-open') { delivered(); void pending.then(() => { port.postMessage(true); port.close(); }); }
+    if (message.type === 'ac-push-open') { sent.resolve(); void pending.promise.then(() => { port.postMessage(true); port.close(); }); }
     else { port.postMessage(message.url === target); port.close(); }
   }, focus: async () => { actions.push('focus old'); } };
-  new Function('self', code)({ location: { origin }, clients: { matchAll: async () => [page], openWindow: async (url: string) => { actions.push(url); } }, addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; } });
-  const fire = (url: string) => new Promise<void>(resolve => handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil: (work: Promise<unknown>) => { void work.then(() => resolve()); } }));
-  const older = fire(target);
-  await sent;
-  await fire(other);
-  release();
+  const sw = await worker(async () => [page], actions);
+  const older = sw.click(target);
+  await sent.promise;
+  await sw.click(other);
+  pending.resolve();
   await older;
   expect(actions).toEqual([other]);
 });
 
-test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs', async ({ page }, info) => {
+test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs, and a failed later check hides no blocked alerts', async ({ page }) => {
   const f = new Fixture();
   const writes: unknown[] = [];
   let stored = { route: 'off', registered: false, decisions: true, comments: false };
@@ -187,6 +189,7 @@ test('level 0 offers enrollment before the first decision and preserves existing
   let vapid = 'AQID';
   let first = true;
   let legacy = false;
+  let failed = 0, broken = false;
   try {
     await f.start();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -202,6 +205,7 @@ test('level 0 offers enrollment before the first decision and preserves existing
     });
     await page.route('**/api/push/vapid', route => route.fulfill({ json: { publicKey: vapid } }));
     await page.route('**/api/push/settings/*', async route => {
+      if (broken) { failed++; return route.abort(); }
       if (route.request().method() === 'GET') {
         if (!eligible) return route.continue();
         return route.fulfill({ json: legacy ? { ...stored, registered: undefined } : stored });
@@ -225,10 +229,17 @@ test('level 0 offers enrollment before the first decision and preserves existing
     await page.evaluate(() => sessionStorage.setItem('standalone', 'yes'));
     await page.reload();
     await expect(button).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: info.outputPath('empty-390.png') });
     await button.click();
     await expect(area).toContainText('set up for future decisions');
     expect(writes).toHaveLength(1);
+    broken = true;
+    await page.evaluate(() => sessionStorage.setItem('testPermission', 'denied'));
+    await expect.poll(async () => { await page.evaluate(() => window.dispatchEvent(new Event('focus'))); return failed; }).toBeGreaterThan(1);
+    await expect(area).toContainText('Allow notifications in your browser settings');
+    await expect(area).not.toContainText('set up for future decisions');
+    await expect(area).not.toContainText('Could not check decision alerts');
+    broken = false;
+    await page.evaluate(() => sessionStorage.removeItem('testPermission'));
     eligible = 1;
     for (let i = 1; i <= 3; i++) {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter to decide.', session: 'fixture-codex' })).result.thread;
@@ -238,7 +249,6 @@ test('level 0 offers enrollment before the first decision and preserves existing
         await expect(area.locator('[data-decision]')).toHaveCount(1);
         await expect(button).toHaveCount(0);
         await expect(area).not.toContainText('No device has decision alerts enabled');
-        await page.screenshot({ path: info.outputPath('first-390.png') });
       }
     }
     first = false;
@@ -249,7 +259,6 @@ test('level 0 offers enrollment before the first decision and preserves existing
     await expect(area).toContainText('No device has decision alerts enabled');
     await expect(area.locator('[data-decision]')).toHaveCount(3);
     await expect(button).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: info.outputPath('enroll-390.png') });
     vapid = 'BAUG';
     await button.click();
     await expect(area.getByRole('alert')).toContainText('different subscription');
@@ -303,32 +312,6 @@ test('level 0 offers enrollment before the first decision and preserves existing
   } finally { await f.closeRouted(page); }
 });
 
-test('a failed later check keeps the last answer without a notice, but not over alerts blocked here', async ({ page }) => {
-  const f = new Fixture();
-  let stored = { route: 'off', registered: false, decisions: true, comments: false };
-  let failed = 0, broken = false;
-  try {
-    await f.start();
-    await pushBrowser(page);
-    await page.route('**/api/push/vapid', route => route.fulfill({ json: { publicKey: 'AQID' } }));
-    await page.route('**/api/push/settings/*', route => {
-      if (broken) { failed++; return route.abort(); }
-      if (route.request().method() !== 'GET') stored = { ...stored, registered: true, route: 'ac' };
-      return route.fulfill({ json: stored });
-    });
-    await f.connect(page);
-    const area = page.locator('main.workspace').getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await area.getByRole('button', { name: 'Enable decision alerts on this device' }).click();
-    await expect(area).toContainText('set up for future decisions');
-    broken = true;
-    await page.evaluate(() => sessionStorage.setItem('testPermission', 'denied'));
-    await expect.poll(async () => { await page.evaluate(() => window.dispatchEvent(new Event('focus'))); return failed; }).toBeGreaterThan(1);
-    await expect(area).toContainText('Allow notifications in your browser settings');
-    await expect(area).not.toContainText('set up for future decisions');
-    await expect(area).not.toContainText('Could not check decision alerts');
-  } finally { await f.closeRouted(page); }
-});
-
 async function pushPath(f: Fixture, thread: string) {
   const view = await f.state();
   const board = view.boards.list.find(b => b.threads.includes(thread));
@@ -337,66 +320,34 @@ async function pushPath(f: Fixture, thread: string) {
 
 
 test('a notification click cancels a pending push preparation even while client enumeration is pending', async () => {
-  const code = await readFile('static/sw.js', 'utf8');
-  const origin = 'https://ac.test';
-  const target = origin + '/agent-company/ac/mission:test/thread';
-  const actions: string[] = [];
-  const handlers: Record<string, (event: any) => void> = {};
+  const actions: string[] = [], listed = Promise.withResolvers<unknown[]>();
   const page = { url: target, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type); port.postMessage(true); port.close(); }, focus: async () => { actions.push('focus'); } };
-  let release!: (clients: unknown[]) => void, calls = 0;
-  const fake = {
-    location: { origin },
-    clients: {
-      matchAll: () => { calls++; return calls === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve([page]); },
-      openWindow: async (to: string) => { actions.push('window:' + to); },
-    },
-    registration: { showNotification: async () => { actions.push('shown'); } },
-    addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
-  };
-  new Function('self', code)(fake);
-  let pushDone: Promise<unknown> | undefined, clickDone: Promise<unknown> | undefined;
-  handlers.push({ data: { json: () => ({ title: 'Decision', body: 'Choose one', url: target }) }, waitUntil: (work: Promise<unknown>) => { pushDone = work; } });
+  let calls = 0;
+  const sw = await worker(async () => ++calls === 1 ? listed.promise : [page], actions);
+  const pushed = sw.push({ title: 'Decision', body: 'Choose one', url: target });
   await new Promise(resolve => setTimeout(resolve, 90));
-  handlers.notificationclick({ notification: { data: { url: target }, close() {} }, waitUntil: (work: Promise<unknown>) => { clickDone = work; } });
-  release([page]);
-  await Promise.all([pushDone, clickDone]);
+  const clicked = sw.click(target);
+  listed.resolve([page]);
+  await Promise.all([pushed, clicked]);
   expect(actions).not.toContain('ac-push-prepare');
   expect(actions).toContain('ac-push-open');
   expect(actions).toContain('focus');
 });
 
 test('worker shows a push notification and silently prepares only workspace pages', async () => {
-  const code = await readFile('static/sw.js', 'utf8');
-  const origin = 'https://ac.test';
-  const target = origin + '/agent-company/ac/mission:test/thread';
-  const actions: string[] = [];
-  const handlers: Record<string, (event: any) => void> = {};
-  const clients = [
+  const actions: string[] = [], shown: Record<string, unknown>[] = [];
+  const sw = await worker(async () => [
     { url: `https://other.test/agent-company/ac/mission:test/thread`, postMessage: () => { actions.push('foreign'); } },
     { url: origin + '/elsewhere', postMessage: () => { actions.push('outside'); } },
-    { url: origin + '/agent-company/other', postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type + ':' + message.url); port.postMessage(true); port.close(); } },
-  ];
-  const shown: any[] = [];
-  const fake = {
-    location: { origin },
-    clients: { matchAll: async () => clients, openWindow: async (to: string) => actions.push('window:' + to) },
-    registration: { showNotification: async (title: string, options: any) => { shown.push({ title, ...options }); actions.push('shown'); } },
-    addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
-  };
-  new Function('self', code)(fake);
-  let waiting: Promise<unknown> | undefined;
-  handlers.push({ data: { json: () => ({ title: 'Decision', body: 'Choose one', url: target, tag: 'ac-test' }) }, waitUntil: (work: Promise<unknown>) => { waiting = work; } });
-  await waiting;
+    { url: other, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type + ':' + message.url); port.postMessage(true); port.close(); } },
+  ], actions, shown);
+  await sw.push({ title: 'Decision', body: 'Choose one', url: target, tag: 'ac-test' });
   expect(shown).toEqual([{ title: 'Decision', body: 'Choose one', tag: 'ac-test', data: { url: target } }]);
-  expect(actions).toContain('ac-push-prepare:' + target);
-  expect(actions).toContain('shown');
-  expect(actions.some(action => action === 'foreign' || action === 'outside' || action.startsWith('window:'))).toBe(false);
-  expect(actions[0]).toBe('shown');
+  expect(actions).toEqual(['shown', 'ac-push-prepare:' + target]);
   // An unsafe target is normalized to the workspace before preparing pages.
   actions.length = 0; shown.length = 0;
-  handlers.push({ data: { json: () => ({ url: 'https://evil.test/agent-company/x' }) }, waitUntil: (work: Promise<unknown>) => { waiting = work; } });
-  await waiting;
-  expect(shown[0].data.url).toBe(origin + '/agent-company/');
+  await sw.push({ url: 'https://evil.test/agent-company/x' });
+  expect(shown[0]!.data).toEqual({ url: origin + '/agent-company/' });
   expect(actions).toContain('ac-push-prepare:' + origin + '/agent-company/');
 });
 
@@ -405,232 +356,175 @@ const pushPhone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMob
 test.describe('push notification open', () => {
   test.use(pushPhone);
 
-  test('a deep link holds a skeleton until the target conversation is on screen', async ({ page }, info) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Latest comment from push' });
-      const path = await pushPath(f, thread);
-      await f.connect(page);
-      const held = Promise.withResolvers<void>();
-      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
-      await page.goto(f.origin + path);
-      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
-      await expect(skeleton).toBeVisible();
-      await expect(page.getByRole('region', { name: /whiteboard/, exact: false })).toHaveCount(0);
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toHaveCount(0);
-      await info.attach('push-deep-link-skeleton', { body: await captureShot(page, info, 'push-deep-link-skeleton-390'), contentType: 'image/png' });
-      await page.evaluate(() => {
-        const seen: { skeleton: boolean; target: boolean }[] = [];
-        (window as unknown as { __pushSeen: typeof seen }).__pushSeen = seen;
-        const target = 'Latest comment from push';
-        const record = () => {
-          const skeleton = !!document.querySelector('[data-notice="workspace-target-loading"]');
-          const pane = document.querySelector('[aria-label="Selected conversation"]');
-          seen.push({ skeleton, target: !!pane && (pane.textContent ?? '').includes(target) });
-        };
-        new MutationObserver(record).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
-      });
-      held.resolve();
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Latest comment from push');
-      await expect(skeleton).toHaveCount(0);
-      const seen = await page.evaluate(() => (window as unknown as { __pushSeen: { skeleton: boolean; target: boolean }[] }).__pushSeen);
-      const hiddenStates = seen.filter(state => !state.skeleton);
-      expect(hiddenStates.length, 'the board rendered after the skeleton').toBeGreaterThan(0);
-      expect(hiddenStates.every(state => state.target), 'the target conversation appeared as the skeleton left').toBe(true);
-      await info.attach('push-deep-link-target', { body: await captureShot(page, info, 'push-deep-link-target-390'), contentType: 'image/png' });
-    } finally { await f.close(); }
-  });
+  const selected = (page: Page) => page.locator('[aria-label="Selected conversation"]');
+  const updating = (page: Page) => page.locator('[data-notice="workspace-target-updating"]');
+  const discuss = async (f: Fixture, body: string) => {
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
+    return { thread, path: await pushPath(f, thread) };
+  };
+  const comment = (f: Fixture, thread: string, body: string) => f.apply('fixture-codex', { operation: 'comment', thread, body });
+  const ask = async (f: Fixture, thread: string, body: string, supersedes: string | null = null) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Now', 'Later'], respondent: 'commander', affects: [], supersedes })).key as string;
+  const tell = (page: Page, type: string, url: string) => page.evaluate(({ type, url }) => { navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type, url } })); }, { type, url });
+  const register = (page: Page) => page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+  async function hold(page: Page) {
+    const held = Promise.withResolvers<void>();
+    let reads = 0;
+    await page.route('**/api/state', async route => { reads++; await held.promise; await route.continue(); });
+    return { release: held.resolve, reads: () => reads };
+  }
 
-  test('a cold push deep link shows a skeleton while identity is read and leaves it for the key form without identity', async ({ page, browser }, info) => {
-    const f = new Fixture();
+  test('a deep link holds a skeleton until the target conversation is on screen, with a key, by identity or without either', async ({ page, browser }) => {
+    const f = new Fixture(), cold = await browser.newContext(pushPhone), anonymous = await browser.newContext(pushPhone);
     try {
       await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Cold push target' });
-      const path = await pushPath(f, thread);
-      await page.route('**/api/identity', route => route.fulfill({ json: { credential: f.token } }));
-      const held = Promise.withResolvers<void>();
-      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
-      await page.goto(f.origin + path);
-      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
-      await expect(skeleton).toBeVisible();
-      await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
-      await info.attach('push-cold-skeleton', { body: await captureShot(page, info, 'push-cold-skeleton-390'), contentType: 'image/png' });
-      held.resolve();
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Cold push target');
-      await expect(skeleton).toHaveCount(0);
-      const anonymous = await browser.newContext(pushPhone);
+      const { thread, path } = await discuss(f, 'Push target');
+      await comment(f, thread, 'Latest comment from push');
+      const loading = (page: Page) => page.locator('[data-notice="workspace-target-loading"]');
+      await f.connect(page);
+      const byIdentity = await cold.newPage();
+      await byIdentity.route('**/api/identity', route => route.fulfill({ json: { credential: f.token } }));
+      for (const tab of [page, byIdentity]) {
+        const board = await hold(tab);
+        await tab.goto(f.origin + path);
+        await expect(loading(tab)).toBeVisible();
+        await expect(tab.getByLabel('Access key', { exact: true })).toHaveCount(0);
+        await expect(tab.getByRole('region', { name: /whiteboard/, exact: false })).toHaveCount(0);
+        await expect(selected(tab)).toHaveCount(0);
+        await tab.evaluate(() => {
+          const seen: { skeleton: boolean; target: boolean }[] = [];
+          (window as unknown as { __pushSeen: typeof seen }).__pushSeen = seen;
+          new MutationObserver(() => seen.push({
+            skeleton: !!document.querySelector('[data-notice="workspace-target-loading"]'),
+            target: !!document.querySelector('[aria-label="Selected conversation"]')?.textContent?.includes('Latest comment from push'),
+          })).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+        });
+        board.release();
+        await expect(selected(tab)).toContainText('Latest comment from push');
+        await expect(loading(tab)).toHaveCount(0);
+        const seen = await tab.evaluate(() => (window as unknown as { __pushSeen: { skeleton: boolean; target: boolean }[] }).__pushSeen);
+        const without = seen.filter(state => !state.skeleton);
+        expect(without.length, 'the board rendered after the skeleton').toBeGreaterThan(0);
+        expect(without.every(state => state.target), 'the target conversation appeared as the skeleton left').toBe(true);
+      }
       const login = await anonymous.newPage();
-      try {
-        await login.route('**/api/identity', route => route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }));
-        await login.goto(f.origin + path);
-        await expect(login.getByLabel('Access key', { exact: true })).toBeVisible();
-        await expect(login.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
-      } finally { await anonymous.close(); }
-    } finally { await f.close(); }
+      await login.route('**/api/identity', route => route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }));
+      await login.goto(f.origin + path);
+      await expect(login.getByLabel('Access key', { exact: true })).toBeVisible();
+      await expect(loading(login)).toHaveCount(0);
+    } finally { await cold.close(); await anonymous.close(); await f.close(); }
   });
 
-  test('a push click on an open conversation keeps it focused and editable while the latest content arrives', async ({ page }, info) => {
+  test('a push click on an open conversation keeps it focused and editable while the latest content arrives', async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Old message' });
-      const path = await pushPath(f, thread);
-      const url = f.origin + path;
-      await f.connect(page);
-      await page.goto(url);
-      const pane = page.locator('[aria-label="Selected conversation"]');
+      const { thread, path } = await discuss(f, 'Push target'), url = f.origin + path;
+      await comment(f, thread, 'Old message');
+      await f.openAuthenticated(page, path);
+      const pane = selected(page);
       await expect(pane).toContainText('Old message');
       const composer = pane.locator('form[aria-label="Message composer"]');
       await composer.getByLabel('Message', { exact: true }).fill('Keep this written message');
       await composer.getByRole('button', { name: 'Write', exact: true }).click();
-      const written = composer.getByRole('group', { name: 'Written message', exact: true });
-      await written.getByRole('button', { name: 'Edit', exact: true }).click();
+      await composer.getByRole('group', { name: 'Written message', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
       const edit = composer.getByLabel('Edit written message', { exact: true });
+      const kept = async (words: string) => {
+        await expect(page.locator('.frame')).toBeVisible();
+        await expect(page.locator('.frame')).toHaveJSProperty('inert', false);
+        await expect(pane).toHaveCount(1);
+        await expect(edit).toHaveValue(words);
+        await expect(edit).toBeFocused();
+        await expect(page).toHaveURL(url);
+      };
       await edit.fill('Unsaved edit that must survive');
-      await expect(edit).toBeFocused();
-      await expect(page).toHaveURL(url);
-      expect(await page.evaluate(() => typeof navigator.serviceWorker?.dispatchEvent)).toBe('function');
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
-      const held = Promise.withResolvers<void>();
-      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
-      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
-      const status = page.locator('[data-notice="workspace-target-updating"]');
-      const frame = page.locator('.frame');
-      await expect(status).toBeVisible();
-      await expect(status).toHaveCSS('pointer-events', 'none');
-      await expect(frame).toBeVisible();
-      await expect(frame).toHaveJSProperty('inert', false);
-      await expect(pane).toHaveCount(1);
-      await expect(edit).toHaveCount(1);
+      await comment(f, thread, 'New message from push');
+      const board = await hold(page);
+      await tell(page, 'ac-push-open', url);
+      await expect(updating(page)).toBeVisible();
+      await expect(updating(page)).toHaveCSS('pointer-events', 'none');
       await expect(pane).toContainText('Old message');
-      await expect(edit).toHaveValue('Unsaved edit that must survive');
-      await expect(edit).toBeFocused();
+      await kept('Unsaved edit that must survive');
       await page.keyboard.press('End');
       await page.keyboard.type('!');
-      await expect(edit).toHaveValue('Unsaved edit that must survive!');
-      await info.attach('push-focus-updating', { body: await captureShot(page, info, 'push-focus-updating-390'), contentType: 'image/png' });
-      held.resolve();
+      board.release();
       await expect(pane).toContainText('New message from push');
-      await expect(status).toHaveCount(0);
-      await expect(frame).toBeVisible();
-      await expect(frame).toHaveJSProperty('inert', false);
-      await expect(edit).toHaveValue('Unsaved edit that must survive!');
-      await expect(edit).toBeFocused();
-      await expect(page).toHaveURL(url);
-      await info.attach('push-focus-updated', { body: await captureShot(page, info, 'push-focus-updated-390'), contentType: 'image/png' });
+      await expect(updating(page)).toHaveCount(0);
+      await kept('Unsaved edit that must survive!');
       await page.unroute('**/api/state');
 
       const failed = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await failed.promise; await route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }); });
-      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
-      await expect(status).toBeVisible();
-      await expect(frame).toBeVisible();
-      await expect(frame).toHaveJSProperty('inert', false);
-      await expect(edit).toHaveValue('Unsaved edit that must survive!');
-      await expect(edit).toBeFocused();
+      await tell(page, 'ac-push-open', url);
+      await expect(updating(page)).toBeVisible();
+      await kept('Unsaved edit that must survive!');
       await page.keyboard.type('?');
-      await expect(edit).toHaveValue('Unsaved edit that must survive!?');
       failed.resolve();
-      await expect(status).toHaveCount(0);
+      await expect(updating(page)).toHaveCount(0);
       await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
-      await expect(pane).toBeVisible();
-      await expect(frame).toBeVisible();
-      await expect(frame).toHaveJSProperty('inert', false);
-      await expect(edit).toHaveValue('Unsaved edit that must survive!?');
-      await expect(edit).toBeFocused();
-      await expect(page).toHaveURL(url);
-      await page.unroute('**/api/state');
-    } finally { await f.close(); }
+      await kept('Unsaved edit that must survive!?');
+    } finally { await f.closeRouted(page); }
   });
 
-  test('live tabs confirm their current conversation and keep a composition and attachment', async ({ page, context }) => {
+  test('live tabs confirm their current conversation', async ({ page, context }) => {
     const f = new Fixture();
     const second = await context.newPage();
     try {
       await f.start();
-      const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'First live target', session: 'fixture-codex' })).result.thread as string;
-      const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Second live target', session: 'fixture-codex' })).result.thread as string;
-      const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
-      await f.openAuthenticated(page, pathB, { 'overlord:vkb:lang': 'ko' });
-      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      const a = await discuss(f, 'First live target'), b = await discuss(f, 'Second live target');
+      await f.openAuthenticated(page, b.path);
+      await expect(selected(page)).toContainText('Second live target');
       await page.evaluate(() => { (window as any).__beforeNavigation = true; });
       await page.getByRole('button', { name: 'Close conversation' }).tap();
       await page.getByRole('button', { name: 'Open conversation: First live target' }).evaluate(button => (button as HTMLElement).click());
-      await expect(page).toHaveURL(f.origin + pathA);
+      await expect(page).toHaveURL(f.origin + a.path);
       expect(await page.evaluate(() => (window as any).__beforeNavigation)).toBe(true);
-      await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
-      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('First live target');
-      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
-      const editor = page.getByRole('textbox', { name: 'Message', exact: true });
-      const form = page.locator('form[aria-label="Message composer"]');
-      await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
-      await expect(form.getByLabel('Remove attached image')).toBeVisible();
-      await editor.tap();
-      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
-      await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
-      await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
-      await expect(editor).toHaveValue('하');
-      const ask = async (tab: Page, type: string, target: string) => tab.evaluate(({ type, target }) => new Promise<boolean>(resolve => {
+      await f.openAuthenticated(second, b.path);
+      await expect(selected(page)).toContainText('First live target');
+      await expect(selected(second)).toContainText('Second live target');
+      const answer = (tab: Page, type: string, target: string) => tab.evaluate(({ type, target }) => new Promise<boolean>(resolve => {
         const channel = new MessageChannel();
         channel.port1.onmessage = e => { channel.port1.close(); resolve(e.data); };
         navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type, url: target }, ports: [channel.port2] }));
       }), { type, target });
-      const urlA = f.origin + pathA, urlB = f.origin + pathB;
-      expect(await ask(page, 'ac-push-match', urlA)).toBe(true);
-      expect(await ask(second, 'ac-push-match', urlA)).toBe(false);
-      expect(await ask(page, 'ac-push-match', urlB)).toBe(false);
+      const urlA = f.origin + a.path, urlB = f.origin + b.path;
+      expect(await answer(page, 'ac-push-match', urlA)).toBe(true);
+      expect(await answer(second, 'ac-push-match', urlA)).toBe(false);
+      expect(await answer(page, 'ac-push-match', urlB)).toBe(false);
       const last = urlA.lastIndexOf('/') + 1;
       const encoded = urlA.slice(0, last) + '%' + urlA.charCodeAt(last).toString(16) + urlA.slice(last + 1);
-      expect(await ask(page, 'ac-push-match', encoded)).toBe(true);
-      expect(await ask(page, 'ac-push-match', urlA + '%ZZ')).toBe(false);
-      await f.apply('fixture-codex', { operation: 'comment', thread: a, body: 'Fresh target update' });
-      const held = Promise.withResolvers<void>();
-      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
-      expect(await ask(page, 'ac-push-open', urlA)).toBe(true);
-      await expect(page.locator('[data-notice="workspace-target-updating"]')).toBeVisible();
-      await expect(editor).toHaveValue('하');
-      await expect(form.getByLabel('Remove attached image')).toBeVisible();
-      held.resolve();
-      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Fresh target update');
-      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
-      await expect(editor).toHaveValue('하');
-      await expect(editor).toBeFocused();
-      await expect(form.getByLabel('Remove attached image')).toBeVisible();
-      await keyboard.getByRole('button', { name: 'ㄴ', exact: true }).tap();
-      await expect(editor).toHaveValue('한');
-      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      expect(await answer(page, 'ac-push-match', encoded)).toBe(true);
+      expect(await answer(page, 'ac-push-match', urlA + '%ZZ')).toBe(false);
+      expect(await answer(page, 'ac-push-open', urlA)).toBe(true);
       await page.getByRole('button', { name: 'Open conversation: Second live target' }).evaluate(button => (button as HTMLElement).click());
       await expect(page).toHaveURL(urlB);
-      expect(await ask(page, 'ac-push-open', urlA)).toBe(false);
-      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      expect(await answer(page, 'ac-push-open', urlA)).toBe(false);
+      await expect(selected(page)).toContainText('Second live target');
     } finally { await second.close(); await f.close(); }
   });
 
-  test('a push prepares the matching open conversation silently, preserves composition/attachment/draft, and isolates failures', async ({ page, context }) => {
+  test('a push prepares the matching open conversation silently, preserves composition/attachment/draft, isolates failures and leaves a later click to load what is newer', async ({ page, context }) => {
     await pauseClock(page);
-    await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
     const f = new Fixture();
     const second = await context.newPage();
     await pauseClock(second);
     try {
       await f.start();
-      const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Prepared target', session: 'fixture-codex' })).result.thread as string;
-      const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Other target', session: 'fixture-codex' })).result.thread as string;
+      const a = await discuss(f, 'Prepared target'), b = await discuss(f, 'Other target'), url = f.origin + a.path;
       await f.enroll();
-      const oldDecision = (await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Old decision', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null })).key as string;
-      const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
-      await f.openAuthenticated(page, pathA, { 'overlord:vkb:lang': 'ko' });
-      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Old decision');
-      await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
-      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Other target');
-      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
-      const worker = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
-      expect(worker).toBeTruthy();
-      const pane = page.locator('[aria-label="Selected conversation"]');
+      const oldDecision = await ask(f, a.thread, 'Old decision');
+      await f.openAuthenticated(page, a.path, { 'overlord:vkb:lang': 'ko' });
+      await expect(selected(page)).toContainText('Old decision');
+      await f.openAuthenticated(second, b.path, { 'overlord:vkb:lang': 'ko' });
+      await expect(selected(second)).toContainText('Other target');
+      await register(page);
+      const live = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
+      expect(live).toBeTruthy();
+      const push = () => live.evaluate(url => new Promise<void>(resolve => {
+        const event = new Event('push');
+        Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body: 'Prepared decision marker', url, tag: 'ac-test' }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+        self.dispatchEvent(event);
+      }), url);
+      const pane = selected(page);
       const field = pane.getByRole('textbox', { name: 'Message', exact: true });
       const form = pane.locator('form[aria-label="Message composer"]');
       await field.fill('A');
@@ -640,40 +534,27 @@ test.describe('push notification open', () => {
       await key('ㅎ').tap();
       await key('ㅏ').tap();
       await expect(field).toHaveValue('A하');
-      expect(await field.evaluate(el => el === document.activeElement)).toBe(true);
       await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
       await expect(form.getByLabel('Remove attached image')).toBeVisible();
-      const storage = 'ac.compose.thread.' + a;
       await page.clock.fastForward(500);
-      const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}'), storage);
+      const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}'), 'ac.compose.thread.' + a.thread);
       const beforeDraft = await draft();
       expect(beforeDraft.body).toBe('A하');
       expect(beforeDraft.images).toHaveLength(1);
-      const imageId = beforeDraft.images[0].id;
       const beforeNode = await field.elementHandle();
       let secondReads = 0;
       second.on('request', request => { if (request.url().endsWith('/api/state')) secondReads++; });
-      const held = Promise.withResolvers<void>();
-      let prepareReads = 0;
-      await page.route('**/api/state', async route => { prepareReads++; await held.promise; await route.continue(); });
-      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Prepared decision marker', options: ['Now', 'Later'], respondent: 'commander', affects: [], supersedes: oldDecision });
-      await worker.evaluate(async ({ url, body }) => {
-        await new Promise<void>(resolve => {
-          const event = new Event('push');
-          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-' + body }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
-          self.dispatchEvent(event);
-        });
-      }, { url: f.origin + pathA, body: 'Prepared decision marker' });
-      await expect.poll(() => prepareReads).toBe(1);
-      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      const prepare = await hold(page);
+      const prepared = await ask(f, a.thread, 'Prepared decision marker', oldDecision);
+      await push();
+      await expect.poll(prepare.reads).toBe(1);
+      await expect(updating(page)).toHaveCount(0);
       await expect(page.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
       await expect(keyboard).toBeVisible();
-      expect(secondReads).toBe(0);
       await expect(field).toHaveValue('A하');
-      held.resolve();
+      prepare.release();
       await expect(pane).toContainText('Prepared decision marker');
       expect(await beforeNode!.evaluate(el => el === document.activeElement && el.isConnected)).toBe(true);
-      expect(await field.inputValue()).toBe('A하');
       await key('ㄴ').tap();
       await expect(field).toHaveValue('A한');
       await key('ㄱ').tap();
@@ -681,27 +562,34 @@ test.describe('push notification open', () => {
       await page.clock.fastForward(500);
       const afterDraft = await draft();
       expect(afterDraft.body).toBe('A한ㄱ');
-      expect(afterDraft.images[0].id).toBe(imageId);
+      expect(afterDraft.images[0].id).toBe(beforeDraft.images[0].id);
       expect(secondReads).toBe(0);
       await page.unroute('**/api/state');
       // A silent prepare failure keeps the composer editable and does not disable actions or claim disconnection.
       await page.route('**/api/state', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
       const failed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 503);
-      await worker.evaluate(async ({ url, body }) => {
-        await new Promise<void>(resolve => {
-          const event = new Event('push');
-          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-fail' }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
-          self.dispatchEvent(event);
-        });
-      }, { url: f.origin + pathA, body: 'Prepared decision marker' });
+      await push();
       await failed;
-      await new Promise(resolve => setTimeout(resolve, 50));
-      await expect.poll(() => form.getByRole('button', { name: /^Send/, exact: false }).isEnabled()).toBe(true);
+      await page.waitForTimeout(150);
+      await expect(form.getByRole('button', { name: /^Send/, exact: false })).toBeEnabled();
       await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeEnabled();
       await expect(field).toBeFocused();
-      await new Promise(resolve => setTimeout(resolve, 100));
       await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
       await expect(pane).toContainText('Prepared decision marker');
+      await page.unroute('**/api/state');
+
+      await ask(f, a.thread, 'Newer decision after prepare', prepared);
+      const clicked = await hold(page);
+      await live.evaluate(url => {
+        const event = new Event('notificationclick');
+        Object.defineProperties(event, { notification: { value: { data: { url }, close() {} } }, waitUntil: { value: () => {} } });
+        self.dispatchEvent(event);
+      }, url);
+      await expect.poll(clicked.reads).toBe(1);
+      await expect(pane).toContainText('Prepared decision marker');
+      clicked.release();
+      await expect(pane).toContainText('Newer decision after prepare');
+      await expect(updating(page)).toHaveCount(0);
       await page.unroute('**/api/state');
     } finally { await second.close(); await f.close(); }
   });
@@ -711,12 +599,11 @@ test.describe('push notification open', () => {
     const f = new Fixture();
     try {
       await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Confirmation target', session: 'fixture-codex' })).result.thread as string;
-      const path = await pushPath(f, thread);
+      const { path } = await discuss(f, 'Confirmation target');
       await f.openAuthenticated(page, path);
-      const pane = page.locator('[aria-label="Selected conversation"]');
+      const pane = selected(page);
       await expect(pane).toContainText('Confirmation target');
-      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      await register(page);
       const old = await f.state();
       const held = Promise.withResolvers<void>();
       let reads = 0;
@@ -725,10 +612,9 @@ test.describe('push notification open', () => {
         if (reads === 1) { await held.promise; await route.fulfill({ json: old, headers: { ETag: '"old"' } }); }
         else await route.fulfill({ status: 503, json: { error: 'Unavailable' } });
       });
-      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await tell(page, 'ac-push-prepare', f.origin + path);
       await expect.poll(() => reads).toBe(1);
-      const field = pane.getByRole('textbox', { name: 'Message', exact: true });
-      await field.fill('Confirm during prepare');
+      await pane.getByRole('textbox', { name: 'Message', exact: true }).fill('Confirm during prepare');
       await page.clock.runFor(600); // The input rests half a second before a press sends.
       const sent = page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
       await pane.getByRole('button', { name: 'Send', exact: true }).click();
@@ -737,8 +623,7 @@ test.describe('push notification open', () => {
       await expect.poll(() => reads).toBe(2);
       await page.clock.runFor(12_000);
       await expect(pane.locator('form[aria-label="Message composer"]').getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
-      await page.unroute('**/api/state');
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 
   test('a rejected key seen by a speculative prepare blocks sending while identity recovery is held', async ({ page }) => {
@@ -746,19 +631,18 @@ test.describe('push notification open', () => {
     const f = new Fixture();
     try {
       await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Rejected prepare target', session: 'fixture-codex' })).result.thread as string;
-      const path = await pushPath(f, thread);
+      const { path } = await discuss(f, 'Rejected prepare target');
       await f.openAuthenticated(page, path);
-      const pane = page.locator('[aria-label="Selected conversation"]');
+      const pane = selected(page);
       await expect(pane).toContainText('Rejected prepare target');
-      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      await register(page);
       const posts: string[] = [];
-      page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') posts.push(request.headers().authorization ?? ''); });
+      page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') posts.push(request.url()); });
       const identity = Promise.withResolvers<void>();
       let asked = 0;
       await page.route('**/api/identity', async route => { asked++; await identity.promise; await route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }); });
       await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
-      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await tell(page, 'ac-push-prepare', f.origin + path);
       await expect.poll(() => asked).toBe(1);
       const form = pane.locator('form[aria-label="Message composer"]');
       await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
@@ -768,63 +652,17 @@ test.describe('push notification open', () => {
       identity.resolve();
       await expect(page.getByLabel(/access key/i).first()).toBeVisible();
       expect(posts).toEqual([]);
-      await page.unroute('**/api/state'); await page.unroute('**/api/identity');
-    } finally { await f.close(); }
-  });
-
-  test('a completed prepare still lets a later click load a newer decision', async ({ page, context }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Newer decision target', session: 'fixture-codex' })).result.thread as string;
-      await f.enroll();
-      let questionKey = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Old decision', options: ['A'], respondent: 'commander', affects: [], supersedes: null })).key as string;
-      const path = await pushPath(f, thread);
-      await f.openAuthenticated(page, path);
-      const pane = page.locator('[aria-label="Selected conversation"]');
-      await expect(pane).toContainText('Old decision');
-      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
-      const worker = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
-      const prepared = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Prepared decision', options: ['A'], respondent: 'commander', affects: [], supersedes: questionKey });
-      questionKey = prepared.key;
-      await worker.evaluate(async ({ url, body }) => {
-        await new Promise<void>(resolve => {
-          const event = new Event('push');
-          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-' + body }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
-          self.dispatchEvent(event);
-        });
-      }, { url: f.origin + path, body: 'Prepared decision' });
-      await expect(pane).toContainText('Prepared decision');
-      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Newer decision after prepare', options: ['A'], respondent: 'commander', affects: [], supersedes: questionKey });
-      const held = Promise.withResolvers<void>();
-      let reads = 0;
-      await page.route('**/api/state', async route => { reads++; await held.promise; await route.continue(); });
-      await worker.evaluate(({ url }) => {
-        const event = new Event('notificationclick');
-        Object.defineProperties(event, { notification: { value: { data: { url }, close() {} } }, waitUntil: { value: () => {} } });
-        self.dispatchEvent(event);
-      }, { url: f.origin + path });
-      await expect.poll(() => reads).toBe(1);
-      await expect(pane).toContainText('Prepared decision');
-      held.resolve();
-      await expect(pane).toContainText('Newer decision after prepare');
-      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
-      await page.unroute('**/api/state');
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 
   test('a slow older state response cannot replace fresh push content or live Hangul composition', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
     const f = new Fixture();
     try {
       await f.start();
-      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Old message' });
-      const path = await pushPath(f, thread);
-      const url = f.origin + path;
-      await f.connect(page);
-      await page.goto(url);
-      const pane = page.locator('[aria-label="Selected conversation"]');
+      const { thread, path } = await discuss(f, 'Push target'), url = f.origin + path;
+      await comment(f, thread, 'Old message');
+      await f.openAuthenticated(page, path, { 'overlord:vkb:lang': 'ko' });
+      const pane = selected(page);
       await expect(pane).toContainText('Old message');
       const old = await (await fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board' } })).json();
       const field = pane.getByRole('textbox', { name: 'Message', exact: true });
@@ -852,14 +690,13 @@ test.describe('push notification open', () => {
       }, old);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await expect.poll(() => page.evaluate(() => (window as any).__oldStarted)).toBe(true);
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
-      const fresh = Promise.withResolvers<void>();
-      await page.route('**/api/state', async route => { await fresh.promise; await route.continue(); });
-      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
-      await expect(page.locator('[data-notice="workspace-target-updating"]')).toBeVisible();
-      fresh.resolve();
+      await comment(f, thread, 'New message from push');
+      const fresh = await hold(page);
+      await tell(page, 'ac-push-open', url);
+      await expect(updating(page)).toBeVisible();
+      fresh.release();
       await expect(pane).toContainText('New message from push');
-      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await expect(updating(page)).toHaveCount(0);
       await expect(field).toHaveValue('하');
       await expect(field).toBeFocused();
       await key('ㄴ').tap();
