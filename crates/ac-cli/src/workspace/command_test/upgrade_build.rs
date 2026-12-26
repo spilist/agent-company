@@ -78,25 +78,6 @@ pub(crate) fn fixture(root: &Path) -> Command {
 }
 
 #[test]
-fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
-    let w = Workspace::new();
-    let root = w.directory.path();
-    let mut install = fixture(root);
-    let result = install.env("OUTCOME", "success").output().unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert_eq!(fs::read_to_string(root.join("worker-link")).unwrap(), "old");
-    assert_eq!(
-        fs::read_to_string(w.store.join("calls")).unwrap(),
-        "bootstrap-tools\nformal\ncontext-hook-build\n"
-    );
-    assert!(!root.join("repo/.tools/upgrade-stage").exists());
-}
-
-#[test]
 fn a_descendant_holding_the_output_pipe_does_not_hold_the_upgrade() {
     let w = Workspace::new();
     let mut install = fixture(w.directory.path());
@@ -125,7 +106,7 @@ fn a_descendant_holding_the_output_pipe_does_not_hold_the_upgrade() {
 }
 
 #[test]
-fn a_second_upgrade_stops_before_the_stage_while_one_runs() {
+fn a_second_upgrade_waits_for_the_first_then_stages_without_replacing_worker_modules() {
     let w = Workspace::new();
     let mut install = fixture(w.directory.path());
     fs::create_dir_all(w.store.join("runtime")).unwrap();
@@ -152,6 +133,13 @@ fn a_second_upgrade_stops_before_the_stage_while_one_runs() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+    let root = w.directory.path();
+    assert_eq!(fs::read_to_string(root.join("worker-link")).unwrap(), "old");
+    assert_eq!(
+        fs::read_to_string(w.store.join("calls")).unwrap(),
+        "bootstrap-tools\nformal\ncontext-hook-build\n"
+    );
+    assert!(!root.join("repo/.tools/upgrade-stage").exists());
 }
 
 #[test]

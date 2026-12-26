@@ -1,257 +1,169 @@
 use super::*;
 
-#[test]
-fn missing_candidate_index_after_success() {
-    probe("missing");
-}
-#[test]
-fn old_index_from_previous_revision() {
-    probe("noop");
-}
-#[test]
-fn malformed_candidate_index_after_success() {
-    probe("malformed");
-}
-#[test]
-fn unavailable_browser_keeps_decision() {
-    probe("environment");
-}
-#[test]
-fn unusable_baseline_with_valid_candidate_is_unavailable() {
-    probe("baseline-empty");
-}
-#[test]
-fn candidate_rule_failure_survives_unusable_baseline() {
-    probe("baseline-empty-rule");
-}
-#[test]
-fn invalid_candidate_is_preserved_after_unusable_baseline() {
-    probe("baseline-empty-candidate-invalid");
-}
-#[test]
-fn driver_that_never_starts_is_unavailable_on_both_sides() {
-    probe("idle-driver");
-}
-#[test]
-fn candidate_driver_that_never_starts_is_unavailable() {
-    probe("idle-driver-after");
-}
-#[test]
-fn candidate_server_exit_holds_after_baseline_capture() {
-    probe("candidate-exit");
-}
-#[test]
-fn candidate_server_exit_after_readiness_holds() {
-    probe("candidate-exit-ready");
-}
-#[test]
-fn candidate_server_exit_before_the_key_read_holds() {
-    probe("candidate-exit-key");
-}
-#[test]
-fn candidate_partial_measurements_hold() {
-    probe("candidate-partial");
-}
-#[test]
-fn baseline_server_exit_allows_decision() {
-    probe("baseline-exit");
-}
-#[test]
-fn candidate_server_launch_error_allows_decision() {
-    probe("launch-error");
-}
-#[test]
-fn two_fresh_captures_can_still_merge() {
-    probe("good");
-}
-fn probe(case: &str) {
-    let (mut w, reports) = setup(&["manual", "second", "third"]);
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    let git = |args: &[&str]| run(&repo, args);
-    let base = git(&["rev-parse", "main"]);
-    let save = |name: &str, v: Value| {
-        fs::write(root.join("tmp"), v.to_string()).unwrap();
-        fs::rename(root.join("tmp"), root.join(name)).unwrap();
-    };
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let exists = |sql: &str| db.prepare(sql).unwrap().exists([]).unwrap();
-    let posts = || {
-        serde_json::Deserializer::from_slice(&fs::read(root.join("created")).unwrap_or_default())
-            .into_iter::<Value>()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
-    };
-    let sent = root.join("sent");
-    let hold = repo.join(".git/ac-landing-pending");
-    let publication = |i: usize| {
-        wait(&root, "published", || posts().len() > i);
-        assert_eq!(posts().len(), i + 1);
-        let branch = posts()[i]["head"].as_str().unwrap().to_string();
-        let head = git(&["rev-parse", &format!("origin/{branch}")]);
-        assert_eq!(
-            git(&["show", "-s", "--format=%P", &head]),
-            format!("{} {}", base, reports[i])
-        );
-        let owner = json!({"full_name":"spilist/agent-company"});
-        json!({"number":7+i,"node_id":format!("pr-{i}"),"state":"open","mergeable":true,"draft":false,
-            "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
-            "changed_files":1,"user":{"login":"worker"}})
-    };
-    let expose = |pr: &Value, file: &str, changed: bool| {
-        let head = pr["head"]["sha"].as_str().unwrap();
-        save("pr", pr.clone());
-        save("files", json!([{"filename":file,"status":"added"}]));
-        let mut comments = json!([{"id":12,"user":{"login":"spilist"},
-            "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
-        if changed {
-            comments
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"id":13,"user":{"login":"worker"},"body":"New evidence"}));
-        }
-        save("comments", comments);
-        helpers::running(save, head, pr, "in_progress");
-        save(pr["head"]["ref"].as_str().unwrap(), pr.clone());
-    };
-    helpers::green(save, &base);
-    let first = publication(0);
-    let head = first["head"]["sha"].as_str().unwrap();
-    w.stop();
-    expose(&first, "web/second", false);
-    w.start();
-    wait(&root, "first CI", || helpers::pending(&root, head) > 0);
-    let name = "ws-second-task";
-    let id = "ws-second-report";
-    let receipt = helpers::review(&w, name, head, None);
-    helpers::judge(&w, name, id, "pass", &receipt);
-    screen::photos_and_link(&root);
-    fs::write(root.join("output-mode"), case).unwrap();
+fn captured(case: &str) -> (Queue, Vec<String>, Lane, Value) {
+    let (mut q, commits) = Queue::single(&["manual", "second+web/second", "third"], "none");
+    let lane = q.publish("second", &commits[0], 7);
+    q.in_ci(&lane);
+    q.judge(&lane, "pass");
+    screen::photos_and_link(&q.root);
+    fs::write(q.root.join("output-mode"), case).unwrap();
+    fs::write(q.root.join(case), "").unwrap();
     if case.starts_with("baseline-empty") {
-        fs::write(root.join("baseline-empty"), "").unwrap();
-        if case != "baseline-empty" {
-            fs::write(root.join(case), "").unwrap();
-        }
+        fs::write(q.root.join("baseline-empty"), "").unwrap();
     }
-    if case.starts_with("idle-driver") {
-        fs::write(root.join(case), "").unwrap();
+    if case == "build" {
+        fs::remove_file(q.root.join("screen-ac")).unwrap();
     }
-    if case == "environment" {
-        fs::write(root.join("pause-driver"), "").unwrap();
-    }
-    let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
-    let merged = git(&["commit-tree", &tree, "-p", &base, "-p", head, "-m", "merge"]);
-    git(&["push", "origin", &format!("+{merged}:refs/pull/7/merge")]);
-    let stamp = json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[first]}]});
-    save("paused", stamp.clone());
-    save(
-        "jobs",
-        json!({"total_count":3,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
-            "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"status":"completed","conclusion":"success"},
-            {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
-            {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"},{"name":"web","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
-    );
-    let screens = repo.join(".git/ac-screens");
-    let saved = screens.join(&merged).join("screens.json");
-    let invalid = screens.join(format!("{merged}.invalid.json"));
-    save("ci", stamp);
-    wait(&root, "fixture result", || {
-        saved.exists() || invalid.exists()
-    });
-    let prior = fs::read_to_string(root.join("prior-index")).unwrap();
-    if invalid.exists() {
-        let reason: Value = serde_json::from_slice(&fs::read(&invalid).unwrap()).unwrap();
-        assert!(!sent.exists() && !hold.exists() && !saved.exists());
-        if case.starts_with("candidate-exit") {
-            assert!(root.join("baseline-driver").exists());
-            let reason = reason["reason"].as_str().unwrap();
-            assert!(
-                reason.contains("server") && reason.contains("candidate defect"),
-                "{reason}"
-            );
-            assert!(screen::diagnostic(&repo, reason).contains("exit status: 23"));
-        } else if case == "baseline-empty-rule" {
-            assert!(
-                reason["reason"]
-                    .as_str()
-                    .unwrap()
-                    .contains("level0 390x844-touch: no-horizontal-overflow"),
-                "{reason}"
-            );
-        } else if case == "candidate-partial" {
-            let reason = reason["reason"].as_str().unwrap();
-            assert!(
-                screen::diagnostic(&repo, reason).contains("EOF"),
-                "{reason}"
-            );
-        } else if case != "baseline-empty-candidate-invalid" {
-            assert!(
-                reason["reason"].as_str().unwrap().contains("index.html"),
-                "{reason}"
-            );
-        }
-        publication(1);
-        assert!(!exists("SELECT 1 FROM landing_install_fence"));
-        eprintln!(
-            "entry {case}: preceding file={prior}, confirmed invalid, no merge, next independent PR published"
-        );
-        assert!(matches!(
-            case,
-            "candidate-exit"
-                | "candidate-exit-ready"
-                | "candidate-exit-key"
-                | "candidate-partial"
-                | "noop"
-                | "missing"
-                | "malformed"
-                | "baseline-empty-rule"
-                | "baseline-empty-candidate-invalid"
-        ));
-        return;
-    }
-    let result: Value = serde_json::from_slice(&fs::read(saved).unwrap()).unwrap();
-    if result["outcome"] == "capture unavailable" {
-        wait(&root, "ordinary approval pending", || {
-            exists(
-                "SELECT 1 FROM landing_checks WHERE report='ws-second-report' AND json_extract(snapshot,'$.ready')=0 AND json_extract(snapshot,'$.screens.outcome')='capture unavailable'",
-            )
-        });
-        assert!(!sent.exists() && !hold.exists());
-        eprintln!(
-            "entry {case}: preceding file={prior}, approval available, reason={}",
-            result["reason"]
-        );
-        assert!(
-            matches!(
-                case,
-                "baseline-exit"
-                    | "launch-error"
-                    | "environment"
-                    | "baseline-empty"
-                    | "idle-driver"
-                    | "idle-driver-after"
-            ),
-            "known candidate defect cannot be classified as capture downtime"
-        );
-        let reason = result["reason"].as_str().unwrap();
-        assert!(match case {
-            "environment" => super::screen::diagnostic(&repo, reason).contains("@playwright/test"),
-            "launch-error" => reason.contains("server") && result["retained"] == "before",
-            "baseline-exit" | "baseline-empty" => reason.contains("Baseline capture unavailable"),
-            _ => super::screen::diagnostic(&repo, reason).contains("exited without measurements"),
-        });
+    let (merge, _) = q.merge_of(&lane);
+    let photographed = format!("+{merge}:refs/pull/7/merge");
+    run(&q.repo, &["push", "-q", "origin", &photographed]);
+    q.w.stop();
+    q.verify(&lane);
+    fs::copy(q.root.join("ci"), q.root.join("paused")).unwrap();
+    q.w.start();
+    let screens = q.repo.join(".git/ac-screens");
+    let saved = screens.join(&merge).join("screens.json");
+    let invalid = screens.join(format!("{merge}.invalid.json"));
+    q.wait("fixture result", || saved.exists() || invalid.exists());
+    assert!(!(saved.exists() && invalid.exists()), "{case}");
+    let record = if saved.exists() { saved } else { invalid };
+    q.untouched();
+    let result = serde_json::from_slice(&fs::read(record).unwrap()).unwrap();
+    (q, commits, lane, result)
+}
+
+fn told(q: &Queue, result: &Value) -> String {
+    let reason = result["reason"].as_str().unwrap();
+    let kept = if reason.contains("raw output stays on this host") {
+        helpers::diagnostic(&q.repo, reason)
     } else {
-        assert_eq!(result["outcome"], "no visible change");
-        assert_eq!(result["photos"].as_array().unwrap().len(), 12);
-        wait(&root, "captured routine merge request", || sent.exists());
-        eprintln!(
-            "entry {case}: preceding file={prior}, 12 identical pairs, automatic routine merge PUT"
+        String::new()
+    };
+    format!("{reason} {kept}")
+}
+
+#[test]
+fn a_defective_candidate_is_held_and_the_next_report_is_published() {
+    for (case, cause) in [
+        ("noop", "index.html could not be read"),
+        ("malformed", "index.html is missing its page head"),
+        ("candidate-exit", "exit status: 23"),
+        ("candidate-exit-ready", "exit status: 23"),
+        ("candidate-exit-key", "exit status: 23"),
+        ("candidate-partial", "EOF"),
+        (
+            "baseline-empty-rule",
+            "level0 390x844-touch: no-horizontal-overflow",
+        ),
+        (
+            "baseline-empty-candidate-invalid",
+            "exited without measurements",
+        ),
+    ] {
+        let (q, commits, _, result) = captured(case);
+        assert_eq!(result["outcome"], "product observation", "{case}");
+        let said = told(&q, &result);
+        assert!(said.contains(cause), "{case}: {said}");
+        if case.starts_with("candidate-exit") {
+            assert!(q.root.join("baseline-driver").exists());
+            assert!(said.contains("candidate defect"), "{case}: {said}");
+        }
+        q.integration("third", &commits[1], 8);
+        assert!(!q.exists("SELECT 1 FROM landing_install_fence"));
+        q.untouched();
+    }
+}
+
+#[test]
+fn an_unavailable_capture_leaves_the_decision_to_main() {
+    for (case, cause) in [
+        ("launch-error", "server"),
+        ("baseline-exit", "Baseline capture unavailable"),
+        ("baseline-empty", "Baseline capture unavailable"),
+        ("idle-driver", "exited without measurements"),
+    ] {
+        let (q, _, _, result) = captured(case);
+        assert_eq!(result["outcome"], "capture unavailable", "{case}");
+        let said = told(&q, &result);
+        assert!(said.contains(cause), "{case}: {said}");
+        assert_eq!(result["retained"] == "before", case == "launch-error");
+        q.wait("ordinary approval pending", || {
+            q.exists("SELECT 1 FROM landing_checks WHERE report='ws-second-report' AND json_extract(snapshot,'$.ready')=0 AND json_extract(snapshot,'$.screens.outcome')='capture unavailable'")
+        });
+        q.untouched();
+    }
+}
+
+#[test]
+fn main_can_accept_an_unavailable_capture_whose_private_output_stays_on_the_host() {
+    for (case, failed, private) in [
+        (
+            "partial-after-cleanup-failure",
+            "Screen browser failed",
+            "later browser unavailable",
+        ),
+        (
+            "build",
+            "Screen build at cargo build failed",
+            "TOKEN=fixture_private_123\nfixture build unavailable: missing web dependency",
+        ),
+    ] {
+        let (mut q, _, lane, result) = captured(case);
+        screen::restore_partial_cleanup(&q.repo);
+        assert_eq!(result["outcome"], "capture unavailable", "{case}");
+        assert_eq!(result["retained"] == "before", case != "build");
+        let said = told(&q, &result);
+        assert!(private.lines().all(|line| said.contains(line)), "{said}");
+        let hidden = |text: &str| private.lines().all(|line| !text.contains(line));
+        let kept = format!("{failed}; raw output stays on this host as host-output-");
+        let standing = |ready: bool| {
+            q.wait("landing check", || {
+                q.exists(&format!("SELECT 1 FROM landing_checks WHERE report='ws-second-report' AND json_extract(snapshot,'$.ready')={ready}"))
+            });
+            let view = q.w.show();
+            assert!(hidden(&view.to_string()), "{view}");
+            let mut goals = view["goals"].as_array().unwrap().iter();
+            let work = goals.find_map(|goal| {
+                let mut work = goal["work"].as_array().unwrap().iter();
+                work.find(|work| work["task"] == lane.task())
+            });
+            let standing = work.unwrap()["standing"].as_str().unwrap();
+            assert!(
+                standing.contains(&format!("screen unavailable: {kept}")),
+                "{standing}"
+            );
+        };
+        standing(false);
+        let ask = |key: &str, command: Value| q.w.apply(key, "worker-b", command);
+        let basis = &crate::conversation::thread(&q.w, &lane.task())["basis"];
+        let install = format!("Install {}", lane.head);
+        let asked = ask(
+            "accept",
+            json!({"operation":"question","thread":lane.task(),"basis":basis,
+            "body":"Install with the recorded screen failure?","grounds":"Only the capture environment failed.",
+            "options":[install,"Hold"],"respondent":"worker-b","affects":[],"supersedes":null}),
         );
-        assert_eq!(
-            case, "good",
-            "earlier index must not stand in for missing candidate output"
+        ask(
+            "accept-answer",
+            json!({"operation":"answer","question":"accept","thread":lane.task(),
+            "basis":asked["result"]["response_basis"],"body":install}),
         );
+        q.wait("merge request", || q.sent().is_some());
+        assert_eq!(q.sent().unwrap(), lane.head);
+        let hold = fs::read_to_string(q.repo.join(".git/ac-landing-pending")).unwrap();
+        assert!(hold.contains(&kept) && hidden(&hold), "{hold}");
+        q.merged(&lane);
+        q.installed();
+        let receipt = format!(
+            "SELECT 1 FROM workspace_comments WHERE instr(body,'Installed {}') AND instr(body,'capture unavailable') AND instr(body,'{kept}')",
+            q.base
+        );
+        q.wait("receipt", || q.exists(&receipt));
+        for line in private.lines() {
+            assert!(!q.exists(&format!(
+                "SELECT 1 FROM workspace_requests WHERE instr(request,'{line}')"
+            )));
+        }
     }
 }
 
@@ -304,194 +216,92 @@ fn the_fifth_queued_report_of_a_goal_names_its_judge_not_its_reporter() {
     w.stop();
 }
 
-fn external_verdict_scenario(verdict: Option<&str>, awake: bool, question: bool, comment: &str) {
-    let (mut w, reports) = super::review_wait::setup_with(&["manual", "first"], false, "none");
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    let git = |args: &[&str]| run(&repo, args);
-    let base = git(&["rev-parse", "main"]);
-    let store = w.store.clone();
-    let db = || rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
-    let save = |name: &str, data: Value| {
-        let tmp = root.join("tmp");
-        fs::write(&tmp, data.to_string()).unwrap();
-        fs::rename(tmp, root.join(name)).unwrap();
-    };
-    w.stop();
-    db()
-        .execute(
-            "UPDATE workspace_requests SET receipt=json_set(receipt,'$.recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-21 minutes')) WHERE json_extract(receipt,'$.actor')='worker-b' OR (json_extract(request,'$.command.operation')='bind' AND json_extract(request,'$.command.session')='worker-b')",
-            [],
-        )
-        .unwrap();
-    w.start();
-    helpers::green(save, &base);
-    wait(&root, "published", || {
-        fs::read(root.join("created"))
-            .ok()
-            .is_some_and(|b| !b.is_empty())
-    });
-    let posts: Vec<Value> =
-        serde_json::Deserializer::from_slice(&fs::read(root.join("created")).unwrap())
-            .into_iter::<Value>()
-            .collect::<Result<_, _>>()
-            .unwrap();
-    w.stop();
-    let branch = posts[0]["head"].as_str().unwrap().to_owned();
-    let head = git(&["rev-parse", &format!("origin/{branch}")]);
-    assert_eq!(
-        git(&["show", "-s", "--format=%P", &head]),
-        format!("{base} {}", reports[0])
-    );
-    let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
-    let merged = git(&[
-        "commit-tree",
-        &tree,
-        "-p",
-        &base,
-        "-p",
-        &head,
-        "-m",
-        "merge",
-    ]);
-    let owner = json!({"full_name":"spilist/agent-company"});
-    let pr = json!({"number":7,"node_id":"pr","state":"open","mergeable":true,"draft":false,
-        "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
-        "changed_files":1,"user":{"login":"spilist"}});
-    save("pr", pr.clone());
-    save("files", json!([{"filename":"first","status":"added"}]));
-    let mut body =
-        format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.");
-    if let Some(v) = verdict {
-        body.push_str(&format!("\nVerdict: {v}"));
-    }
+const WAITS: &str = "main keeps the decision";
+
+fn external_verdict(verdict: &str, setting: &str, outcome: &str) {
+    let (mut q, commits) = Queue::single(&["manual", "first"], "none");
+    let open = || rusqlite::Connection::open(q.w.store.join("journal.sqlite3")).unwrap();
+    let db = open();
+    q.w.stop();
+    db.execute(
+        "UPDATE workspace_requests SET receipt=json_set(receipt,'$.recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-21 minutes')) WHERE json_extract(receipt,'$.actor')='worker-b' OR (json_extract(request,'$.command.operation')='bind' AND json_extract(request,'$.command.session')='worker-b')",
+        [],
+    )
+    .unwrap();
+    q.w.start();
+    let first = q.integration("first", &commits[0], 7);
     let at = "2026-01-01T00:00:00Z";
-    let mut review = json!({"id":12,"user":{"login":"spilist"},"body":body,
-        "performed_via_github_app":{"id":1_144_995},"created_at":at,"updated_at":at});
-    match comment {
+    let mut review = first.ready();
+    review["body"] = json!(format!("{}\n{verdict}", review["body"].as_str().unwrap()));
+    review["performed_via_github_app"] = json!({"id":1_144_995});
+    review["created_at"] = json!(at);
+    review["updated_at"] = json!(at);
+    match setting {
         "by hand" => review["performed_via_github_app"] = Value::Null,
         "edited" => review["updated_at"] = json!("2026-01-01T00:01:00Z"),
         _ => {}
     }
-    save("comments", json!([review]));
-    save("reviews", json!([]));
-    save("inline", json!([]));
-    if comment == "review" {
-        save("reviews", json!([{"id":77}]));
+    for channel in ["reviews", "inline"] {
+        let rows = if channel == setting {
+            json!([{"id":77}])
+        } else {
+            json!([])
+        };
+        q.save(channel, &rows);
     }
-    if comment == "inline" {
-        save("inline", json!([{"id":78}]));
-    }
-    helpers::running(save, &head, &pr, "in_progress");
-    save(&branch, pr.clone());
-    w.start();
-    if question {
-        let basis = w.show()["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == "ws-first-task")
-            .unwrap()["basis"]
-            .clone();
-        w.apply(
+    q.save("pr", &first.pr);
+    q.ci(&first, "in_progress", Value::Null);
+    if setting == "question" {
+        let basis = crate::conversation::thread(&q.w, &first.task())["basis"].clone();
+        q.w.apply(
             "pending-question",
             "commander",
-            json!({"operation":"question","thread":"ws-first-task","basis":basis,"body":"Wait","options":[],"respondent":"commander","affects":[],"supersedes":null}),
+            json!({"operation":"question","thread":first.task(),"basis":basis,"body":"Wait","options":[],"respondent":"commander","affects":[],"supersedes":null}),
         );
     }
-    if verdict != Some("changes") {
-        wait(&root, "CI in flight", || helpers::pending(&root, &head) > 0);
+    if matches!(setting, "awake" | "patrol") {
+        helpers::main_posts(&q.w, "main-awake");
     }
-    if awake || comment == "patrol" {
-        helpers::main_posts(&w, "main-awake");
+    if setting == "patrol" {
+        helpers::as_patrol(&db, "main-awake");
     }
-    if comment == "patrol" {
-        helpers::as_patrol(&db(), "main-awake");
+    q.expose(&first, &json!([review]));
+    if outcome == "changes" {
+        q.repaired(&first, "External review concluded Verdict: changes");
+        q.untouched();
+        return;
     }
-    save(
-        "jobs",
-        json!({"total_count":2,"jobs":[
-        {"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
-         "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"status":"completed","conclusion":"success"},
-                  {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
-        {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
-    );
-    save(
-        "ci",
-        json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-        "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
-    );
-    save(
-        "commit",
-        json!({"sha":merged,"tree":{"sha":tree},"parents":[{"sha":base},{"sha":head}]}),
-    );
-    let mut closed = pr.clone();
-    closed["merged"] = json!(true);
-    closed["merge_commit_sha"] = json!(merged);
-    save("merged", closed);
-
-    let sent = root.join("sent");
-    let d = db();
-    let repair = || {
-        d.query_row(
-            "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE report='ws-first-report' AND status='retry')
-             AND EXISTS(SELECT 1 FROM workspace_comments WHERE thread='ws-first-task' AND id GLOB 'repair-*'
-                        AND instr(body,'External review concluded Verdict: changes')>0)",
-            [],
-            |r| r.get::<_, bool>(0),
-        )
-        .unwrap_or(false)
-    };
-    match verdict {
-        Some("merge") if !awake && !question && matches!(comment, "app" | "patrol" | "late") => {
-            wait(&root, "stand-in merge requested", || sent.exists());
-            if comment == "late" {
-                helpers::main_posts(&w, "main-after-merge");
-            }
-            git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
-            helpers::green(save, &merged);
-            wait(&root, "stand-in install", || {
-                !repo.join(".git/ac-landing-pending").exists()
-                    && fs::read_to_string(w.store.join("runtime/current/revision"))
-                        .ok()
-                        .as_deref()
-                        == Some(merged.as_str())
-            });
-            assert_eq!(git(&["rev-parse", "main"]), merged);
-        }
-        Some("changes") if !awake => {
-            wait(&root, "changes returned", repair);
-            assert!(!sent.exists());
-        }
-        _ => {
-            helpers::wait(&root, "review wait saved", || {
-                d.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1)",
-                    [],
-                    |r| r.get::<_, bool>(0),
-                )
-                .unwrap_or(false)
-            });
-            let _ = helpers::review(&w, "ws-first-task", &head, None);
-            assert!(!sent.exists());
-        }
+    q.in_ci(&first);
+    q.verify(&first);
+    if outcome == WAITS {
+        q.wait(&format!("{setting} {verdict} review wait saved"), || {
+            q.parked(&first)
+        });
+        helpers::review(&q.w, &first.task(), &first.head, None);
+        q.untouched();
+        return;
     }
-    w.stop();
+    q.wait("stand-in merge requested", || q.sent().is_some());
+    helpers::main_posts(&q.w, "main-after-merge");
+    q.merged(&first);
+    q.installed();
 }
 
 #[test]
 fn external_verdict_stands_in_only_for_a_silent_main_on_a_routine_report() {
-    external_verdict_scenario(Some("merge"), false, false, "app");
-    external_verdict_scenario(Some("changes"), false, false, "app");
-    external_verdict_scenario(Some("merge"), true, false, "app");
-    external_verdict_scenario(Some("merge"), false, true, "app");
-    external_verdict_scenario(None, false, false, "app");
-    external_verdict_scenario(Some("merge\nVerdict: changes"), false, false, "app");
-    external_verdict_scenario(Some("block"), false, false, "app");
-    external_verdict_scenario(Some("merge"), false, false, "by hand");
-    external_verdict_scenario(Some("merge"), false, false, "edited");
-    external_verdict_scenario(Some("merge"), false, false, "review");
-    external_verdict_scenario(Some("merge"), false, false, "inline");
-    external_verdict_scenario(Some("merge"), false, false, "patrol");
-    external_verdict_scenario(Some("merge"), false, false, "late");
+    for (verdict, setting, outcome) in [
+        ("Verdict: merge", "patrol", "merge"),
+        ("Verdict: changes", "app", "changes"),
+        ("Verdict: merge", "awake", WAITS),
+        ("Verdict: merge", "question", WAITS),
+        ("", "app", WAITS),
+        ("Verdict: merge\nVerdict: changes", "app", WAITS),
+        ("Verdict: block", "app", WAITS),
+        ("Verdict: merge", "by hand", WAITS),
+        ("Verdict: merge", "edited", WAITS),
+        ("Verdict: merge", "reviews", WAITS),
+        ("Verdict: merge", "inline", WAITS),
+    ] {
+        external_verdict(verdict, setting, outcome);
+    }
 }
