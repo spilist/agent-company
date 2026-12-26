@@ -349,7 +349,8 @@ fn using_target(args: &[&str]) -> Result<Option<fs::File>> {
         return Ok(None);
     }
     fs::create_dir_all("target")?;
-    let lock = fs::File::create("target/tests.lock")?;
+    let path = "target/tests.lock";
+    let lock = fs::File::open(path).or_else(|_| fs::File::create(path))?;
     lock.lock_shared()?;
     Ok(Some(lock))
 }
