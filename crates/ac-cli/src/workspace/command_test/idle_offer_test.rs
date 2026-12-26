@@ -342,6 +342,38 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
         assert_eq!(work(&view, task)["standing"], "Ready for pickup");
         assert!(held(&view, task).is_none());
     }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        let owner = format!("cron2-{}:1:claude", boot.trim());
+        let claimed = slot(&["claim", project.to_str().unwrap(), &owner]);
+        let tree = std::path::Path::new(claimed["tree"].as_str().unwrap());
+        let mut turn = Command::new("sleep")
+            .arg("600")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let beside = tree.parent().unwrap();
+        std::fs::write(beside.join("cron-wake.group"), turn.id().to_string()).unwrap();
+        std::fs::write(beside.join("cron-wake.tasks"), format!("-{free}\n")).unwrap();
+        let marker = json!({"token":claimed["token"],"owner":owner,"boot":boot.trim(),"start":1,"phase":"starting","handed":in_slot,"before":[]});
+        std::fs::write(beside.join("cron-wake.json"), marker.to_string()).unwrap();
+        std::fs::write(tree.join("unsaved"), "keep").unwrap();
+        let live = settled();
+        let during = candidates(&w.show());
+        turn.kill().unwrap();
+        turn.wait().unwrap();
+        assert_eq!(during, [json!(on_peer)], "a live turn keeps its tasks");
+        assert_eq!(
+            read(&live).0,
+            200,
+            "an ended turn ends the conditional read"
+        );
+        let mut back = candidates(&w.show());
+        back.sort_by_key(|v| v.as_str().unwrap().to_owned());
+        assert_eq!(back, all, "an ended turn keeps its slot and no task");
+    }
     let record = root.join("controller-slots/state.json");
     let kept = std::fs::read(&record).unwrap();
     std::fs::write(&record, "{").unwrap();

@@ -24,7 +24,7 @@ pub(super) fn slot_holders(list: &Value) -> Result<Vec<SlotHolder>> {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         let window = record.as_ref().and_then(|r| r["task"].as_str());
-        let mut tasks: Vec<_> = cron_recovery::named(slot).into_iter().map(Some).collect();
+        let mut tasks: Vec<_> = cron_recovery::holding(slot).into_iter().map(Some).collect();
         if tasks.is_empty() {
             tasks.push(window.map(str::to_owned));
         }
@@ -68,7 +68,7 @@ fn records() -> Vec<Option<String>> {
                 .map(|(slot, tree)| {
                     let control = window::control(Path::new(tree)).ok()?;
                     let window = fs::read(control.join("worker.json")).ok();
-                    let seen = (window, cron_recovery::named(slot));
+                    let seen = (window, cron_recovery::holding(slot));
                     serde_json::to_vec(&seen).ok().map(digest)
                 })
                 .collect()
