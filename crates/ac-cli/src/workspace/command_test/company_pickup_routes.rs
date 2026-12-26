@@ -25,7 +25,6 @@ fn handed_back(w: &Workspace) -> Vec<String> {
     .unwrap()
 }
 
-/// `worker-b` holds HELD reported conversations beside a goal that `worker-a` leads as main.
 #[cfg(target_os = "linux")]
 struct Member {
     w: Workspace,

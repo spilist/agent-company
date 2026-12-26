@@ -213,7 +213,6 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     );
 }
 
-/// An automatic start of the task, which has no checkout here, so a choice ends before its slot.
 pub(super) fn probe(w: &Workspace) -> std::process::Output {
     let root = w.directory.path();
     Command::new(env!("CARGO_BIN_EXE_ac"))
