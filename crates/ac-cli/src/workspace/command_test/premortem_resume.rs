@@ -6,13 +6,7 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
     let mut w = Workspace::new();
     let p = pair(&w);
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    until("premortem registration", || {
-        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
-            .unwrap()
-            .exists([])
-            .unwrap()
-            .then_some(())
-    });
+    registered(&db);
     w.apply(
         "draft-wait",
         "worker-a",

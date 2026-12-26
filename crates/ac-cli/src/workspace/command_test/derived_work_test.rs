@@ -344,21 +344,10 @@ fn only_main_settles_a_request_and_only_with_a_task_or_a_reason() {
     settle("held", "worker-b");
     w.apply("return", "worker-b", binding(2, "worker-a"));
     assert!(!flagged(&w, &thread), "said while it held main");
-}
-
-#[test]
-fn an_edited_request_with_no_new_comment_returns_to_the_threads_to_check() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let other = w.apply("request","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"Show why work stalls."}))["result"]["thread"].as_str().unwrap().to_owned();
-    assert!(flagged(&w, &other), "unworked request");
-    made(&w, "first", (&other, &mission), "Show why work stalls");
-    assert!(!flagged(&w, &other), "worked request");
-    let before = messages(&w, &other);
-    w.apply("edit","commander",json!({"operation":"amend","thread":other,"comment":"request","body":"Show why work stalls and who is idle."}));
-    assert_eq!(messages(&w, &other), before);
-    assert!(flagged(&w, &other), "edited after the work");
-    made(&w, "second", (&other, &mission), "Show who is idle");
-    assert!(!flagged(&w, &other), "re-read after the edit");
+    let before = messages(&w, &thread);
+    w.apply("edit","commander",json!({"operation":"amend","thread":thread,"comment":"request","body":"Which release runs, and where?"}));
+    assert_eq!(messages(&w, &thread), before);
+    assert!(flagged(&w, &thread), "edited after main settled it");
+    made(&w, "reread", (&thread, &mission), "Show which release runs");
+    assert!(!flagged(&w, &thread), "work made after the edit");
 }

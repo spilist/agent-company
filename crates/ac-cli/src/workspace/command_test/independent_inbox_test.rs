@@ -1,4 +1,6 @@
-use super::independent_result_test::{assess, basis, grant, open, report, session, take};
+use super::independent_result_test::{
+    AUTHORITY, CONSUMER, assess, basis, grant, open, refuse, report, session, take,
+};
 use super::*;
 use std::process::Command;
 
@@ -83,6 +85,13 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         none,
         "a revoked grant hides it"
     );
+    refuse(
+        &w,
+        "revoked",
+        "reviewer-1",
+        assess(&w, &id, "ws-first-report", "accept"),
+        AUTHORITY,
+    );
     let show = w.show_as("reviewer-1");
     assert_eq!(show["threads"][0]["status"]["needs_me"], false);
     assert_ne!(show["threads"][0]["status"]["state"], "your_assessment");
@@ -125,11 +134,19 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         "Corrected.",
     );
     assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
+    let stale = assess(&w, &id, "ws-second-report", "reject");
     w.apply("correct","commander",json!({"operation":"revise","task":id,"expected":basis(&w,&id),"title":"found","requirements":"The delivered result is correct.","consumer":"reviewer-2","reason":"The reviewer is reassigned."}));
     assert_eq!(
         inbox_tasks(&w, "reviewer-1"),
         none,
         "a corrected designation moves it away"
+    );
+    refuse(
+        &w,
+        "stale",
+        "reviewer-1",
+        stale,
+        "Expected task revision and generation must match",
     );
     let third = take(&w, "third-take", "worker-a", &id);
     report(
@@ -142,6 +159,13 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
     );
     assert_eq!(inbox_tasks(&w, "reviewer-2"), std::slice::from_ref(&id));
     assert_eq!(inbox_tasks(&w, "reviewer-1"), none);
+    refuse(
+        &w,
+        "former",
+        "reviewer-1",
+        assess(&w, &id, "ws-third-report", "accept"),
+        CONSUMER,
+    );
     w.apply(
         "accept",
         "reviewer-2",

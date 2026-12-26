@@ -5,7 +5,7 @@ use crate::success;
 fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records() {
     let w = Workspace::new();
     let main = start(&w);
-    let (_, task) = create_work(&w, &main);
+    let (mission, task) = create_work(&w, &main);
     let other = w.apply(
         "other-matter",
         "commander",
@@ -56,6 +56,15 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         "commander",
         json!({"operation":"open","title":"A second task","body":"SECOND-TASK-BODY","requirements":"Stay separate.","session":"worker-b","consumer":"worker-a"}),
     )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "between",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"WORDS-ONLY-THE-SECOND-WORK-SAW"}),
+    );
+    let second = w.apply("second-work", "worker-a", work(&w, &main, &mission))["result"]["object"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -147,17 +156,31 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             &json!({"thread": wide["thread"], "session": wide["session"], "count": wide["count"]})
         );
     }
-    let mission = focused["journal"]["tasks"][0]["mission"].as_str().unwrap();
+    let rebuilt = focused["work_sources"].as_array().unwrap();
+    assert_eq!(rebuilt.len(), 1, "{rebuilt:?}");
+    assert_eq!(rebuilt[0]["task"], task);
+    assert_eq!(rebuilt[0]["state"], "verified");
+    assert!(
+        !rebuilt[0]
+            .to_string()
+            .contains("WORDS-ONLY-THE-SECOND-WORK-SAW")
+    );
+    let sources = full["work_sources"].as_array().unwrap();
+    let whole = sources.iter().find(|row| row["task"] == second).unwrap();
+    assert!(whole.to_string().contains("WORDS-ONLY-THE-SECOND-WORK-SAW"));
     let goal = |view: &Value| {
         view["goals"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|goal| goal["mission"] == mission)
+            .find(|goal| goal["mission"] == mission.as_str())
             .cloned()
             .unwrap()
     };
-    assert_eq!(goal(&focused), goal(&full));
+    let mut whole_goal = goal(&full);
+    let rows = whole_goal["work"].as_array_mut().unwrap();
+    rows.retain(|row| row["task"] == task);
+    assert_eq!(goal(&focused), whole_goal);
     assert_eq!(focused["decisions"], full["decisions"]);
     assert!(
         focused["interpretations"]
@@ -200,6 +223,17 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .iter()
             .all(|row| row.as_object().unwrap().len() == 3 && row["messages"].is_null())
     );
+    let key = fs::read_to_string(w.credential("worker-a")).unwrap();
+    let routed: Value = ureq::get(format!("{}/api/state?session=worker-a", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    let open = routed["main_brief"]["open_work"].to_string();
+    assert!(open.contains(&task), "{open}");
+    assert!(!open.contains(&unrelated_task), "{open}");
     let commander = success(
         std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "task", &w.endpoint])
@@ -210,39 +244,6 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
     );
     assert_eq!(commander["journal"]["tasks"][0]["id"], task);
     assert_eq!(commander["task"], task);
-}
-
-#[test]
-fn a_session_read_still_narrows_open_work() {
-    let w = Workspace::new();
-    start(&w);
-    let key = fs::read_to_string(w.credential("worker-a")).unwrap();
-    for (name, body, session) in [
-        ("mine", "A task visible to worker-a", "worker-a"),
-        ("theirs", "A task for worker-b", "worker-b"),
-    ] {
-        w.apply(
-            name,
-            "commander",
-            json!({"operation":"open","title":body,"body":body,"requirements":"Stay visible to its reader.","session":session,"consumer":"worker-a"}),
-        );
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
-    let mut response = agent
-        .get(format!("{}/api/state?session=worker-a", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("accept-encoding", "identity")
-        .call()
-        .unwrap();
-    let view: Value = serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap();
-    let titles: Vec<_> = view["main_brief"]["open_work"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|row| row["title"].as_str())
-        .collect();
-    assert!(titles.contains(&"A task visible to worker-a"));
-    assert!(!titles.contains(&"A task for worker-b"));
 }
 
 #[test]
@@ -392,55 +393,4 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
             assert_eq!(value, &full[key], "{key}");
         }
     }
-}
-
-#[test]
-fn a_task_read_rebuilds_only_its_own_opening_words_from_a_shared_conversation() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (mission, first) = create_work(&w, &main);
-    w.apply(
-        "between",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"WORDS-ONLY-THE-SECOND-TASK-SAW"}),
-    );
-    let second = w.apply("second-work", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let read = |task: &str| {
-        success(
-            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "task", &w.endpoint])
-                .arg(w.credential("worker-a"))
-                .arg(task)
-                .output()
-                .unwrap(),
-        )
-    };
-    let (a, b) = (read(&first), read(&second));
-    let tasks = |view: &Value| -> Vec<String> {
-        view["work_sources"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|source| source["task"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    assert_eq!(tasks(&a), std::slice::from_ref(&first));
-    assert_eq!(tasks(&b), std::slice::from_ref(&second));
-    assert_eq!(a["work_sources"][0]["state"], "verified");
-    // The live conversation stays whole; only the rebuilt historical sources narrow.
-    assert!(
-        !a["work_sources"]
-            .to_string()
-            .contains("WORDS-ONLY-THE-SECOND-TASK-SAW")
-    );
-    assert!(
-        b["work_sources"]
-            .to_string()
-            .contains("WORDS-ONLY-THE-SECOND-TASK-SAW")
-    );
-    // The unnarrowed snapshot still carries both, so the narrowing is the task read's.
-    assert_eq!(tasks(&w.show()).len(), 2);
 }
