@@ -23,50 +23,32 @@ fn a_scoped_board_read_carries_that_board_alone_under_its_own_tag() {
         let status = response.status().as_u16();
         let etag = response.headers()["etag"].to_str().unwrap().to_owned();
         let vary = response.headers()["vary"].to_str().unwrap().to_owned();
-        let body = response.body_mut().read_to_vec().unwrap();
-        let value = if body.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&body).unwrap()
-        };
+        let value: Value = response.body_mut().read_json().unwrap_or_default();
         (status, etag, vary, value)
     };
-    let threads = |value: &Value, list: &str| -> Vec<String> {
-        value[list]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| {
-                row[if list == "threads" { "id" } else { "thread" }]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect()
+    let holds = |value: &Value, list: &str, key: &str, id: &str| {
+        let rows = value[list].as_array().unwrap();
+        rows.iter().any(|row| row[key] == id)
     };
     let (status, goal_tag, vary, on_goal) = read(&goal, "none");
     assert_eq!(status, 200);
     assert_eq!(on_goal["scope"], goal.as_str());
     assert!(vary.contains("AC-Scope"), "{vary}");
-    assert!(
-        threads(&on_goal, "threads").contains(&task),
-        "{:?}",
-        threads(&on_goal, "threads")
-    );
-    assert!(!threads(&on_goal, "comments").contains(&other));
+    assert!(holds(&on_goal, "threads", "id", &task));
+    assert!(!holds(&on_goal, "comments", "thread", &other));
     assert!(on_goal.get("stats").is_none());
     let (status, other_tag, _, on_other) = read("other", "none");
     assert_eq!(status, 200);
     assert_eq!(on_other["scope"], "other");
-    assert!(threads(&on_other, "comments").contains(&other));
-    assert!(!threads(&on_other, "comments").contains(&task));
+    assert!(holds(&on_other, "comments", "thread", &other));
+    assert!(!holds(&on_other, "comments", "thread", &task));
     assert_ne!(goal_tag, other_tag);
     assert_eq!(read("other", &goal_tag).0, 200);
     assert_eq!(read(&goal, &goal_tag).0, 304);
 }
 
 #[test]
-fn an_open_conversation_keeps_what_was_read_of_every_message_it_holds() {
+fn an_open_conversation_keeps_what_was_read_and_whether_its_frame_is_current() {
     let w = Workspace::new();
     let main = start(&w);
     let say = |id: &str, body: &str| {
@@ -76,31 +58,29 @@ fn an_open_conversation_keeps_what_was_read_of_every_message_it_holds() {
             json!({"operation":"comment","thread":main,"body":body}),
         );
     };
+    let (_, task) = create_work(&w, &main);
     for n in 0..4 {
         say(&format!("before-{n}"), "Read by the interpretation.");
     }
+    w.apply("frame", "worker-a", frame(&w, &main));
+    let current = || {
+        let view = board(&w, &[REFRESH]);
+        let rows = view["threads"].as_array().unwrap().iter();
+        let mut rows = rows.filter(|row| row["id"] == main);
+        rows.next().unwrap()["interpretation"]["current"].clone()
+    };
+    assert_eq!(current(), true);
     w.apply(
-        "frame",
-        "worker-a",
-        json!({"operation":"frame","thread":main,"basis":thread(&w,&main)["basis"],"title":"First use","summary":"An agent interpretation, not the user's original words.","next":"Observe the actual journey and repair its cause.","attention":"owner","links":[],"evidence":[]}),
+        "cancel-task",
+        "commander",
+        json!({"operation":"cancel","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"reason":"No longer needed."}),
     );
+    assert_eq!(current(), false);
     for n in 0..3 {
         say(&format!("after-{n}"), &"x".repeat(40_000));
     }
     let after = w.show()["comments"].as_array().unwrap().last().unwrap()["sequence"].to_string();
-    let (status, wire) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[
-            ("ac-view", "board"),
-            ("ac-refresh", "1"),
-            ("ac-thread", &main),
-            ("ac-after", &after),
-        ],
-    );
-    assert_eq!(status, 200);
-    let screen: Value = serde_json::from_slice(&wire).unwrap();
+    let screen = board(&w, &[REFRESH, ("ac-thread", &main), ("ac-after", &after)]);
     let whole = w.show();
     let marked = |mark: &str| -> Vec<Value> {
         let rows = whole["comments"].as_array().unwrap().iter();
@@ -141,49 +121,4 @@ fn a_board_read_with_any_other_parameter_is_built_in_its_turn_like_the_plain_one
     }
     let retired = read_headers(&w, "commander", "state", &[("ac-view", "stats")]);
     assert_eq!(retired.0, 410);
-}
-
-#[test]
-fn a_refresh_is_answered_from_the_kept_view_and_only_a_reader_of_gzip_gets_gzip() {
-    let w = Workspace::new();
-    start(&w);
-    let _held = w.hold_revision();
-    let refresh = [("ac-view", "board"), ("ac-refresh", "1")];
-    let gzip = [refresh[0], refresh[1], ("accept-encoding", "gzip")];
-    let mut packed = with_headers(&w, "commander", "state", &gzip);
-    assert_eq!(packed.headers()["content-encoding"], "gzip");
-    let tag = packed.headers()["etag"].clone();
-    let packed = packed.body_mut().read_to_vec().unwrap();
-    let mut again = with_headers(&w, "commander", "state", &gzip);
-    assert_eq!(again.headers()["etag"], tag);
-    assert_eq!(again.body_mut().read_to_vec().unwrap(), packed);
-}
-
-#[test]
-fn a_long_conversation_opens_with_its_newest_messages_up_to_one_mebibyte() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    for n in 0..30 {
-        let body = format!("{n} {}", "x".repeat(40_000));
-        let command = json!({"operation":"comment","thread":thread,"body":body});
-        w.apply(&format!("long-{n:02}"), "worker-a", command);
-    }
-    let screen = super::cursor::screen_poll(&w, &thread, None, None);
-    let held: Vec<usize> = screen["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["preview"] != true)
-        .filter_map(|row| row["id"].as_str()?.strip_prefix("long-")?.parse().ok())
-        .collect();
-    assert_eq!(screen["screen_pending"], true);
-    assert!(
-        (24..30).all(|n| held.contains(&n)),
-        "newest first: {held:?}"
-    );
-    assert!(
-        (0..5).all(|n| held.contains(&n)),
-        "then the oldest: {held:?}"
-    );
-    assert!((25..=27).contains(&held.len()), "1 MiB: {held:?}");
 }

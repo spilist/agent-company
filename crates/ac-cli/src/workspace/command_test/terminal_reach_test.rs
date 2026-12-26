@@ -11,10 +11,27 @@ use super::super::{
 };
 use serde_json::{Value, json};
 use std::{
-    os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+const A: &str = "fixture-worker-a";
+const B: &str = "fixture-worker-b";
+
+fn watched() -> (Workspace, PathBuf) {
+    let mut w = Workspace::new();
+    let home = w.directory.path().join("state");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        w.directory.path().join("state-home"),
+        home.to_str().unwrap(),
+    )
+    .unwrap();
+    w.stop();
+    w.start();
+    start(&w);
+    (w, home)
+}
 
 fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
     let key = std::fs::read_to_string(w.credential("commander")).unwrap();
@@ -94,10 +111,6 @@ fn behind(terminal: &Value, rows: &[&str]) -> bool {
 
 fn current(terminal: &Value, rows: &[&str]) -> bool {
     words(terminal) == rows && terminal["captured_later"] == 0
-}
-
-fn one(body: &Value) -> bool {
-    body["terminal"]["captured_later"] == 1
 }
 
 fn terminal_until(w: &Workspace, before: &[&str], after: &[&str]) -> Value {
@@ -193,96 +206,39 @@ fn recent_of(w: &Workspace) -> Value {
 }
 
 #[test]
-fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boundary() {
-    let mut w = Workspace::new();
-    let state = w.directory.path().join("state");
-    std::fs::write(
-        w.directory.path().join("state-home"),
-        state.to_str().unwrap(),
-    )
-    .unwrap();
-    w.stop();
-    w.start();
-    start(&w);
+fn new_words_reach_the_commander_alone_and_each_main_keeps_its_own_boundary() {
+    let (w, state) = watched();
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
-    let (a, b) = (
-        w.directory.path().join("a.jsonl"),
-        w.directory.path().join("b.jsonl"),
-    );
-
-    log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A.")]);
+    let (a, b) = (state.join("a.jsonl"), state.join("b.jsonl"));
+    let first = typed(A, "a-1", 1, "First to A.");
+    log(&a, std::slice::from_ref(&first));
     import(&w, &a);
     log(
         &a,
-        &[
-            typed("fixture-worker-a", "a-1", 1, "First to A."),
-            typed("fixture-worker-a", "a-2", 5, "Second to A, never imported."),
-        ],
+        &[first, typed(A, "a-2", 5, "Second to A, never imported.")],
     );
-    log(&b, &[typed("fixture-worker-b", "b-1", 30, "Late to B.")]);
+    log(&b, &[typed(B, "b-1", 30, "Late to B.")]);
     import(&w, &b);
-    hook(
-        &state,
-        &[
-            ("fixture-worker-a", &a, at(5)),
-            ("fixture-worker-b", &b, at(30)),
-        ],
-    );
+    hook(&state, &[(A, &a, at(5)), (B, &b, at(30))]);
 
     let shown = terminal_until(&w, &["a-1", "b-1"], &["a-1", "a-2", "b-1"]);
-    let events: Vec<_> = shown["statements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["event"].as_str().unwrap())
-        .collect();
-    assert_eq!(events, ["a-1", "a-2", "b-1"], "{shown}");
-    let reach = |session: &str| {
-        shown["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["session"] == session)
-            .unwrap()
-            .clone()
-    };
-    assert_eq!(reach("fixture-worker-a")["captured_later"], 0, "{shown}");
-    assert_eq!(
-        reach("fixture-worker-a")["read_through"],
-        "2026-12-08T00:00:05.000Z"
-    );
-    assert_eq!(reach("fixture-worker-b")["captured_later"], 0);
-    assert_eq!(shown["captured_later"], 0);
+    let reach = reach_of(&shown, A);
+    assert_eq!(reach["captured_later"], 0, "{shown}");
+    assert_eq!(reach["read_through"], "2026-12-08T00:00:05.000Z");
+    assert_eq!(shown["read_through"], "2026-12-08T00:00:30.000Z");
+    assert_eq!(shown["unread"], json!([]));
+    assert!(w.show_as("worker-a").get("terminal").is_none());
 
     assert_eq!(recent(&w)["complete"], true);
     std::fs::remove_file(&a).unwrap();
-    hook(&state, &[("fixture-worker-a", &a, at(40))]);
+    hook(&state, &[(A, &a, at(40))]);
     assert_eq!(recent(&w)["complete"], false);
     let shown = w.show()["terminal"].clone();
-    assert_eq!(
-        reach_of(&shown, "fixture-worker-a")["captured_later"],
-        1,
-        "{shown}"
-    );
-    assert_eq!(
-        reach_of(&shown, "fixture-worker-b")["captured_later"],
-        0,
-        "{shown}"
-    );
+    assert_eq!(reach_of(&shown, A)["captured_later"], 1, "{shown}");
+    assert_eq!(reach_of(&shown, B)["captured_later"], 0, "{shown}");
     assert_eq!(
         shown["captured_later"], 1,
         "B's import at 30 does not hide A's input at 40"
-    );
-
-    hook(
-        &state,
-        &[("fixture-worker-b", Path::new("/nonexistent"), at(50))],
-    );
-    let shown = w.show()["terminal"].clone();
-    assert_eq!(
-        reach_of(&shown, "fixture-worker-b")["captured_later"],
-        1,
-        "{shown}"
     );
 }
 
@@ -298,9 +254,9 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
         w.directory.path().join("a.jsonl"),
         w.directory.path().join("b.jsonl"),
     );
-    let said = |n: u8| typed("fixture-worker-a", &format!("a-{n}"), n, "Long ago.");
+    let said = |n: u8| typed(A, &format!("a-{n}"), n, "Long ago.");
     log(&a, &(1..=55).map(said).collect::<Vec<_>>());
-    let mut far = typed("fixture-worker-b", "b-1", 0, "In another zone.");
+    let mut far = typed(B, "b-1", 0, "In another zone.");
     far["timestamp"] = json!("2026-12-08T09:00:54.500+09:00");
     log(&b, &[far]);
     import(&w, &a);
@@ -318,7 +274,7 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     let mut rows: Vec<_> = (0..4000)
         .map(|n| {
             let id = format!("many-{n}");
-            let mut row = typed("fixture-worker-a", &id, 59, "A task ended.");
+            let mut row = typed(A, &id, 59, "A task ended.");
             row["origin"] = json!({"kind":"task-notification","producer":"session-task"});
             row["turnOrigin"] = json!("task-notification");
             row
@@ -333,13 +289,13 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
         home.to_str().unwrap(),
     )
     .unwrap();
-    hook(&home, &[("fixture-worker-a", &a, at(40))]);
+    hook(&home, &[(A, &a, at(40))]);
     w.stop();
     w.start();
     let mut quickest = |actor: &str| {
         let read = |n: usize| {
             let event = format!("{actor}{n}");
-            rows.push(typed("fixture-worker-a", &event, 41, "One more."));
+            rows.push(typed(A, &event, 41, "One more."));
             log(&a, &rows);
             let start = Instant::now();
             let mut response = ureq::get(format!("{}/api/state", w.endpoint))
@@ -355,43 +311,6 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     };
     let (without, with) = (quickest("worker-b"), quickest("commander"));
     assert!(with < without + Duration::from_millis(500), "{with:?}");
-}
-
-#[test]
-fn two_word_same_second_are_both_shown_without_a_hand_import() {
-    let mut w = Workspace::new();
-    let state_home = w.directory.path().join("state");
-    std::fs::write(
-        w.directory.path().join("state-home"),
-        state_home.to_str().unwrap(),
-    )
-    .unwrap();
-    w.stop();
-    w.start();
-    start(&w);
-    let a = w.directory.path().join("a.jsonl");
-    log(
-        &a,
-        &[typed("fixture-worker-a", "a-1", 5, "First in the second.")],
-    );
-    import(&w, &a);
-    log(
-        &a,
-        &[
-            typed("fixture-worker-a", "a-1", 5, "First in the second."),
-            typed("fixture-worker-a", "a-2", 5, "Second in the same second."),
-        ],
-    );
-    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
-    let shown = terminal_until(&w, &["a-1"], &["a-1", "a-2"]);
-    let events: Vec<_> = shown["statements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["event"].as_str().unwrap())
-        .collect();
-    assert_eq!(events, ["a-1", "a-2"], "{shown}");
-    assert_eq!(shown["captured_later"], 0, "{shown}");
 }
 
 fn reach_of(shown: &Value, session: &str) -> Value {

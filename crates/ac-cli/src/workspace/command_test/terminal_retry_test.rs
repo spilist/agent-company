@@ -1,64 +1,68 @@
 use super::*;
+use std::{
+    fs,
+    os::unix::{fs::PermissionsExt, net::UnixDatagram},
+};
 
 #[test]
-fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
-    let mut w = Workspace::new();
-    let state_home = w.directory.path().join("state");
-    std::fs::write(
-        w.directory.path().join("state-home"),
-        state_home.to_str().unwrap(),
-    )
-    .unwrap();
+fn a_failed_import_and_a_new_statement_each_wait_for_the_interval_and_then_reach_a_poll() {
+    let (mut w, home) = watched();
+    let directory = w.directory.path().to_owned();
     w.stop();
-    std::fs::write(w.directory.path().join("terminal-admission-enabled"), "").unwrap();
+    fs::write(directory.join("terminal-admission-enabled"), "").unwrap();
     w.start();
-    start(&w);
-    let a = w.directory.path().join("a.jsonl");
-    log(&a, &[typed("fixture-worker-a", "a-1", 1, "First to A.")]);
+    let a = home.join("a.jsonl");
+    let mut rows = vec![typed(A, "a-1", 1, "First to A.")];
+    log(&a, &rows);
     import(&w, &a);
-    log(
-        &a,
-        &[
-            typed("fixture-worker-a", "a-1", 1, "First to A."),
-            typed("fixture-worker-a", "a-2", 5, "Second to A, never imported."),
-        ],
-    );
-    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
-    let stamp = std::fs::metadata(&a).unwrap();
-    let events = |shown: &Value| -> Vec<String> {
-        shown["statements"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s["event"].as_str().unwrap().to_owned())
-            .collect()
+    rows.push(typed(A, "a-2", 5, "Second to A, never imported."));
+    log(&a, &rows);
+    hook(&home, &[(A, &a, at(5))]);
+
+    let _journal = w.hold_revision();
+    let archive = w.store.join("conversations.sqlite3");
+    let mode = fs::metadata(&archive).unwrap().permissions().mode();
+    fs::set_permissions(&archive, fs::Permissions::from_mode(mode & !0o222)).unwrap();
+    let admission = UnixDatagram::bind(directory.join("terminal-admission.sock")).unwrap();
+    admission.set_nonblocking(true).unwrap();
+    let admitted = || {
+        let mut signal = [0; 128];
+        let length = admission.recv(&mut signal).expect("an admitted import");
+        assert_eq!(&signal[..length], A.as_bytes());
+    };
+    let waits = |known: Option<&str>, shown: &[&str]| {
+        let (status, tag, body) = state(&w, known);
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(words(&body["terminal"]), shown, "{body}");
+        assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
+        tag.unwrap()
+    };
+    let due = directory.join("terminal-admission.due");
+    let expires = |tag: String, before: &[&str], after: &[&str]| {
+        assert_eq!(state(&w, Some(&tag)).0, 304);
+        assert_eq!(
+            admission.recv(&mut [0; 128]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "unexpected earlier retry admission"
+        );
+        fs::write(&due, "").unwrap();
+        state(&w, Some(&tag));
+        admitted();
+        let (tag, _) = poll_until(
+            &w,
+            Some(tag),
+            false,
+            |body| behind(&body["terminal"], before) || current(&body["terminal"], after),
+            |body| current(&body["terminal"], after),
+        );
+        fs::remove_file(&due).unwrap();
+        tag
     };
 
-    let journal = w.hold_revision();
-    let archive = w.store.join("conversations.sqlite3");
-    let mode = std::fs::metadata(&archive).unwrap().permissions().mode();
-    std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode & !0o222)).unwrap();
-    let admission =
-        std::os::unix::net::UnixDatagram::bind(w.directory.path().join("terminal-admission.sock"))
-            .unwrap();
-    admission.set_nonblocking(true).unwrap();
-    let (status, first, failed) = state(&w, None);
-    let mut signal = [0; 128];
-    let len = admission
-        .recv(&mut signal)
-        .expect("initial admission signal");
-    assert_eq!(&signal[..len], b"fixture-worker-a");
-    let failed = failed["terminal"].clone();
-    assert_eq!(status, 200, "{failed}");
-    let etag = first.unwrap();
-    assert_eq!(events(&failed), ["a-1"], "{failed}");
-    assert_eq!(failed["captured_later"], 1, "{failed}");
-    let (status, repeated, _) = state(&w, None);
-    assert_eq!(status, 200, "{failed}");
-    assert_eq!(repeated.as_deref(), Some(etag.as_str()));
-    let log = w.directory.path().join("server.stderr");
+    let tag = waits(None, &["a-1"]);
+    admitted();
     let end = Instant::now() + Duration::from_secs(30);
-    while !std::fs::read_to_string(&log)
+    while !fs::read_to_string(directory.join("server.stderr"))
         .unwrap_or_default()
         .contains("ac terminal import failed session=\"fixture-worker-a\"")
     {
@@ -68,155 +72,12 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    fs::set_permissions(&archive, fs::Permissions::from_mode(mode)).unwrap();
+    let tag = expires(tag, &["a-1"], &["a-1", "a-2"]);
 
-    std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode)).unwrap();
-    let immediate = w.show()["terminal"].clone();
-    assert_eq!(events(&immediate), ["a-1"], "{immediate}");
-    assert_eq!(immediate["captured_later"], 1, "{immediate}");
-    assert_eq!(state(&w, Some(&etag)).0, 304);
-    let unchanged = std::fs::metadata(&a).unwrap();
-    assert_eq!(unchanged.len(), stamp.len());
-    assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
-
-    assert_eq!(
-        admission.recv(&mut signal).unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock,
-        "unexpected earlier retry admission"
-    );
-    std::fs::write(w.directory.path().join("terminal-admission.due"), "").unwrap();
-    let (status, _, body) = state(&w, Some(&etag));
-    assert!(
-        status == 200 || status == 304,
-        "unexpected {status}: {body}"
-    );
-    if status == 200 {
-        let terminal = &body["terminal"];
-        assert!(
-            behind(terminal, &["a-1"]) || current(terminal, &["a-1", "a-2"]),
-            "unexpected board on the way: {body}"
-        );
-    }
-    let mut signal = [0; 128];
-    let len = admission
-        .recv(&mut signal)
-        .expect("first post-expiry poll did not admit the retry");
-    assert_eq!(&signal[..len], b"fixture-worker-a");
-    let (_, retried) = poll_until(
-        &w,
-        Some(etag),
-        false,
-        |body| behind(&body["terminal"], &["a-1"]) || current(&body["terminal"], &["a-1", "a-2"]),
-        |body| events(&body["terminal"]) == ["a-1", "a-2"],
-    );
-    let retried = retried["terminal"].clone();
-    assert_eq!(retried["captured_later"], 0, "{retried}");
-    assert_eq!(
-        reach_of(&retried, "fixture-worker-a")["captured_later"],
-        0,
-        "{retried}"
-    );
-    drop(journal);
-}
-
-#[test]
-fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry() {
-    let mut w = Workspace::new();
-    let state_home = w.directory.path().join("state");
-    std::fs::write(
-        w.directory.path().join("state-home"),
-        state_home.to_str().unwrap(),
-    )
-    .unwrap();
-    w.stop();
-    std::fs::write(w.directory.path().join("terminal-admission-enabled"), "").unwrap();
-    w.start();
-    start(&w);
-    let a = w.directory.path().join("a.jsonl");
-    log(
-        &a,
-        &[
-            typed("fixture-worker-a", "a-1", 1, "First to A."),
-            typed("fixture-worker-a", "a-2", 5, "Second to A."),
-        ],
-    );
-    hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
-    let events = |shown: &Value| -> Vec<String> {
-        shown["terminal"]["statements"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s["event"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    let journal = w.hold_revision();
-    let shown = |body: &Value| events(body) == ["a-1", "a-2"];
-    let admission =
-        std::os::unix::net::UnixDatagram::bind(w.directory.path().join("terminal-admission.sock"))
-            .unwrap();
-    admission.set_nonblocking(true).unwrap();
-    let (etag, first) = settled(
-        &w,
-        None,
-        |body| behind(&body["terminal"], &[]) || current(&body["terminal"], &["a-1", "a-2"]),
-        shown,
-    );
-    let mut signal = [0; 128];
-    let len = admission
-        .recv(&mut signal)
-        .expect("initial admission signal");
-    assert_eq!(&signal[..len], b"fixture-worker-a");
-    assert_eq!(first["terminal"]["captured_later"], 0, "{first}");
-
-    log(
-        &a,
-        &[
-            typed("fixture-worker-a", "a-1", 1, "First to A."),
-            typed("fixture-worker-a", "a-2", 5, "Second to A."),
-            typed("fixture-worker-a", "a-3", 6, "Third to A."),
-        ],
-    );
-    hook(&state_home, &[("fixture-worker-a", &a, at(6))]);
-    let (status, mid, stale) = state(&w, Some(&etag));
-    assert_eq!(status, 200, "{stale}");
-    let mid = mid.unwrap();
-    assert_eq!(events(&stale), ["a-1", "a-2"], "{stale}");
-    assert_eq!(stale["terminal"]["captured_later"], 1, "{stale}");
-    assert_eq!(state(&w, Some(&mid)).0, 304);
-
-    assert_eq!(
-        admission.recv(&mut signal).unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock,
-        "unexpected earlier retry admission"
-    );
-    std::fs::write(w.directory.path().join("terminal-admission.due"), "").unwrap();
-    let (status, _, body) = state(&w, Some(&mid));
-    assert!(
-        status == 200 || status == 304,
-        "unexpected {status}: {body}"
-    );
-    if status == 200 {
-        let terminal = &body["terminal"];
-        assert!(
-            behind(terminal, &["a-1", "a-2"]) || current(terminal, &["a-1", "a-2", "a-3"]),
-            "unexpected board on the way: {body}"
-        );
-    }
-    let mut signal = [0; 128];
-    let len = admission
-        .recv(&mut signal)
-        .expect("first post-expiry poll did not admit the retry");
-    assert_eq!(&signal[..len], b"fixture-worker-a");
-    let shown = |body: &Value| events(body) == ["a-1", "a-2", "a-3"];
-    let (_, retried) = poll_until(
-        &w,
-        Some(mid),
-        false,
-        |body| {
-            behind(&body["terminal"], &["a-1", "a-2"])
-                || current(&body["terminal"], &["a-1", "a-2", "a-3"])
-        },
-        shown,
-    );
-    assert_eq!(retried["terminal"]["captured_later"], 0, "{retried}");
-    drop(journal);
+    rows.push(typed(A, "a-3", 6, "Third to A."));
+    log(&a, &rows);
+    hook(&home, &[(A, &a, at(6))]);
+    let tag = waits(Some(&tag), &["a-1", "a-2"]);
+    expires(tag, &["a-1", "a-2"], &["a-1", "a-2", "a-3"]);
 }

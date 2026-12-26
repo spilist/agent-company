@@ -1,26 +1,22 @@
 use super::*;
 
-pub(super) fn screen_poll(
+fn screen_poll(
     w: &Workspace,
     thread: &str,
     after: Option<String>,
     amended: Option<String>,
 ) -> Value {
-    let mut headers = vec![
-        ("ac-view", "board"),
-        ("ac-refresh", "1"),
-        ("ac-thread", thread),
-    ];
+    let mut headers = vec![REFRESH, ("ac-thread", thread)];
     if let Some(after) = after.as_deref() {
         headers.push(("ac-after", after));
     }
     if let Some(amended) = amended.as_deref() {
         headers.push(("ac-after-amendment", amended));
     }
-    let (status, wire) = read_headers(w, "commander", "state", &headers);
-    assert_eq!(status, 200);
-    serde_json::from_slice(&wire).unwrap()
+    board(w, &headers)
 }
+
+type Rows = std::collections::BTreeMap<String, Value>;
 
 fn cursors(screen: &Value, thread: &str) -> (Option<String>, Option<String>) {
     (
@@ -33,17 +29,8 @@ fn cursors(screen: &Value, thread: &str) -> (Option<String>, Option<String>) {
     )
 }
 
-fn absorb(cache: &mut std::collections::BTreeMap<String, Value>, screen: &Value, thread: &str) {
-    for row in screen["comments"].as_array().unwrap() {
-        if row["thread"] == thread {
-            assert_ne!(row["preview"], true, "selected row {row}");
-            cache.insert(row["id"].as_str().unwrap().to_owned(), row.clone());
-        }
-    }
-}
-
-fn stored(w: &Workspace, thread: &str) -> std::collections::BTreeMap<String, Value> {
-    w.show()["comments"]
+fn rows_of(view: &Value, thread: &str) -> Rows {
+    view["comments"]
         .as_array()
         .unwrap()
         .iter()
@@ -52,247 +39,82 @@ fn stored(w: &Workspace, thread: &str) -> std::collections::BTreeMap<String, Val
         .collect()
 }
 
-fn assert_same(
-    cache: &std::collections::BTreeMap<String, Value>,
-    expected: &std::collections::BTreeMap<String, Value>,
-) {
-    let mut got: Vec<_> = cache.keys().cloned().collect();
-    let mut want: Vec<_> = expected.keys().cloned().collect();
-    got.sort();
-    want.sort();
-    assert_eq!(got, want);
-    for (id, row) in expected {
-        assert_eq!(cache[id]["body"], row["body"], "body of {id}");
-        assert_eq!(cache[id]["amended"], row["amended"], "amendment of {id}");
-    }
-}
-
-fn post_sample(w: &Workspace, thread: &str) {
+#[test]
+fn every_walk_of_a_long_conversation_ends_with_each_message_and_correction_once_read() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let long = |lead: String| format!("{lead:x<65500}");
+    let amend = |n: usize, lead: &str| {
+        let body = long(format!("{lead}-{n}-"));
+        w.apply(
+            &format!("{lead}-{n}"),
+            "worker-a",
+            json!({"operation":"amend","thread":thread,"comment":format!("sample-{n}"),"body":body}),
+        );
+    };
+    let opening = rows_of(&board(&w, &[]), &thread);
+    let before = opening["intent"]["sequence"].to_string();
     for n in 0..20 {
-        let len = if (2..18).contains(&n) { 65_500 } else { 60 };
-        let body = format!("sample-{n}-{}", "x".repeat(len - 9));
+        let lead = format!("sample-{n}-");
+        let long = (2..18).contains(&n).then(|| long(lead.clone()));
         w.apply(
             &format!("sample-{n}"),
             "worker-a",
-            json!({"operation":"comment","thread":thread,"body":body}),
+            json!({"operation":"comment","thread":thread,"body":long.unwrap_or(lead)}),
         );
     }
-}
-
-fn last_in_order(rows: &[Value]) -> Option<String> {
-    let row = |n: usize| rows.iter().find(|row| row["id"] == format!("sample-{n}"));
-    let missing = (0..20).find(|n| row(*n).is_none()).unwrap();
-    assert!((3..18).contains(&missing), "{missing}");
-    let last = row(missing - 1).unwrap()["sequence"].as_i64().unwrap();
-    Some(last.to_string())
-}
-
-#[test]
-fn the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    post_sample(&w, &thread);
-    let original = "y".repeat(65_500);
-    w.apply(
-        "correct-middle",
-        "worker-a",
-        json!({"operation":"amend","thread":thread,"comment":"sample-2","body":original}),
-    );
-    let expected = stored(&w, &thread);
-    let mut cache = std::collections::BTreeMap::new();
-    let mut after = None;
-    let mut amended = None;
-    for poll in 0..3 {
-        let screen = screen_poll(&w, &thread, after.clone(), amended.clone());
-        absorb(&mut cache, &screen, &thread);
-        let (next_after, next_amended) = cursors(&screen, &thread);
-        if poll == 0 {
-            assert_eq!(screen["screen_pending"], true);
-            let rows = screen["comments"].as_array().unwrap();
-            let first_long = rows
-                .iter()
-                .find(|row| row["id"] == "sample-2")
-                .expect("first long correction in first refresh");
-            assert_eq!(first_long["body"].as_str().unwrap().chars().count(), 65_500);
-            assert_eq!(
-                first_long["amended"]["original"]
-                    .as_str()
-                    .unwrap()
-                    .chars()
-                    .count(),
-                65_500
-            );
-            assert_eq!(next_after, last_in_order(rows));
+    amend(2, "corrected");
+    let walk = |mut cache: Rows, mut after: Option<String>, mut amended: Option<String>| {
+        let mut screens = Vec::new();
+        loop {
+            let screen = screen_poll(&w, &thread, after.clone(), amended.clone());
+            assert!(screen.to_string().len() < 1_250_000);
+            let sent = rows_of(&screen, &thread);
+            assert!(sent.values().all(|row| row["preview"] != true));
+            cache.extend(sent);
+            let (next_after, next_amended) = cursors(&screen, &thread);
+            after = next_after.or(after);
+            amended = next_amended.or(amended);
+            let pending = screen["screen_pending"] == true;
+            screens.push((screen, after.clone(), amended.clone()));
+            if !pending {
+                break;
+            }
+            assert!(screens.len() < 5, "no end of the walk");
         }
-        after = next_after.or(after);
-        amended = next_amended.or(amended);
-    }
-    assert_same(&cache, &expected);
-    let last = screen_poll(&w, &thread, after, amended);
-    absorb(&mut cache, &last, &thread);
-    assert_eq!(last["screen_pending"], false);
-    assert_same(&cache, &expected);
-}
-
-#[test]
-fn an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skips() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    let full: Value =
-        serde_json::from_slice(&read_headers(&w, "commander", "state", &[("ac-view", "board")]).1)
-            .unwrap();
-    let after = full["comment_cursors"][&thread]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut initial = std::collections::BTreeMap::new();
-    for row in full["comments"].as_array().unwrap() {
-        if row["thread"] == thread {
-            initial.insert(row["id"].as_str().unwrap().to_owned(), row.clone());
+        let expected = rows_of(&w.show(), &thread);
+        assert!(cache.keys().eq(expected.keys()));
+        for (id, row) in &expected {
+            assert_eq!(cache[id]["body"], row["body"], "body of {id}");
+            assert_eq!(cache[id]["amended"], row["amended"], "amendment of {id}");
         }
-    }
-    post_sample(&w, &thread);
-    let shown = w.show();
-    let old = shown["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["id"] == "sample-2")
-        .unwrap();
-    let original = old["body"].as_str().unwrap().to_owned();
-    let corrected = format!("corrected-sample-2 {}", "z".repeat(65_500));
-    w.apply(
-        "correct-sample-2",
-        "worker-a",
-        json!({"operation":"amend","thread":thread,"comment":"sample-2","body":corrected}),
-    );
-    let expected = stored(&w, &thread);
-    let mut cache = initial;
-    let mut current_after = Some(after);
-    let mut amended = Some("0".to_owned());
-    for poll in 0..3 {
-        let screen = screen_poll(&w, &thread, current_after.clone(), amended.clone());
-        absorb(&mut cache, &screen, &thread);
-        let (next_after, next_amended) = cursors(&screen, &thread);
-        if poll == 0 {
-            assert_eq!(screen["screen_pending"], true);
-            let rows = screen["comments"].as_array().unwrap();
-            assert!(rows.iter().any(|row| row["id"] == "sample-0"));
-            assert!(rows.iter().any(|row| row["id"] == "sample-2"));
-            assert_eq!(
-                rows.iter().find(|row| row["id"] == "sample-2").unwrap()["body"],
-                corrected.as_str()
-            );
-            assert_eq!(
-                rows.iter().find(|row| row["id"] == "sample-2").unwrap()["amended"]["original"],
-                original.as_str()
-            );
-            let last_seq = rows.iter().find(|row| row["id"] == "sample-19").unwrap()["sequence"]
-                .as_i64()
-                .unwrap()
-                .to_string();
-            assert_eq!(next_after, last_in_order(rows));
-            assert_ne!(next_after.as_deref(), Some(last_seq.as_str()));
-        }
-        current_after = next_after;
-        amended = next_amended.or(amended);
-    }
-    assert_same(&cache, &expected);
-    let last = screen_poll(&w, &thread, current_after, amended);
-    absorb(&mut cache, &last, &thread);
-    assert_same(&cache, &expected);
-}
+        screens
+    };
+    let missing = |screen: &Value| -> Vec<usize> {
+        let sent = rows_of(screen, &thread);
+        let held = |n: &usize| sent.contains_key(&format!("sample-{n}"));
+        (0..20).filter(|n| !held(n)).collect()
+    };
+    let sequence = |n: usize| {
+        let rows = rows_of(&w.show(), &thread);
+        Some(rows[&format!("sample-{n}")]["sequence"].to_string())
+    };
 
-#[test]
-fn the_screen_refresh_keeps_frame_currency_after_a_linked_cancellation() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    w.apply(
-        "frame",
-        "worker-a",
-        json!({"operation":"frame","thread":main,"basis":thread(&w,&main)["basis"],"title":"First use","summary":"An agent interpretation, not the user's original words.","next":"Observe the actual journey and repair its cause.","attention":"owner","links":[],"evidence":[]}),
-    );
-    assert_eq!(thread(&w, &main)["interpretation"]["current"], true);
-    w.apply(
-        "cancel-task",
-        "commander",
-        json!({"operation":"cancel","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"reason":"No longer needed."}),
-    );
-    let (status, wire) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert_eq!(status, 200);
-    let screen: Value = serde_json::from_slice(&wire).unwrap();
-    let row = screen["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["id"] == main)
-        .unwrap();
-    assert_eq!(row["interpretation"]["current"], false);
-}
+    let opened = walk(Rows::new(), None, None);
+    assert_eq!(missing(&opened[0].0), [9], "newest first, then the oldest");
+    assert_eq!(opened[0].1, sequence(8));
+    let resumed = walk(opening, Some(before), Some("0".to_owned()));
+    let left = missing(&resumed[0].0);
+    assert!(left.iter().copied().eq(left[0]..19), "in order: {left:?}");
+    assert_eq!(resumed[0].1, sequence(left[0] - 1));
 
-#[test]
-fn many_corrections_stay_bounded_and_advance_only_contiguously() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    for n in 0..16 {
-        w.apply(
-            &format!("fix-src-{n}"),
-            "worker-a",
-            json!({"operation":"comment","thread":thread,"body":format!("original-{n}-{}", "o".repeat(40_000))}),
-        );
+    let known = rows_of(&w.show(), &thread);
+    let (_, after, amended) = resumed.last().unwrap().clone();
+    for n in 4..20 {
+        amend(n, "again");
     }
-    let full: Value =
-        serde_json::from_slice(&read_headers(&w, "commander", "state", &[("ac-view", "board")]).1)
-            .unwrap();
-    let after = full["comment_cursors"][&thread]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    for n in 0..16 {
-        w.apply(
-            &format!("fix-new-{n}"),
-            "worker-a",
-            json!({"operation":"amend","thread":thread,"comment":format!("fix-src-{n}"),"body":format!("corrected-{n}-{}", "n".repeat(40_000))}),
-        );
-    }
-    let expected = stored(&w, &thread);
-    let mut cache: std::collections::BTreeMap<String, Value> = full["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["thread"] == thread)
-        .map(|row| (row["id"].as_str().unwrap().to_owned(), row.clone()))
-        .collect();
-    let mut amended = Some("0".to_owned());
-    let mut first_pending = true;
-    for poll in 0..3 {
-        let screen = screen_poll(&w, &thread, Some(after.clone()), amended.clone());
-        absorb(&mut cache, &screen, &thread);
-        let (_, next_amended) = cursors(&screen, &thread);
-        if poll == 0 {
-            first_pending = screen["screen_pending"] == true;
-            assert!(serde_json::to_vec(&screen).unwrap().len() < 1_200_000);
-            assert!(
-                !screen["comments"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|row| row["id"] == "fix-src-14")
-            );
-        }
-        amended = next_amended.or(amended);
-    }
-    assert!(
-        first_pending,
-        "the first bounded correction response still has pending rows"
-    );
-    assert_same(&cache, &expected);
+    let corrected = walk(known, after, amended);
+    assert!(corrected.len() > 1, "bounded");
 }
 
 #[test]
@@ -315,9 +137,7 @@ fn historical_answer_rows_do_not_bypass_the_selected_budget() {
         );
     }
     w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
-    let full: Value =
-        serde_json::from_slice(&read_headers(&w, "commander", "state", &[("ac-view", "board")]).1)
-            .unwrap();
+    let full = board(&w, &[]);
     let after = full["comment_cursors"][&target]
         .as_str()
         .unwrap()

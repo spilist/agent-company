@@ -80,14 +80,7 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
     for key in ["done-4", "done-5"] {
         kind(key, "report_notice");
     }
-    let read = |extra: &[(&str, &str)]| -> Value {
-        let mut headers = vec![("ac-view", "board")];
-        headers.extend(extra);
-        let (status, body) = read_headers(&w, "commander", "state", &headers);
-        assert_eq!(status, 200);
-        serde_json::from_slice(&body).unwrap()
-    };
-    let full = read(&[]);
+    let full = board(&w, &[]);
     assert_eq!(
         ends(&full, &retro),
         (json!("retro-report"), json!("retro-5"))
@@ -103,10 +96,10 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
     );
     assert!(full["work_sources"].is_array());
     let mut wrong = Vec::new();
-    for board in full["boards"]["list"].as_array().unwrap() {
-        let scope = board["key"].as_str().unwrap();
-        let screen = read(&[("ac-refresh", "1")]);
-        let scoped = read(&[("ac-refresh", "1"), ("ac-scope", scope)]);
+    for shown_board in full["boards"]["list"].as_array().unwrap() {
+        let scope = shown_board["key"].as_str().unwrap();
+        let screen = board(&w, &[REFRESH]);
+        let scoped = board(&w, &[REFRESH, ("ac-scope", scope)]);
         for (name, view) in [("refresh", &screen), ("scoped", &scoped)] {
             assert!(view.get("work_sources").is_none(), "{name} sent it empty");
             for (list, field) in [("comments", "mark"), ("threads", "done")] {
@@ -122,7 +115,7 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
                 }
             }
         }
-        for id in board["threads"].as_array().unwrap() {
+        for id in shown_board["threads"].as_array().unwrap() {
             let id = id.as_str().unwrap();
             for (name, view) in [("refresh", &screen), ("scoped", &scoped)] {
                 let (shown, expected) = (ends(view, id), ends(&full, id));
