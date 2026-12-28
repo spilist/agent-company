@@ -18,7 +18,6 @@ pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<A
     Ok((request.actor == "commander").then_some(Authority::Commander))
 }
 
-/// A member asking itself through a work grant cannot make a wait out of it.
 pub fn another_respondent(db: &Connection, request: &Request, respondent: &str) -> Result<()> {
     if request.actor == respondent
         && request.actor != "commander"

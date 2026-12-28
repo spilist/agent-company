@@ -317,8 +317,16 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
                                 .reports
                                 .iter()
                                 .any(|r| r.id == *report && r.commit.is_some());
+                        let unheld = {
+                            let named = journal::prerequisites::named(db, &task)?;
+                            journal::prerequisites::unheld(
+                                &task,
+                                journal::prerequisites::among(&named),
+                            )
+                        };
                         let question = journal::prerequisites::current_wait(&task)
-                            .is_some_and(|w| w.question.is_some());
+                            .is_some_and(|w| w.question.is_some())
+                            && unheld;
                         let waiting = task.state.phase == journal::generated::Phase::Waiting
                             && (journal::prerequisites::message_continues_now(db, &task)?
                                 || question);

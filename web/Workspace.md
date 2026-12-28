@@ -118,7 +118,7 @@ Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambi
 `ac workspace ask THREAD "TEXT"` posts a level-0 decision.
 `ask` takes `--option TEXT`, `--grounds TEXT` or `--grounds-file FILE`, `--evidence-file FILE` for HTML evidence, `--image` or `--image-file`, `--respondent SESSION` defaulting to commander, and `--supersedes QUESTION` to replace the open, stale or last answered question in that conversation.
 An open question is replaced only when named with `--supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
-Use `ask` (needs manage) to ask the commander; otherwise use `reply`.
+Use `ask` (needs manage, or work on the task the caller owns) to ask the commander; otherwise use `reply`.
 `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why text needs no reply and refuses if text changes.
 If uncertain, repeat with `AC_REPLY_KEY` from the error.
 Set the original endpoint and session credential explicitly if reassigned or main changed, and keep credentials private.

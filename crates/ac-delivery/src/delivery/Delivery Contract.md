@@ -55,7 +55,7 @@ Control characters other than newline and tab and Unicode line separators are re
 
 A text holds the oldest unread messages fitting 12288 bytes and at most fifty.
 A message too large alone is replaced by a line naming its id, size and `ac workspace show`.
-Its final line gives `ac workspace reply THREAD 'TEXT'` and `ac workspace ask THREAD 'TEXT'` (ask needs manage), inside the size budget.
+Its final line gives `ac workspace reply THREAD 'TEXT'` and `ac workspace ask THREAD 'TEXT'` (ask needs manage, or work on the task the caller owns), inside the size budget.
 
 A message leaves with its latest text.
 A receiver holds the latest text given, so an amendment before delivery leaves once.

@@ -5,7 +5,7 @@ description: Carry out one task as a member, from reading what was asked to a re
 
 The start text gives you `AC`, `ENDPOINT`, `KEY` and the tasks you may take.
 [AGENTS.md](../../../AGENTS.md) says how to work here. [Standing decisions](<../../../docs/Standing Decisions.md>) answers questions that were already settled.
-`AC workspace describe take comment acknowledge wait report` shows the fields of each request.
+`AC workspace describe take comment question acknowledge wait report` shows the fields of each request.
 
 ## Understand
 

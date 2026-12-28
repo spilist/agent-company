@@ -112,9 +112,11 @@ pub(in crate::worker) fn asked<'a>(
         return Ok(None);
     };
     let current = prerequisites::among(tasks);
+    let unheld = current(id).is_some_and(|t| prerequisites::unheld(t, &current));
     let question = current(id)
         .and_then(prerequisites::current_wait)
-        .and_then(|w| w.question.as_deref());
+        .and_then(|w| w.question.as_deref())
+        .filter(|_| unheld);
     let waiting = current(id).is_some_and(|t| prerequisites::message_continues(t, &current));
     let repair = task["state"]["phase"] == "reported";
     let commit = task["reports"]

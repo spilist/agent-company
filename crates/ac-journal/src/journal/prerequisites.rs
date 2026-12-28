@@ -172,7 +172,6 @@ fn next(text: impl Into<String>, by: By) -> Option<Next> {
         by,
     })
 }
-/// Whether an earlier unrecorded wait of the current requirements revision already returned this task.
 pub fn returned_at_revision(task: &Task) -> bool {
     task.reports
         .iter()
