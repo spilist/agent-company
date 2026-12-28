@@ -102,6 +102,7 @@ fn test_pane(id: &str) -> tmux::Pane {
         top: 0,
         left: 0,
         pid: 1,
+        server_pid: 1,
         path: "/tmp".into(),
         title: String::new(),
         bell: 0,
@@ -211,6 +212,20 @@ fn bell_bypasses_idle_settle_and_marks_solo_shells_unseen() {
     seen.insert("%5".into(), fp1);
     assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], false);
     shell.bell = 2;
+    assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], true);
+}
+
+#[test]
+fn a_shell_bell_survives_empty_scan_but_not_pane_recreation() {
+    let mut shell = test_session("%0", None, None, 0);
+    shell.bell = 1;
+    let mut seen = HashMap::from([("%0".into(), stop_fingerprint(&shell).unwrap())]);
+    assert!(!sync_seen(&mut seen, &[]));
+    assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], false);
+    shell.pane.server_pid = 2;
+    assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], true);
+    shell.pane.server_pid = 1;
+    shell.pane.pid = 2;
     assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], true);
 }
 

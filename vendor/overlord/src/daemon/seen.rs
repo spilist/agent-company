@@ -8,13 +8,14 @@ use super::scan::Session;
 use crate::fs_util::{lock, write_atomic};
 
 pub(super) fn stop_fingerprint(s: &Session) -> Option<String> {
+    let (server, pane_pid) = (s.pane.server_pid, s.pane.pid);
     if !s.has_agent() {
-        return (s.bell > 0).then(|| format!("bell|shell|{}", s.bell));
+        return (s.bell > 0).then(|| format!("{server}|{pane_pid}|bell|shell|{}", s.bell));
     }
     let state = s.state.as_ref().map(|x| x.kind).unwrap_or("running");
     let stopped = matches!(state, "idle" | "needs_you" | "error") || s.pending_questions > 0;
     if !stopped {
-        return (state == "running" && s.bell > 0).then(|| format!("bell|running|{}", s.bell));
+        return (state == "running" && s.bell > 0).then(|| format!("{server}|{pane_pid}|bell|running|{}", s.bell));
     }
     let source = s.state.as_ref().map_or("", |x| x.source);
     // `codex_title` synthesizes `since` in memory (reset on restart or title resize),
@@ -30,7 +31,7 @@ pub(super) fn stop_fingerprint(s: &Session) -> Option<String> {
     // Exclude `s.bell` from stopped-agent fingerprints so a trailing bell arriving after
     // `/api/seen` never flips an already-acknowledged turn back to `unseen`.
     Some(format!(
-        "{source}|{state}|{since}|{started}|{finished}|{}|{resp}",
+        "{server}|{pane_pid}|{source}|{state}|{since}|{started}|{finished}|{}|{resp}",
         s.pending_questions
     ))
 }

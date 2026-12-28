@@ -14,6 +14,7 @@ pub struct Pane {
     pub top: u32,
     pub left: u32,
     pub pid: i32,
+    pub server_pid: u64,
     pub path: String,
     pub window_name: String,
     pub title: String,
@@ -120,6 +121,7 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
                 top: f[8].parse().ok()?,
                 left: f[9].parse().ok()?,
                 pid: f[4].parse().ok()?,
+                server_pid: f[11].parse().unwrap_or(0),
                 path: f[5].into(),
                 window_name: f[6].into(),
                 title: f[12..].join("\t"),
@@ -357,7 +359,7 @@ mod tests {
             vec![("%0", "a", 0, 3), ("%1", "a", 40, 0)]
         );
         assert_eq!(panes[0].title, "Ready | one\ttwo");
-        assert_eq!((panes[0].pid, panes[0].session_id.as_str()), (100, "$0"));
+        assert_eq!((panes[0].pid, panes[0].server_pid, panes[0].session_id.as_str()), (100, 4200, "$0"));
     }
 
     #[test]
