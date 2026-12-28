@@ -151,38 +151,29 @@ pub struct Reply {
 pub fn replies(root: &Path, session: &str, asked: &[&str]) -> Result<HashMap<String, Reply>> {
     let db = open(root)?;
     supported(&db)?;
-    let mut own =
-        db.prepare("SELECT event_json FROM events WHERE session_id = ?1 AND event_id = ?2")?;
-    let around = |side: &str, order: &str| {
-        db.prepare(&format!(
-            "SELECT e.event_json FROM events s CROSS JOIN events e NOT INDEXED ON e.sequence {side} s.sequence
-             WHERE s.session_id = ?1 AND s.event_id = ?2 AND e.session_id = ?1 ORDER BY e.sequence {order}"
-        ))
-    };
-    let (mut before, mut after) = (around("<", "DESC")?, around(">", "ASC")?);
+    let mut own = db.prepare("SELECT 1 FROM events WHERE session_id = ?1 AND event_id = ?2")?;
+    let mut after = db.prepare(
+        "SELECT e.event_json FROM events s CROSS JOIN events e NOT INDEXED ON e.sequence > s.sequence
+         WHERE s.session_id = ?1 AND s.event_id = ?2 AND e.session_id = ?1 ORDER BY e.sequence ASC",
+    )?;
     let mut replies = HashMap::new();
     for &id in asked {
-        let event: String = own.query_row([session, id], |row| row.get(0))?;
-        if ac_agents::joins(&serde_json::from_str(&event)?)
-            && closing(before.query([session, id])?, true)?.is_some()
-        {
-            continue;
-        }
-        if let Some(reply) = closing(after.query([session, id])?, false)? {
+        let _: i64 = own.query_row([session, id], |row| row.get(0))?;
+        if let Some(reply) = closing(after.query([session, id])?)? {
             replies.insert(id.to_owned(), reply);
         }
     }
     Ok(replies)
 }
 
-fn closing(mut rows: Rows, past_joined: bool) -> Result<Option<Reply>> {
+fn closing(mut rows: Rows) -> Result<Option<Reply>> {
     while let Some(row) = rows.next()? {
         let event: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
         if event.kind != "message" {
             continue;
         }
         if event.role == "user" {
-            if past_joined && ac_agents::joins(&event) {
+            if ac_agents::joins(&event) {
                 continue;
             }
             break;

@@ -11,8 +11,7 @@ fn a_failed_import_and_a_new_statement_each_wait_for_the_interval_and_then_reach
     w.restart_with("terminal-admission-enabled", "");
     let a = home.join("a.jsonl");
     let mut rows = vec![typed(A, "a-1", 1, "First to A.")];
-    log(&a, &rows);
-    import(&w, &a);
+    import_claude_rows(&w, &a, &rows);
     rows.push(typed(A, "a-2", 5, "Second to A, never imported."));
     log(&a, &rows);
     hook(&home, &[(A, &a, at(5))]);
