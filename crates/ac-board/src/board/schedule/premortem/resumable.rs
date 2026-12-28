@@ -96,7 +96,11 @@ pub(crate) fn live<C>(
     let undecided = board::row::asks(threads, asked)
         .iter()
         .any(|(target, affects, state)| {
-            crate::board::threads::generated::undecided(task, target, affects, *state)
+            matches!(
+                state,
+                crate::board::threads::generated::Asking::Waiting
+                    | crate::board::threads::generated::Asking::Yours
+            ) && crate::board::threads::generated::undecided(task, target, affects, *state)
         });
     Ok(Some(
         !undecided && pause(db, threads, (asked, wait), task, "", true)?.is_none(),

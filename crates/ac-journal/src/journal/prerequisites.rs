@@ -75,6 +75,7 @@ pub fn unheld<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> boo
 pub fn released<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> bool {
     current_wait(task).is_some_and(|wait| {
         wait.outcome == Outcome::Waiting
+            && !wait.after.is_empty()
             && wait.question.is_none()
             && met(wait, &lookup)
             && unheld(task, &lookup)

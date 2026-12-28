@@ -370,6 +370,7 @@ fn a_handback_returns_ready_once_and_the_second_handback_waits_for_main() {
     assert_eq!(task_row["latest_report"], "ws-second-wait");
     assert_eq!(task_row["reports"][1]["outcome"], "waiting");
     assert!(view["comments"].as_array().unwrap().iter().any(|c| c["body"].as_str().unwrap_or("").starts_with("Waiting task")));
+    w.reject("third-take", "worker-a", json!({"operation":"take","task":task,"expected":w.basis_for(task)}));
 }
 #[test]
 #[rustfmt::skip]

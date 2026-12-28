@@ -109,7 +109,7 @@
 {#snippet reportCard(one: Task, card: Report)}
   {@const taskRepo = workOf(data, one.id)?.repository ?? repo}
   {@const state = preview(card.commit)}
-  {@const latest = one.latest_report ? one.reports.find(r => r.id === one.latest_report) : undefined}
+  {@const latest = one.latest_report ? one.reports.find(r => r.id === one.latest_report) : (one.reports.at(-1)?.outcome === 'returned' ? undefined : one.reports.at(-1))}
   <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
     <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : card.outcome === 'returned' ? 'Returned to ready' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
     <div class="prose"><Message text={card.summary} links={references} {data} {root} repo={taskRepo} /></div>

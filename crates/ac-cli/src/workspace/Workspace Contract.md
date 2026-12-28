@@ -489,7 +489,7 @@ Listings cap at 2,000 entries.
 Previews need UTF-8 up to 1 MiB, search filters names, documents list from 4096 bytes without following symlinks, and the browser never writes.
 `answer` images are preserved with the message.
 
-Each goal's `work` lists tasks with `judge`, `phase` and `label`, `standing`, and `undecided` when an unanswered, unsuperseded question concerns the task.
+Each goal's `work` lists tasks with `judge`, `phase` and `label`, `standing`, and `undecided` when a current open question concerns the task.
 Requirement lines within one task share its judge and state.
 A commander-only condition is a `question` on the task, accepted citing the answer.
 `standing` is `Your decision`, else `Awaiting judgement` for reported work after `Undecided` when applicable.
