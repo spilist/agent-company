@@ -29,16 +29,17 @@ pub fn work_row<C>(
     start: Option<StartHold>,
     mains: &crate::board::lifecycle::Mains,
 ) -> GoalWork {
-    let asked = |yours: bool| {
+    let asked = |only: &[Asking]| {
         asks.iter().any(|(target, affects, state)| {
-            (!yours || *state == Asking::Yours)
+            (only.is_empty() || only.contains(state))
                 && crate::board::threads::generated::undecided(&task.id, target, affects, *state)
         })
     };
-    let undecided = asked(false);
+    let live = asked(&[Asking::Waiting, Asking::Yours]);
+    let undecided = generated::awaited(task.state.phase, asked(&[]), live);
     let square = generated::condition_square(task.state.phase, undecided);
     let mut standing = generated::work_label(
-        asked(true),
+        asked(&[Asking::Yours]),
         undecided,
         start.is_some(),
         start.as_ref().is_some_and(|hold| hold.kind == "unread"),

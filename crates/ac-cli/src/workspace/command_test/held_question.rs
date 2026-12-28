@@ -173,4 +173,20 @@ fn held_open_question_survives_unrelated_unnamed_ask_and_restart() {
             && bad_after_err.contains("omit supersedes"),
         "{bad_after_err}"
     );
+
+    let basis = found(&w.show(), "threads", "id", &b)["basis"].clone();
+    w.apply("open-b","commander",json!({"operation":"question","thread":b,"basis":basis,"body":"Keep it?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    let held = |w: &Workspace| {
+        let work = w.show()["goals"][0]["work"].clone();
+        let row = work.as_array().unwrap().iter().find(|t| t["task"] == b);
+        row.unwrap()["undecided"].clone()
+    };
+    w.apply("rescope-b","commander",json!({"operation":"revise","task":b,"expected":w.basis_for(&b),"title":"B again","requirements":"Check it again.","consumer":"commander","reason":"New evidence"}));
+    assert_eq!(held(&w), true, "a passed question still holds open work");
+    w.apply(
+        "drop-b",
+        "commander",
+        json!({"operation":"cancel","task":b,"expected":w.basis_for(&b),"reason":"Not needed."}),
+    );
+    assert_eq!(held(&w), false, "a passed question holds no cancelled work");
 }
