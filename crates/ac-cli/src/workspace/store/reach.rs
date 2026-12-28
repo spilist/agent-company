@@ -3,6 +3,7 @@ use crate::journal::{self, generated::Phase, types::Journal};
 use crate::workspace::{
     board,
     repositories::{generated as repository, placement::Placement},
+    terminal,
     types::{Attention, Frame, Target, Thread},
 };
 use rusqlite::Connection;
@@ -160,7 +161,7 @@ impl Reach<'_> {
 
     pub(super) fn draws(&self, goal: Option<&str>, thread: &str) -> bool {
         self.selected == Some(thread)
-            || self.scope == Some("other") && goal.is_none()
+            || self.scope == Some("other") && goal.is_none() && !thread.starts_with(terminal::WORDS)
             || self.mission().is_some_and(|mission| goal == Some(mission))
     }
 

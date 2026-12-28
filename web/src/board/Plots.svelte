@@ -1,11 +1,11 @@
 <script lang="ts">
   import ConditionList from './ConditionList.svelte';
   import { addressOf, placeOf, threadTitle, type Thread, type Whiteboard } from '../threads/threads.ts';
-  import { areaGoals, lastWords, type BoardState } from './board.ts';
+  import { areaGoals, boardOf, lastWords, type BoardState } from './board.ts';
   import { inside } from '../shared/basics.ts';
   let { data, root, open, zoom, repo }: { data: BoardState; root: string; open: (thread: string) => void; zoom: (key: string) => void; repo: string } = $props();
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
-  const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
+  const notes = (board: Whiteboard) => boardOf(data, board.key)?.threads ?? [];
   const wrong = (board: Whiteboard) => (data.conditions ?? []).filter(c => board.readings.includes(c.subject) && c.level !== 'ok');
   // The company draws its products above, with Products; here are the boards of the level being looked at.
   const shown = $derived(repo ? data.boards.list.filter(b => b.repository === repo) : data.boards.list.filter(b => !b.repository));
