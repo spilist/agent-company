@@ -229,6 +229,14 @@ pub enum Square {
     Dropped,
 }
 
+/// Whether a question still holds work open. A question whose basis has passed (`live` false)
+/// no longer holds cancelled work: nobody is shown it, so nobody could settle it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn awaited(phase: Phase, asked: bool, live: bool) -> bool {
+    asked && (live || !(phase == Phase::Cancelled))
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn condition_square(phase: Phase, undecided: bool) -> Square {
@@ -1017,6 +1025,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "board_of" => board_of(&<Option<String>>::read(&args[0])).show(),
         "area_of" => area_of(&<Option<String>>::read(&args[0]), &<Vec<(String, String)>>::read(&args[1])).show(),
+        "awaited" => awaited(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "condition_square" => condition_square(Case::read(&args[0]), Case::read(&args[1])).show(),
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
