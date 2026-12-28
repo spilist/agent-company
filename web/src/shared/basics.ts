@@ -21,8 +21,9 @@ export const clock = (at: string) => new Date(at).toLocaleString([], { month: 's
 /** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
 export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 /** How long ago a recorded time was, in whole minutes, hours and days, never negative. */
-export function elapsed(since: string, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / 60000));
+export function elapsed(since: string | number, now: number): string {
+  const at = typeof since === 'number' ? since : Date.parse(since);
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
   const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }

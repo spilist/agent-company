@@ -59,7 +59,7 @@
       <div data-goal={goal.mission}><div class="line">
         <div class="name">
           <a class="title" href={title.href} onclick={e => inside(e, title.run)}>{goal.title}</a>
-          <p class="dim">{#if area || several || !known}<span class="place">{#if area}<a href={addressOf(data, root, area.key)} onclick={e => inside(e, () => zoom(area.key))}>{area.title}</a>{/if}{#if !known}{area ? ' · ' : ''}Unknown product {goal.repository}{:else if several}{area ? ' · ' : ''}<a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository))}>{goal.repository}</a>{/if}</span>{/if}{#if goal.closed || goal.awaiting_outcome}<span data-outcome>{goal.closed ? `${goalOutcomeLabel(goal.outcome)}${goal.work?.some(w => w.undecided) ?? home ? ', a question is open' : ''}` : 'Awaiting goal outcome'}</span>{/if}<span class="last" data-last>{#if last}{@const link = go(goal, last.thread)}<a href={link.href} onclick={e => inside(e, link.run)}>{#if last.at}{(home ?? goal.pulse)?.latest_known ? 'Last accepted' : 'Accepted'} <time datetime={last.at} title={`${new Date(last.at).toLocaleString()}${last.by ? ` by ${actorName(data, last.by)}` : ''}`}>{elapsed(last.at, clock)} ago</time>{:else}Accepted, time not recorded{/if}: {oneLine(last.title)}</a>{:else}{tally.accepted ? 'Accepted, time not recorded' : 'Nothing accepted yet'}{/if}</span></p>
+          <p class="dim">{#if area || several || !known}<span class="place">{#if area}<a href={addressOf(data, root, area.key)} onclick={e => inside(e, () => zoom(area.key))}>{area.title}</a>{/if}{#if !known}{area ? ' · ' : ''}Unknown product {goal.repository}{:else if several}{area ? ' · ' : ''}<a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository))}>{goal.repository}</a>{/if}</span>{/if}{#if goal.closed || goal.awaiting_outcome}<span data-outcome>{goal.closed ? `${goalOutcomeLabel(goal.outcome)}${goal.work?.some(w => w.undecided) ?? home ? ', a question is open' : ''}` : 'Awaiting goal outcome'}</span>{/if}<span class="last" data-last>{#if last}{@const link = go(goal, last.thread)}<a href={link.href} onclick={e => inside(e, link.run)}>{#if last.at}{(home ?? goal.pulse)?.latest_known ? 'Last accepted' : 'Accepted'} <time datetime={last.at} title={`${new Date(last.at).toLocaleString()}${last.by ? ` by ${actorName(data, last.by)}` : ''}`}>{elapsed(last.at, clock)} ago</time>{:else}Accepted, time not recorded{/if}: {oneLine(last.title)}</a>{:else}{tally.accepted ? 'Accepted, time not recorded' : ''}{/if}</span></p>
         </div>
         <span class="week">{#if goal.work}<svg role="img" aria-label={`Accepted per day, oldest first: ${days.join(', ')}`} width="55" height="24"><title>{days.join(', ')}</title>{#each days as n, day (day)}<rect x={day * 8} y={n ? 23 - Math.max(2, n / peak * 23) : 23} width="7" height={n ? Math.max(2, n / peak * 23) : 1} class:zero={!n} />{/each}</svg>{/if}</span>
         <span class="chart"><Cells accepted={tally.accepted} left={tally.left} {high} /></span>
@@ -96,6 +96,7 @@
   .name p { display: grid; grid-auto-flow: column; justify-content: start; white-space: nowrap; }
   .name p:has(.place) { grid-template-columns: fit-content(30%); }
   .name p > * + *::before { content: '·'; margin: 0 var(--g2); }
+  .name p > .last:empty { display: none; }
   .name .place, .name .last { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   summary { cursor: pointer; }
   .dim, .tasks { color: var(--dim); }
@@ -137,7 +138,7 @@
     .total .counts { grid-column: 1; }
     .counts { display: flex; flex-wrap: wrap; gap: 0 var(--g5); }
     .number .word { display: inline; margin-left: var(--g1); color: var(--dim); font-size: var(--fs-ui); }
-    .none:is([data-count='stopped'], [data-count='undecided']) { display: none; }
+    .number.none { display: none; }
     .mark { margin-left: auto; }
     [data-goal] .chart { line-height: 0; }
     button.counts { margin: calc(-1 * var(--g3)) 0; }

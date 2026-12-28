@@ -654,3 +654,56 @@ test('from an empty store starts and a CLI go on and off, and one field per CLI 
     }
   } finally { await f.close(); }
 });
+
+test('stale, ahead and unchecked machines explain why once in Settings and one switch pauses a machine', async ({ browser }) => {
+  const f = new Fixture(), context = await browser.newContext(handset), page = await context.newPage();
+  try {
+    await f.start();
+    const now = Date.now(), sixDaysAgo = now - 6 * 86_400_000, ahead = now + 10 * 60_000;
+    const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: now, reset_at: null } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at: now, agents: { codex: ready, claude: ready } }, ['peer', 'ahead', 'ghost']]));
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
+      peer: { host: 'peer', checked_at: sixDaysAgo, agents: { codex: ready } },
+      ahead: { host: 'ahead', checked_at: ahead, agents: { codex: ready } },
+    }));
+    await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse', 'claude@desk'], reason: 'Set up', expected: 0 });
+    const sent = commands(page);
+    await f.openAuthenticated(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    const summary = (host: string) => dialog(page).locator('summary').filter({ hasText: host });
+    await expect(summary('peer').locator('small')).toHaveText(/last checked 6d \d+h ago/);
+    await expect(summary('ahead').locator('small')).toHaveText('check time ahead');
+    await expect(summary('ghost').locator('small')).toHaveText('never checked');
+    for (const [host, phrase] of [['peer', 'survey import'], ['ahead', 'ahead of this board'], ['ghost', 'import a survey on ghost']] as const) {
+      await summary(host).tap();
+      const box = summary(host).locator('..');
+      await expect(box).toContainText(phrase);
+      await expect(box).not.toContainText('May not start');
+      if (host === 'peer') expect(await dialog(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await summary(host).tap();
+    }
+    await summary('desk').tap();
+    await reads(flip(page, 'Start on desk'), true);
+    await flip(page, 'Start on desk').tap();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({
+      operation: 'seat_loop', enabled: true,
+      skip: ['muse', 'pi@desk', 'codex@desk', 'claude@desk', 'opencode@desk', 'agy@desk'],
+      reason: 'Settings: disable desk', expected: 1,
+    });
+    await reads(flip(page, 'Start on desk'), false);
+    await expect(summary('desk').locator('small')).toHaveText('Every CLI is off');
+    await expect(summary('desk').locator('..')).toContainText('turned on everywhere later can still start here');
+    expect(await dialog(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog(page).getByRole('button', { name: 'Close', exact: true }).tap();
+    await page.getByRole('button', { name: 'Capacity', exact: true }).tap();
+    await expect(page.locator('.capacity [data-machine="peer"] summary')).toContainText('last checked');
+    await expect(page.locator('.capacity')).not.toContainText('every CLI is skipped in Settings');
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await expect(flip(page, 'Start on desk')).toBeVisible();
+    await flip(page, 'Start on desk').tap();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toEqual({ operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'Settings: enable desk', expected: 2 });
+    await reads(flip(page, 'Start on desk'), true);
+  } finally { await context.close(); await f.close(); }
+});

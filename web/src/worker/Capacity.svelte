@@ -63,8 +63,8 @@
     return { ready, blocked };
   }
   const skipped = $derived.by(() => {
-    const reasons = machines.filter(m => m.fresh).flatMap(m => { const { ready, blocked } = starts(m); return [...ready.map(() => ''), ...blocked.keys()]; });
-    return reasons.length > 0 && reasons.every(r => r === 'skipped in Settings');
+    const rows = machines.map(m => ({ fresh: m.fresh, ...starts(m) }));
+    return rows.some(r => r.blocked.size > 0) && rows.every(r => r.ready.length === 0 && [...r.blocked.keys()].every(k => k === 'skipped in Settings') && (r.fresh || r.blocked.size > 0));
   });
   const away = (m: Machine) => {
     const there = sessions?.get(m.host);

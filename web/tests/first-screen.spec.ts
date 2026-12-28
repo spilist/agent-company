@@ -215,7 +215,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(big.locator('[data-turn]')).toHaveCount(7);
       await expect(big.locator('[data-turn]').nth(3)).toContainText(/^ReadyObserve the journey.*\d+m$/);
       await expect(big).toContainText('1 cancelled');
-      expect(await big.locator('[data-count]').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['0in progress', '4ready', '3waiting'] : ['0', '4', '3']);
+      expect(await big.locator('[data-count]:visible').allInnerTexts()).toEqual(p.viewportSize()!.width < 900 ? ['4ready', '3waiting'] : ['0', '4', '3']);
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', new RegExp(`/ac/mission(:|%3A)${large}$`));
       await big.getByRole('link', { name: 'First use works' }).click();
@@ -242,7 +242,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
         const desk = p.viewportSize()!.width > 900, reports = initial.slice(1);
         const expected = pending ? [...desk ? [affected, pickup] : [], ...reports.slice(1), ...late.slice(0, desk ? 3 : 2)] : [...reports, pickup, ...desk ? late : []];
         await expect.poll(() => card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
-        expect((await card.locator('[data-count]').allInnerTexts()).map(parseFloat)).toEqual(pending ? [0, 2, 0, 3, 2] : [0, 4, 3]);
+        expect((await card.locator('[data-count]').allTextContents()).map(parseFloat)).toEqual(pending ? [0, 2, 0, 3, 2] : [0, 4, 3]);
         await expect(card.getByText(/\d+ more on the goal board/)).toHaveText(expected.length < 7 ? [`${7 - expected.length} more on the goal board`] : []);
         await expect(p.locator('main').getByText('Which part should go first?')).toHaveCount(pending ? 1 : 0);
         await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
@@ -405,10 +405,10 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals.locator(`[data-goal="${goal}"] [data-turn]`)).toContainText(/^Waiting/);
-    await expect(goals.locator(`[data-goal="${goal}"]`)).toContainText('Nothing accepted yet');
+    await expect(goals.locator(`[data-goal="${goal}"]`)).not.toContainText('Nothing accepted yet');
     const counts = (mission: string) => goals.locator(`[data-goal="${mission}"] [data-count]:visible`);
-    await expect(counts(goal)).toHaveText(['0in progress', '0ready', '1waiting']);
-    await expect(counts(quiet)).toHaveText(['0in progress', '1ready', '0waiting']);
+    await expect(counts(goal)).toHaveText(['1waiting']);
+    await expect(counts(quiet)).toHaveText(['1ready']);
     await expect(goals.locator(`[data-goal="${goal}"] button.counts`)).toHaveAttribute('aria-expanded', 'false');
     await goals.locator(`[data-goal="${goal}"] button.counts`).click();
     const row = goals.locator(`[data-turn="${judged}"]`);

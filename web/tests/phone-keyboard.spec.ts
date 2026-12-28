@@ -57,6 +57,25 @@ test('a touch composer keeps Korean composition and English insertion at the act
     expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBeLessThan(4);
     await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
     await expect(input).toHaveValue('AqazB');
+
+    // A held letter beside the arrow pad types if the finger trembles or returns, not if drawn aside to no arrow.
+    await input.tap();
+    await input.fill('');
+    const g2 = (await kbd.getByRole('button', { name: 'g', exact: true }).boundingBox())!, gx = g2.x + g2.width / 2, gy = g2.y + g2.height / 2;
+    const holdMove = async (...moves: [number, number][]) => {
+      await page.mouse.move(gx, gy); await page.mouse.down(); await page.waitForTimeout(250);
+      for (const [dx, dy] of moves) await page.mouse.move(gx + dx, gy + dy);
+      await page.mouse.up();
+    };
+    await holdMove([5, 5]);
+    await expect(input).toHaveValue('g');
+    await holdMove([20, 20]);
+    await expect(input).toHaveValue('g');
+    await holdMove([8, 8], [-30, 0]);
+    await expect(input).toHaveValue('g');
+    expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(0);
+    await holdMove([8, 8], [2, 2]);
+    await expect(input).toHaveValue('gg');
   } finally { await context.close(); await f.close(); }
 });
 

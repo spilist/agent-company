@@ -122,6 +122,14 @@ theorem a_conversation_outside_a_goal_has_no_area (claims : List (String × Stri
 theorem no_area_is_found_where_no_goal_names_one (goal : Option String) :
     areaOf goal [] = none := by cases goal <;> simp [areaOf]
 
+/-- Whether a question still holds work open. A question whose basis has passed (`live` false)
+no longer holds cancelled work: nobody is shown it, so nobody could settle it. -/
+def awaited (phase : Phase) (asked live : Bool) : Bool := asked && (live || !(phase == .cancelled))
+
+theorem a_passed_question_holds_no_cancelled_work (phase : Phase) (asked live : Bool) :
+    awaited phase asked live = true ↔ asked = true ∧ (live = true ∨ phase ≠ .cancelled) := by
+  cases phase <;> cases asked <;> cases live <;> simp [awaited]
+
 /-- How one completion condition is drawn: from its task's phase and whether a question leaves it
 undecided. Lines inside one task share its mark, as the task is the unit that is judged. -/
 inductive Square where
@@ -323,6 +331,7 @@ rust_module rules where
   emit_fn boardOf
   emit_fn areaOf
   emit_type Square "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn awaited
   emit_fn conditionSquare
   emit_fn met
   emit_fn dropped

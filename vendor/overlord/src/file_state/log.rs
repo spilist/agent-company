@@ -100,7 +100,8 @@ impl Log {
     fn handle_claude_turn(&mut self, v: &Value, at: Option<u64>) {
         let on_main_chain = matches!(v["type"].as_str(), Some("user" | "assistant")) && v["isSidechain"] != true;
         // A command typed at the prompt and its output are no turn of the agent's.
-        if !on_main_chain || (is_local_input(v) && !is_interrupt(v)) {
+        // Nor is the summary of a conversation that was compacted while the agent rested.
+        if !on_main_chain || v["isCompactSummary"] == true || (is_local_input(v) && !is_interrupt(v)) {
             return;
         }
         self.turn_ended = at.filter(|_| is_interrupt(v) || is_final_answer(v));

@@ -6,6 +6,7 @@
   import PushSettings from './PushSettings.svelte';
   import SettingRow from './SettingRow.svelte';
   import ViewportReading from './ViewportReading.svelte';
+  import { elapsed } from '../shared/basics.ts';
   import { verdict } from '../worker/readiness.ts';
   import type { SettingEdits } from './settingEdits.svelte.ts';
   import { chooseTheme, storedTheme, themeKept, type Theme } from './theme.ts';
@@ -13,8 +14,8 @@
   import { isFirst, type First, type Workspace } from './workspace.ts';
   import type { Machine } from '../worker/readiness.ts';
 
-  let { data, edits, settings = $bindable(), root, endpoint, token, wide, online, version, notice, whole, disconnect, onclose }: {
-    data: First | Workspace; edits: SettingEdits; settings: AppSettings; root: string; endpoint: string; token: string; wide: boolean; online: boolean; version: string; notice: Snippet;
+  let { data, edits, settings = $bindable(), root, endpoint, token, wide, online, version, now = Date.now(), notice, whole, disconnect, onclose }: {
+    data: First | Workspace; edits: SettingEdits; settings: AppSettings; root: string; endpoint: string; token: string; wide: boolean; online: boolean; version: string; now?: number; notice: Snippet;
     whole: () => void; disconnect: () => void; onclose: () => void;
   } = $props();
 
@@ -36,6 +37,20 @@
   }
   const within = (entry: string) => seat!.skip.filter(e => e.startsWith(`${entry}@`));
   const put = (entry: string, listed: boolean) => ({ skip: listed ? [...seat!.skip.filter(e => !within(entry).includes(e)), entry] : seat!.skip.filter(e => e !== entry) });
+  function setHost(m: Machine, on: boolean) {
+    const owned = new Set(m.agents.map(a => `${a.name}@${m.host}`));
+    const kept = seat!.skip.filter(e => !owned.has(e));
+    const skip = on ? kept : [...kept, ...m.agents.filter(a => !seat!.skip.includes(a.name)).map(a => `${a.name}@${m.host}`)];
+    saveSeat(`host:${m.host}`, on, `${on ? 'enable' : 'disable'} ${m.host}`, { skip });
+  }
+  const checkSummary = (m: Machine) => m.checked_at == null ? 'never checked' : m.checked_at > now ? 'check time ahead' : `last checked ${elapsed(m.checked_at, now)} ago`;
+  const checkAction = (m: Machine) => m.checked_at == null
+    ? `Start the worker service or import a survey on ${m.host}.`
+    : m.checked_at > now
+      ? `The check time is ahead of this board's clock. Check the clocks on ${m.host} and this device, and the worker service on ${m.host}.`
+      : m.local
+        ? `The last check expired or clocks disagree. Its worker loop may have stopped. Check the worker service on ${m.host}.`
+        : `The last check expired or clocks disagree. Its worker loop may have stopped, ${m.host} may be offline, or survey import may have stopped. Check the worker service on ${m.host} and survey import on the controller.`;
   onDestroy(() => edits.close());
   function change(next: AppSettings) {
     saveLocalSettings(next);
@@ -58,11 +73,15 @@
         {@render toggle('starts', 'Automatic starts', enabled, '', () => saveSeat('starts', !enabled, `automatic starts ${enabled ? 'off' : 'on'}`, { enabled: !enabled }))}
         {#each every.agents.length ? [every, ...machines] : machines as m (m.host)}
           {#if unnamed(m)}<SettingRow title={m.host} said="Not read yet, so its CLIs cannot be switched here." />{:else}
-            {@const off = (cli: string) => skip.includes(cli) || skip.includes(`${cli}@${m.host}`)}{@const all = m === every}
+            {@const off = (cli: string) => skip.includes(cli) || skip.includes(`${cli}@${m.host}`)}{@const all = m === every}{@const anyOn = m.agents.some(a => !off(a.name))}{@const allFixed = !all && m.agents.length > 0 && m.agents.every(a => skip.includes(a.name))}
             <details bind:open={() => edits.opened[m.host] ?? (!all && machines.length === 1), open => edits.opened[m.host] = open}>
-              <summary><span>{all ? 'Every machine' : m.host}<small>{m.agents.some(a => !off(a.name)) ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
+              <summary><span>{all ? 'Every machine' : m.host}<small>{all ? (anyOn ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off') : !m.fresh ? `${anyOn ? '' : 'Every CLI is off · '}${checkSummary(m)}` : anyOn ? `On: ${m.agents.filter(a => !off(a.name)).map(a => a.label).join(', ')}` : 'Every CLI is off'}</small></span></summary>
+              {#if !all}
+                {#if !m.fresh}<SettingRow title="No current check" said={checkAction(m)} />{/if}
+                {@render toggle(`host:${m.host}`, `Start on ${m.host}`, anyOn, allFixed ? 'Off on every machine, see above.' : !anyOn && m.agents.some(a => skip.includes(a.name)) ? 'A CLI turned on everywhere later can still start here.' : '', () => setHost(m, !anyOn), allFixed)}
+              {/if}
               {#each m.agents as a (a.name)}{@const entry = all ? a.name : `${a.name}@${m.host}`}{@const fixed = !all && skip.includes(a.name)}{@const why = verdict({ ...a, availability: a.availability === 'Skipped' ? 'Fit' : a.availability }, undefined)[0]}
-                {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => { edits.removed = [...edits.removed, ...within(entry)]; saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))); }, fixed, ` on ${m.host}`)}
+                {@render toggle(entry, a.label, !off(a.name), fixed ? 'Off on every machine, see above.' : !all && !m.fresh ? '' : !all && !off(a.name) && why ? `May not start: ${why}` : '', () => { edits.removed = [...edits.removed, ...within(entry)]; saveSeat(entry, off(a.name), `${a.name} ${off(a.name) ? 'on' : 'off'} at ${m.host}`, put(entry, !off(a.name))); }, fixed, ` on ${m.host}`)}
                 {#if all}{@const id = `models ${a.name}`}{@const list = (seat.models?.[a.name] ?? []).join(', ')}
                   <div class="models">
                     {#if edits.failed(id)}<Notice id="setting-not-saved" tag="small" class="failed">{edits.failed(id)}</Notice>{:else}<small>{edits.saving?.id === id ? 'Saving…' : 'Models, first choice first'}</small>{/if}
