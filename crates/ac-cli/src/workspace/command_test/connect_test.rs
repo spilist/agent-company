@@ -1,5 +1,5 @@
 use super::*;
-use crate::{conversation::found, fixture::amend};
+use crate::{conversation::found, fixture::{amend, claude_answered, import_claude_named, claude_queued, claude_typed}};
 
 const HAND: &str = "thread-by-hand";
 
@@ -33,24 +33,10 @@ fn now() -> String {
     at
 }
 
-fn typed(text: &str) -> Value {
-    let at = now();
-    json!({"isSidechain":false,"promptId":"p","type":"user","message":{"role":"user","content":text},"origin":{"kind":"human"},"turnOrigin":"human",
-        "uuid":format!("typed-{at}"),"timestamp":at,"userType":"external","entrypoint":"cli","cwd":"/work","sessionId":HAND,"version":"2.1.337"})
-}
-
-fn answered(text: &str) -> Value {
-    let at = now();
-    json!({"type":"assistant","isSidechain":false,"uuid":format!("said-{at}"),"sessionId":HAND,"timestamp":at,
-        "message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":text}]}})
-}
-
-fn import(w: &Workspace, rows: &[Value]) {
-    let path = w.directory.path().join("hand.jsonl");
-    std::fs::write(&path, rows.iter().map(|row| format!("{row}\n")).collect::<String>()).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    assert!(command.args(["conversations", "import", "claude"]).arg(&w.store).arg(&path).output().unwrap().status.success());
-}
+fn typed(text: &str) -> Value { let at = now(); claude_typed(HAND, &format!("typed-{at}"), &at, text) }
+fn answered(text: &str) -> Value { let at = now(); claude_answered(HAND, &format!("said-{at}"), &at, "end_turn", text) }
+fn queued(text: &str) -> Value { let at = now(); claude_queued(HAND, &format!("queued-{at}"), &at, text) }
+fn import(w: &Workspace, rows: &[Value]) { import_claude_named(w, "hand.jsonl", rows); }
 
 fn bodies(w: &Workspace, thread: &str) -> Vec<String> {
     let view = w.show();
@@ -104,6 +90,12 @@ fn left_for_main(w: &Workspace, thread: &str) -> String {
     found(&w.show()["delivery"], "pending", "thread", thread)["messages"].to_string()
 }
 
+fn pending_for(w: &Workspace, thread: &str) -> Value {
+    w.show()["delivery"]["pending"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == thread && row["session"] == "main")
+        .map(|row| row["messages"].clone()).unwrap_or_else(|| json!([]))
+}
+
 #[test]
 fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_its_conversation() {
     let (mut w, stand) = hand_opened();
@@ -124,7 +116,10 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(text.contains("Answer here") && !text.contains("ac workspace reply"), "{text}");
     assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
     w.stop();
-    log.extend([typed(&text), answered("Page answer"), typed("Inside"), answered("Inside answer"), typed("Asked at the end")]);
+    log.extend([typed(&text), answered("Page answer")]);
+    let (inside_row, mut q, mut ans) = (typed("Inside"), queued("Inside too"), answered("Inside answer"));
+    std::mem::swap(&mut q["timestamp"], &mut ans["timestamp"]);
+    log.extend([inside_row, q, ans, typed("Asked at the end")]);
     import(&w, &log);
     w.start();
     copied(&w, &first, "Asked at the end");
@@ -148,6 +143,51 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     log.extend([typed(&both), answered("Second answer")]);
     import(&w, &log);
     copied(&w, &second, "Second answer");
+    let view = w.show();
+    let said_comment = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
+    let (a_id, b_id, r_id) = (said_comment("Changed after main read it"), said_comment("Unread"), said_comment("Second answer"));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let answers: i64 = db.query_row("SELECT json_array_length(json_extract(source,'$.record.answers')) FROM workspace_comments WHERE id=?1", [&r_id], |r| r.get(0)).unwrap();
+    assert_eq!(answers, 2);
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'", [&a_id, &b_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source') IN (?1,?2))", [&a_id, &b_id]).unwrap();
+    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)", rusqlite::params![&r_id, &second, &b_id]).unwrap();
+    drop(db);
+    for _ in 0..2 {
+        w.stop();
+        w.start();
+        until("legacy backfill", || {
+            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+            let linked: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1 AND reference=?2)", [&a_id, &r_id], |r| r.get(0)).unwrap();
+            linked.then_some(())
+        });
+        let view = w.show_in_view("commander", "first");
+        let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+            .find(|row| row["thread"] == second && row["text"] == text).unwrap()["answer"]["id"].clone();
+        assert_eq!((answer("Changed after main read it"), answer("Unread")), (json!(r_id), json!(r_id)));
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let rows: Vec<String> = db.prepare("SELECT source||'/'||id||'/'||reference FROM workspace_message_outcomes WHERE kind='answered' AND source IN (?1,?2) ORDER BY source").unwrap()
+            .query_map([&a_id, &b_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(rows, [format!("{a_id}/terminal-answer-{r_id}-{a_id}/{r_id}"), format!("{b_id}/{r_id}/{r_id}")]);
+        assert_eq!(bodies(&w, &second).iter().filter(|b| b.as_str() == "Second answer").count(), 1);
+    }
+    w.apply("amended-a", "commander", amend(&second, "Second-talk", "Amended after delivery"));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1 AND kind='answered'", [&a_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&a_id]).unwrap();
+    drop(db);
+    w.stop();
+    w.start();
+    log.extend([typed("Probe"), answered("Probe answer")]);
+    import(&w, &log);
+    copied(&w, &second, "Probe answer");
+    let view = w.show_in_view("commander", "first");
+    let answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == second && row["text"] == text).unwrap()["answer"]["id"].as_str().map(str::to_owned);
+    assert_eq!((answer("Amended after delivery"), answer("Unread")), (None, Some(r_id.clone())));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let a_links: i64 = db.query_row("SELECT COUNT(*) FROM workspace_message_outcomes WHERE source=?1 AND reference=?2", [&a_id, &r_id], |r| r.get(0)).unwrap();
+    assert_eq!(a_links, 0);
     w.apply("inside", "commander", amend(&second, "Unread", "Changed after its answer"));
     log.extend([typed(&sent(&stand, "Changed after its answer")), answered("Third answer")]);
     import(&w, &log);
@@ -156,9 +196,176 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     sent(&stand, "Changed and not answered");
     leave(&w, "leave-two", &second);
     let waiting = left_for_main(&w, &second);
-    assert!(waiting.contains("Unread") && !waiting.contains("Second-talk"), "{waiting}");
-    assert_eq!(bodies(&w, &second), ["Changed after main read it", "Changed and not answered", "Second answer", "Third answer"]);
-    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside answer", "Asked at the end"]);
+    assert!(waiting.contains("Amended after delivery") && waiting.contains("Changed and not answered") && !waiting.contains("Second answer"), "{waiting}");
+    assert_eq!(bodies(&w, &second), ["Amended after delivery", "Changed and not answered", "Second answer", "Probe", "Probe answer", "Third answer"]);
+    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside too", "Inside answer", "Asked at the end"]);
+    let view = w.show_in_view("commander", "first");
+    let answer_of = |text: &str| {
+        view["recent"]["said"].as_array().unwrap().iter()
+            .find(|row| row["thread"] == first && row["text"] == text).unwrap()["answer"].clone()
+    };
+    let (inside, inside_too) = (answer_of("Inside"), answer_of("Inside too"));
+    assert_eq!(inside["text"], json!("Inside answer"));
+    assert_eq!(inside["id"], inside_too["id"]);
+    import(&w, &log);
+    copied(&w, &first, "Asked at the end");
+    assert_eq!(bodies(&w, &first).iter().filter(|b| b.as_str() == "Inside answer").count(), 1);
+    let view = w.show();
+    let said_comment = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
+    let (inside_id, too_id, reply_id) = (said_comment("Inside"), said_comment("Inside too"), inside["id"].as_str().unwrap().to_owned());
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let outcomes: Vec<String> = db.prepare("SELECT reference FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'").unwrap()
+        .query_map([&inside_id, &too_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(outcomes, [reply_id.as_str(), reply_id.as_str()]);
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1", [&too_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&too_id]).unwrap();
+    drop(db);
+    w.stop();
+    w.start();
+    until("backfill", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let linked: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1 AND reference=?2)", [&too_id, &reply_id], |r| r.get(0)).unwrap();
+        linked.then_some(())
+    });
+    assert_eq!(bodies(&w, &first).iter().filter(|b| b.as_str() == "Inside answer").count(), 1);
+
+    let more = [
+        ("Direct-talk", talk(&w, "Direct talk")),
+        ("Boundary-talk", talk(&w, "Boundary talk")),
+        ("Legacy-talk", talk(&w, "Legacy talk")),
+        ("Control-talk", talk(&w, "Control talk")),
+    ];
+    let view = w.show();
+    for (id, thread) in &more {
+        let read = found(&view, "comments", "id", id);
+        w.apply(&format!("heard-{id}"), "main", json!({"operation":"acknowledge","thread":thread,"comment":id,"digest":read["source"]["snapshot"]}));
+    }
+    let (direct, boundary, legacy, control) = (more[0].1.clone(), more[1].1.clone(), more[2].1.clone(), more[3].1.clone());
+
+    assert_eq!(connect(&w, "three", &direct, HAND).0, 200);
+    log.extend([typed("Direct A"), queued("Direct B")]);
+    import(&w, &log);
+    copied(&w, &direct, "Direct A");
+    copied(&w, &direct, "Direct B");
+    let view = w.show();
+    let direct_a = found(&view, "comments", "body", "Direct A")["id"].as_str().unwrap().to_owned();
+    let direct_b = found(&view, "comments", "body", "Direct B")["id"].as_str().unwrap().to_owned();
+    w.apply("amend-direct-a", "commander", amend(&direct, &direct_a, "Direct A amended"));
+    log.push(answered("Direct answer"));
+    import(&w, &log);
+    copied(&w, &direct, "Direct answer");
+    w.stop();
+    w.start();
+    let view = w.show_in_view("commander", "first");
+    let direct_answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == direct && row["text"] == text).unwrap()["answer"]["id"].as_str().map(str::to_owned);
+    let direct_r = found(&w.show(), "comments", "body", "Direct answer")["id"].as_str().unwrap().to_owned();
+    assert_eq!((direct_answer("Direct A amended"), direct_answer("Direct B")), (None, Some(direct_r.clone())));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let direct_links: Vec<String> = db.prepare("SELECT source||'/'||reference FROM workspace_message_outcomes WHERE kind='answered' AND source IN (?1,?2)").unwrap()
+        .query_map([&direct_a, &direct_b], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(direct_links, [format!("{direct_b}/{direct_r}")]);
+    drop(db);
+    leave(&w, "leave-direct", &direct);
+
+    log.extend([typed("Closed question"), answered("Closed answer")]);
+    import(&w, &log);
+    let before_connect = now();
+    assert_eq!(connect(&w, "four", &boundary, HAND).0, 200);
+    let mut pre_connect = answered("Pre-connect S");
+    pre_connect["timestamp"] = json!(before_connect);
+    log.extend([queued("Queued C"), pre_connect]);
+    import(&w, &log);
+    copied(&w, &boundary, "Queued C");
+    w.stop();
+    w.start();
+    copied(&w, &boundary, "Queued C");
+    let view = w.show_in_view("commander", "first");
+    let boundary_answer = view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == boundary && row["text"] == "Queued C").unwrap()["answer"].clone();
+    assert_eq!(boundary_answer, Value::Null);
+    assert!(!bodies(&w, &boundary).iter().any(|body| body == "Pre-connect S"));
+    leave(&w, "leave-boundary", &boundary);
+
+    assert_eq!(connect(&w, "five", &legacy, HAND).0, 200);
+    page(&w, &legacy, "Page P");
+    let legacy_envelope = sent(&stand, "Page P");
+    w.stop();
+    log.extend([typed(&legacy_envelope), queued("Queued B"), answered("Shared R")]);
+    import(&w, &log);
+    w.start();
+    copied(&w, &legacy, "Shared R");
+    let view = w.show();
+    let said_id = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
+    let (page_p, legacy_b, legacy_r) = (said_id("Page P"), said_id("Queued B"), said_id("Shared R"));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let old_source: String = db.query_row("SELECT source FROM workspace_comments WHERE id=?1", [&legacy_r], |r| r.get(0)).unwrap();
+    let mut old_source: Value = serde_json::from_str(&old_source).unwrap();
+    old_source["record"]["answers"] = json!([[&legacy_b, 0]]);
+    let old_source = old_source.to_string();
+    let old_digest = ac_agents::storage::digest(old_source.as_bytes());
+    db.execute("UPDATE workspace_comments SET source=?1,digest=?2 WHERE id=?3", rusqlite::params![&old_source, &old_digest, &legacy_r]).unwrap();
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'", [&page_p, &legacy_b]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source') IN (?1,?2))", [&page_p, &legacy_b]).unwrap();
+    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)", rusqlite::params![&legacy_r, &legacy, &legacy_b]).unwrap();
+    drop(db);
+    for _ in 0..2 {
+        w.stop();
+        w.start();
+        until("legacy recovery", || {
+            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+            let linked: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1 AND reference=?2)", [&page_p, &legacy_r], |r| r.get(0)).unwrap();
+            linked.then_some(())
+        });
+        let view = w.show_in_view("commander", "first");
+        let legacy_answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+            .find(|row| row["thread"] == legacy && row["text"] == text).unwrap()["answer"]["id"].clone();
+        assert_eq!((legacy_answer("Page P"), legacy_answer("Queued B")), (json!(legacy_r), json!(legacy_r)));
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let current: (String, String) = db.query_row("SELECT source,digest FROM workspace_comments WHERE id=?1", [&legacy_r], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(current, (old_source.clone(), old_digest.clone()));
+        let links: Vec<String> = db.prepare("SELECT id||'/'||reference FROM workspace_message_outcomes WHERE kind='answered' AND source IN (?1,?2) ORDER BY source").unwrap()
+            .query_map([&page_p, &legacy_b], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(links, [format!("terminal-answer-{legacy_r}-{page_p}/{legacy_r}"), format!("{legacy_r}/{legacy_r}")]);
+        let amendment: i64 = db.query_row("SELECT json_extract(receipt,'$.result.amendment') FROM workspace_requests WHERE key=?1", [format!("terminal-answer-{legacy_r}-{page_p}")], |r| r.get(0)).unwrap();
+        assert_eq!(amendment, 0);
+        assert_eq!(bodies(&w, &legacy).iter().filter(|body| body.as_str() == "Shared R").count(), 1);
+        drop(db);
+    }
+    leave(&w, "leave-legacy", &legacy);
+    assert_eq!(pending_for(&w, &legacy), json!([]));
+    w.stop();
+    w.start();
+    assert_eq!(pending_for(&w, &legacy), json!([]));
+
+    page(&w, &control, "Control page");
+    w.apply("control-before-before", "commander", amend(&control, "Control-page", "Control page amended"));
+    assert_eq!(connect(&w, "six", &control, HAND).0, 200);
+    let control_envelope = sent(&stand, "Control page amended");
+    w.stop();
+    log.extend([typed(&control_envelope), queued("Control B"), answered("Control answer")]);
+    import(&w, &log);
+    w.start();
+    copied(&w, &control, "Control answer");
+    let view = w.show_in_view("commander", "first");
+    let control_r = found(&w.show(), "comments", "body", "Control answer")["id"].as_str().unwrap().to_owned();
+    let control_answer = |text: &str| view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == control && row["text"] == text).unwrap()["answer"]["id"].clone();
+    assert_eq!((control_answer("Control page amended"), control_answer("Control B")), (json!(control_r), json!(control_r)));
+    leave(&w, "leave-control", &control);
+    assert_eq!(pending_for(&w, &control), json!([]));
+    assert_eq!(connect(&w, "seven", &control, HAND).0, 200);
+    w.apply("control-after-answer", "commander", amend(&control, "Control-page", "Control page redelivered"));
+    sent(&stand, "Control page redelivered");
+    leave(&w, "leave-control-again", &control);
+    let waiting = pending_for(&w, &control);
+    let rows = waiting.as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["body"], json!("Control page redelivered"));
+    let view = w.show_in_view("commander", "first");
+    let control_answer = view["recent"]["said"].as_array().unwrap().iter()
+        .find(|row| row["thread"] == control && row["text"] == "Control page redelivered").unwrap()["answer"].clone();
+    assert_eq!(control_answer, Value::Null);
 }
 
 #[test]

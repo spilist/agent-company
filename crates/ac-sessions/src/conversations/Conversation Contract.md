@@ -205,12 +205,9 @@ The Claude Code import filter drops meta, compaction summary, sidechain, unmarke
 ## Replies to statements
 
 The workspace's Recent view pairs each terminal statement with [replies](reader.rs#replies).
-The reply is the first text after the statement, in archive order, that the adapter says `closes` its turn, and the search stops at the next archived user message.
-Archive order is used because a prompt queued during a turn is stamped before the agent reads it.
-Automatic notifications are not archived, so a statement that `joins` a running turn gets no reply when the turn before it had already closed.
-Four limits remain: after an interrupted or failed turn, the reply to a following notification can be paired with the statement, and a turn that a Stop hook continues keeps its first closing text.
-A statement queued during such a continuation gets no reply, because the archive cannot tell it from a turn a notification opened.
-Archive order also ignores branches: if a rewind writes a new reply without archiving a new user message, the last statement of the abandoned branch can show it.
+The reply is the first text after the statement, in archive order, that the adapter says `closes` its turn, and the search stops at the next archived user message for which the adapter does not say `joins`.
+Archive order is used because a prompt queued during a turn is stamped before the agent reads it, so a statement that `joins` a running turn receives that turn's closing text even when the turn before it had already closed.
+Three limits remain: after an interrupted or failed turn, the reply to a following notification can be paired with the statement, a turn that a Stop hook continues keeps its first closing text, and archive order ignores branches: if a rewind writes a new reply without archiving a new user message, the last statement of the abandoned branch can show it.
 
 ## Views and limits
 

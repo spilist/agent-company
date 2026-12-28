@@ -9,6 +9,10 @@ use super::super::{
     Workspace,
     conversation::{binding, start},
 };
+use crate::fixture::{
+    claude_answered, claude_log as log, claude_queued, claude_second, claude_typed,
+    import_claude as import, import_claude_rows,
+};
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
@@ -129,36 +133,7 @@ fn words(terminal: &Value) -> Vec<String> {
 }
 
 fn typed(session: &str, uuid: &str, second: u8, text: &str) -> Value {
-    json!({
-        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-        "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-        "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
-        "turnOrigin": "human", "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"),
-        "userType": "external", "entrypoint": "cli", "cwd": "/work/project",
-        "sessionId": session, "version": "2.1.337", "gitBranch": "main"
-    })
-}
-
-fn log(path: &Path, rows: &[Value]) {
-    std::fs::write(
-        path,
-        rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
-}
-
-fn import(w: &Workspace, path: &Path) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["conversations", "import", "claude"])
-        .arg(&w.store)
-        .arg(path)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    claude_typed(session, uuid, &claude_second(second), text)
 }
 
 fn hook(state: &Path, rows: &[(&str, &Path, i64)]) {
@@ -185,14 +160,12 @@ fn new_words_reach_the_commander_alone_and_each_main_keeps_its_own_boundary() {
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     let (a, b) = (state.join("a.jsonl"), state.join("b.jsonl"));
     let first = typed(A, "a-1", 1, "First to A.");
-    log(&a, std::slice::from_ref(&first));
-    import(&w, &a);
+    import_claude_rows(&w, &a, std::slice::from_ref(&first));
     log(
         &a,
         &[first, typed(A, "a-2", 5, "Second to A, never imported.")],
     );
-    log(&b, &[typed(B, "b-1", 30, "Late to B.")]);
-    import(&w, &b);
+    import_claude_rows(&w, &b, &[typed(B, "b-1", 30, "Late to B.")]);
     hook(&state, &[(A, &a, at(5)), (B, &b, at(30))]);
 
     let shown = terminal_until(&w, &["a-1", "b-1"], &["a-1", "a-2", "b-1"]);
@@ -232,9 +205,8 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
     log(&a, &(1..=55).map(said).collect::<Vec<_>>());
     let mut far = typed(B, "b-1", 0, "In another zone.");
     far["timestamp"] = json!("2026-12-08T09:00:54.500+09:00");
-    log(&b, &[far]);
     import(&w, &a);
-    import(&w, &b);
+    import_claude_rows(&w, &b, &[far]);
     let shown = w.show()["terminal"].clone();
     let words = shown["statements"].as_array().unwrap();
     let ids: Vec<_> = words
@@ -255,8 +227,7 @@ fn recent_keeps_the_newest_words_over_an_older_main_and_never_calls_an_unread_ar
             row
         })
         .collect();
-    log(&a, &rows);
-    import(&w, &a);
+    import_claude_rows(&w, &a, &rows);
     let shown = w.show()["terminal"].clone();
     let events: Vec<_> = shown["statements"]
         .as_array()
