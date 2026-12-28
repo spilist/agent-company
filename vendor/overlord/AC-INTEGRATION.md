@@ -71,10 +71,10 @@ The review covers 13 commits. It was read from upstream's history without buildi
 | --- | --- |
 | 602e186 | Worth taking, not yet taken: a Claude Code session that restarted in place or went to a background process keeps its state and session. It changes which session a pane reports, so the delivery tests run with it. |
 | 23957b9 | Worth taking, not yet taken: the previewed page that cannot read other files and the changes view that does not lock git's index. Left out the push held for the quiet time, which sits on a push split we do not have, whole-file saves and voice. |
-| 5ad7525 | Worth taking, not yet taken: the doubled `#` in a new pane's directory, raw text in 512-byte parts, the earlier look after a key, the letter committed before Enter, Space and Backspace, and seen marks kept when no pane is listed. Left out the screen sent as changed lines, typing kept across a lost connection, the separate WASM file, window moves, dialogs, quotas, voice and extensions. The turn cut short by the end of its process and the Stop hook wait change what delivery reads as idle, and are left until that is decided. |
+| 5ad7525 | Take the doubled `#` in a new pane's directory, raw text in 512-byte parts, the earlier look after a key, the letter committed before Enter, Space and Backspace, and seen marks kept when no pane is listed. Left out the screen sent as changed lines, typing kept across a lost connection, the separate WASM file, window moves, dialogs, quotas, voice and extensions. The turn cut short by the end of its process and the Stop hook wait change what delivery reads as idle, and are left until that is decided. |
 | 2374be7 | Take the compact summary that does not set a resting agent to work. Left out the 503 while tmux does not answer, request-body threads, the doorbell, bells, link ends, diffs, window restore, extensions and quota ages. |
 | db4f0ce | Left out. The rolled-key order needs the keyboard changes of 5ad7525 and collides with the local preview and modifier code; the rest is voice, drafts, the file panel, settings and Markdown. |
-| 623c6ca | Worth taking by hand, not yet taken: escaped paths in the service files. |
+| 623c6ca | Taken by hand: escaped paths in the service files and validated plist replacement. Left out ignoring a failed `install-quota-statusline`. |
 | 8b712cb | Left out: a test we do not carry. |
 | 0eff74c | Our merged pull request 47. Already present. |
 | 053841d | Take no letter when a held key was drawn aside to no arrow. |

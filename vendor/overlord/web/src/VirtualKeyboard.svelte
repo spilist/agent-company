@@ -450,6 +450,7 @@
 
   function pressBackspace(): void {
     if (disabled) return;
+    commitActiveChars();
     if (altActive) {
       flush();
       if (altHeld) altChordUsed = true;
@@ -466,6 +467,7 @@
 
   function pressEnter(): void {
     if (disabled) return;
+    commitActiveChars();
     flush();
     if (altActive) {
       if (altHeld) altChordUsed = true;
@@ -476,7 +478,7 @@
     onkey('Enter');
   }
 
-  function pressSpace(): void { flush(); ontext(' ', false); }
+  function pressSpace(): void { commitActiveChars(); flush(); ontext(' ', false); }
   function pressCtrl(): void { if (!disabled) { flush(); oncontrol(); } }
   function pressAlt(): void { if (!disabled) alt = !alt; }
 

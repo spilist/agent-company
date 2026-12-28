@@ -76,6 +76,22 @@ test('a touch composer keeps Korean composition and English insertion at the act
     expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(0);
     await holdMove([8, 8], [2, 2]);
     await expect(input).toHaveValue('gg');
+
+    await input.fill('');
+    const holdThen = async (charName: string, otherName: string) => {
+      const ch = kbd.getByRole('button', { name: charName, exact: true });
+      const other = kbd.getByRole('button', { name: otherName, exact: true });
+      await ch.dispatchEvent('pointerdown', { pointerId: 11, bubbles: true, cancelable: true, clientX: 1, clientY: 1 });
+      await other.dispatchEvent('pointerdown', { pointerId: 12, bubbles: true, cancelable: true, clientX: 1, clientY: 1 });
+      await other.dispatchEvent('pointerup', { pointerId: 12, bubbles: true, cancelable: true, clientX: 1, clientY: 1 });
+      await ch.dispatchEvent('pointerup', { pointerId: 11, bubbles: true, cancelable: true, clientX: 1, clientY: 1 });
+    };
+    await holdThen('a', 'Space');
+    await expect(input).toHaveValue('a ');
+    await holdThen('b', 'Enter');
+    await expect(input).toHaveValue('a b\n');
+    await holdThen('c', 'Backspace');
+    await expect(input).toHaveValue('a b\n');
   } finally { await context.close(); await f.close(); }
 });
 

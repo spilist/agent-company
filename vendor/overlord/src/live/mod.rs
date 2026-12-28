@@ -21,6 +21,7 @@ const FRAME: Duration = Duration::from_millis(50);
 const SLOWEST_FRAME: Duration = Duration::from_secs(1);
 /// After input the screen follows at full speed for this long, whatever the viewer's pace.
 const ANSWERING: Duration = Duration::from_secs(1);
+const LOOK_AGAIN: Duration = Duration::from_millis(15);
 const SETTLE: Duration = Duration::from_millis(8);
 const MAX_SETTLE: Duration = Duration::from_millis(32);
 const HEARTBEAT: Duration = Duration::from_secs(20);
@@ -194,6 +195,7 @@ struct FrameState {
     parser: Parser,
     info: tmux::ScreenInfo,
     previous: Option<FrameSnapshot>,
+    unchanged: bool,
 }
 
 impl FrameState {
@@ -202,6 +204,7 @@ impl FrameState {
             parser: Parser::new(),
             info: tmux::ScreenInfo::default(),
             previous: None,
+            unchanged: false,
         }
     }
 
@@ -237,7 +240,8 @@ impl FrameState {
             mode: i.mode.clone(),
             cursor: i.cursor,
         };
-        if self.previous.as_ref() == Some(&snap) {
+        self.unchanged = self.previous.as_ref() == Some(&snap);
+        if self.unchanged {
             return Ok(());
         }
         out.event(
@@ -323,6 +327,14 @@ impl WatchSchedule {
         }
     }
 
+    fn looked_early(&mut self) {
+        if self.last_request < self.answering_until
+            && let Some(earlier) = self.last_request.checked_sub(FRAME - LOOK_AGAIN)
+        {
+            self.last_request = earlier;
+        }
+    }
+
     fn step(&mut self, c: &mut Control, state: &mut FrameState, target: &Target, out: &mut Sse) -> io::Result<Instant> {
         let now = Instant::now();
         if now >= self.ping {
@@ -360,7 +372,11 @@ fn watch(mut c: Control, target: &Target, pace: Duration, out: &mut Sse) -> io::
     loop {
         let until = sched.step(&mut c, &mut state, target, out)?;
         let (lines, invalidated) = c.read_lines(until.saturating_duration_since(Instant::now()))?;
-        if state.process_lines(&mut c, target, out, lines)? || invalidated {
+        let changed = state.process_lines(&mut c, target, out, lines)?;
+        if std::mem::take(&mut state.unchanged) {
+            sched.looked_early();
+        }
+        if changed || invalidated {
             sched.changed(Instant::now(), invalidated);
         }
     }
@@ -471,6 +487,18 @@ mod tests {
         assert_eq!(sched.capture_at(), Some(start + ms(150)), "output that goes on");
         sched.changed(start + ms(20), true);
         assert_eq!(sched.capture_at(), Some(start + FRAME), "an echo");
+        sched.looked_early();
+        sched.changed(start + ms(21), false);
+        assert_eq!(sched.capture_at(), Some(start + ms(29)), "the echo of a slower program");
+        sched.dirty_first = None;
+        sched.last_request = start + ms(50);
+        sched.looked_early();
+        sched.changed(start + ms(51), false);
+        assert_eq!(
+            sched.capture_at(),
+            Some(start + ms(50) + LOOK_AGAIN),
+            "rechecks after LOOK_AGAIN while answering"
+        );
         sched.last_request = start + ms(2000);
         assert_eq!(sched.capture_at(), Some(start + ms(2150)), "long after the input");
         sched.dirty_first = None;

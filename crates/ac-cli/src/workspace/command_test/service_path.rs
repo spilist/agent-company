@@ -105,6 +105,7 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
         "bin/systemctl",
         "bin/loginctl",
         "bin/launchctl",
+        "bin/plutil",
         "runtime/fixture-runtime",
     ] {
         crate::process_support::fixture(&root.join(program), "unit-ok");

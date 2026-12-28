@@ -57,6 +57,9 @@ pub(super) fn save_seen(seen: &Mutex<HashMap<String, String>>) {
 
 /// Clears `seen` entries for panes that disappeared or resumed working so their next stop is unseen.
 pub(super) fn sync_seen(seen: &mut HashMap<String, String>, sessions: &[Session]) -> bool {
+    if sessions.is_empty() {
+        return false;
+    }
     let stopped_ids: HashSet<&str> = sessions
         .iter()
         .filter(|s| stop_fingerprint(s).is_some())
@@ -135,5 +138,18 @@ impl IdleSettle {
         self.last_bell.retain(|p, _| live.contains(p.as_str()));
         self.bell_during_work.retain(|p, _| live.contains(p.as_str()));
         settling
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sync_seen;
+    use std::collections::HashMap;
+
+    #[test]
+    fn sync_seen_keeps_marks_when_sessions_is_empty() {
+        let mut seen = HashMap::from([("%1".to_owned(), "fp-1".to_owned())]);
+        assert!(!sync_seen(&mut seen, &[]));
+        assert_eq!(seen.get("%1").map(String::as_str), Some("fp-1"));
     }
 }

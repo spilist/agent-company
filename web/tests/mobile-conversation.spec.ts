@@ -305,7 +305,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
   } finally { await f.close(); }
 });
 
-test('Backspace with another finger cannot commit or duplicate a pending letter', async ({ page }) => {
+test('Backspace with another finger commits the pending letter before deleting it', async ({ page }) => {
   const f = await started(page);
   try {
     await open(page, 'Alpha plan');
@@ -320,7 +320,7 @@ test('Backspace with another finger cannot commit or duplicate a pending letter'
       await contact(key('Backspace'), 'pointerdown', 8);
       await contact(key('Backspace'), 'pointerup', 8);
       await contact(key('z'), action);
-      const expected = action === 'pointercancel' ? 'a' : 'az';
+      const expected = 'ab';
       expect(await field.inputValue()).toBe(expected);
       expect(await field.evaluate((t: HTMLTextAreaElement) => t.selectionStart)).toBe(expected.length);
       await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage)).toBe(expected);

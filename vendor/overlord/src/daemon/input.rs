@@ -197,14 +197,28 @@ fn prefix_cmd(k: &KeysReq) -> Option<&str> {
     }
 }
 
+fn send_raw_with<F>(text: &str, mut send_part: F) -> Result<(), (bool, String)>
+where
+    F: FnMut(&[u8]) -> Result<(), String>,
+{
+    const PART: usize = 512;
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (part, after) = rest.split_at(rest.floor_char_boundary(PART));
+        send_part(part.as_bytes()).map_err(|e| (rest.len() < text.len(), e))?;
+        rest = after;
+    }
+    Ok(())
+}
+
 fn send_text(pane: &str, text: &str, raw: bool, submit: bool) -> (bool, Result<(), String>) {
     let res = if raw {
-        tmux::send_bytes(pane, text.as_bytes())
+        send_raw_with(text, |bytes| tmux::send_bytes(pane, bytes))
     } else {
-        tmux::paste(pane, text)
+        tmux::paste(pane, text).map_err(|e| (false, e))
     };
-    if let Err(e) = res {
-        return (false, Err(e));
+    if let Err((mutated, e)) = res {
+        return (mutated, Err(e));
     }
     if submit {
         std::thread::sleep(Duration::from_millis(150));
@@ -407,5 +421,40 @@ impl Http {
             mutated = true;
         }
         (mutated, Ok(()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::send_raw_with;
+
+    #[test]
+    fn send_raw_splits_utf8_and_reports_partial_mutation() {
+        let text = format!("{}한글{}", "a".repeat(510), "b".repeat(512));
+        let mut parts = Vec::new();
+        send_raw_with(&text, |bytes| {
+            let s = std::str::from_utf8(bytes).expect("chunk stays on UTF-8 boundary");
+            assert!(bytes.len() <= 512);
+            parts.push(s.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(parts.concat(), text);
+        assert_eq!(parts[0].len(), 510);
+
+        let err = send_raw_with(&text, |_| Err("first failed".into())).unwrap_err();
+        assert_eq!(err, (false, "first failed".into()));
+
+        let mut calls = 0;
+        let err = send_raw_with(&text, |_| {
+            calls += 1;
+            if calls == 2 {
+                Err("second failed".into())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap_err();
+        assert_eq!(err, (true, "second failed".into()));
     }
 }

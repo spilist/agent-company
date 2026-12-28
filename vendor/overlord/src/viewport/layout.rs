@@ -119,16 +119,21 @@ fn split_pane_detached(registry: &mut Registry, base_id: &str, cwd: &str) -> Res
     Ok(pane)
 }
 
+fn tmux_cwd(cwd: &str) -> String {
+    cwd.replace('#', "##")
+}
+
 fn spawn_terminal(registry: &mut Registry, kind: &str, base: Option<&tmux::Pane>, cwd: &str) -> Result<String, String> {
+    let cwd = tmux_cwd(cwd);
     if kind == "pane" {
         let base = base.ok_or("create a window first")?;
-        return split_pane_detached(registry, &base.id, cwd);
+        return split_pane_detached(registry, &base.id, &cwd);
     }
     let (cmd, flag, target) = match base {
         Some(base) => ("new-window", "-t", base.session_id.as_str()),
         None => ("new-session", "-s", "overlord"),
     };
-    let out = tmux::run(&[cmd, "-d", flag, target, "-c", cwd, "-P", "-F", "#{pane_id}"])?;
+    let out = tmux::run(&[cmd, "-d", flag, target, "-c", &cwd, "-P", "-F", "#{pane_id}"])?;
     Ok(out.trim().into())
 }
 
@@ -356,5 +361,16 @@ pub fn move_pane(source: &str, target: &str, mode: &str) -> Result<(), String> {
         "new-window" => move_pane_to_new_window(source, from),
         "swap" => swap_pane_positions(source, target, from, to),
         _ => join_or_reorder_pane(source, target, mode, from, to),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tmux_cwd;
+
+    #[test]
+    fn tmux_cwd_doubles_hashes() {
+        assert_eq!(tmux_cwd("/tmp/dir#P/a##b"), "/tmp/dir##P/a####b");
+        assert_eq!(tmux_cwd("/tmp/plain"), "/tmp/plain");
     }
 }
