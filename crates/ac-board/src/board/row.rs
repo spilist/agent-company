@@ -36,7 +36,7 @@ pub fn work_row<C>(
         })
     };
     let live = asked(&[Asking::Waiting, Asking::Yours]);
-    let undecided = live;
+    let undecided = generated::awaited(task.state.phase, asked(&[]), live);
     let square = generated::condition_square(task.state.phase, undecided);
     let mut standing = generated::work_label(
         asked(&[Asking::Yours]),

@@ -1,4 +1,5 @@
 use super::Result;
+use crate::board::threads::generated::Asking;
 use crate::board::{self, conversation, task_time, types::QuestionView, types::Thread};
 use crate::journal::{
     prerequisites,
@@ -75,6 +76,18 @@ pub(crate) fn pause<C>(
     wait(db, questions, task, report)
 }
 
+pub(crate) fn live_question<C>(
+    threads: &[Thread<C>],
+    questions: &[QuestionView],
+    task: &str,
+) -> bool {
+    board::row::asks(threads, questions)
+        .iter()
+        .any(|(target, affects, state)| {
+            matches!(state, Asking::Waiting | Asking::Yours)
+                && crate::board::threads::generated::undecided(task, target, affects, *state)
+        })
+}
 pub(crate) fn live<C>(
     db: &Connection,
     threads: &[Thread<C>],
@@ -93,15 +106,7 @@ pub(crate) fn live<C>(
         *questions = Some(conversation::questions(db, threads, None)?);
     }
     let asked = questions.as_deref().unwrap_or_default();
-    let undecided = board::row::asks(threads, asked)
-        .iter()
-        .any(|(target, affects, state)| {
-            matches!(
-                state,
-                crate::board::threads::generated::Asking::Waiting
-                    | crate::board::threads::generated::Asking::Yours
-            ) && crate::board::threads::generated::undecided(task, target, affects, *state)
-        });
+    let undecided = live_question(threads, asked, task);
     Ok(Some(
         !undecided && pause(db, threads, (asked, wait), task, "", true)?.is_none(),
     ))

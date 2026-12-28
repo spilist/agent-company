@@ -22,7 +22,7 @@ def Guard.meaning : Guard → String
   | .report => "The assessment must name the latest delivered report for this sortie and both current revisions."
   | .evidence => "Evidence must contain at least one nonblank reference and observation."
   | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."
-  | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it."
+  | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it; a wait without a recorded counterpart is a handback to ready."
   | .unheld => "A wait that names prerequisite tasks in after holds its sortie until each is accepted with the requirements, consumer and mission revision it had when named; until then its owner may wait again but not report."
 
 def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample, .released, .unheld]

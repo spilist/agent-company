@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 
 impl super::GoalWork {
     pub(crate) fn with_wait_step(mut self, task: &Task, journal: &Journal) -> Self {
-        if !self.undecided
-            && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
+        if let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
+            .filter(|step| !self.undecided || step.by == By::Member)
         {
             self.standing = step.text;
             self.resumes_by = Some(step.by);
