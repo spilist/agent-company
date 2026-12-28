@@ -71,21 +71,10 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     );
     step("worker-note", "worker-b", note("Assigned worker note."));
     step("bound", "worker-b", binding(1, "worker-b"));
-    let sortie = step(
-        "take",
+    w.reject(
+        "open-take",
         "worker-b",
         json!({"operation":"take","task":task,"expected":expected()}),
-    )["key"]
-        .clone();
-    step(
-        "reported",
-        "worker-b",
-        json!({"operation":"report","task":task,"expected":expected(),"sortie":sortie,"summary":"Delivered.","evidence":[{"reference":"fixture","observation":"Done."}]}),
-    );
-    step(
-        "waited",
-        "worker-b",
-        json!({"operation":"wait","task":task,"expected":expected(),"sortie":sortie,"reason":"Waiting for the next step.","resume_when":"Next step observed.","uncertain":true}),
     );
     let now = thread(&w, &task);
     step(

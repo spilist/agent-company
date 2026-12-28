@@ -328,7 +328,7 @@ Images are authenticated, content-addressed stored bytes linked to their message
 Optional `image_releases` stores one full Git revision or null per image as client-reported [attachment context](../../../../web/Workspace.md#page-updates), missing revisions staying unknown.
 
 `frame`, `interpret` and `work` record interpretation, links and journal work against the exact basis without erasing history or manufacturing acceptance.
-`question` appends a proposal with respondent and alternatives; a member with `work` on the routed task it owns may ask on that task conversation, and others need `manage`. `answer` binds exact subject and premise and otherwise only records the response.
+`question` appends a proposal with respondent and alternatives; a member with `work` on the routed task it owns may ask on that task conversation, naming another respondent, and others need `manage`. `answer` binds exact subject and premise and otherwise only records the response.
 A question still awaiting an answer is replaced only by a request naming it in `supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 
 Main sees `main_brief.possible_answers`.

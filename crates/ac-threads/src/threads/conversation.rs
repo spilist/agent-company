@@ -12,9 +12,7 @@ use std::path::Path;
 
 mod questions;
 mod recognition;
-pub use questions::{
-    WHOLE_TABLE, latest_question, open_by, question, questions, split_rule_changes, views,
-};
+pub use questions::*;
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
@@ -336,6 +334,7 @@ pub fn ask(db: &Connection, request: &Request, rule_changes: String, at: &str) -
     };
     nonblank(body, "Question")?;
     messages::validate_consumer(db, respondent)?;
+    authority::another_respondent(db, request, respondent)?;
     if options.len() > 8 {
         return Err(
             "Keep a question to at most eight alternatives; written answers are always available"

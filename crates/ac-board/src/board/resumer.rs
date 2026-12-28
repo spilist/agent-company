@@ -53,6 +53,8 @@ fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
         w.after.is_empty()
             && w.question.is_none()
             && w.commit.is_none()
+            && task.saved_commit().is_none()
+            && !prerequisites::returned_at_revision(task)
             && w.outcome == Outcome::Waiting
     }) && prerequisites::unheld(task, |id| records.get(id).copied())
 }

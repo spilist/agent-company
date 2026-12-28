@@ -172,6 +172,12 @@ fn next(text: impl Into<String>, by: By) -> Option<Next> {
         by,
     })
 }
+/// Whether an earlier unrecorded wait of the current requirements revision already returned this task.
+pub fn returned_at_revision(task: &Task) -> bool {
+    task.reports
+        .iter()
+        .any(|r| r.outcome == Outcome::Returned && r.basis.revision == task.state.revision)
+}
 pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> Option<Next> {
     let wait = current_wait(task)?;
     let uncertain = wait.outcome == Outcome::Uncertain;
@@ -185,14 +191,10 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
                 By::Main,
             );
         }
-        if wait.commit.is_some() {
+        if wait.commit.is_some() || task.saved_commit().is_some() {
             return next("Waits on saved commit · main checks its result", By::Main);
         }
-        let returned = task
-            .reports
-            .iter()
-            .any(|r| r.outcome == Outcome::Returned && r.basis.revision == task.state.revision);
-        if returned {
+        if returned_at_revision(task) {
             return next(
                 "Returned twice without a recorded counterpart · main decides",
                 By::Main,
