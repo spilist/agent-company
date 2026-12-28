@@ -54,6 +54,7 @@ fn index(view: &Value, page: usize, who: &[&str]) -> Result<String> {
                 Some("waiting") => "waiting",
                 Some("delivered") => "delivered",
                 Some("uncertain") => "uncertain",
+                Some("returned") => "returned",
                 _ => return Err("Unknown report outcome".into()),
             };
             add(kind, row, &task["id"], true);

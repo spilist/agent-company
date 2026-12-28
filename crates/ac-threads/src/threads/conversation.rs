@@ -12,7 +12,9 @@ use std::path::Path;
 
 mod questions;
 mod recognition;
-pub use questions::{WHOLE_TABLE, latest_question, open_by, question, questions, split_rule_changes, views};
+pub use questions::{
+    WHOLE_TABLE, latest_question, open_by, question, questions, split_rule_changes, views,
+};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {

@@ -317,8 +317,11 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
                                 .reports
                                 .iter()
                                 .any(|r| r.id == *report && r.commit.is_some());
+                        let question = journal::prerequisites::current_wait(&task)
+                            .is_some_and(|w| w.question.is_some());
                         let waiting = task.state.phase == journal::generated::Phase::Waiting
-                            && journal::prerequisites::message_continues_now(db, &task)?;
+                            && (journal::prerequisites::message_continues_now(db, &task)?
+                                || question);
                         if !(waiting || repair)
                             || task.latest_report.as_deref() != Some(report)
                             || !super::worker::resume::valid_trigger(db, &task.id, report, trigger)?

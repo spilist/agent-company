@@ -135,8 +135,9 @@ The journal checks coverage and wording, while the consumer judges whether the o
 
 `verdict: reject` needs ordinary evidence and releases the sortie for another claim while preserving the assessment.
 A `wait` command names the task, expected basis and sortie, with `reason`, `resume_when` and an `uncertain` boolean.
-It preserves a waiting or uncertain report; a later delivered report must supply evidence before assessment.
-A plain `wait` may also name up to eight other tasks in `after`. The journal records each at its current revision and refuses an uncertain wait, its own task, a missing, repeated or cancelled task, and a name that would make waits hold each other in a cycle.
+It stays waiting only with a recorded counterpart: tasks in `after`, the actor's own current open question about the task, its `commit`, the task's latest unaccepted saved commit, or an earlier hold of the sortie. Otherwise a wait from running or waiting is a `handback`: the state returns to ready with its owner cleared and the reason kept as a `returned` report, without a wait notice. A second handback at the same requirements revision waits for main. A wait from reported needs a recorded counterpart or `uncertain`.
+The server derives `question` from the actor's own current open question about this task; a client cannot cite another. It is kept on the report unless the wait is a handback.
+A plain `wait` may name up to eight other tasks in `after`. The journal records each at its current revision and refuses an uncertain wait, its own task, a missing, repeated or cancelled task, and a name that would make waits hold each other in a cycle.
 A [prerequisite](prerequisites.rs) wait is released when every named task is accepted with the requirements, consumer and mission revision it had at the recorded revision. A later change of any, a rejection or a cancellation of a named task withdraws the release; an assignment or a new title alone does not.
 A `claim` of a waiting task is a `resume`: it succeeds only while the current wait is released, reads the named tasks in its own transaction, and opens a new sortie generation, so the old sortie can no longer report.
 Until every wait of that sortie that named tasks is released, its owner may wait again but cannot `report` on the sortie. A later wait with no `after` does not lift an earlier hold.
@@ -175,12 +176,12 @@ The journal itself has no automatic failover or external-effect executor.
 
 | Layer | Guarantee and qualification |
 |---|---|
-| [Lean](spec/Contract.lean) | Successful steps require current task tokens and every declared guard; waiting and cancelled work cannot be accepted; claiming advances generation; revision reopens work; intended claiming and acceptance can progress; only a released waiting task resumes, and two resumes cannot share a generation. |
+| [Lean](spec/Contract.lean) | Successful steps require current task tokens and every declared guard; waiting and cancelled work cannot be accepted; claiming advances generation; revision reopens work; intended claiming and acceptance can progress; only a released waiting task resumes, and two resumes cannot share a generation; a wait without a recorded counterpart becomes a handback. |
 | [Translated rules](spec/Emit.lean) | The rule table, the refusal and its message, and the next state are translated from their Lean definitions and compared with them over every phase, action and guard combination and at the largest stored numbers by the workspace's single rule comparison. |
 | [TLA+](spec/Journal.tla) | Two actors retain stale observations while operations commit atomically; the bounded model checks one grant per current generation and acceptance against current mission, task and report basis. |
 | [CLI and SQLite](../../../ac-cli/src/journal/command_test.rs) | Independent processes exercise competing claims, identity and revision facts, latest-report checks, waiting and cancellation, history preservation, lost output, interrupted writers and rollback when receipt insertion fails. |
 
-The [generated TLA+ rule table](spec/generated/JournalRules.tla) shares the Lean action definition; the surrounding model abstracts one task, local trusted actors and successful evidence observations.
+The [generated TLA+ rule table](spec/generated/JournalRules.tla) shares the Lean action definition; the surrounding model abstracts one task, local trusted actors and successful evidence observations, and does not count handback reports.
 Receipt replay is a stuttering step in that model; SQL atomicity and identity deduplication are qualified at the actual process boundary.
 The bounds and invariants live in [Journal.cfg](spec/Journal.cfg); this is bounded model checking, not a proof of SQLite, the generator, the operating system or arbitrary distributed execution.
 A qualification mutation that disables claim generation advancement produces a `SingleGeneration` counterexample.

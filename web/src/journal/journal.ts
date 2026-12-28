@@ -9,7 +9,7 @@ export interface Gate { status: 'pass' | 'fail' | 'not_run'; observation: string
 export interface Report {
   cut?: true;
   id: string; sortie: string; basis: Basis; actor: string;
-  outcome: 'delivered' | 'waiting' | 'uncertain'; summary: string;
+  outcome: 'delivered' | 'waiting' | 'uncertain' | 'returned'; summary: string;
   resume_when: string | null; evidence?: Evidence[]; recorded_at: string;
   /** The commit the report was made at, when the worker recorded one. */
   commit: string | null;

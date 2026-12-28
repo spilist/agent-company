@@ -1,22 +1,18 @@
 use super::*;
-
 #[path = "resume_after_holds.rs"]
 mod holds;
 #[path = "resume_after_saved.rs"]
 #[rustfmt::skip]
 mod saved;
-
 pub(super) struct Pair {
     pub composer: String,
     pub draft: String,
     pub draft_sortie: Value,
     pub composer_sortie: Value,
 }
-
 fn take(task: &str, expected: Value) -> Value {
     json!({"operation":"take","task":task,"expected":expected})
 }
-
 pub(super) fn wait(
     w: &Workspace,
     task: &str,
@@ -28,7 +24,6 @@ pub(super) fn wait(
         "reason":"The draft client needs the composer's recovery code on main",
         "resume_when":"ws-main-1219-composer is accepted","uncertain":uncertain,"after":after})
 }
-
 fn blocked(w: &Workspace, task: &str) -> Value {
     w.show()["home"]["blocked"]
         .as_array()
@@ -38,7 +33,6 @@ fn blocked(w: &Workspace, task: &str) -> Value {
         .cloned()
         .unwrap_or(Value::Null)
 }
-
 fn turn(w: &Workspace, task: &str) -> Value {
     w.show()["goals"]
         .as_array()
@@ -49,11 +43,9 @@ fn turn(w: &Workspace, task: &str) -> Value {
         .cloned()
         .unwrap_or(Value::Null)
 }
-
 fn report(w: &Workspace, task: &str, sortie: &Value) -> Value {
     json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Draft client done","evidence":[{"reference":"fixture","observation":"Done"}]})
 }
-
 fn goal_row(w: &Workspace, task: &str) -> Value {
     w.show()["goals"]
         .as_array()
@@ -64,11 +56,9 @@ fn goal_row(w: &Workspace, task: &str) -> Value {
         .unwrap()
         .clone()
 }
-
 fn standing(w: &Workspace, task: &str) -> String {
     goal_row(w, task)["standing"].as_str().unwrap().to_owned()
 }
-
 pub(super) fn pair(w: &Workspace) -> Pair {
     let main = start(w);
     let mission = w.apply("goal", "worker-a", interpret(w, &main))["result"]["object"]
@@ -101,13 +91,11 @@ pub(super) fn pair(w: &Workspace) -> Pair {
         composer_sortie,
     }
 }
-
 pub(super) fn accept(w: &Workspace, task: &str, sortie: &Value, key: &str) {
     w.apply(&format!("{key}-judge"),"commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{task}")},"capabilities":["assess"],"source":w.show()["comments"][0]["source"],"reason":"The named consumer judges this task."}));
     w.apply(&format!("{key}-report"),"worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Recovery code delivered.","evidence":[{"reference":"fixture","observation":"Delivered."}]}));
     w.apply(&format!("{key}-accept"),"worker-b",json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":format!("ws-{key}-report"),"verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
 }
-
 fn wake(w: &Workspace, stand: &crate::overlord::Overlord, actor: &str) -> Value {
     let root = w.directory.path();
     let output = w
@@ -131,7 +119,6 @@ fn wake(w: &Workspace, stand: &crate::overlord::Overlord, actor: &str) -> Value 
     );
     serde_json::from_slice(&output.stdout).unwrap()
 }
-
 fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
     let before = w.show()["journal"]["tasks"].clone();
     let output = w.command(key, actor, command).output().unwrap();
@@ -147,11 +134,9 @@ fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
         "{key} changed the journal"
     );
 }
-
 fn company(w: &Workspace, key: &str, session: &str) {
     w.apply(key,"commander",json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member may take ready work."}));
 }
-
 #[test]
 fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     let mut w = Workspace::new();
@@ -203,7 +188,6 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         report(&w, draft, &p.draft_sortie),
         "holds its sortie until",
     );
-
     company(&w, "standing-b", "worker-b");
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
     w.issue_key("worker-c");
@@ -232,7 +216,6 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     w.reject("comment-take", "worker-b", take(draft, held.clone()));
     let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":held,"session":"worker-b","reason":"Resume after answer","resume_report":"ws-draft-wait","resume_trigger":"unrelated"});
     w.reject("comment-restart", "worker-a", restart);
-
     assert_eq!(wake(&w, &stand, "worker-b")["ready"], 0);
     w.apply("reassign-composer","worker-a",json!({"operation":"assign","thread":composer,"generation":thread(&w,composer)["generation"],"expected":w.basis_for(composer),"session":"worker-a","reason":"The same member starts again"}));
     assert_eq!(w.basis_for(composer)["revision"], 2);
@@ -333,7 +316,6 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     );
     w.apply("decide","commander",json!({"operation":"answer","thread":draft,"question":"ask","basis":thread(&w,draft)["basis"],"body":"Whole first use"}));
     assert_eq!(wake(&w, &stand, "worker-b")["ready"], 1);
-
     let won = w.apply("resume-b", "worker-b", take(draft, held.clone()));
     w.reject("resume-a", "worker-a", take(draft, held.clone()));
     assert_eq!(w.apply("resume-b", "worker-b", take(draft, held)), won);
@@ -360,4 +342,57 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         "worker-b",
         report(&w, draft, &again["result"]["key"]),
     );
+}
+#[test]
+#[rustfmt::skip]
+fn a_handback_returns_ready_once_and_the_second_handback_waits_for_main() {
+    let w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = |key: &str, who: &str| w.apply(key, who, json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone();
+    let wait = |key: &str, who: &str, sortie: &Value| w.apply(key, who, json!({"operation":"wait","task":task,"expected":w.basis_for(task),"sortie":sortie,"reason":"Unrecorded handoff","resume_when":"Another member takes it","uncertain":false}));
+    let first = take("first-take", "worker-a");
+    let handed = wait("first-wait", "worker-a", &first);
+    assert_eq!(handed["result"]["state"]["phase"], "ready", "{handed}");
+    assert_eq!(wait("first-wait", "worker-a", &first), handed, "replay is not a second handback");
+    let view = w.show();
+    let task_row = &view["journal"]["tasks"][0];
+    assert_eq!(task_row["reports"].as_array().unwrap().len(), 1);
+    assert_eq!(task_row["reports"][0]["outcome"], "returned");
+    assert_eq!(task_row["latest_report"], Value::Null);
+    assert!(view["comments"].as_array().unwrap().iter().all(|c| !c["body"].as_str().unwrap_or("").starts_with("Waiting task")));
+    assert_eq!(thread(&w, task)["session"], Value::Null);
+    let second = take("second-take", "worker-b");
+    let held = wait("second-wait", "worker-b", &second);
+    assert_eq!(held["result"]["state"]["phase"], "waiting");
+    let view = w.show();
+    let task_row = &view["journal"]["tasks"][0];
+    assert_eq!(task_row["latest_report"], "ws-second-wait");
+    assert_eq!(task_row["reports"][1]["outcome"], "waiting");
+    assert!(view["comments"].as_array().unwrap().iter().any(|c| c["body"].as_str().unwrap_or("").starts_with("Waiting task")));
+}
+#[test]
+#[rustfmt::skip]
+fn an_own_question_wait_records_the_question_and_only_its_answer_or_closure_restarts_it() {
+    let w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let take = |key: &str| w.apply(key, "worker-a", json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone();
+    let sortie = take("take-1");
+    let asked = w.apply("ask-1", "worker-a", question(&w, task, "commander"))["result"].clone();
+    let held = w.apply("wait-1", "worker-a", wait(&w, task, &sortie, json!(null), false));
+    assert_eq!(held["result"]["state"]["phase"], "waiting");
+    assert_eq!(w.show()["journal"]["tasks"][0]["reports"][0]["question"], "ask-1");
+    w.apply("note", "commander", json!({"operation":"comment","thread":task,"body":"A note"}));
+    let assign = |report: &str, trigger: &str, session: Value| json!({"operation":"assign","thread":task,"generation":thread(&w, task)["generation"],"expected":w.basis_for(task),"session":session,"reason":"Resume","resume_report":report,"resume_trigger":trigger});
+    w.reject("note-restart", "commander", assign("ws-wait-1", "note", json!("worker-b")));
+    w.apply("reply-1", "commander", json!({"operation":"answer","thread":task,"question":"ask-1","basis":asked["response_basis"],"body":"Installation"}));
+    w.apply("answer-restart", "commander", assign("ws-wait-1", "reply-1", json!("worker-a")));
+    assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
+    let sortie = take("take-2");
+    w.apply("ask-2", "worker-a", question(&w, task, "commander"));
+    w.apply("wait-2", "worker-a", wait(&w, task, &sortie, json!(null), false));
+    w.apply("withdraw", "commander", json!({"operation":"withdraw_question","thread":task,"question":"ask-2","reason":"No longer needed"}));
+    w.apply("closed-restart", "commander", assign("ws-wait-2", "question-closed:ask-2", json!("worker-a")));
+    assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
 }

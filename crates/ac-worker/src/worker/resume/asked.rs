@@ -1,8 +1,37 @@
 use super::Result;
 use crate::journal::{prerequisites, types::Task};
 use crate::storage;
+use ac_threads::threads::conversation;
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
+
+fn closed_trigger(question: &str) -> String {
+    format!("question-closed:{question}")
+}
+
+fn question_trigger(db: &rusqlite::Connection, question: &str) -> Result<Option<String>> {
+    let view = conversation::question(db, question, None)?;
+    if let Some(answer) = view.answer {
+        return Ok(Some(answer));
+    }
+    if view.question.withdrawal.is_some() || view.superseded_by.is_some() {
+        return Ok(Some(closed_trigger(question)));
+    }
+    Ok(None)
+}
+
+fn question_valid(db: &rusqlite::Connection, question: &str, trigger: &str) -> Result<bool> {
+    if trigger == closed_trigger(question) {
+        let view = conversation::question(db, question, None)?;
+        return Ok(view.answer.is_none()
+            && (view.question.withdrawal.is_some() || view.superseded_by.is_some()));
+    }
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1 AND question=?2)",
+        params![trigger, question],
+        |r| r.get(0),
+    )?)
+}
 
 pub fn repair_key(task: &str, report: &str) -> String {
     format!(
@@ -33,6 +62,17 @@ pub fn valid_trigger(
     report: &str,
     trigger: &str,
 ) -> Result<bool> {
+    let work: Task =
+        crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    if work.latest_report.as_deref() == Some(report)
+        && let Some(question) = work
+            .reports
+            .iter()
+            .find(|r| r.id == report)
+            .and_then(|r| r.question.as_deref())
+    {
+        return question_valid(db, question, trigger);
+    }
     let Some(main) = crate::lifecycle::main_session(db)? else {
         return Ok(false);
     };
@@ -72,16 +112,23 @@ pub(in crate::worker) fn asked<'a>(
         return Ok(None);
     };
     let current = prerequisites::among(tasks);
+    let question = current(id)
+        .and_then(prerequisites::current_wait)
+        .and_then(|w| w.question.as_deref());
     let waiting = current(id).is_some_and(|t| prerequisites::message_continues(t, &current));
     let repair = task["state"]["phase"] == "reported";
     let commit = task["reports"]
         .as_array()
         .and_then(|reports| reports.iter().find(|r| r["id"] == report))
         .and_then(|r| r["commit"].as_str());
-    if !waiting && !(repair && commit.is_some()) {
+    if question.is_none() && !waiting && !(repair && commit.is_some()) {
         return Ok(None);
     }
-    let named = repair.then(|| repair_key(id, report));
-    let trigger = answer(db, id, report, main, named.as_deref())?;
+    let trigger = if let Some(question) = question {
+        question_trigger(db, question)?
+    } else {
+        let named = repair.then(|| repair_key(id, report));
+        answer(db, id, report, main, named.as_deref())?
+    };
     Ok(trigger.map(|trigger| Asked { report, trigger }))
 }

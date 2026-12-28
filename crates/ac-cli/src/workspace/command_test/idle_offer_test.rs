@@ -69,7 +69,7 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
     w.apply(
         "wait-held",
         "worker-a",
-        json!({"operation":"wait","task":waiting,"expected":w.basis_for(&waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
+        json!({"operation":"wait","task":waiting,"expected":w.basis_for(&waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false,"commit":"a".repeat(40)}),
     );
     let asked = add_work(&w, &main, &mission, "Revised candidate");
     let view = w.show();

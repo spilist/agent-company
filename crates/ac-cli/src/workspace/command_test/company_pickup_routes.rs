@@ -237,6 +237,6 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
     assert_eq!(second["act"], "ran", "{second}");
     let take = json!({"operation":"take","task":last,"expected":member.expected(last)});
     w.apply("again", "worker-b", take);
-    w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":"ws-again","reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
+    w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":"ws-again","reason":"Need an answer","resume_when":"Main replies","uncertain":true}));
     assert_eq!(thread(w, last)["session"], "worker-b", "{second}");
 }

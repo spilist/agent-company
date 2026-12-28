@@ -153,7 +153,7 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         "worker-a",
         json!({"operation":"take","task":reader,"expected":w.basis_for(&reader)}),
     );
-    w.apply("hold","worker-a",json!({"operation":"wait","task":reader,"expected":w.basis_for(&reader),"sortie":"ws-take-reader","reason":"The pinned version is not prepared.","resume_when":"The version is prepared on both machines.","uncertain":false}));
+    w.apply("hold","worker-a",json!({"operation":"wait","task":reader,"expected":w.basis_for(&reader),"sortie":"ws-take-reader","reason":"The pinned version is not prepared.","resume_when":"The version is prepared on both machines.","uncertain":false,"commit":"a".repeat(40)}));
     let rows = derived(&read_as(&w, "worker-c", &main));
     let held = one(&rows, "Reader links open the same slide");
     assert_eq!(held["take"]["by"], "worker-a");

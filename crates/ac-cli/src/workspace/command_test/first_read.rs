@@ -245,7 +245,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     let waiting = make("w-waiting", "Waiting on a condition");
     let sortie = take("t-waiting", &waiting);
     let resume = "The other service publishes a new reading. ".repeat(8);
-    w.apply("wait", "worker-a", json!({"operation":"wait","task":waiting,"expected":expected(&waiting),"sortie":sortie,"reason":"Needs a reading.","resume_when":resume,"uncertain":false,"commit":null}));
+    w.apply("wait", "worker-a", json!({"operation":"wait","task":waiting,"expected":expected(&waiting),"sortie":sortie,"reason":"Needs a reading.","resume_when":resume,"uncertain":false,"commit":"a".repeat(40)}));
     let running = make("w-running", "Running");
     take("t-running", &running);
     let rejected = make("w-rejected", "Rejected and back for pickup");
@@ -316,7 +316,11 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
             held["next"].clone(),
             held["why"].clone()
         ),
-        (json!("worker"), json!("resume"), json!(resume))
+        (
+            json!("worker"),
+            json!("resume"),
+            json!("Waits on saved commit · main checks its result")
+        )
     );
     assert_eq!(held["who"], thread(&w, &waiting)["session"]);
     let worked = at(&running).unwrap();
@@ -354,7 +358,10 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .clone();
     assert_eq!(
         (wait["why"].clone(), wait["since"].clone()),
-        (json!(resume), held["since"].clone())
+        (
+            json!("Waits on saved commit · main checks its result"),
+            held["since"].clone()
+        )
     );
 
     // The first read carries the same pulse and nothing of the reports behind it.

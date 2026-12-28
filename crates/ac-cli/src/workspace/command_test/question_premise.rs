@@ -85,7 +85,7 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     step(
         "waited",
         "worker-b",
-        json!({"operation":"wait","task":task,"expected":expected(),"sortie":sortie,"reason":"Waiting for the next step.","resume_when":"Next step observed.","uncertain":false}),
+        json!({"operation":"wait","task":task,"expected":expected(),"sortie":sortie,"reason":"Waiting for the next step.","resume_when":"Next step observed.","uncertain":true}),
     );
     let now = thread(&w, &task);
     step(

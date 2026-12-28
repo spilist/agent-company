@@ -50,7 +50,10 @@ impl super::GoalWork {
 
 fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
     prerequisites::current_wait(task).is_some_and(|w| {
-        w.after.is_empty() && w.question.is_none() && w.commit.is_none() && w.outcome == Outcome::Waiting
+        w.after.is_empty()
+            && w.question.is_none()
+            && w.commit.is_none()
+            && w.outcome == Outcome::Waiting
     }) && prerequisites::unheld(task, |id| records.get(id).copied())
 }
 

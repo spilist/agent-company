@@ -101,9 +101,7 @@ pub fn change(
             let handbacks = task
                 .reports
                 .iter()
-                .filter(|r| {
-                    r.outcome == Outcome::Returned && r.basis.revision == expected.revision
-                })
+                .filter(|r| r.outcome == Outcome::Returned && r.basis.revision == expected.revision)
                 .count() as u64;
             (
                 generated::wait_action(recorded, *uncertain, handbacks),

@@ -57,10 +57,13 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
     });
     assert!(blocked(&w, task).is_null(), "a missing pane is no stop");
     w.read_message("worker-a", "progress", "How far is it?");
-    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Report summary differs","resume_when":"main releases the slot","uncertain":false}));
+    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"reason":"Report summary differs","resume_when":"Waits on saved commit · main checks its result","uncertain":false,"commit":"a".repeat(40)}));
     let waiting = blocked(&w, task);
     assert_eq!(waiting["who"], "worker-a");
-    assert_eq!(waiting["reason"], "main releases the slot");
+    assert_eq!(
+        waiting["reason"],
+        "Waits on saved commit · main checks its result"
+    );
     assert_eq!(w.show()["waiting"][0]["why"], waiting["reason"]);
     w.apply("faults","worker-b",json!({"operation":"observe","valid_seconds":600,"readings":[
         {"subject":"red main","level":"attention","summary":"merges frozen"},
@@ -74,7 +77,7 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
     let lines = look(&w);
     for expected in [
         "ready 0 reported 0 waiting 1",
-        "main releases the slot",
+        "Waits on saved commit · main checks its result",
         "red main",
         "merges frozen",
         "PATH missing CLI · 403",

@@ -42,8 +42,7 @@ First read in [Landing](../../../docs/Landing.md) where this task's result goes.
 ## Say it on the task
 
 Nobody reads your terminal. A `comment` stays in the conversation and wakes nobody.
-A `wait` reaches main, ends your turn and cannot be taken back. Use it only when someone else must act first: name who, what you will see when it is done, and the commit that holds your work.
-Size, time and a slow check are no reason to wait.
+A `wait` ends your turn. Name a recorded counterpart: a prerequisite in `after`, your open question on the task, or your saved `commit`. Without one the task returns to ready for another member; the second return goes to main. Size, time and a slow check are no reason to wait.
 
 ## Finish
 
@@ -52,4 +51,4 @@ Size, time and a slow check are no reason to wait.
 3. Publish and deliver by the route that [Landing](../../../docs/Landing.md) gives for this task. Push only where that route says so, and only that branch.
 4. `report` the commit, what you observed for each requirement, the gate as it really ended, and anything unmet.
 
-When you produced nothing, do not report. Say in a `wait`, or in a `comment` if you never took the task, what you tried and why it failed.
+When you produced nothing, do not report. A `wait` without a counterpart returns the task to ready; say what you tried and why it failed there or in a `comment` if you never took the task.

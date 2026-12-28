@@ -328,7 +328,7 @@ Images are authenticated, content-addressed stored bytes linked to their message
 Optional `image_releases` stores one full Git revision or null per image as client-reported [attachment context](../../../../web/Workspace.md#page-updates), missing revisions staying unknown.
 
 `frame`, `interpret` and `work` record interpretation, links and journal work against the exact basis without erasing history or manufacturing acceptance.
-`question` appends a proposal with respondent and alternatives; `answer` binds exact subject and premise and otherwise only records the response.
+`question` appends a proposal with respondent and alternatives; a member with `work` on the routed task it owns may ask on that task conversation, and others need `manage`. `answer` binds exact subject and premise and otherwise only records the response.
 A question still awaiting an answer is replaced only by a request naming it in `supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 
 Main sees `main_brief.possible_answers`.
@@ -378,14 +378,14 @@ The comment holds only the first 2,000 characters of the reject's summary, and t
 A `wait` may carry `worker_limit` or `worker_idle` with the same work grant, assigned session, provider identity, sortie, basis and episode key.
 It may also carry `uncertain: true`, empty reason and resume and no commit.
 The controller commits the typed notice without changing the journal.
-A plain `wait` may name prerequisites in `after`.
+A plain `wait` stays waiting only with a recorded counterpart: tasks in `after`, the actor's own current open question about the task, `commit`, the task's latest unaccepted saved commit, or an earlier hold of the sortie. Without one it is a handback: the task becomes ready, its route opens, its reason is kept as a `returned` report, and no wait notice is sent. A second handback at the same requirements revision waits for main. A wait from reported needs a counterpart or `uncertain`.
 Once accepted, the route holder or a session with company `work` grant may take it, moving the route.
 
 A task-only grant without the route is refused.
 An open question about the wait refuses the take and keeps cron from seeing it ready; automatic `assign` cannot restart it, and cron lists it as takeable.
 The board names the next step and actor.
 Released waits belong to any member, and open prerequisites to their own task row (reviewer while reported, nobody while ready, worker while running).
-Revised, cancelled or missing prerequisites, uncertain waits and waits without `after` belong to main.
+A question wait resumes when its answer is recorded or the question closes; a saved-commit or second-handback wait resumes on a newer main or commander message; revised, cancelled or missing prerequisites and uncertain waits belong to main.
 
 A released wait counts as ready, leaves blocked rows, and a premortem raises one nobody takes, counted from release.
 While a question about it is open, the old owner's report is refused like a take, and the premortem raises no pickup notice.

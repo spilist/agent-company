@@ -111,7 +111,7 @@
   {@const state = preview(card.commit)}
   {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
   <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
-    <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
+    <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : card.outcome === 'returned' ? 'Returned to ready' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
     <div class="prose"><Message text={card.summary} links={references} {data} {root} repo={taskRepo} /></div>
     {#if card.cut}{@render wholeTask(one.id, 'report')}{/if}
     {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}

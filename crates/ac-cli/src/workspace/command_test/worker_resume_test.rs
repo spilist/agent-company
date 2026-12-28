@@ -1,5 +1,4 @@
 use super::*;
-
 fn project(root: &Path, message: &str) -> PathBuf {
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -10,12 +9,10 @@ fn project(root: &Path, message: &str) -> PathBuf {
     );
     project
 }
-
 fn join(w: &Workspace, name: &str) {
     w.apply(name, "commander", json!({"operation":"register","session":name,"engine":"codex","provider_session":name,"label":name}));
     w.issue_key(name);
 }
-
 fn prepare(w: &Workspace, root: &Path, project: &Path, title: &str) -> Value {
     crate::seat_loop::account(root, project);
     w.apply("request", "commander", json!({"operation":"open","title":title,"body":"Continue work","requirements":"Finished","consumer":"commander","session":null}));
@@ -40,21 +37,17 @@ fn prepare(w: &Workspace, root: &Path, project: &Path, title: &str) -> Value {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     )
 }
-
 fn head(root: &Path) -> String {
     let mut git = Command::new("git");
     let output = git.arg("-C").arg(root).args(["rev-parse", "HEAD"]).output();
     String::from_utf8(output.unwrap().stdout).unwrap().trim().to_owned()
 }
-
 fn phase(w: &Workspace) -> Value {
     w.show()["journal"]["tasks"][0]["state"]["phase"].clone()
 }
-
 fn resume_ticks(w: &mut Workspace) {
     w.restart_with("resume-enabled", "");
 }
-
 fn slot(root: &Path, args: &[&str]) -> Value {
     let mut ac = Command::new(env!("CARGO_BIN_EXE_ac"));
     ac.arg("slot").args(args).env("AC_SLOTS", root.join("slots")).env("AC_SLOT_COUNT", "5");
@@ -62,7 +55,6 @@ fn slot(root: &Path, args: &[&str]) -> Value {
     assert!(output.status.success());
     serde_json::from_slice(&output.stdout).unwrap()
 }
-
 fn saved_draft(root: &Path) -> String {
     let project = root.join("project");
     git(root, &["init", "--quiet", "--bare", "origin.git"]);
@@ -80,20 +72,16 @@ fn saved_draft(root: &Path) -> String {
     git(&project, &["push", "--quiet", &format!("file://{}/origin.git", root.display()), "HEAD"]);
     saved
 }
-
 fn answer(w: &Workspace, key: &str, body: &str) {
     w.apply(key, "z-main", json!({"operation":"comment","thread":TASK,"body":body}));
 }
-
 fn settle() {
     std::thread::sleep(std::time::Duration::from_secs(3));
 }
-
 struct Machine {
     name: &'static str,
     root: PathBuf,
 }
-
 impl Machine {
     fn new(w: &Workspace, root: &Path, name: &'static str) -> Self {
         join(w, name);
@@ -106,7 +94,6 @@ impl Machine {
             root: machine,
         }
     }
-
     fn wake(&self, w: &Workspace, stand: &Overlord, root: &Path) -> std::process::Child {
         std::fs::create_dir_all(root.join("bin")).unwrap();
         crate::fixture::executable::script(root.join("bin/codex"), super::AGENT);
@@ -124,7 +111,6 @@ impl Machine {
         .spawn()
         .unwrap()
     }
-
     fn member(&self, w: &Workspace) -> (PathBuf, Value) {
         let tree = self.root.join("slots/1/tree");
         until("the member's prompt", || tree.join("seen").exists().then_some(()));
@@ -134,14 +120,12 @@ impl Machine {
         let read = serde_json::from_slice(&ac.output().unwrap().stdout).unwrap();
         (tree, read)
     }
-
     fn take(&self, w: &Workspace, key: &str) -> Command {
         let take = json!({"operation":"take","task":TASK,"expected":w.basis()});
         let mut take = w.command(&format!("{}-{key}", self.name), self.name, take);
         take.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         take
     }
-
     fn report(&self, w: &Workspace, commit: &str) -> String {
         let _ = std::fs::remove_file(w.store.join("report-commit-fixture"));
         let branch = format!("{commit}:refs/heads/worker/{}@{TASK}", self.name);
@@ -155,13 +139,11 @@ impl Machine {
         task["reports"][1]["summary"].as_str().unwrap().to_owned()
     }
 }
-
 fn hex(text: &str, bytes: usize) -> String {
     use sha2::{Digest, Sha256};
     let hash = Sha256::digest(text.as_bytes());
     hash.iter().take(bytes).map(|b| format!("{b:02x}")).collect()
 }
-
 fn broken_worker(root: &Path) {
     let hex = hex("unrelated", 8);
     let project = root.join("project");
@@ -172,14 +154,12 @@ fn broken_worker(root: &Path) {
     std::fs::write(files.join("worker.json"), record.to_string()).unwrap();
     std::fs::write(root.join("slots/1/tree/.git"), "broken").unwrap();
 }
-
 fn answered(wake: std::process::Child) -> Value {
     let output = wake.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{said}");
     serde_json::from_slice(&output.stdout).unwrap()
 }
-
 #[test]
 fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_session_left() {
     let (mut w, stand, root) = fixture();
@@ -205,7 +185,6 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let origins: (i64, i64) = db.query_row("SELECT sum(key GLOB 'return-*' AND json_extract(receipt,'$.origin')='patrol'), sum(key='resume-answer' AND json_extract(receipt,'$.origin') IS NOT NULL) FROM workspace_requests", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!(origins, (1, 0));
-
     let wakes = machines.each_ref().map(|machine| machine.wake(&w, &stand, &root));
     let members = machines.each_ref().map(|machine| machine.member(&w));
     assert!(members.iter().all(|(_, read)| read.to_string().contains("Use the blue one")));
@@ -243,7 +222,6 @@ fn one_scheduled_member_continues_the_saved_commit_of_an_answered_wait_another_s
     assert_eq!(view["journal"]["tasks"][0]["sorties"][1]["owner"], machines[winner].name);
     assert!(stand.posts(201).is_empty(), "no window opens");
 }
-
 fn request_repair(w: &Workspace) {
     w.apply(
         &format!("repair-{}", hex(&format!("{TASK}:ws-old-report"), 16)),
@@ -251,7 +229,6 @@ fn request_repair(w: &Workspace) {
         json!({"operation":"comment","thread":TASK,"body":"Repair the reported commit"}),
     );
 }
-
 #[test]
 fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     let (mut w, stand, root) = fixture();
@@ -302,7 +279,6 @@ fn a_repair_waits_for_the_reporting_worker_to_leave_and_continues_its_commit() {
     assert_eq!(answered(wake)["act"], "ran");
     assert!(stand.posts(201).is_empty(), "no window opens");
 }
-
 #[test]
 fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_returns_it() {
     let (mut w, stand, root) = fixture();
@@ -325,7 +301,6 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     git(&tree, &["fetch", "--quiet"]);
     let held = Command::new("git").current_dir(&tree).args(holds.split(' ').skip(1)).status();
     assert_eq!(held.unwrap().code(), Some(1), "the branch moved on without the saved commit");
-
     let end = |grant: &str| w.apply(&format!("end-{grant}"), "commander", json!({"operation":"revoke","grant":grant,"reason":"The session ended"}));
     end("old-grant");
     settle();
@@ -334,7 +309,7 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     let second = answered(Machine { name: "old-worker", root: root.join("far") }.wake(&w, &stand, &root));
     assert_eq!(second["act"], "idle", "no authority, no second turn: {second}");
     w.apply("late-grant", "commander", json!({"operation":"grant","session":"old-worker","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member"}));
-    wait("next-wait", None);
+    wait("next-wait", Some(&saved));
     end("late-grant");
     std::fs::write(tree.join("go"), "").unwrap();
     assert_eq!(answered(wake)["act"], "ran");
@@ -345,14 +320,13 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     assert_eq!(w.show()["journal"]["tasks"][0]["continues"], *saved);
     assert_eq!(answered(owner.wake(&w, &stand, &root))["act"], "idle");
 }
-
 #[test]
 fn resume_tick_follows_a_new_main_without_a_restart() {
     let (mut w, _stand, root) = fixture();
     resume_ticks(&mut w);
     let project = project(&root, "First");
     let picked = prepare(&w, &root, &project, "Resume");
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":true}));
     join(&w, "next-main");
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("revoke-main", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Rotate main"}));
@@ -362,7 +336,6 @@ fn resume_tick_follows_a_new_main_without_a_restart() {
     w.apply("answer-next", "next-main", json!({"operation":"comment","thread":TASK,"body":"Go on"}));
     until("the new main's resume tick returns the wait", || (phase(&w) == "ready").then_some(()));
 }
-
 fn grant_live(w: &Workspace, grant: &str) -> bool {
     w.show()["grants"]
         .as_array()
@@ -370,7 +343,5 @@ fn grant_live(w: &Workspace, grant: &str) -> bool {
         .iter()
         .any(|g| g["id"] == grant && g["revoked_at"].is_null())
 }
-
-
 #[path = "queue_pass_local.rs"]
 mod queue_pass_local;

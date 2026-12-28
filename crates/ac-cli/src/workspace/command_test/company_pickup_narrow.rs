@@ -18,7 +18,7 @@ fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     apply(
         "pause",
         "worker-a",
-        json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup","uncertain":false,"reason":"A fixture question","resume_when":"Answered"}),
+        json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup","uncertain":true,"reason":"A fixture question","resume_when":"Answered"}),
     );
     apply(
         "correction",
