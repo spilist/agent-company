@@ -1,9 +1,9 @@
 <script lang="ts">
   import Notice from '../shared/Notice.svelte';
-  import { actorName, inTerminal, type Thread, type ThreadsState } from './threads.ts';
+  import { actorName, type Thread, type ThreadsState } from './threads.ts';
   type Pane = { pane: string; agent: string; folder: string; said: string; provider_session: string | null; obstacle: string | null };
   let { data, thread, refresh, root, token, disabled }: { data: ThreadsState; thread: Thread; refresh: () => Promise<void>; root: string; token: string; disabled: boolean } = $props();
-  const offered = $derived(data.actor === 'commander' && !!data.overlord && thread.target.kind !== 'task' && !inTerminal(thread.id) && thread.route_role === 'main');
+  const offered = $derived(data.actor === 'commander' && !!data.overlord && thread.target.kind !== 'task' && !thread.id.startsWith('terminal-') && thread.route_role === 'main');
   let open = $state(false), panes = $state<Pane[]>(), problem = $state(''), busy = $state(false);
   async function ask(path: string, body?: object) {
     busy = true; problem = '';

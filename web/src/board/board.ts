@@ -66,5 +66,6 @@ export function areaGoals(data: BoardState, board: Whiteboard) {
 export const targetOf = (board: Whiteboard): Target | null => board.kind === 'goal' ? { kind: 'mission', id: board.key.slice('mission:'.length) } : board.kind === 'other' ? { kind: 'main' } : null;
 export function boardOf(data: BoardState, key: string): Board | undefined {
   const found = data.boards.list.find(b => b.key === key); const target = found && targetOf(found);
-  return found && target ? { key, target, title: found.title, threads: found.threads.flatMap(id => data.threads.filter(t => t.id === id)) } : undefined;
+  const keep = (id: string) => key !== 'other' || !id.startsWith('terminal-word-') || data.threads.some(t => t.id === id && (t.status.needs_me || t.status.also_needs_me || t.interpretation)) || data.questions.some(q => q.thread === id && q.current && q.answer === null) || data.wiki.publications.some(p => p.thread === id);
+  return found && target ? { key, target, title: found.title, threads: found.threads.filter(keep).flatMap(id => data.threads.filter(t => t.id === id)) } : undefined;
 }

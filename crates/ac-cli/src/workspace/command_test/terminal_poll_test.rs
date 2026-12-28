@@ -162,7 +162,11 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
             .as_array()
             .unwrap()
             .iter()
-            .filter(|row| row["thread"] == "terminal-thread-worker-a")
+            .filter(|row| {
+                row["thread"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("terminal-word-worker-a-"))
+            })
             .rev()
             .map(|row| {
                 row.get("answer")

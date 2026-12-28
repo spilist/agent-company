@@ -27,7 +27,7 @@ pub(super) struct Choice {
 fn generation_main_holds(db: &Connection, thread: &str) -> Result<i64> {
     db.query_row(
         "SELECT generation FROM workspace_threads WHERE id=?1 AND route_role='main'
-         AND json_extract(target,'$.kind')<>'task' AND id NOT GLOB 'terminal-thread-*'",
+         AND json_extract(target,'$.kind')<>'task' AND id NOT GLOB 'terminal-*'",
         [thread],
         |row| row.get(0),
     )
