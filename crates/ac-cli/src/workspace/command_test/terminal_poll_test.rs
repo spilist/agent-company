@@ -14,8 +14,7 @@ fn oversized_backlog() {
     let b = home.join("b.jsonl");
     for (session, path) in [(A, &a), (B, &b)] {
         let first = typed(session, "old", 1, "Old");
-        log(path, std::slice::from_ref(&first));
-        import(&w, path);
+        import_claude_rows(&w, path, std::slice::from_ref(&first));
         let new = typed(session, "new", 5, "New");
         append(path, &format!("{}{new}\n", " ".repeat(1100 * 1024)));
     }
@@ -81,8 +80,7 @@ fn a_growing_log_shows_its_finished_lines_and_never_calls_an_unread_input_zero()
             .unwrap()
     };
 
-    log(&path, &[typed(A, "first", 5, "First.")]);
-    import(&w, &path);
+    import_claude_rows(&w, &path, &[typed(A, "first", 5, "First.")]);
     let before = snapshots();
     append(&path, &marked("m-1", 6).to_string());
     hook(&home, &[(A, &path, at(5))]);
@@ -124,11 +122,7 @@ fn a_growing_log_shows_its_finished_lines_and_never_calls_an_unread_input_zero()
 }
 
 fn said(uuid: &str, second: u8, stop: &str, text: &str) -> Value {
-    json!({
-        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false, "type": "assistant",
-        "message": {"role": "assistant", "stop_reason": stop, "content": [{"type": "text", "text": text}]},
-        "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"), "sessionId": A
-    })
+    claude_answered(A, uuid, &claude_second(second), stop, text)
 }
 
 fn after_the_seat(rows: &[Value]) -> Vec<Value> {
@@ -153,8 +147,7 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         typed(A, "first", 1, "First question."),
         said("note", 2, "tool_use", "Looking."),
     ];
-    log(&path, &after_the_seat(&rows));
-    import(&w, &path);
+    import_claude_rows(&w, &path, &after_the_seat(&rows));
     hook(&home, &[(A, &path, at(1))]);
     let answers = || -> Vec<Value> {
         let view = w.show_in_view("commander", "first");
@@ -204,8 +197,7 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         said("both", 8, "end_turn", "The third answer."),
         typed(A, "fourth", 7, "Fourth question."),
     ]);
-    log(&path, &after_the_seat(&rows));
-    import(&w, &path);
+    import_claude_rows(&w, &path, &after_the_seat(&rows));
     settles(&[
         json!("The first answer."),
         Value::Null,
@@ -213,13 +205,8 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         Value::Null,
     ]);
 
-    let queued = |uuid: &str, second: u8| {
-        json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false, "type": "attachment",
-            "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": "Meanwhile.", "origin": {"kind": "human"}},
-            "uuid": uuid, "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"), "sessionId": A
-        })
-    };
+    let queued =
+        |uuid: &str, second: u8| claude_queued(A, uuid, &claude_second(second), "Meanwhile.");
     rows.extend([
         said("fourth-reply", 9, "end_turn", "The fourth answer."),
         queued("in-notice-turn", 10),
@@ -234,16 +221,15 @@ fn recent_answers_each_terminal_message_with_only_the_reply_that_closed_its_turn
         queued("in-fifth-turn", 14),
         said("together", 15, "end_turn", "The joined answer."),
     ]);
-    log(&path, &after_the_seat(&rows));
-    import(&w, &path);
+    import_claude_rows(&w, &path, &after_the_seat(&rows));
     settles(&[
         json!("The first answer."),
         Value::Null,
         json!("The third answer."),
         json!("The fourth answer."),
-        Value::Null,
-        Value::Null,
-        Value::Null,
+        json!("About another notification."),
+        json!("About another notification."),
+        json!("The joined answer."),
         json!("The joined answer."),
     ]);
     let shown = w.show()["terminal"]["statements"].to_string();

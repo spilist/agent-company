@@ -18,6 +18,11 @@ use std::{
 
 pub const WORDS: &str = "terminal-word-";
 
+const REQUEST: &str =
+    "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)";
+const OUTCOME: &str = "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?4,NULL)";
+const ACK: &str = "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=max(amendment,excluded.amendment)";
+
 struct Event {
     time: String,
     id: String,
@@ -38,6 +43,17 @@ fn key(prefix: &str, parts: &[&str]) -> String {
     }
     let digest = storage::digest(raw.as_bytes());
     format!("{prefix}-{}", &digest[..40])
+}
+
+fn comment_thread(db: &Connection, id: &str) -> Result<Option<String>> {
+    let sql = "SELECT thread FROM workspace_comments WHERE id=?1";
+    Ok(db.query_row(sql, [id], |row| row.get(0)).optional()?)
+}
+
+fn words_thread(db: &Connection, id: &str) -> Result<String> {
+    let part = id.strip_prefix("terminal-").unwrap_or(id);
+    let own = key(WORDS.trim_end_matches('-'), &[part]);
+    Ok(comment_thread(db, id)?.unwrap_or(own))
 }
 
 fn normalize(raw: &str) -> String {
@@ -143,14 +159,6 @@ pub fn unanswered(db: &Connection) -> Result<Vec<String>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
-fn known(db: &Connection, id: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
-        [id],
-        |row| row.get(0),
-    )?)
-}
-
 struct Asked {
     time: String,
     event: String,
@@ -221,7 +229,7 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             tenure.connected.is_none() || left.is_none_or(|left| timestamp(&reply.timestamp) < left)
         });
         if let Some(words) = one.words
-            && !known(db, id)?
+            && comment_thread(db, id)?.is_none()
         {
             events.push(Event {
                 time: normalize(&time),
@@ -231,18 +239,38 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
             });
         }
         if let Some(reply) = reply {
-            let answer = key("terminal-reply", &[session, &reply.event]);
-            if !known(db, &answer)? {
-                events.push(Event {
-                    time: match timestamp(&reply.timestamp) < typed {
-                        true => normalize(&time),
-                        false => normalize(&reply.timestamp),
-                    },
-                    id: answer,
-                    body: reply.text,
-                    answers: one.comments,
-                });
+            let base = key("terminal-reply", &[session, &reply.event]);
+            let thread = tenure.connected.clone().unwrap_or(words_thread(db, id)?);
+            let mut id = base;
+            if comment_thread(db, &id)?.is_some_and(|existing| existing != thread) {
+                id = key("terminal-reply", &[session, &reply.event, &thread]);
+            } else if tenure.connected.is_none()
+                && let Some(event) = events.iter().find(|event| event.id == id)
+                && let Some((word, _)) = event.answers.first()
+                && words_thread(db, word)? != thread
+            {
+                id = key("terminal-reply", &[session, &reply.event, &thread]);
             }
+            let time = normalize(if timestamp(&reply.timestamp) < typed {
+                &time
+            } else {
+                &reply.timestamp
+            });
+            if let Some(pos) = events.iter().position(|event| event.id == id) {
+                let mut event = events.remove(pos);
+                if timestamp(&event.time) < timestamp(&time) {
+                    event.time = time;
+                }
+                event.answers.extend(one.comments);
+                events.push(event);
+                continue;
+            }
+            events.push(Event {
+                time,
+                id,
+                body: reply.text,
+                answers: one.comments,
+            });
         }
     }
     events.sort_by_key(|event| timestamp(&event.time));
@@ -252,28 +280,9 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
 fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
     let session = tenure.session.as_str();
     let seat = tenure.connected.is_none();
-    let thread = match &tenure.connected {
-        Some(thread) => thread.clone(),
-        None => {
-            let anchor = event
-                .answers
-                .first()
-                .map(|(id, _)| id.as_str())
-                .unwrap_or(&event.id);
-            db.query_row(
-                "SELECT thread FROM workspace_comments WHERE id=?1",
-                [anchor],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or_else(|| {
-                key(
-                    WORDS.trim_end_matches('-'),
-                    &[anchor.strip_prefix("terminal-").unwrap_or(anchor)],
-                )
-            })
-        }
-    };
+    let anchor = event.answers.first().map_or(&event.id, |(id, _)| id);
+    let connected = tenure.connected.clone();
+    let thread = connected.unwrap_or(words_thread(db, anchor)?);
     let answer = !event.answers.is_empty();
     let (actor, role) = match answer {
         true => (session, "assistant"),
@@ -298,25 +307,25 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
         "INSERT OR IGNORE INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
         params![id, thread, actor, body, time, source, storage::digest(source.as_bytes())],
     )?;
-    db.execute(
-        "INSERT OR IGNORE INTO workspace_requests(key,request,receipt) VALUES (?1,?2,?3)",
-        params![id, request.to_string(), receipt.to_string()],
-    )?;
-    if let Some((words, _)) = event.answers.last() {
-        db.execute(
-            "INSERT OR IGNORE INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,'answered',?1,NULL)",
-            params![id, thread, words],
-        )?;
+    let values = params![id, request.to_string(), receipt.to_string()];
+    db.execute(REQUEST, values)?;
+    if answer {
+        for (words, version) in &event.answers {
+            let link = key("terminal-answer", &[id, words]);
+            let request = json!({"key": link, "actor": actor, "command": {"operation": "message_outcome", "thread": thread, "source": words, "kind": "answered", "reference": id}});
+            let done = json!({"key": link, "actor": actor, "boundary": "terminal", "recorded_at": time, "result": {"thread": thread, "source": words, "kind": "answered", "reference": id}});
+            let values = params![link, request.to_string(), done.to_string()];
+            db.execute(REQUEST, values)?;
+            db.execute(OUTCOME, params![link, thread, words, id])?;
+            db.execute(ACK, params![session, words, time, version])?;
+        }
         db.execute(
             "INSERT OR IGNORE INTO workspace_answer_reads(actor,comment,version)
              SELECT 'commander',?1,sequence FROM workspace_requests WHERE key=?1",
             [id],
         )?;
     } else {
-        db.execute(
-            "INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,0)",
-            params![session, id, time],
-        )?;
+        db.execute(ACK, params![session, id, time, 0])?;
     }
     Ok(())
 }

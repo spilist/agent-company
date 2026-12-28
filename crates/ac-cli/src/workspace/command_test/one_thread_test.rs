@@ -1,46 +1,17 @@
 use super::super::conversation::{binding, start, thread};
 use super::super::*;
+use crate::fixture::{claude_answered, claude_spoken, claude_typed, import_claude_named as import};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const A: &str = "fixture-worker-a";
 
-fn spoken(later: i64) -> String {
-    let db = rusqlite::Connection::open_in_memory().unwrap();
-    let sql = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now',(?1/1000.0)||' seconds')";
-    db.query_row(sql, [later], |row| row.get(0)).unwrap()
-}
-
 fn typed(session: &str, uuid: &str, later: i64, text: &str) -> Value {
-    json!({
-        "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-        "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-        "message": {"role": "user", "content": text}, "origin": {"kind": "human"},
-        "turnOrigin": "human", "uuid": uuid, "timestamp": spoken(later),
-        "userType": "external", "entrypoint": "cli", "cwd": "/work/project",
-        "sessionId": session, "version": "2.1.337", "gitBranch": "main"
-    })
+    claude_typed(session, uuid, &claude_spoken(later), text)
 }
 
 fn reply(uuid: &str, later: i64, text: &str) -> Value {
-    json!({
-        "type": "assistant", "isSidechain": false, "uuid": uuid, "sessionId": A,
-        "timestamp": spoken(later),
-        "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": text}]}
-    })
-}
-
-fn import(w: &Workspace, name: &str, rows: &[Value]) {
-    let path = w.directory.path().join(format!("{name}.jsonl"));
-    let rows: String = rows.iter().map(|row| format!("{row}\n")).collect();
-    fs::write(&path, rows).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    let command = command.args(["conversations", "import", "claude"]);
-    success(command.arg(&w.store).arg(&path).output().unwrap());
+    claude_answered(A, uuid, &claude_spoken(later), "end_turn", text)
 }
 
 fn copied(w: &Workspace, body: &str) -> Value {
@@ -133,15 +104,19 @@ fn terminal_words_keep_separate_threads_and_stay_open_until_answered() {
     ] {
         assert!(!list.to_string().contains(second_thread), "{list}");
     }
-    let acked: i64 = rusqlite::Connection::open(w.store.join("journal.sqlite3"))
-        .unwrap()
-        .query_row(
-            "SELECT COUNT(*) FROM workspace_acknowledgements WHERE session='worker-a' AND comment=?1",
-            [open],
-            |row| row.get(0),
-        )
+    let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let sql = "SELECT (SELECT COUNT(*) FROM workspace_acknowledgements WHERE session='worker-a' AND comment=?1),
+        (SELECT COUNT(*) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         WHERE o.kind='answered' AND o.source=(SELECT id FROM workspace_comments WHERE body='Look at the board.')
+         AND o.reference=(SELECT id FROM workspace_comments WHERE body='The board is fine.'))";
+    let (acked, linked): (i64, i64) = journal
+        .query_row(sql, [open], |row| Ok((row.get(0)?, row.get(1)?)))
         .unwrap();
-    assert_eq!(acked, 1, "the words are not delivered back to main");
+    assert_eq!(
+        (acked, linked),
+        (1, 1),
+        "the words are acknowledged and linked to their reply"
+    );
     w.apply(
         "typed-on-the-page",
         "commander",

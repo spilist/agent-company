@@ -259,6 +259,53 @@ pub(crate) fn now() -> u64 {
     std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
 }
 
+pub(crate) fn claude_typed(session: &str, uuid: &str, at: &str, text: &str) -> Value {
+    json!({"isSidechain":false,"promptId":"00000000-0000-4000-8000-0000000000bb","type":"user","message":{"role":"user","content":text},"origin":{"kind":"human"},"turnOrigin":"human","uuid":uuid,"timestamp":at,"userType":"external","entrypoint":"cli","cwd":"/work/project","sessionId":session,"version":"2.1.337","gitBranch":"main"})
+}
+
+pub(crate) fn claude_answered(who: &str, id: &str, at: &str, stop: &str, body: &str) -> Value {
+    json!({"parentUuid":"00000000-0000-4000-8000-0000000000aa","isSidechain":false,"type":"assistant","message":{"role":"assistant","stop_reason":stop,"content":[{"type":"text","text":body}]},"uuid":id,"timestamp":at,"sessionId":who})
+}
+
+pub(crate) fn claude_queued(session: &str, uuid: &str, at: &str, text: &str) -> Value {
+    json!({"parentUuid":"00000000-0000-4000-8000-0000000000aa","isSidechain":false,"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":text,"origin":{"kind":"human"}},"uuid":uuid,"timestamp":at,"sessionId":session})
+}
+
+pub(crate) fn claude_second(second: u8) -> String {
+    format!("2026-12-08T00:00:{second:02}.000Z")
+}
+
+pub(crate) fn claude_spoken(later: i64) -> String {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let sql = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now',(?1/1000.0)||' seconds')";
+    db.query_row(sql, [later], |row| row.get(0)).unwrap()
+}
+
+pub(crate) fn claude_log(path: &Path, rows: &[Value]) {
+    let rows: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    std::fs::write(path, rows).unwrap();
+}
+
+pub(crate) fn import_claude(w: &Workspace, path: &Path) {
+    success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["conversations", "import", "claude"])
+            .arg(&w.store)
+            .arg(path)
+            .output()
+            .unwrap(),
+    );
+}
+
+pub(crate) fn import_claude_rows(w: &Workspace, path: &Path, rows: &[Value]) {
+    claude_log(path, rows);
+    import_claude(w, path);
+}
+
+pub(crate) fn import_claude_named(w: &Workspace, name: &str, rows: &[Value]) {
+    import_claude_rows(w, &w.directory.path().join(name), rows);
+}
+
 fn workspace_json(mut response: ureq::http::Response<ureq::Body>, label: &str) -> Value {
     let status = response.status();
     let body = response.body_mut().read_to_string().unwrap();

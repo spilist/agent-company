@@ -1,5 +1,5 @@
 use super::*;
-use crate::{conversation::found, fixture::amend};
+use crate::{conversation::found, fixture::{amend, claude_answered, import_claude_named, claude_queued, claude_typed}};
 
 const HAND: &str = "thread-by-hand";
 
@@ -33,24 +33,9 @@ fn now() -> String {
     at
 }
 
-fn typed(text: &str) -> Value {
-    let at = now();
-    json!({"isSidechain":false,"promptId":"p","type":"user","message":{"role":"user","content":text},"origin":{"kind":"human"},"turnOrigin":"human",
-        "uuid":format!("typed-{at}"),"timestamp":at,"userType":"external","entrypoint":"cli","cwd":"/work","sessionId":HAND,"version":"2.1.337"})
-}
-
-fn answered(text: &str) -> Value {
-    let at = now();
-    json!({"type":"assistant","isSidechain":false,"uuid":format!("said-{at}"),"sessionId":HAND,"timestamp":at,
-        "message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":text}]}})
-}
-
-fn import(w: &Workspace, rows: &[Value]) {
-    let path = w.directory.path().join("hand.jsonl");
-    std::fs::write(&path, rows.iter().map(|row| format!("{row}\n")).collect::<String>()).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-    assert!(command.args(["conversations", "import", "claude"]).arg(&w.store).arg(&path).output().unwrap().status.success());
-}
+fn typed(text: &str) -> Value { let at = now(); claude_typed(HAND, &format!("typed-{at}"), &at, text) }
+fn answered(text: &str) -> Value { let at = now(); claude_answered(HAND, &format!("said-{at}"), &at, "end_turn", text) }
+fn import(w: &Workspace, rows: &[Value]) { import_claude_named(w, "hand.jsonl", rows); }
 
 fn bodies(w: &Workspace, thread: &str) -> Vec<String> {
     let view = w.show();
@@ -124,7 +109,11 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     assert!(text.contains("Answer here") && !text.contains("ac workspace reply"), "{text}");
     assert!(!text.contains("First talk") && !text.contains("Old answer") && stand.posts(200).len() == 1, "main handled these");
     w.stop();
-    log.extend([typed(&text), answered("Page answer"), typed("Inside"), answered("Inside answer"), typed("Asked at the end")]);
+    let queued = || { let at = now(); claude_queued(HAND, &format!("queued-{at}"), &at, "Inside too") };
+    log.extend([typed(&text), answered("Page answer")]);
+    let (inside_row, mut q, mut ans) = (typed("Inside"), queued(), answered("Inside answer"));
+    std::mem::swap(&mut q["timestamp"], &mut ans["timestamp"]);
+    log.extend([inside_row, q, ans, typed("Asked at the end")]);
     import(&w, &log);
     w.start();
     copied(&w, &first, "Asked at the end");
@@ -158,7 +147,36 @@ fn only_what_a_connected_terminal_heard_and_answered_while_connected_stays_in_it
     let waiting = left_for_main(&w, &second);
     assert!(waiting.contains("Unread") && !waiting.contains("Second-talk"), "{waiting}");
     assert_eq!(bodies(&w, &second), ["Changed after main read it", "Changed and not answered", "Second answer", "Third answer"]);
-    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside answer", "Asked at the end"]);
+    assert_eq!(bodies(&w, &first), ["First talk", "Old answer", "From the page", "Page answer", "Inside", "Inside too", "Inside answer", "Asked at the end"]);
+    let view = w.show_in_view("commander", "first");
+    let answer_of = |text: &str| {
+        view["recent"]["said"].as_array().unwrap().iter()
+            .find(|row| row["thread"] == first && row["text"] == text).unwrap()["answer"].clone()
+    };
+    let (inside, inside_too) = (answer_of("Inside"), answer_of("Inside too"));
+    assert_eq!(inside["text"], json!("Inside answer"));
+    assert_eq!(inside["id"], inside_too["id"]);
+    import(&w, &log);
+    copied(&w, &first, "Asked at the end");
+    assert_eq!(bodies(&w, &first).iter().filter(|b| b.as_str() == "Inside answer").count(), 1);
+    let view = w.show();
+    let said_comment = |text: &str| found(&view, "comments", "body", text)["id"].as_str().unwrap().to_owned();
+    let (inside_id, too_id, reply_id) = (said_comment("Inside"), said_comment("Inside too"), inside["id"].as_str().unwrap().to_owned());
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let outcomes: Vec<String> = db.prepare("SELECT reference FROM workspace_message_outcomes WHERE source IN (?1,?2) AND kind='answered'").unwrap()
+        .query_map([&inside_id, &too_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(outcomes, [reply_id.as_str(), reply_id.as_str()]);
+    db.execute("DELETE FROM workspace_message_outcomes WHERE source=?1", [&too_id]).unwrap();
+    db.execute("DELETE FROM workspace_requests WHERE key IN (SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.source')=?1)", [&too_id]).unwrap();
+    drop(db);
+    w.stop();
+    w.start();
+    until("backfill", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let linked: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE source=?1 AND reference=?2)", [&too_id, &reply_id], |r| r.get(0)).unwrap();
+        linked.then_some(())
+    });
+    assert_eq!(bodies(&w, &first).iter().filter(|b| b.as_str() == "Inside answer").count(), 1);
 }
 
 #[test]
