@@ -407,3 +407,16 @@ fn a_question_answer_does_not_lift_an_unmet_after_hold() {
     let assign = json!({"operation":"assign","thread":task,"generation":thread(&w,task)["generation"],"expected":w.basis_for(task),"session":"worker-a","reason":"Resume","resume_report":"ws-wait","resume_trigger":"reply"});
     w.reject("blocked","commander",assign);
 }
+#[test]
+#[rustfmt::skip]
+fn an_uncertain_question_wait_stays_with_main() {
+    let w = Workspace::new(); w.open(); let task = "ws-request-task";
+    let sortie = w.apply("take","worker-a",json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone();
+    let asked = w.apply("ask","worker-a",question(&w,task,"worker-b"))["result"].clone();
+    let held = w.apply("wait","worker-a",wait(&w,task,&sortie,json!(null),true));
+    assert_eq!(held["result"]["state"]["phase"], "waiting");
+    assert!(w.show()["journal"]["tasks"][0]["reports"][0]["question"].is_null());
+    w.apply("reply","worker-b",json!({"operation":"answer","thread":task,"question":"ask","basis":asked["response_basis"],"body":"Installation"}));
+    let assign = json!({"operation":"assign","thread":task,"generation":thread(&w,task)["generation"],"expected":w.basis_for(task),"session":"worker-a","reason":"Resume","resume_report":"ws-wait","resume_trigger":"reply"});
+    w.reject("uncertain-restart","commander",assign);
+}

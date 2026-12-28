@@ -78,7 +78,9 @@ pub(super) fn tick(
             .iter()
             .find(|t| t.id == id)
             .and_then(prerequisites::current_wait)
-            .is_some_and(|w| w.question.is_some());
+            .is_some_and(|w| {
+                w.outcome == crate::journal::types::Outcome::Waiting && w.question.is_some()
+            });
         if standing && task["state"]["phase"] == "waiting" && !question {
             continue;
         }

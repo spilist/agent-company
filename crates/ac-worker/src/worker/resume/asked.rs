@@ -1,5 +1,8 @@
 use super::Result;
-use crate::journal::{prerequisites, types::Task};
+use crate::journal::{
+    prerequisites,
+    types::{Outcome, Task},
+};
 use crate::storage;
 use ac_threads::threads::{conversation, generated::Asking};
 use rusqlite::{OptionalExtension, params};
@@ -70,11 +73,11 @@ pub fn valid_trigger(
     let work: Task =
         crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
     if work.latest_report.as_deref() == Some(report)
-        && let Some(question) = work
-            .reports
-            .iter()
-            .find(|r| r.id == report)
-            .and_then(|r| r.question.as_deref())
+        && let Some(question) = work.reports.iter().find(|r| r.id == report).and_then(|r| {
+            (r.outcome == Outcome::Waiting)
+                .then_some(r.question.as_deref())
+                .flatten()
+        })
     {
         return question_valid(db, question, trigger);
     }
@@ -120,7 +123,11 @@ pub(in crate::worker) fn asked<'a>(
     let unheld = current(id).is_some_and(|t| prerequisites::unheld(t, &current));
     let question = current(id)
         .and_then(prerequisites::current_wait)
-        .and_then(|w| w.question.as_deref())
+        .and_then(|w| {
+            (w.outcome == Outcome::Waiting)
+                .then_some(w.question.as_deref())
+                .flatten()
+        })
         .filter(|_| unheld);
     let waiting = current(id).is_some_and(|t| prerequisites::message_continues(t, &current));
     let repair = task["state"]["phase"] == "reported";

@@ -171,8 +171,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         .collect();
     assert!(listed.contains(&json!(edition)), "{listed:?}");
     assert!(listed.contains(&json!(reader)), "{listed:?}");
-    // Moving the held task to another session reopens it: the take stays the session that took it,
-    // not the conversation's new receiver.
     let route = super::thread(&w, &reader);
     w.apply("move","worker-a",json!({"operation":"assign","thread":reader,"generation":route["generation"],"expected":route["basis"]["task"]["expected"],"session":"worker-b","reason":"The other machine has the version."}));
     let moved = derived(&read_as(&w, "worker-c", &main));
@@ -181,10 +179,8 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(moved["take"]["by"], "worker-a");
     assert_eq!(moved["take"]["current"], false);
 
-    // Rework clears the task's owner, yet who took it and what came back stay readable.
     w.apply("reject","worker-a",json!({"operation":"assess","task":edition,"expected":w.basis_for(&edition),"report":"ws-report","verdict":"reject","summary":"Needs the restore path.","evidence":[{"reference":"fixture","observation":"Restore path unchecked."}]}));
     w.apply("correct","worker-c",json!({"operation":"amend","thread":main,"comment":"proposal","body":"I could build the parser in Rust on my machine."}));
-    // A changed goal reopens every task under it; the reader still sees what was returned.
     w.apply("revise-goal","worker-a",json!({"operation":"interpret","thread":main,"basis":super::thread(&w,&main)["basis"],"mission":mission,"mission_revision":1,"title":"First use works","intent":"A changed intent after the reports.","source":w.show()["comments"][0]["source"],"reason":"The goal changed."}));
     w.stop();
     w.start();
@@ -195,7 +191,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(reworked["take"]["current"], false);
     assert_eq!(reworked["result"]["current"], false);
     assert_eq!(reworked["result"]["verdict"]["verdict"], "reject");
-    // The participant's correction and the restart leave the link to the conversation as it was.
     link(&rows);
     let reopened = one(&rows, "Reader links open the same slide");
     assert_eq!(reopened["phase"], "ready");
@@ -204,7 +199,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(reopened["result"]["current"], false);
     assert_eq!(rows.len(), 2);
 
-    // Taken again and accepted: both stay current, and the result names the take it came from.
     w.apply(
         "retake",
         "worker-b",
@@ -221,7 +215,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(done["result"]["current"], true);
     assert_eq!(done["result"]["verdict"]["verdict"], "accept");
 
-    // The bridge a participant connects to the conversation reads the same rows.
     let results = super::mcp::run(
         &w,
         &main,
@@ -233,8 +226,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     );
     let status = super::mcp::data(&results[1]);
     assert_eq!(derived(&status["thread"]), rows);
-    // Nothing in all of this wrote to, or waits for delivery in, the original conversation beyond
-    // the participant's own correction of its message.
     assert_eq!(messages(&w, &main), spoken);
     assert_eq!(here(&w), pending);
 }

@@ -324,9 +324,11 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
                                 journal::prerequisites::among(&named),
                             )
                         };
-                        let question = journal::prerequisites::current_wait(&task)
-                            .is_some_and(|w| w.question.is_some())
-                            && unheld;
+                        let question =
+                            journal::prerequisites::current_wait(&task).is_some_and(|w| {
+                                w.outcome == journal::types::Outcome::Waiting
+                                    && w.question.is_some()
+                            }) && unheld;
                         let waiting = task.state.phase == journal::generated::Phase::Waiting
                             && (journal::prerequisites::message_continues_now(db, &task)?
                                 || question);

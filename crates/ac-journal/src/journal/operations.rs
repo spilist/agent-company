@@ -247,7 +247,11 @@ pub fn change(
                 commit: commit.clone(),
                 gate: None,
                 after: if handback { Vec::new() } else { related.after },
-                question: if handback { None } else { related.question },
+                question: if handback || *uncertain {
+                    None
+                } else {
+                    related.question
+                },
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
