@@ -59,7 +59,7 @@
     {#if archived.length}<details><summary>Closed goals ({archived.length})</summary>{@render links(archived)}</details>{/if}
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
-  {#if board.threads.length}<h2 class="conversations-heading">Conversations</h2>{/if}
+  {#if drawn?.threads.length}<h2 class="conversations-heading">Conversations</h2>{/if}
   {/snippet}
   {#if drawn}<div class="canvas"><WhiteboardView {details} {data} board={drawn} {selected} {open} {outbox} {connected} {pending} {busy} /></div>{:else}{@render details()}{/if}
 </section>

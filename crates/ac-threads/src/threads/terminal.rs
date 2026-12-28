@@ -16,7 +16,7 @@ mod reach;
 pub use reach::Reach;
 #[path = "terminal_sync.rs"]
 pub mod sync;
-pub use sync::{THREADS, acknowledge_answered, conversation, unanswered};
+pub use sync::{WORDS, acknowledge_answered, unanswered};
 
 pub const COPIED: &str = "terminal-";
 

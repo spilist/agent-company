@@ -1,8 +1,7 @@
 use crate::board::{
     Goal, Result,
-    lifecycle::Mains,
     main_history::ensure_binds,
-    owed, relay, terminal,
+    owed, relay,
     threads::MESSAGE,
     types::{QuestionView, Target, Thread},
 };
@@ -84,7 +83,7 @@ pub fn read(
     viewer: Option<&str>,
     visible: &[Thread],
     goals: &[Goal],
-    (asked, mains): (&[QuestionView], &Mains),
+    asked: &[QuestionView],
 ) -> Result<Option<Recent>> {
     let Some(viewer) = viewer else {
         return Ok(None);
@@ -99,14 +98,13 @@ pub fn read(
         "WITH posts AS (SELECT c.id,c.thread,c.latest_body AS text,coalesce(c.latest_at,c.recorded_at) AS at,
                 coalesce(e.sequence,r.sequence) AS version,coalesce(e.key,r.key) AS written,{RELAY} AS relay,c.thread GLOB 'terminal-thread-*' OR c.id GLOB 'terminal-*' AS terminal {POSTS}
              WHERE {MESSAGE} AND (c.actor=?1 OR {RELAY}) AND c.thread IN (SELECT value FROM json_each(?2))), {SAID}
-         SELECT id,thread,at,text,version,next,iif(thread GLOB 'terminal-thread-*','In the terminal',{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1))),relay,written,
+         SELECT id,thread,at,text,version,next,iif(thread GLOB 'terminal-*','In the terminal',{ABOUT} AND {MESSAGE} ORDER BY sequence LIMIT 1))),relay,written,
                 (SELECT json_group_array(p.id) FROM workspace_promises p CROSS JOIN workspace_requests r ON r.key=p.id
                  WHERE p.source=said.id AND p.resolution IS NULL AND r.sequence>said.version)
          FROM said WHERE newest<=50 ORDER BY at DESC,version DESC"
     ))?;
     let mut rows = rows.query([viewer, &serde_json::to_string(&threads)?])?;
     let waiting = owed::waiting(tx, asked)?;
-    let live = mains.live.as_deref().map(terminal::conversation);
     let mut said = Vec::new();
     while let Some(row) = rows.next()? {
         let (id, thread): (String, String) = (row.get(0)?, row.get(1)?);
@@ -116,7 +114,7 @@ pub fn read(
         let tasked = visible
             .iter()
             .any(|t| t.id == thread && matches!(t.target, Target::Task { .. }));
-        let done = !tasked && !waiting.contains(&thread) && live.as_ref() != Some(&thread);
+        let done = !tasked && !waiting.contains(&thread);
         let mut one = Said {
             at: row.get(2)?,
             text: clipped(quoted("text").unwrap_or(&text)),

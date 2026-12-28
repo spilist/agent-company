@@ -7,7 +7,7 @@ use ac_sessions::{
     mention::{self, Recorded},
     source_inventory::generated::Sender,
 };
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-pub const THREADS: &str = "terminal-thread-";
+pub const WORDS: &str = "terminal-word-";
 
 struct Event {
     time: String,
@@ -40,10 +40,6 @@ fn key(prefix: &str, parts: &[&str]) -> String {
     format!("{prefix}-{}", &digest[..40])
 }
 
-pub fn conversation(session: &str) -> String {
-    key(THREADS.trim_end_matches('-'), &[session])
-}
-
 fn normalize(raw: &str) -> String {
     let Some(at) = timestamp(raw) else {
         return raw.to_owned();
@@ -65,8 +61,7 @@ fn normalize(raw: &str) -> String {
 struct Tenure {
     session: String,
     provider: String,
-    thread: String,
-    seat: bool,
+    connected: Option<String>,
     since: String,
     until: Option<String>,
 }
@@ -85,14 +80,12 @@ fn tenures(db: &Connection) -> Result<Vec<Tenure>> {
     ))?;
     Ok(rows
         .query_map([], |row| {
-            let (session, connected): (String, Option<String>) = (row.get(0)?, row.get(4)?);
             Ok(Tenure {
-                seat: connected.is_none(),
-                thread: connected.unwrap_or_else(|| conversation(&session)),
-                session,
+                session: row.get(0)?,
                 provider: row.get(1)?,
                 since: row.get(2)?,
                 until: row.get(3)?,
+                connected: row.get(4)?,
             })
         })?
         .filter(|tenure| match tenure {
@@ -110,7 +103,12 @@ const UNANSWERED: &str = "SELECT c.id,c.thread FROM workspace_comments c LEFT JO
         AND actor NOT IN ('commander','controller') GROUP BY thread
     ) reply ON reply.thread=c.thread
     WHERE c.id GLOB 'terminal-*' AND c.actor='commander'
-    AND c.recorded_at||printf('%012d',c.sequence)>coalesce(reply.spoken,'')";
+    AND c.recorded_at||printf('%012d',c.sequence)>coalesce(reply.spoken,'')
+    AND NOT (c.thread GLOB 'terminal-word-*' AND EXISTS(
+        SELECT 1 FROM workspace_comments r
+        JOIN workspace_acknowledgements a ON a.comment=c.id AND a.session=r.actor AND a.recorded_at=c.recorded_at
+        WHERE r.id GLOB 'terminal-reply-*' AND r.thread GLOB 'terminal-*'
+        AND r.recorded_at||printf('%012d',r.sequence)>c.recorded_at||printf('%012d',c.sequence)))";
 
 pub fn acknowledge_answered(db: &Connection, at: &str) -> Result<()> {
     db.execute(
@@ -174,17 +172,19 @@ fn asked(db: &Connection, tenure: &Tenure, found: Found, given: Given) -> Result
         })
         .collect();
     let by_ac = found.archived_users.into_iter();
-    for one in by_ac.filter(|one| !tenure.seat && one.sender == Sender::SentByAc) {
-        let mut comments = Vec::new();
-        for delivery in mention::named(&one.text) {
-            comments.extend(given(db, &delivery, (&tenure.session, &tenure.thread))?);
+    if let Some(thread) = tenure.connected.as_deref() {
+        for one in by_ac.filter(|one| one.sender == Sender::SentByAc) {
+            let mut comments = Vec::new();
+            for delivery in mention::named(&one.text) {
+                comments.extend(given(db, &delivery, (&tenure.session, thread))?);
+            }
+            asked.push(Asked {
+                time: one.time,
+                event: one.event,
+                words: None,
+                comments,
+            });
         }
-        asked.push(Asked {
-            time: one.time,
-            event: one.event,
-            words: None,
-            comments,
-        });
     }
     Ok(asked)
 }
@@ -218,7 +218,7 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
         let (id, time) = (&one.comments[0].0, one.time);
         let typed = timestamp(&time);
         let reply = replies.remove(&one.event).filter(|reply| {
-            tenure.seat || left.is_none_or(|left| timestamp(&reply.timestamp) < left)
+            tenure.connected.is_none() || left.is_none_or(|left| timestamp(&reply.timestamp) < left)
         });
         if let Some(words) = one.words
             && !known(db, id)?
@@ -250,7 +250,30 @@ fn unheld(root: &Path, db: &Connection, tenure: &Tenure, said: Vec<Asked>) -> Re
 }
 
 fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
-    let (session, thread) = (tenure.session.as_str(), &tenure.thread);
+    let session = tenure.session.as_str();
+    let seat = tenure.connected.is_none();
+    let thread = match &tenure.connected {
+        Some(thread) => thread.clone(),
+        None => {
+            let anchor = event
+                .answers
+                .first()
+                .map(|(id, _)| id.as_str())
+                .unwrap_or(&event.id);
+            db.query_row(
+                "SELECT thread FROM workspace_comments WHERE id=?1",
+                [anchor],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| {
+                key(
+                    WORDS.trim_end_matches('-'),
+                    &[anchor.strip_prefix("terminal-").unwrap_or(anchor)],
+                )
+            })
+        }
+    };
     let answer = !event.answers.is_empty();
     let (actor, role) = match answer {
         true => (session, "assistant"),
@@ -261,7 +284,7 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
         "id": id, "timestamp": time, "kind": "message", "role": role, "origin": "ac.workspace",
         "content": [{"type": "text", "text": body}],
         "record": {"provider": "ac.workspace", "actor": actor, "parent": thread, "body": body,
-            "main": answer && tenure.seat, "answers": event.answers}
+            "main": answer && seat, "answers": event.answers}
     }))?;
     let request = json!({"key": id, "actor": actor,
         "command": {"operation": "comment", "thread": thread, "body": body}});
@@ -269,7 +292,7 @@ fn write(db: &Connection, tenure: &Tenure, event: &Event) -> Result<()> {
         "result": {"thread": thread, "comment": id}});
     db.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session,route_role) SELECT ?1,'main','{\"kind\":\"main\"}',1,1,(SELECT session FROM main_binds WHERE moves=0),'main'",
-        [thread],
+        [&thread],
     )?;
     db.execute(
         "INSERT OR IGNORE INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) VALUES (?1,?2,?3,?4,?5,?6,?7)",
