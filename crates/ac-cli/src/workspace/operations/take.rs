@@ -88,10 +88,7 @@ fn refuse_undecided(db: &Connection, task: &str) -> Result<()> {
         board::row::asks(&threads, &questions)
             .iter()
             .any(|(target, affects, state)| {
-                matches!(
-                    state,
-                    threads::generated::Asking::Waiting | threads::generated::Asking::Yours
-                ) && crate::workspace::generated::undecided(task, target, affects, *state)
+                crate::workspace::generated::undecided(task, target, affects, *state)
             });
     if undecided {
         return Err(format!(

@@ -103,8 +103,9 @@ pub fn change(
                 .iter()
                 .filter(|r| r.outcome == Outcome::Returned && r.basis.revision == expected.revision)
                 .count() as u64;
+            let reported = task.state.phase == generated::Phase::Reported;
             (
-                generated::wait_action(recorded, *uncertain, handbacks),
+                generated::wait_action(reported, recorded, *uncertain, handbacks),
                 expected,
             )
         }

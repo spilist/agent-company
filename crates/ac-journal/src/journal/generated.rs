@@ -118,8 +118,8 @@ pub fn action_rule(x: Action) -> Rule {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn wait_action(recorded: bool, uncertain: bool, handbacks: u64) -> Action {
-    if (recorded || uncertain) || (0 < handbacks) {
+pub fn wait_action(reported: bool, recorded: bool, uncertain: bool, handbacks: u64) -> Action {
+    if (recorded || uncertain) || ((0 < handbacks) && !reported) {
         Action::Wait
     } else {
         Action::Handback
@@ -474,7 +474,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "counterexamples_covered" => counterexamples_covered(&<Vec<String>>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
         "prerequisites_met" => prerequisites_met(&<Vec<bool>>::read(&args[0])).show(),
         "action_rule" => action_rule(Case::read(&args[0])).show(),
-        "wait_action" => wait_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "wait_action" => wait_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit" => limit().show(),
         "bump" => bump(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tokens_match" => tokens_match(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

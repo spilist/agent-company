@@ -53,12 +53,14 @@ def Action.rule : Action → Rule
 
 def actions : List Action := [.claim, .report, .wait, .handback, .accept, .reject, .cancel, .revise, .resume]
 
-def waitAction (recorded uncertain : Bool) (handbacks : Nat) : Action :=
-  if recorded || uncertain || 0 < handbacks then .wait else .handback
+def waitAction (reported recorded uncertain : Bool) (handbacks : Nat) : Action :=
+  if recorded || uncertain || (0 < handbacks && !reported) then .wait else .handback
 
-theorem wait_action_iff (recorded uncertain : Bool) (handbacks : Nat) :
-    waitAction recorded uncertain handbacks = .handback ↔
-      (!recorded && !uncertain && handbacks = 0) := by simp [waitAction, Nat.not_lt]
+theorem wait_action_iff (reported recorded uncertain : Bool) (handbacks : Nat) :
+    waitAction reported recorded uncertain handbacks = .handback ↔
+      (!recorded && !uncertain && (reported || handbacks = 0)) := by
+  cases reported <;> cases recorded <;> cases uncertain <;> cases handbacks <;>
+    simp [waitAction]
 def phases : List Phase := [.ready, .running, .waiting, .reported, .accepted, .cancelled]
 def rules := actions.map Action.rule
 
