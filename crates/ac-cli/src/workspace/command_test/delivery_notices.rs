@@ -80,7 +80,6 @@ fn assess_notices(w: &Workspace) -> usize {
     let assess = |c: &&Value| c["id"].as_str().unwrap().starts_with("assess-due-");
     comments.iter().filter(assess).count()
 }
-/// Record an installation while stopped, then start the real queue on a disposable checkout.
 pub(crate) fn install(w: &mut Workspace, task: &str, report: &str) {
     w.stop();
     let root = w.directory.path().canonicalize().unwrap();
@@ -96,8 +95,6 @@ pub(crate) fn install(w: &mut Workspace, task: &str, report: &str) {
     db.execute("INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'done')", [task, report]).unwrap();
     w.start();
 }
-/// Main `worker-b` reads the report notice of `worker-a`'s queue report; `before` then runs, and
-/// the queue installs the report.
 fn queued(consumer: &str, before: impl Fn(&Workspace, &Overlord)) -> (Workspace, Overlord) {
     let mut w = Workspace::new();
     let stand = Overlord::start(&w, main_pane("idle", json!({})));
@@ -117,8 +114,6 @@ fn queued(consumer: &str, before: impl Fn(&Workspace, &Overlord)) -> (Workspace,
     queue_pass(&w);
     (w, stand)
 }
-// The first queue transaction creates the table. After restart that same
-// transaction purges stale checks for completed reports, after deciding notices.
 fn queue_pass(w: &Workspace) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     until("a queue pass", || {
@@ -137,7 +132,6 @@ fn main_turns(w: &Workspace, stand: &Overlord, total: usize) {
     let posts: Vec<_> = stand.posts(200).iter().map(|p| p["id"].clone()).collect();
     assert_eq!((attempts.len(), &attempts), (total, &posts));
 }
-/// The seat of a former main follows the role, so the queue tells the current main of its turn.
 #[test]
 fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main_once_after_its_wait() {
     let review = |w: &Workspace, key: &str| {
@@ -149,7 +143,6 @@ fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main_onc
             install_main(w, session, &format!("main-{session}"), &format!("bind-{session}"));
         }
         review(w, "before");
-        // A question on the report is a recorded wait: the notice waits with it.
         let basis = own_thread(w, "commander")["basis"].clone();
         w.apply("hold","worker-b",json!({"operation":"question","thread":OWN,"basis":basis,"body":"Hold the judgement?","options":["Yes","No"],"respondent":"commander","affects":[],"supersedes":null}));
         stand.set(main_pane("working", json!({})));
@@ -169,10 +162,8 @@ fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main_onc
     for kept in [TOLD, others[0], others[1]] {
         assert!(text.contains(kept), "{kept} missing from {text}");
     }
-    // The notice's row is never queued; only this Board reading checks that the queue reads `done` alike.
     let state = &own_thread(&w, "worker-b")["status"]["state"];
     assert_eq!(state, "your_assessment", "the Board reads the same turn");
-    // Neither queue passes nor a restart repeat the same turn.
     w.stop();
     sql(&w, "INSERT INTO landing_checks VALUES('ws-own-report','{}')");
     w.start();

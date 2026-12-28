@@ -1,7 +1,7 @@
 use super::Result;
 use crate::journal::{prerequisites, types::Task};
 use crate::storage;
-use ac_threads::threads::conversation;
+use ac_threads::threads::{conversation, generated::Asking};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
@@ -14,7 +14,10 @@ fn question_trigger(db: &rusqlite::Connection, question: &str) -> Result<Option<
     if let Some(answer) = view.answer {
         return Ok(Some(answer));
     }
-    if view.question.withdrawal.is_some() || view.superseded_by.is_some() {
+    if view.question.withdrawal.is_some()
+        || view.superseded_by.is_some()
+        || view.state == Asking::Stale
+    {
         return Ok(Some(closed_trigger(question)));
     }
     Ok(None)
@@ -24,7 +27,9 @@ fn question_valid(db: &rusqlite::Connection, question: &str, trigger: &str) -> R
     if trigger == closed_trigger(question) {
         let view = conversation::question(db, question, None)?;
         return Ok(view.answer.is_none()
-            && (view.question.withdrawal.is_some() || view.superseded_by.is_some()));
+            && (view.question.withdrawal.is_some()
+                || view.superseded_by.is_some()
+                || view.state == Asking::Stale));
     }
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1 AND question=?2)",

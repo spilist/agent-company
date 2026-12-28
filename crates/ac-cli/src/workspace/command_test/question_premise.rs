@@ -242,3 +242,12 @@ fn only_the_named_respondent_answers_and_an_agents_answer_is_not_the_commanders_
     fabricated["source"] = recorded["source"].clone();
     w.reject("agent-as-human", "worker-a", fabricated);
 }
+#[test]
+#[rustfmt::skip]
+fn a_stale_question_does_not_block_take() {
+    let w = Workspace::new(); w.open(); let task = "ws-request-task";
+    w.apply("ask","commander",json!({"operation":"question","thread":task,"basis":thread(&w,task)["basis"],"body":"Q?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("revise","commander",json!({"operation":"revise","task":task,"expected":w.basis(),"title":"T","requirements":"1. New","consumer":"commander","reason":"Changed"}));
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    w.apply("take","worker-a",json!({"operation":"take","task":task,"expected":w.basis()}));
+}

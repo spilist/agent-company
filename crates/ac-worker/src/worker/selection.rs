@@ -123,7 +123,13 @@ fn last_rejection(task: &Task) -> Option<&crate::journal::types::Assessment> {
         .find(|a| a.verdict == Verdict::Reject)
 }
 
-fn phase_blocks(work: Option<&GoalWork>, task: &Task, ready: bool, blocked: &mut Vec<Value>) {
+fn phase_blocks(
+    work: Option<&GoalWork>,
+    task: &Task,
+    ready: bool,
+    questioned: bool,
+    blocked: &mut Vec<Value>,
+) {
     if !ready {
         let detail = work.map_or_else(
             || format!("{:?}", task.state.phase),
@@ -143,7 +149,7 @@ fn phase_blocks(work: Option<&GoalWork>, task: &Task, ready: bool, blocked: &mut
     if work.held {
         blocked.push(block("held", work.standing.clone()));
     }
-    if work.undecided {
+    if work.undecided && questioned {
         blocked.push(block("question", work.standing.clone()));
     }
 }
@@ -212,7 +218,13 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
             })
         });
         let mut blocked = Vec::new();
-        phase_blocks(work, task, ready, &mut blocked);
+        phase_blocks(
+            work,
+            task,
+            ready,
+            predecessor.is_some() || facts.questions.is_empty(),
+            &mut blocked,
+        );
         if ready {
             if let Some(sortie) = sortie {
                 blocked.push(block("taken", sortie));

@@ -36,8 +36,6 @@ fn fixture(root: &Path, input: &Value) {
             vec!["?"; columns.len()].join(",")
         );
         for row in content["rows"].as_array().unwrap() {
-            // The fixture rows are written in the final table shape; columns a
-            // later migration adds are not present when the old table is made.
             let values = row
                 .as_array()
                 .unwrap()

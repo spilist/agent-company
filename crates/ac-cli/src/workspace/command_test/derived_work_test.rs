@@ -1,8 +1,6 @@
 use super::*;
 use std::process::Command;
 
-/// The conversation as a participant on another machine reads it: its own credential, not the
-/// conversation's owner, through `show` and the MCP bridge.
 fn read_as(w: &Workspace, session: &str, thread: &str) -> Value {
     let view = super::super::success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -35,7 +33,6 @@ fn one<'a>(rows: &'a [Value], title: &str) -> &'a Value {
 }
 
 fn made(w: &Workspace, key: &str, (thread, mission): (&str, &str), title: &str) -> String {
-    // The edition is routed to the session on the other machine, as a pickup would route it.
     let session = (key == "edition").then_some("worker-b");
     let request = json!({"operation":"work","thread":thread,"basis":super::thread(w,thread)["basis"],"mission":mission,"mission_revision":1,"title":title,"requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-a","session":session});
     w.apply(key, "worker-a", request)["result"]["object"]
@@ -59,10 +56,8 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     let main = start(&w);
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
     w.issue_key("worker-c");
-    // The participant proposes in words only; nothing records that as work.
     w.apply("proposal","worker-c",json!({"operation":"comment","thread":main,"body":"I could build the parser on my machine."}));
     let mission = create_mission(&w, &main);
-    // How far the conversation had been read when the edition was made: the entry's link back.
     let read = super::thread(&w, &main)["coverage"].clone();
     let edition = made(
         &w,
@@ -76,7 +71,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         (&main, &mission),
         "Reader links open the same slide",
     );
-    // A sibling of the same goal made from another conversation is not this conversation's work.
     let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"A separate investigation."}))["result"]["thread"].as_str().unwrap().to_owned();
     assert!(flagged(&w, &other));
     let sibling = made(&w, "sibling", (&other, &mission), "Separate investigation");
@@ -107,8 +101,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         sibling
     );
     let spoken = messages(&w, &main);
-    // Delivery of the original conversation; the report notice to main on the task's own
-    // conversation is the existing route and is not this conversation's input.
     let here = |w: &Workspace| -> Vec<Value> {
         w.show()["delivery"]["pending"]
             .as_array()
@@ -120,7 +112,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     };
     let pending = here(&w);
 
-    // Another session takes one of them; the other stays untaken.
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("grant-b","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}));
     w.apply(
@@ -143,7 +134,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(back["result"]["outcome"], "delivered");
     assert_eq!(back["result"]["current"], true);
     assert_eq!(back["phase"], "reported");
-    // The other task waits on a condition: a hold comes back as a hold.
     let reader = one(&rows, "Reader links open the same slide")["task"]
         .as_str()
         .unwrap()
@@ -163,7 +153,6 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         "The version is prepared on both machines."
     );
     assert_eq!(held["phase"], "waiting");
-    // Takes, reports and holds reached the reader without one more message in its conversation.
     assert_eq!(messages(&w, &main), spoken);
     assert_eq!(here(&w), pending);
     let inbox = super::inbox(&w, "worker-a");

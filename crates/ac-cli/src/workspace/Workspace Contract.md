@@ -378,7 +378,7 @@ The comment holds only the first 2,000 characters of the reject's summary, and t
 A `wait` may carry `worker_limit` or `worker_idle` with the same work grant, assigned session, provider identity, sortie, basis and episode key.
 It may also carry `uncertain: true`, empty reason and resume and no commit.
 The controller commits the typed notice without changing the journal.
-A plain `wait` stays waiting only with a recorded counterpart: tasks in `after`, the actor's own current open question about the task, `commit`, the task's latest unaccepted saved commit, or an earlier hold of the sortie. Without one it is a handback: the task becomes ready, its route opens, its reason is kept as a `returned` report, and no wait notice is sent. A second handback at the same requirements revision waits for main. A wait from reported needs a counterpart or `uncertain`.
+A plain `wait` stays waiting only with a recorded counterpart or `uncertain: true`: tasks in `after`, the actor's own current open question about the task, `commit`, the task's latest unaccepted saved commit, or an earlier hold of the sortie. Without one it is a handback: the task becomes ready, its route opens, its reason is kept as a `returned` report, and no wait notice is sent. A second handback at the same requirements revision waits for main. A wait from reported needs a counterpart or `uncertain`.
 Once accepted, the route holder or a session with company `work` grant may take it, moving the route.
 
 A task-only grant without the route is refused.
