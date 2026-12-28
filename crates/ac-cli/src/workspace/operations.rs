@@ -203,19 +203,25 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
             commit,
             after,
             ..
-        } => run(
-            "",
-            JournalCommand::Wait {
-                task: task.clone(),
-                expected: *expected,
-                sortie: sortie.clone(),
-                reason: reason.clone(),
-                resume_when: resume_when.clone(),
-                uncertain: *uncertain,
-                commit: commit.clone(),
-                after: after.clone(),
-            },
-        ),
+        } => {
+            let result = run(
+                "",
+                JournalCommand::Wait {
+                    task: task.clone(),
+                    expected: *expected,
+                    sortie: sortie.clone(),
+                    reason: reason.clone(),
+                    resume_when: resume_when.clone(),
+                    uncertain: *uncertain,
+                    commit: commit.clone(),
+                    after: after.clone(),
+                },
+            )?;
+            if result["state"]["phase"] == "ready" {
+                threads::route(db, task, None)?;
+            }
+            Ok(result)
+        }
         Command::Assess {
             task,
             expected,

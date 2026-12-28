@@ -173,6 +173,7 @@ mod tests {
                 task: after.into(),
                 revision: 1,
             }],
+            question: None,
             recorded_at: at.into(),
         }
     }

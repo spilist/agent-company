@@ -148,6 +148,12 @@ pub fn record(
     root: &Path,
     request: &journal::Request,
 ) -> Result<journal::Receipt> {
+    let wait_question = match &request.command {
+        journal::Command::Wait { task, .. } => {
+            super::conversation::open_by(db, &request.actor, task)?
+        }
+        _ => None,
+    };
     let mut judges = None;
     if let journal::Command::Assess {
         task,
@@ -184,7 +190,7 @@ pub fn record(
             return Err("A linked request changed after this report. Read the correction and request a current report before accepting.".into());
         }
     }
-    journal::store::apply_seated(db, root, request, judges)
+    journal::store::apply_seated(db, root, request, judges, wait_question)
 }
 
 pub(super) fn refuse_stand_in(capabilities: &[Capability]) -> Result<()> {

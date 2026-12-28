@@ -73,6 +73,28 @@ pub fn ask<'a>(db: &Connection, opening: Opening<'a>) -> Result<Asked<'a>> {
         let found = find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
     };
+    let routed = assigned.as_deref().is_none_or(|id| id == request.actor);
+    let work = has(Capability::Work)?;
+    let manage = has(Capability::Manage)?;
+    let owns = thread
+        .map(|id| -> Result<bool> {
+            let Some(task) = super::subject_task(db, id)? else {
+                return Ok(false);
+            };
+            let phase = task.state.phase;
+            let current = task.current_sortie.as_ref();
+            Ok(!matches!(
+                phase,
+                journal::generated::Phase::Ready
+                    | journal::generated::Phase::Accepted
+                    | journal::generated::Phase::Cancelled
+            ) && task
+                .sorties
+                .iter()
+                .any(|s| Some(&s.id) == current && s.owner == request.actor))
+        })
+        .transpose()?
+        .unwrap_or(false);
     let facts = Facts {
         authenticated: administrator || session,
         commander,
@@ -80,11 +102,12 @@ pub fn ask<'a>(db: &Connection, opening: Opening<'a>) -> Result<Asked<'a>> {
         session,
         participant: commander || session,
         create: has(Capability::Create)?,
-        work: has(Capability::Work)?,
-        manage: has(Capability::Manage)?,
+        work,
+        manage,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: assigned.as_deref().is_none_or(|id| id == request.actor),
+        routed,
+        questioner: generated::question_allowed(manage, work, owns),
         ..Facts::default()
     };
     Ok(Asked {

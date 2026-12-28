@@ -122,6 +122,8 @@ stateDiagram-v2
     running --> waiting : wait
     waiting --> waiting : wait
     reported --> waiting : wait
+    running --> ready : handback
+    waiting --> ready : handback
     reported --> accepted : accept
     reported --> ready : reject
     waiting --> running : resume
@@ -245,6 +247,7 @@ Status: cites Lean names that resolve.
 - Claim: A worker takes a ready task; the sortie generation advances.
 - Report: The owner delivers evidence, asked for each condition.
 - Wait: The owner records what blocks it and what permits resuming.
+- Handback: The owner lays hands off without a recorded counterpart; the task is ready and its route open for another member.
 - Accept: The consumer accepts, naming a ruled-out counterexample.
 - Reject: The consumer returns the task to ready and clears the sortie.
 - Cancel: The task is withdrawn and the sortie cleared.

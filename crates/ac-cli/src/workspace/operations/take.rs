@@ -116,9 +116,7 @@ pub(super) fn take(
         return Err("A take is required".into());
     };
     crate::workspace::worker::machines::retire::check_take(db, root, &request.actor)?;
-    if route.resume {
-        refuse_undecided(db, task)?;
-    }
+    refuse_undecided(db, task)?;
     let claim = JournalCommand::Claim {
         task: task.clone(),
         expected: *expected,

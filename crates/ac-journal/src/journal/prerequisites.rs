@@ -197,6 +197,12 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
         return next("Uncertain wait · main decides", By::Main);
     }
     if holds(task).next().is_none() {
+        if wait.question.is_some() {
+            return next("Waits on its own question · the answer resumes it", By::Main);
+        }
+        if wait.commit.is_some() {
+            return next("Waits on saved commit · main checks its result", By::Main);
+        }
         return next(
             "Waits on an unrecorded condition · main checks and reassigns",
             By::Main,

@@ -88,7 +88,7 @@ pub fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
 }
 
 pub fn apply_in(db: &Connection, root: &Path, request: &Request) -> Result<Receipt> {
-    apply_seated(db, root, request, None)
+    apply_seated(db, root, request, None, None)
 }
 
 /// As `apply_in`, with the workspace's reading of whether the actor holds the judging seat of the
@@ -98,6 +98,7 @@ pub fn apply_seated(
     root: &Path,
     request: &Request,
     judges: Option<bool>,
+    wait_question: Option<String>,
 ) -> Result<Receipt> {
     validate_key(&request.key)?;
     operations::text(&request.actor, "Actor")?;
@@ -111,7 +112,7 @@ pub fn apply_seated(
         return Ok(receipt);
     }
     let at = now(db)?;
-    let receipt = execute(db, root, request, judges, &at)?;
+    let receipt = execute(db, root, request, judges, wait_question, &at)?;
     db.execute(
         "INSERT INTO journal (key, object, request, receipt) VALUES (?1, ?2, ?3, ?4)",
         params![
@@ -129,6 +130,7 @@ fn execute(
     root: &Path,
     request: &Request,
     judges: Option<bool>,
+    wait_question: Option<String>,
     at: &str,
 ) -> Result<Receipt> {
     match &request.command {
@@ -263,6 +265,7 @@ fn execute(
             };
             let mut related = operations::Related {
                 unheld: true,
+                question: wait_question,
                 ..Default::default()
             };
             match command {

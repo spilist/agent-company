@@ -1,5 +1,5 @@
 // Generated from journal/spec/Contract.lean and Emit.lean.
-pub const RULES: &str = "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n| Action | Allowed phases | Result | Required facts |\n|---|---|---|---|\n| Claim | Ready | Running; increment generation | mission |\n| Report | Running, Waiting, Reported | Reported | mission, owner, unheld, evidence |\n| Wait | Running, Waiting, Reported | Waiting | mission, owner |\n| Accept | Reported | Accepted | mission, consumer, report, evidence, counterexample |\n| Reject | Reported | Ready; clear current sortie | mission, consumer, report, evidence |\n| Cancel | Ready, Running, Waiting, Reported | Cancelled; clear current sortie | mission |\n| Revise | Ready, Running, Waiting, Reported, Accepted, Cancelled | Ready; increment revision; clear current sortie | mission |\n| Resume | Waiting | Running; increment generation | mission, released |\n\n- The expected mission revision must match the current mission.\n- The actor and sortie must match the current owner and generation.\n- The actor must be the consumer named in the current task revision; when that consumer held the main role, only the current main, and a main that inherits the seat not for a report it delivered itself.\n- The assessment must name the latest delivered report for this sortie and both current revisions.\n- Evidence must contain at least one nonblank reference and observation.\n- Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified.\n- A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it.\n- A wait that names prerequisite tasks in after holds its sortie until each is accepted with the requirements, consumer and mission revision it had when named; until then its owner may wait again but not report.\n";
+pub const RULES: &str = "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n| Action | Allowed phases | Result | Required facts |\n|---|---|---|---|\n| Claim | Ready | Running; increment generation | mission |\n| Report | Running, Waiting, Reported | Reported | mission, owner, unheld, evidence |\n| Wait | Running, Waiting, Reported | Waiting | mission, owner |\n| Handback | Running, Waiting | Ready; clear current sortie | mission, owner |\n| Accept | Reported | Accepted | mission, consumer, report, evidence, counterexample |\n| Reject | Reported | Ready; clear current sortie | mission, consumer, report, evidence |\n| Cancel | Ready, Running, Waiting, Reported | Cancelled; clear current sortie | mission |\n| Revise | Ready, Running, Waiting, Reported, Accepted, Cancelled | Ready; increment revision; clear current sortie | mission |\n| Resume | Waiting | Running; increment generation | mission, released |\n\n- The expected mission revision must match the current mission.\n- The actor and sortie must match the current owner and generation.\n- The actor must be the consumer named in the current task revision; when that consumer held the main role, only the current main, and a main that inherits the seat not for a report it delivered itself.\n- The assessment must name the latest delivered report for this sortie and both current revisions.\n- Evidence must contain at least one nonblank reference and observation.\n- Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified.\n- A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it.\n- A wait that names prerequisite tasks in after holds its sortie until each is accepted with the requirements, consumer and mission revision it had when named; until then its owner may wait again but not report.\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,6 +18,7 @@ pub enum Action {
     Claim,
     Report,
     Wait,
+    Handback,
     Accept,
     Reject,
     Cancel,
@@ -106,11 +107,22 @@ pub fn action_rule(x: Action) -> Rule {
         Action::Claim => Rule { action: Action::Claim, phases: vec![Phase::Ready], into: Phase::Running, guards: vec![Guard::Mission], revision: false, generation: true, clear_owner: false },
         Action::Report => Rule { action: Action::Report, phases: vec![Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Reported, guards: vec![Guard::Mission, Guard::Owner, Guard::Unheld, Guard::Evidence], revision: false, generation: false, clear_owner: false },
         Action::Wait => Rule { action: Action::Wait, phases: vec![Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Waiting, guards: vec![Guard::Mission, Guard::Owner], revision: false, generation: false, clear_owner: false },
+        Action::Handback => Rule { action: Action::Handback, phases: vec![Phase::Running, Phase::Waiting], into: Phase::Ready, guards: vec![Guard::Mission, Guard::Owner], revision: false, generation: false, clear_owner: true },
         Action::Accept => Rule { action: Action::Accept, phases: vec![Phase::Reported], into: Phase::Accepted, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence, Guard::Counterexample], revision: false, generation: false, clear_owner: false },
         Action::Reject => Rule { action: Action::Reject, phases: vec![Phase::Reported], into: Phase::Ready, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence], revision: false, generation: false, clear_owner: true },
         Action::Cancel => Rule { action: Action::Cancel, phases: vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Cancelled, guards: vec![Guard::Mission], revision: false, generation: false, clear_owner: true },
         Action::Revise => Rule { action: Action::Revise, phases: vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported, Phase::Accepted, Phase::Cancelled], into: Phase::Ready, guards: vec![Guard::Mission], revision: true, generation: false, clear_owner: true },
         Action::Resume => Rule { action: Action::Resume, phases: vec![Phase::Waiting], into: Phase::Running, guards: vec![Guard::Mission, Guard::Released], revision: false, generation: true, clear_owner: false },
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn wait_action(recorded: bool, uncertain: bool, handbacks: u64) -> Action {
+    if (recorded || uncertain) || (0 < handbacks) {
+        Action::Wait
+    } else {
+        Action::Handback
     }
 }
 
@@ -219,6 +231,7 @@ pub fn action_word(x: Action) -> String {
         Action::Claim => "claim".to_owned(),
         Action::Report => "report".to_owned(),
         Action::Wait => "wait".to_owned(),
+        Action::Handback => "handback".to_owned(),
         Action::Accept => "accept".to_owned(),
         Action::Reject => "reject".to_owned(),
         Action::Cancel => "cancel".to_owned(),
@@ -321,6 +334,7 @@ impl crate::test_lean::Case for Action {
             "Claim" => Self::Claim,
             "Report" => Self::Report,
             "Wait" => Self::Wait,
+            "Handback" => Self::Handback,
             "Accept" => Self::Accept,
             "Reject" => Self::Reject,
             "Cancel" => Self::Cancel,
@@ -334,6 +348,7 @@ impl crate::test_lean::Case for Action {
             Self::Claim => serde_json::json!(["Claim"]),
             Self::Report => serde_json::json!(["Report"]),
             Self::Wait => serde_json::json!(["Wait"]),
+            Self::Handback => serde_json::json!(["Handback"]),
             Self::Accept => serde_json::json!(["Accept"]),
             Self::Reject => serde_json::json!(["Reject"]),
             Self::Cancel => serde_json::json!(["Cancel"]),
@@ -459,6 +474,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "counterexamples_covered" => counterexamples_covered(&<Vec<String>>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
         "prerequisites_met" => prerequisites_met(&<Vec<bool>>::read(&args[0])).show(),
         "action_rule" => action_rule(Case::read(&args[0])).show(),
+        "wait_action" => wait_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "limit" => limit().show(),
         "bump" => bump(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tokens_match" => tokens_match(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

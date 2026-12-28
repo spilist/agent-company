@@ -7,7 +7,7 @@ def Phase.name : Phase → String
   | .reported => "Reported" | .accepted => "Accepted" | .cancelled => "Cancelled"
 
 def Action.name : Action → String
-  | .claim => "Claim" | .report => "Report" | .wait => "Wait" | .accept => "Accept"
+  | .claim => "Claim" | .report => "Report" | .wait => "Wait" | .handback => "Handback" | .accept => "Accept"
   | .reject => "Reject" | .cancel => "Cancel" | .revise => "Revise" | .resume => "Resume"
 
 def Guard.name : Guard → String
@@ -41,7 +41,7 @@ def readable : String :=
 
 /-- The word a refusal names an action by. -/
 def Action.word : Action → String
-  | .claim => "claim" | .report => "report" | .wait => "wait" | .accept => "accept"
+  | .claim => "claim" | .report => "report" | .wait => "wait" | .handback => "handback" | .accept => "accept"
   | .reject => "reject" | .cancel => "cancel" | .revise => "revise" | .resume => "resume"
 
 #guard actions.all fun action => action.word == action.name.toLower
@@ -65,6 +65,7 @@ rust_module translated where
   emit_fn prerequisitesMet
   emit_type Rule
   emit_fn Action.rule
+  emit_fn waitAction
   emit_type State "#[derive(Copy, serde::Serialize, serde::Deserialize)]\n#[serde(deny_unknown_fields)]"
   emit_fn limit
   emit_fn bump

@@ -1,5 +1,5 @@
 ---- MODULE JournalRules ----
-Actions == {"claim", "report", "wait", "accept", "reject", "cancel", "revise", "resume"}
+Actions == {"claim", "report", "wait", "handback", "accept", "reject", "cancel", "revise", "resume"}
 Phases == {"ready", "running", "waiting", "reported", "accepted", "cancelled"}
 Rules == [a \in Actions |-> CASE
     a = "claim" ->
@@ -8,6 +8,8 @@ Rules == [a \in Actions |-> CASE
       [phases |-> {"running", "waiting", "reported"}, phase |-> "reported", guards |-> {"mission", "owner", "unheld", "evidence"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
   []     a = "wait" ->
       [phases |-> {"running", "waiting", "reported"}, phase |-> "waiting", guards |-> {"mission", "owner"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
+  []     a = "handback" ->
+      [phases |-> {"running", "waiting"}, phase |-> "ready", guards |-> {"mission", "owner"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> TRUE]
   []     a = "accept" ->
       [phases |-> {"reported"}, phase |-> "accepted", guards |-> {"mission", "consumer", "report", "evidence", "counterexample"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
   []     a = "reject" ->

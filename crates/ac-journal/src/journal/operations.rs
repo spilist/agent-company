@@ -1,6 +1,7 @@
 use super::{
     Result,
     generated::{self, Action, Facts, State},
+    prerequisites,
     types::*,
 };
 
@@ -69,6 +70,7 @@ pub struct Related {
     pub released: bool,
     pub unheld: bool,
     pub after: Vec<Prerequisite>,
+    pub question: Option<String>,
 }
 
 pub fn change(
@@ -85,7 +87,29 @@ pub fn change(
         }
         Command::Claim { expected, .. } => (Action::Claim, expected),
         Command::Report { expected, .. } => (Action::Report, expected),
-        Command::Wait { expected, .. } => (Action::Wait, expected),
+        Command::Wait {
+            expected,
+            uncertain,
+            commit,
+            ..
+        } => {
+            let recorded = !related.after.is_empty()
+                || commit.is_some()
+                || task.saved_commit().is_some()
+                || related.question.is_some()
+                || prerequisites::holds(task).next().is_some();
+            let handbacks = task
+                .reports
+                .iter()
+                .filter(|r| {
+                    r.outcome == Outcome::Returned && r.basis.revision == expected.revision
+                })
+                .count() as u64;
+            (
+                generated::wait_action(recorded, *uncertain, handbacks),
+                expected,
+            )
+        }
         Command::Assess {
             expected, verdict, ..
         } => (
@@ -189,6 +213,7 @@ pub fn change(
                 commit: commit.clone(),
                 gate: None,
                 after: Vec::new(),
+                question: None,
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -204,12 +229,15 @@ pub fn change(
             text(reason, "Waiting reason")?;
             text(resume_when, "Observable resumption condition")?;
             checkpoint(commit)?;
+            let handback = action == Action::Handback;
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),
                 basis: *expected,
                 actor: request.actor.clone(),
-                outcome: if *uncertain {
+                outcome: if handback {
+                    Outcome::Returned
+                } else if *uncertain {
                     Outcome::Uncertain
                 } else {
                     Outcome::Waiting
@@ -219,7 +247,8 @@ pub fn change(
                 evidence: vec![],
                 commit: commit.clone(),
                 gate: None,
-                after: related.after,
+                after: if handback { Vec::new() } else { related.after },
+                question: if handback { None } else { related.question },
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
