@@ -278,6 +278,20 @@ fn a_claude_turn_that_ended_is_idle_though_its_status_stays_busy() {
 }
 
 #[test]
+fn a_conversation_compacted_while_the_agent_rests_does_not_set_it_to_work() {
+    let start = timestamp("2026-12-02T01:00:00Z").unwrap();
+    let mut log = Log::default();
+    feed_json(&mut log, claude_user_event("00", "request"));
+    feed_json(&mut log, claude_answer("05", "text"));
+    assert_eq!(busy_with(&log, start), ("idle", start + 5_000, "claude_turn_ended"));
+    let mut summary = claude_user_event("40", "This session is being continued");
+    summary["isCompactSummary"] = json!(true);
+    feed_json(&mut log, summary);
+    assert_eq!(log.turn_ended, Some(start + 5_000));
+    assert_eq!(busy_with(&log, start), ("idle", start + 5_000, "claude_turn_ended"));
+}
+
+#[test]
 fn claude_native_status_closes_a_task_without_counting_idle_time() {
     let start = timestamp("2026-12-02T01:00:00Z").unwrap();
     let mut log = open_log_at(start);
