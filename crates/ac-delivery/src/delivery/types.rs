@@ -103,6 +103,8 @@ pub struct Observation {
     pub refused: Vec<Message>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<Refusal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missed: Vec<Message>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

@@ -1,4 +1,7 @@
-use super::{generated, store as attempts, types::Notices};
+use super::{
+    generated, store as attempts,
+    types::{Message, Notices},
+};
 use crate::{
     journal::store::validate_key,
     storage,
@@ -8,6 +11,8 @@ use ac_agents::Result;
 use ac_sessions::fault::folder;
 use rusqlite::Connection;
 use std::{collections::BTreeMap, fs, path::Path, sync::Mutex};
+
+pub type Targets = BTreeMap<String, Vec<Message>>;
 
 pub enum Mark {
     Startup,
@@ -49,21 +54,36 @@ pub fn mark(
     endpoint: &str,
     scope: Mark,
     notices: &Notices,
-) -> Result<(BTreeMap<String, bool>, bool)> {
+) -> Result<(BTreeMap<String, bool>, bool, Targets)> {
     let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
+    let mut rows: BTreeMap<String, Vec<_>> = BTreeMap::new();
     let refresh_preserves_the_hook = !matches!(scope, Mark::Dispatch);
-    let view = match refresh_preserves_the_hook {
-        true => attempts::View::Commander,
-        false => attempts::View::Count,
-    };
-    for row in attempts::pending(db, None, view, notices)? {
-        let held = waiting.entry(row.session).or_default();
-        *held = generated::pending_commander(*held, !row.commander.is_empty());
+    for row in attempts::pending(db, None, attempts::View::Board { detail: true }, notices)? {
+        if !refresh_preserves_the_hook || !row.commander.is_empty() {
+            let held = waiting.entry(row.session.clone()).or_default();
+            *held = generated::pending_commander(*held, !row.commander.is_empty());
+        }
+        rows.entry(row.session.clone()).or_default().push(row);
     }
+    let targets: Targets = rows
+        .into_iter()
+        .map(|(id, rows)| (id, attempts::missed_messages(rows)))
+        .collect();
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     let connected = connection::live(db)?;
+    let mut settled = Vec::new();
     for (id, needs_hook) in &mut waiting {
+        if attempts::ended(db, id)?
+            && let Some(p) = attempts::receivers_of(db, Some(id))?.into_iter().next()
+            && p.receiver == generated::Receiver::Unmatched
+            && !p.missed.is_empty()
+            && targets.get(id) == Some(&p.missed)
+        {
+            *needs_hook = false;
+            settled.push(id.clone());
+            continue;
+        }
         let session = session_list::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
@@ -79,6 +99,7 @@ pub fn mark(
             }
         }
     }
+    waiting.retain(|id, _| !settled.contains(id));
     let main = crate::threads::lifecycle::main_session(db)?;
     if let Some(main) = &main {
         let session = session_list::load_session(db, main)?;
@@ -105,5 +126,5 @@ pub fn mark(
     }
     let marked =
         folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
-    Ok((waiting, marked))
+    Ok((waiting, marked, targets))
 }

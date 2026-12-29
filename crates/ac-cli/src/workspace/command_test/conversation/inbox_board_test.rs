@@ -55,12 +55,12 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
             .all(|row| row["messages"].is_array())
     );
     assert!(other["main_brief"]["main_receiver"].is_null());
+    let other_pending = other["delivery"]["pending"].as_array().unwrap();
+    assert!(!other_pending.is_empty());
     assert!(
-        other["delivery"]["pending"]
-            .as_array()
-            .unwrap()
+        other_pending
             .iter()
-            .any(|p| p["session"] == "worker-b")
+            .all(|p| p["session"] == "worker-b" && p["messages"].is_array())
     );
     let asked = |goals: &Value| {
         goals[0]["work"].as_array().unwrap().iter().any(|t| {
@@ -106,6 +106,13 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
         );
         assert_eq!(found(&whole, "goals", "mission", &mission)["closed"], false);
         if actor == "worker-a" {
+            assert!(
+                detailed.iter().map(|row| &row["messages"]).eq(waiting
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| &row["messages"]))
+            );
             assert_eq!(found(&narrowed, "threads", "id", &main), here);
             assert_eq!(narrowed["goals"], whole["goals"]);
         }

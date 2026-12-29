@@ -10,7 +10,7 @@ pub(super) async fn snapshot(
     commander(&actor, TERMINALS)?;
     blocking(move || {
         let base = app.overlord().ok_or("overlord is not configured")?;
-        let hosts = overlord::hosts(base)?;
+        let (hosts, _) = overlord::hosts(base)?;
         // Each host is read at once and alone: a slow or absent one costs its own timeout only.
         let sessions: Vec<Option<serde_json::Value>> = std::thread::scope(|scope| {
             let reads: Vec<_> = hosts

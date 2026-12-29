@@ -63,7 +63,7 @@ impl App {
     pub(super) fn mark(&self, scope: Mark) -> Result<()> {
         let (root, endpoint) = (&self.root, endpoint(self.address));
         let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        let (_, marked) = delivery::mark(&db, root, &endpoint, scope, &CHECKS.notices)?;
+        let (_, marked, _) = delivery::mark(&db, root, &endpoint, scope, &CHECKS.notices)?;
         if lifecycle::main_session(&db)?.is_some() && !marked {
             return Err("The main session's hook marker could not be written".into());
         }
