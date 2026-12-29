@@ -60,11 +60,27 @@ pub(super) fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
     let Some(base) = base else {
         return vec![];
     };
-    overlord::hosts(base)
-        .unwrap_or_else(|_| vec![(String::new(), base.to_owned())])
+    let (listed, problem) = match overlord::hosts(base) {
+        Ok((listed, false)) => (listed, String::new()),
+        Ok((listed, true)) => (listed, "overlord roster: incomplete peer list".into()),
+        Err(error) => (
+            vec![(String::new(), base.to_owned())],
+            format!("overlord roster: {}", overlord::problem(error.as_ref())),
+        ),
+    };
+    let mut hosts: Vec<HostRead> = listed
         .into_iter()
         .map(|(name, url)| read_host(url, name))
-        .collect()
+        .collect();
+    if !problem.is_empty() {
+        hosts.push(HostRead {
+            name: String::new(),
+            base: String::new(),
+            panes: None,
+            problem,
+        });
+    }
+    hosts
 }
 
 pub(super) fn observe(db: &Connection, hosts: &[HostRead], open: Vec<Delivery>) -> Result<()> {
@@ -96,7 +112,7 @@ pub(super) fn observe(db: &Connection, hosts: &[HostRead], open: Vec<Delivery>) 
 }
 
 /// The first pane on this host that runs the session, if the host answered with one.
-pub(super) fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'a overlord::Pane> {
+fn matching_pane<'a>(host: &'a HostRead, provider: &str) -> Option<&'a overlord::Pane> {
     host.panes
         .as_deref()
         .and_then(|panes| panes.iter().find(|pane| runs(provider, pane)))

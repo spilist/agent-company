@@ -3,14 +3,14 @@ use super::{
     observation::receivers_of,
     prior,
     selection::{ENGINE, UNREAD, rules},
-    threads,
+    threads::{self, connection},
 };
 use crate::delivery::{
     generated,
-    types::{Notices, Pending, PendingMessage, Projection, told},
+    types::{Message, Notices, Pending, Projection, Targets, told},
 };
 use rusqlite::{functions::FunctionFlags, params};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub(in crate::delivery) struct Waiting {
     pub(super) hold: u64,
@@ -58,6 +58,38 @@ impl Waiting {
     }
 }
 
+pub(in crate::delivery) fn targets(
+    db: &Connection,
+    session: Option<&str>,
+    notices: &Notices,
+) -> Result<(BTreeMap<String, bool>, Targets)> {
+    let routes = threads::read(db, |_, _| Ok(()))?;
+    refresh(db, None, &routes, notices)?;
+    let mut waiting = BTreeMap::new();
+    let mut targets = Targets::new();
+    let columns = "MAX(c.actor='commander'),json_group_array(json_object('id',c.id,'digest',c.latest_digest))";
+    visit_unread(db, session, &routes, None, columns, |_, id, row| {
+        let held = waiting.entry(id.to_owned()).or_default();
+        *held = generated::pending_commander(*held, row.get(1)?);
+        let versions: Vec<Message> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        targets.entry(id.to_owned()).or_default().extend(versions);
+        Ok(())
+    })?;
+    for messages in targets.values_mut() {
+        messages.sort_by(|a, b| a.id.cmp(&b.id).then(a.digest.cmp(&b.digest)));
+    }
+    Ok((waiting, targets))
+}
+
+pub(crate) fn ended(db: &Connection, session: &str) -> Result<bool> {
+    let ended: bool = db.query_row(
+        "SELECT NOT (EXISTS(SELECT 1 FROM workspace_commissions c WHERE c.revoked_at IS NULL AND c.session=?1) OR EXISTS(SELECT 1 FROM workspace_grants g WHERE g.session=?1 AND g.revoked_at IS NULL AND NOT (json_extract(g.document,'$.scope.kind') IS 'target' AND NOT EXISTS(SELECT 1 FROM json_each(g.document,'$.capabilities') x WHERE x.value IS NOT 'work') AND EXISTS(SELECT 1 FROM tasks t WHERE 'task:'||t.id=json_extract(g.document,'$.scope.key') AND json_extract(t.document,'$.state.phase') IN ('accepted','cancelled')))) OR EXISTS(SELECT 1 FROM workspace_threads th LEFT JOIN tasks t ON th.target_key='task:'||t.id WHERE th.session=?1 AND json_extract(th.target,'$.kind') IS 'task' AND json_extract(t.document,'$.state.phase') IS NOT 'accepted' AND json_extract(t.document,'$.state.phase') IS NOT 'cancelled')) AND (EXISTS(SELECT 1 FROM workspace_comments WHERE actor=?1) OR EXISTS(SELECT 1 FROM workspace_grants WHERE session=?1) OR EXISTS(SELECT 1 FROM workspace_commissions c WHERE EXISTS(SELECT 1 FROM json_each(c.document,'$.sessions') x WHERE x.value=?1)))",
+        [session],
+        |r| r.get(0),
+    )?;
+    Ok(ended && !connection::live(db)?.values().any(|s| s == session))
+}
+
 #[derive(Clone, Copy)]
 pub struct Within<'a> {
     pub threads: &'a HashSet<String>,
@@ -66,7 +98,6 @@ pub struct Within<'a> {
 
 #[derive(Clone, Copy)]
 pub enum View {
-    Commander,
     Count,
     Board { detail: bool },
 }
@@ -123,19 +154,47 @@ fn pending_refreshed<C>(
     view: View,
 ) -> Result<Vec<Pending>> {
     let mut pending = vec![];
-    let main = crate::threads::lifecycle::main_session(db)?;
-    let suffix = if matches!(view, View::Commander) {
-        "AND c.actor='commander'"
-    } else {
-        ""
-    };
     let details = if matches!(view, View::Board { detail: true }) {
         "json_group_array(json_object('id',c.id,'actor',c.actor,'recorded_at',c.recorded_at,'body',c.latest_body,'digest',c.latest_digest,'amended_at',c.latest_at))"
     } else {
         "'[]'"
     };
+    let columns = format!("json_group_array(c.id) FILTER (WHERE c.actor='commander'),{details}");
+    visit_unread(
+        db,
+        session,
+        every,
+        only,
+        &columns,
+        |thread, session, row| {
+            pending.push(Pending {
+                count: usize::try_from(row.get::<_, i64>(0)?)?,
+                commander: serde_json::from_str(&row.get::<_, String>(1)?)?,
+                messages: serde_json::from_str(&row.get::<_, String>(2)?)?,
+                due_at: match view {
+                    View::Board { .. } => due(db, thread, session)?,
+                    View::Count => None,
+                },
+                thread: thread.to_owned(),
+                session: session.to_owned(),
+            });
+            Ok(())
+        },
+    )?;
+    Ok(pending)
+}
+
+fn visit_unread<C>(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[crate::threads::types::Thread<C>],
+    only: Option<Within<'_>>,
+    columns: &str,
+    mut visit: impl FnMut(&str, &str, &rusqlite::Row<'_>) -> Result<()>,
+) -> Result<()> {
+    let main = crate::threads::lifecycle::main_session(db)?;
     let mut unread = db.prepare(&format!(
-        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander'),{details} {UNREAD} {suffix}"
+        "SELECT COUNT(*),{columns} {UNREAD} HAVING COUNT(*)>0"
     ))?;
     for thread in every
         .iter()
@@ -154,27 +213,12 @@ fn pending_refreshed<C>(
             .into_iter()
             .filter(|recipient| session.is_none_or(|s| s == *recipient))
         {
-            let (count, ids, messages): (i64, String, String) = unread
-                .query_row(params![thread.id, session], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-                })?;
-            if count > 0 {
-                let messages: Vec<PendingMessage> = serde_json::from_str(&messages)?;
-                pending.push(Pending {
-                    commander: serde_json::from_str(&ids)?,
-                    messages,
-                    due_at: match view {
-                        View::Board { .. } => due(db, &thread.id, session)?,
-                        View::Commander | View::Count => None,
-                    },
-                    thread: thread.id.clone(),
-                    session: session.to_owned(),
-                    count: usize::try_from(count)?,
-                });
+            if let Some(row) = unread.query(params![thread.id, session])?.next()? {
+                visit(&thread.id, session, row)?;
             }
         }
     }
-    Ok(pending)
+    Ok(())
 }
 
 fn due(db: &Connection, thread: &str, session: &str) -> Result<Option<String>> {

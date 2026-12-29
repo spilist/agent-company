@@ -1,6 +1,9 @@
-use super::{Checks, Delivery, Notices, Result};
+use super::{Checks, Delivery, Message, Notices, Result};
 use crate::{
-    delivery::marker::{self, Mark},
+    delivery::{
+        marker::{self, Mark},
+        types::Targets,
+    },
     journal,
 };
 use rusqlite::Connection;
@@ -21,6 +24,7 @@ const STAMP: &str = "SELECT json_array(
     (SELECT id FROM workspace_deliveries ORDER BY rowid DESC LIMIT 1),
     (SELECT json_array(COUNT(*),MAX(id),COUNT(ended_at),MAX(ended_at)) FROM workspace_occurrences),
     (SELECT json_array(COUNT(*),COUNT(resolved_at)) FROM workspace_publications),
+    (SELECT json_array(COUNT(*),MAX(json_extract(document,'$.observed_at'))) FROM workspace_receivers WHERE json_array_length(json_extract(document,'$.missed'))>0),
     (SELECT MAX(rowid) FROM workspace_threads))";
 
 fn stamp(db: &Connection, notices: &Notices) -> Result<Vec<String>> {
@@ -37,22 +41,80 @@ pub(super) struct Selected {
     pub(super) open: Vec<Delivery>,
     pub(super) nudging: bool,
     pub(super) recheck: Duration,
+    pub(super) targets: Targets,
+}
+
+const AFTER_SCAN_CACHE: Duration = Duration::from_secs(1);
+
+struct Absence {
+    finished: Instant,
+    messages: Vec<Message>,
+    roster: Vec<(String, String)>,
 }
 
 pub struct Backlog {
     pub(super) checks: Checks,
     full_check: Duration,
     last: Mutex<Option<(Vec<String>, Instant, Selected)>>,
+    provisional: Mutex<BTreeMap<String, Absence>>,
 }
 
 impl Backlog {
     pub fn new(checks: Checks, full_check: Duration) -> Self {
-        let last = Mutex::default();
         Self {
             checks,
             full_check,
-            last,
+            last: Mutex::default(),
+            provisional: Mutex::default(),
         }
+    }
+
+    pub(super) fn forget_outside(
+        &self,
+        belongs: impl Fn(&str) -> bool,
+        waiting: &BTreeMap<String, bool>,
+    ) -> Result<()> {
+        self.provisional
+            .lock()
+            .map_err(|_| "Delivery absence lock failed")?
+            .retain(|id, _| !belongs(id) || waiting.contains_key(id));
+        Ok(())
+    }
+
+    pub(super) fn confirm_absent(
+        &self,
+        session: &str,
+        (started, finished): (Instant, Instant),
+        roster: &[(String, String)],
+        missed: Option<&[Message]>,
+    ) -> Result<bool> {
+        let mut held = self
+            .provisional
+            .lock()
+            .map_err(|_| "Delivery absence lock failed")?;
+        let Some(current) = missed.filter(|m| !m.is_empty()) else {
+            held.remove(session);
+            return Ok(false);
+        };
+        if let Some(saved) = held.get(session)
+            && saved.messages == current
+            && saved.roster == roster
+        {
+            if started.saturating_duration_since(saved.finished) >= AFTER_SCAN_CACHE {
+                held.remove(session);
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        held.insert(
+            session.to_owned(),
+            Absence {
+                finished,
+                messages: current.to_vec(),
+                roster: roster.to_vec(),
+            },
+        );
+        Ok(false)
     }
 
     pub(super) fn read(&self, db: &Connection, root: &Path, endpoint: &str) -> Result<Selected> {
@@ -76,7 +138,7 @@ impl Backlog {
             && crate::threads::owed::all(db)?
                 .iter()
                 .any(|owed| Some(&owed.session) == main.as_ref());
-        let (waiting, marked) =
+        let (waiting, marked, targets) =
             marker::mark(db, root, endpoint, Mark::Dispatch, &self.checks.notices)?;
         let unwritten = !marked && waiting.values().any(|needs_hook| *needs_hook);
         let selected = Selected {
@@ -86,6 +148,7 @@ impl Backlog {
             open: journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?,
             nudging,
             recheck: self.full_check,
+            targets,
         };
         *last = (!unwritten).then(|| (now, Instant::now(), selected.clone()));
         Ok(selected)
