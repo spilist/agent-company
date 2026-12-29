@@ -431,7 +431,7 @@ test.describe('standalone keyboard', () => {
     try {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
-      if (slot === 'Message') await pane(page).getByRole('button', { name: 'Write a message', exact: true }).tap();
+      if (slot === 'Message') await pane(page).getByRole('button', { name: 'Switch to message', exact: true }).tap();
       const field = slot === 'Message' ? message(page) : pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });

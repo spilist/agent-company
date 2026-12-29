@@ -140,7 +140,7 @@ test.describe('words left on a report by an earlier page', () => {
     await pane(page).getByRole('button', { name: 'Send reply', exact: true }).tap();
     await expect.poll(async () => (await f.state()).comments.find(c => c.body === '보내지 못한 답장\n쓰다 만 답장')?.report).toBe(id);
     await expect(reply).toHaveValue('');
-    await pane(page).getByRole('button', { name: 'Write a message', exact: true }).tap();
+    await pane(page).getByRole('button', { name: 'Switch to message', exact: true }).tap();
     await expect(message(page)).toHaveValue('');
     await expect(pane(page).getByRole('button', { name: /not sent yet/ })).toHaveCount(0);
   });

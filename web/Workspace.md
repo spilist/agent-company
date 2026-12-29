@@ -35,7 +35,10 @@ Answers accept images kept with the answer.
 
 Every writing place uses one [frame](src/threads/ComposerFrame.svelte) with the same controls.
 A conversation has one input targeting the conversation, one decision or one report.
-Only the person changes it with **Answer the decision**, **Reply on this report…** or **Write a message**.
+Only the person changes it with **Answer the decision**, **Reply on this report…** or **Switch to message**.
+**Decision** names the question the input targets.
+**Comment** sends a message while keeping the decision open.
+**Answer** submits the decision.
 After the person's own answer or sending unsent words for a closed decision, an empty input returns to messages.
 **Send** waits for a touch so a late second tap on **Answer** sends nothing.
 

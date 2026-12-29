@@ -19,9 +19,16 @@ export async function toAnswer(page: Page) {
   await expect(pane(page).getByRole('form', { name: 'Decision answer composer', exact: true })).toBeVisible();
   await turned(page);
 }
+export async function expectDecisionInput(page: Page, question: string) {
+  const panel = pane(page), input = panel.getByLabel('Your answer', { exact: true });
+  await expect(input).toHaveAccessibleDescription(`Decision · ${question}`);
+  const field = (await input.boundingBox())!;
+  expect(field.width).toBeGreaterThan((await panel.boundingBox())!.width * .9);
+  expect((await panel.getByRole('button', { name: 'Send answer ↗' }).boundingBox())!.y).toBeGreaterThanOrEqual(field.y + field.height);
+}
 /** The same input, turned back to the conversation by the person. */
 export async function toMessage(page: Page) {
-  await pane(page).getByRole('button', { name: /^(Write a message|Message · )/ }).click();
+  await pane(page).getByRole('button', { name: /^Switch to message/ }).click();
   await expect(message(page)).toBeVisible();
 }
 /** The composer's send button, whatever it currently says it sends. */

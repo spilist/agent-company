@@ -300,7 +300,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await ask('Ship it tomorrow?', question);
       const go = control(page, 'Answer the new question');
       await expect(go).toBeVisible();
-      await expect(control(page, 'Write a message')).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(control(page, 'Switch to message')).not.toHaveAttribute('aria-disabled', 'true');
       await expect(go).toBeDisabled();
       arrive();
       await go.click();
@@ -458,12 +458,12 @@ test.describe('words not confirmed as recorded', () => {
       await pane(page).locator('button.send').tap();
       await save.arrived;
       await toAnswer(page);
-      await expect(control(page, 'Message · not sent yet')).toBeVisible();
+      await expect(control(page, 'Switch to message · not sent yet')).toBeVisible();
       save.let(false);
       await expect.poll(() => page.evaluate(() => Object.entries(localStorage).some(([key, text]) => key.startsWith('ac.compose.thread.') && JSON.parse(text).body === 'Stop the rollout now'))).toBe(true);
-      await expect(control(page, 'Message · not sent yet')).toBeVisible();
+      await expect(control(page, 'Switch to message · not sent yet')).toBeVisible();
       await page.reload();
-      await expect(control(page, 'Message · not sent yet')).toBeVisible();
+      await expect(control(page, 'Switch to message · not sent yet')).toBeVisible();
       await toMessage(page);
       await expect(message(page)).toHaveValue('Stop the rollout now');
       await expect(unkept(page)).toContainText('The written message was not kept; it is still in its input.');

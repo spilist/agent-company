@@ -393,7 +393,7 @@
     {@const { question, replacement, closed } = decision}
     {#if closed}<Notice id="decision-closed" tag="div" class="closed-target"><p>{question?.state === 'superseded' ? 'A new question replaced this decision.' : question?.state === 'answered' ? 'This decision is answered.' : 'This decision is closed.'}{ready && decision.left(decision.id) ? ' Your words are kept and nothing is sent.' : ''}</p>
       {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling || uploading} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
-    {#if decision.id}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : replying ? 'Replying on the report:' : 'Answering'}</strong> {decision.about()}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
+    {#if decision.id}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : replying ? 'Replying on the report:' : 'Decision ·'}</strong> {decision.about()}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>Switch to message{decision.waits()}</button>{/if}</div>
     {/if}
     {#if !decision.id || !keyboardOpen}
       {@const offers = decision.offered}
@@ -440,7 +440,7 @@
     <button class="voice" type="button" aria-label="Dictate" onmousedown={e => e.preventDefault()} onclick={dictate}>{@render icon('M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11a7 7 0 0 0 14 0M12 18v3')}</button>
     {#if answering}
     <button type="button" class="labeled" disabled={!sendable} onclick={() => void decision!.comment(true)}>Note only</button>
-    <button type="button" class="labeled" disabled={!sendable} onclick={() => void decision!.comment()}>Comment</button>
+    <button type="button" class="labeled" title="Send a comment and keep the decision open" disabled={!sendable} onclick={() => void decision!.comment()}>Comment</button>
     <button type="submit" class="send labeled" aria-label="Send answer ↗" aria-describedby={hint + '-target'} disabled={!sendable}>Answer ↗</button>
     {:else}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
@@ -470,6 +470,8 @@
   :global(.dismissible) button { min-height: var(--tap); min-width: var(--tap); }
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
   :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
+  .target p { flex: 1 0 40%; }
+  .target p + button { flex-shrink: 1; }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }
   .offers { display: flex; gap: var(--g2); min-width: 0; }.offers > :global(*) { flex: 1; min-width: 0; }
   .offers > :global(:not(:only-child) .aim span:not([aria-hidden])) { display: none; }.offers :global(.aim strong) { line-height: 1.2; }

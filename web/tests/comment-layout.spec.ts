@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { hurry } from './workspace-fixture.ts';
-import { kept, longBoard, message, onScreen, open, pane, send, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
+import { expectDecisionInput, kept, longBoard, message, onScreen, open, pane, send, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -141,7 +141,7 @@ test.describe('an image on its way on a phone', () => {
       await page.route('**/api/images', async route => { await arrived; await route.fulfill({ status: 500, json: { error: 'Image store is full' } }); }, { times: 1 });
       const later = pane(page).getByRole('button', { name: 'Later', exact: true }), files = pane(page).getByLabel('Attach images to the answer', { exact: true });
       await files.setInputFiles(png);
-      await press(page, 'Write a message');
+      await press(page, 'Switch to message');
       answer();
       await expect(pane(page).getByRole('button', { name: 'Answer the decision · needs a look', exact: true })).toBeVisible();
       await (await stood(later)).click();
@@ -153,7 +153,7 @@ test.describe('an image on its way on a phone', () => {
       await answerInput(page).fill('Forgotten words');
       await files.setInputFiles(png);
       await expect(later).toBeDisabled();
-      await press(page, 'Write a message');
+      await press(page, 'Switch to message');
       await expect(later).toBeDisabled();
       await expect(pane(page).getByText('The choices wait for the image on your answer')).toBeVisible();
       await expect(pane(page).getByRole('button', { name: 'Answer the decision · not sent yet', exact: true })).toBeVisible();
@@ -214,7 +214,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const question = await ask();
       await open(page, 'Alpha plan');
       await toAnswer(page);
-      await expect(pane(page).locator('.target')).toContainText('Ship it now?');
+      await expectDecisionInput(page, 'Ship it now?');
       await write(page, 'because');
       const element = await theInput(page), place = await box(answerSend(page));
       if (how === 'answered') await closed(question);
@@ -232,7 +232,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       if (how === 'superseded') {
         await expect(pane(page).locator('.target')).toContainText('Closed: Ship it now?');
         await press(page, 'Answer the new question');
-        await expect(pane(page).locator('.target')).toContainText('Answering Ship it tomorrow?');
+        await expect(answerInput(page)).toHaveAccessibleDescription('Decision · Ship it tomorrow?');
         await expect(answerInput(page)).toHaveValue('becauseso');
         expect(await said()).toEqual(before);
       } else {
@@ -254,7 +254,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await hide(page);
       await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
       await expect(pane(page).locator('.thumb img')).toBeVisible();
-      await press(page, 'Write a message');
+      await press(page, 'Switch to message');
       await expect(pane(page).locator('.thumb')).toHaveCount(0);
       await message(page).fill('A plain message');
       await closed(question);
@@ -266,7 +266,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(pane(page).locator('.thumb img')).toBeVisible();
       await page.reload();
       await expect(answerInput(page), 'the page comes back as the person left it').toHaveValue('Because of cost');
-      await press(page, 'Message · not sent yet');
+      await press(page, 'Switch to message · not sent yet');
       await expect(message(page)).toHaveValue('A plain message');
       expect(await said()).toEqual(['Alpha plan', 'Later']);
     } finally { await f.close(); }
@@ -409,7 +409,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     try {
       await ask();
       await open(page, 'Alpha plan');
-      const answer = pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), back = pane(page).getByRole('button', { name: 'Write a message', exact: true });
+      const answer = pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), back = pane(page).getByRole('button', { name: 'Switch to message', exact: true });
       await expect(answer).toBeEnabled();
       await twice(page, answer);
       if (touch && await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).isVisible()) await hide(page);
@@ -497,9 +497,9 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await write(page, 'because');
       const input = await box(answerInput(page));
       if (touch) {
-        await expect(pane(page).getByRole('button', { name: /^(Write a message|Message · )/ })).toHaveCount(0);
+        await expect(pane(page).getByRole('button', { name: /^Switch to message/ })).toHaveCount(0);
         for (const [x, y] of [[input.width - 50, 2], [input.width - 50, -8], [50, -8]] as const) { await page.touchscreen.tap(input.x + x, input.y + y); await expect(answerInput(page)).toHaveValue('because'); }
-      } else expect((await box(pane(page).getByRole('button', { name: 'Write a message', exact: true }))).y).toBeLessThan(input.y - 40);
+      } else expect((await box(pane(page).getByRole('button', { name: 'Switch to message', exact: true }))).y).toBeLessThan(input.y - 40);
       await closed(question);
       await ask('An unrelated question?', ['Yes']);
       await expect(pane(page).getByRole('button', { name: 'Yes', exact: true })).toBeAttached();

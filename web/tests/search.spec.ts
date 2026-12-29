@@ -563,7 +563,7 @@ test('the notice of a missing rest, the last message and the one input stay apar
     read.arrive();
     await expect(notice).toHaveCount(0, { timeout: 20000 });
     await expect(input).toHaveValue('My reason');
-    await expect(pane(page).locator('.target')).toContainText('Answering Which window?');
+    await expect(pane(page).locator('.target')).toContainText('Decision · Which window?');
   } finally { await context.close(); await f.close(); }
 });
 

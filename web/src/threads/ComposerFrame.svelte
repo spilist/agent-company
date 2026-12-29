@@ -84,6 +84,7 @@
     .composer.compact > .dock > :global(.text), .composer.compact > .dock > .row { grid-column: 1 / -1; }
     .composer.compact > .dock > .row { justify-self: end; }
   }
+  .composer[data-decision-composer]:not(.compact) > .dock > :global(.text) { flex: 1 0 100%; }
   @media (max-width: 650px) {
     .composer:not(.compact) > .dock > :global(.text) { flex: 1 0 100%; }
     .composer:not(.compact) > .dock > .row { flex: 1 0 100%; }
