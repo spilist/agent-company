@@ -44,7 +44,6 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
         });
         await expect(form.locator('.thumb img')).toBeVisible();
       }
-      const railPoint = (await menu.boundingBox())!;
       await draft.tap();
       await expect(keys).toBeVisible();
       for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
@@ -54,8 +53,8 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
       await shot(page, info, prefix + '-typing');
       if (board) {
         await events.evaluate(log => { log.touches.length = 0; });
-        // The old menu position now belongs to the left edge of the keyboard.
-        await page.touchscreen.tap(railPoint.x + railPoint.width / 2, railPoint.y + railPoint.height / 2);
+        // A tap on the keyboard while writing must not open the menu or move focus into Find.
+        await keys.getByRole('button', { name: 'Space', exact: true }).tap();
       } else {
         // Deliberately bypass hit testing to isolate focus restoration on menu open.
         await toggle();

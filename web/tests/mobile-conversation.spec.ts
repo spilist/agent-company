@@ -460,7 +460,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) test(`every pl
     await f.openAuthenticated(page);
     await expect(page.getByLabel('New request', { exact: true })).toBeVisible();
     const home = await row('New request');
-    expect(home).toEqual({ height: 60, below: 0, tops: 1, controls: width < 500 ? 5 : 4 });
+    expect(home).toEqual(width < 500 ? { height: 108, below: 0, tops: 2, controls: 5 } : { height: 60, below: 0, tops: 1, controls: 4 });
     const note = page.getByRole('textbox', { name: 'New post-it', exact: true }), goal = (name: string) => page.getByRole('heading', { level: 1, name: `${name} works`, exact: true });
     await page.route('**/api/drafts/**', async route => { await saved; await route.continue(); });
     await page.getByLabel('New request', { exact: true }).fill('Asked at home'); await page.getByRole('button', { name: 'Write', exact: true }).click();

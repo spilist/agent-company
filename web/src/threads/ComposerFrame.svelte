@@ -84,6 +84,11 @@
     .composer.compact > .dock > :global(.text), .composer.compact > .dock > .row { grid-column: 1 / -1; }
     .composer.compact > .dock > .row { justify-self: end; }
   }
+  @media (max-width: 650px) {
+    .composer:not(.compact) > .dock { flex-wrap: wrap; }
+    .composer:not(.compact) > .dock > :global(.text) { flex: 1 0 100%; }
+    .composer:not(.compact) > .dock > .row { flex: 1 0 100%; }
+  }
   @media (min-height: 741px) {
     .composer.compact > .dock:has(> :global(.thumbs)) { --pictures: auto; min-height: calc(var(--tap) * 2 + 56px + var(--space-thumb) + var(--g1) * 2); }
   }

@@ -43,9 +43,11 @@
   {@const work = go(goal, item.task)}{@const comment = item.comment}
   <p data-check-item={item.task}><a href={work.href} onclick={e => inside(e, work.run)}>{oneLine(parentTitle(data, { kind: 'task', id: item.task }))}</a>: {item.state}{#if item.hold}{` · ${held(item.hold)}`}{#if item.hold.thread}{@const evidence = go(goal, item.hold.thread)}{' · '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence</a>{/if}{/if}{#if item.changed}{' · '}<b data-check-changed>changed since this check</b>{/if}{item.next ? ` · ${item.changed ? 'advice then' : 'next'}: ${item.next}` : ''}{#if comment}{@const said = go(goal, comment.thread)}{' · '}<a href={said.href} onclick={e => inside(e, said.run)}>comment by {actorName(data, comment.by)} {elapsed(comment.at, clock)} ago</a>{/if}</p>
 {/snippet}
-{#snippet line(goal: Card, row: Row)}
+{#snippet line(goal: Card, row: Row, single: boolean)}
   {@const link = go(goal, row.thread)}
-  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span><a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a><span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? `${row.dated}${elapsed(row.since, clock)}` : ''}</span></li>
+  {@const repo = row.repository === goal.repository ? '' : ` in ${row.repository}`}
+  {@const repeated = single && row.thread !== null && row.title === oneLine(goal.title)}
+  <li data-turn={row.task} data-state={row.state} data-who={row.holder} data-former={row.former || undefined}><span class="state">{row.word}</span>{#if repeated}<a class="task-open" href={link.href} aria-label={`Open task: ${row.title}${repo}`} title={`${row.title}${repo}`} onclick={e => inside(e, link.run)}>Open task{repo} ↗</a>{:else}<a href={link.href} title={row.title} onclick={e => inside(e, link.run)}>{row.title}{row.repository === goal.repository ? '' : ` in\u00a0${row.repository}`}</a>{/if}<span class="why" title={row.reason}>{row.reason}</span><span title={row.who}>{row.who}</span><span class="since">{row.since ? `${row.dated}${elapsed(row.since, clock)}` : ''}</span></li>
 {/snippet}
 
 {#if cards.length}
@@ -55,7 +57,7 @@
       <span class="counts">{#each columns as [state, word] (state)}<span>{word}</span>{/each}</span></div>
     {#each cards as { goal, tally, days } (goal.mission)}
       {@const home = homeOf(data, goal)}{@const last = home?.last ?? goal.pulse?.last}{@const area = areaOf(goal)}{@const whole = opened.includes(goal.mission)}{@const title = go(goal, null)}{@const known = data.repositories.some(r => r.slug === goal.repository)}
-      {@const rows = rowsOf(data, goal, repo)}{@const more = tally.left - rows.length}{@const blind = rows.slice(few).filter(r => r.word === 'Unknown').length}
+      {@const rows = rowsOf(data, goal, repo)}{@const more = tally.left - rows.length}{@const single = rows.length === 1 && tally.left === 1}{@const blind = rows.slice(few).filter(r => r.word === 'Unknown').length}
       <div data-goal={goal.mission}><div class="line">
         <div class="name">
           <a class="title" href={title.href} onclick={e => inside(e, title.run)}>{goal.title}</a>
@@ -66,7 +68,7 @@
         <button class="counts" aria-expanded={whole} aria-label={`Unfinished tasks of ${goal.title}`} onclick={() => flip([goal.mission])}>{@render numbers(tally)}<span class="mark" aria-hidden="true">{whole ? '▾' : '▸'}</span></button>
       </div>
       <div class="tasks">
-        <ul class:whole>{#each whole ? rows : rows.slice(0, few) as row (row.task)}{@render line(goal, row)}{/each}</ul>
+        <ul class:whole>{#each whole ? rows : rows.slice(0, few) as row (row.task)}{@render line(goal, row, single)}{/each}</ul>
         {#if whole}
           {#each goal.pulse?.pending_answers ?? [] as answer (answer.question)}{@const link = go(goal, answer.thread)}<p data-respondent={answer.who}><a href={link.href} onclick={e => inside(e, link.run)}>Waiting for {actorName(data, answer.who)} to answer</a></p>{/each}
           <p>{#if more > 0}<a href={title.href} onclick={e => inside(e, title.run)}>{more} more on the goal board</a>{goal.dropped ? ' · ' : ''}{/if}{goal.dropped ? `${goal.dropped} cancelled` : ''}</p>

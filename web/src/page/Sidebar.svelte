@@ -134,6 +134,7 @@
   @media (max-width: 899px) {
     .tab-label { font-size: 8px; }
     .toolbar .narrow { display: flex; }
+    .home { margin-top: 0; }
     .side:not(.menu) { height: calc(100% - var(--board-dock, 0px)); }
     :global(.frame:has(+ .keyboard)) .toolbar { padding-bottom: var(--g1); }
     .side.menu { position: absolute; inset: 0; z-index: 25; }

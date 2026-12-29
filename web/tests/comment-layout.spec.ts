@@ -412,7 +412,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const answer = pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), back = pane(page).getByRole('button', { name: 'Write a message', exact: true });
       await expect(answer).toBeEnabled();
       await twice(page, answer);
-      if (touch) await hide(page);
+      if (touch && await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).isVisible()) await hide(page);
       await expect(back).toBeEnabled();
       await twice(page, back);
       await expect(answer).toBeEnabled();
