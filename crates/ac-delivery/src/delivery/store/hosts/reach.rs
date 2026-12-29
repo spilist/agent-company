@@ -69,7 +69,7 @@ pub fn reach(
         );
     };
     let listed = match overlord::hosts(base) {
-        Ok(listed) => listed,
+        Ok((listed, _)) => listed,
         Err(error) => {
             return Ok(
                 json!({"problem":format!("The Overlord roster was not read, so which machines exist is unknown: {error}"),"hosts":[]}),

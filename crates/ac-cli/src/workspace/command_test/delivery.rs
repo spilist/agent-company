@@ -4,7 +4,6 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::{
-    net::TcpListener,
     process::Command,
     time::{Duration, Instant},
 };
@@ -62,7 +61,7 @@ pub(crate) fn main_and_worker(w: &Workspace, thread: &str) {
     );
 }
 
-pub(crate) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
+pub(crate) fn wait_receiver(w: &Workspace, who: &str, word: &str, detail: Option<&str>) -> Value {
     let version = counter(w);
     let mut last = None;
     until(detail.unwrap_or(word), || {
@@ -76,7 +75,7 @@ pub(crate) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> 
             .unwrap()
             .iter()
             .find(|r| {
-                r["session"] == "worker-a"
+                r["session"] == who
                     && r["receiver"] == word
                     && detail.is_none_or(|d| r["detail"] == d)
             })
@@ -94,7 +93,16 @@ pub(crate) fn counter(w: &Workspace) -> impl Fn() -> i64 {
 }
 
 fn receiver(w: &Workspace, word: &str) -> Value {
-    wait_receiver(w, word, None)
+    wait_receiver(w, "worker-a", word, None)
+}
+
+fn main_pending(view: &Value) -> impl Iterator<Item = &Value> {
+    let rows = view["delivery"]["pending"].as_array().unwrap();
+    rows.iter().filter(|row| row["session"] == "worker-c")
+}
+
+fn main_messages(view: &Value) -> impl Iterator<Item = &Value> {
+    main_pending(view).flat_map(|row| row["messages"].as_array().unwrap())
 }
 
 fn seen(w: &Workspace, index: usize) -> bool {
@@ -147,10 +155,8 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     let (mut w, stand, thread) = started(strangers.clone());
     assert_eq!(w.show()["files"], "https://overlord.test/f/fixture");
     assert_eq!(w.show()["overlord"], "https://overlord.test");
-    let board = w.http.get(format!("{}/api/state", w.endpoint));
-    let board = board.header("Authorization", w.authorization("commander"));
-    let board = board.header("ac-view", "board").header("ac-refresh", "1");
-    let board: Value = board.call().unwrap().body_mut().read_json().unwrap();
+    let headers = [("ac-view", "board"), ("ac-refresh", "1")];
+    let board = w.read("commander", "state", &headers);
     assert_eq!(board["files"], "https://overlord.test/f/fixture");
     assert_eq!(board["overlord"], "https://overlord.test");
     for (panes, word, detail) in [
@@ -293,18 +299,14 @@ fn held_input_leaves_in_bounded_batches_and_an_unanswered_request_is_never_repea
 #[test]
 fn without_an_overlord_setting_or_answer_nothing_is_sent_and_pending_input_says_so() {
     let (mut w, _stand, _) = started(vec![]);
-    let setting = w.directory.path().join("overlord");
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", closed.local_addr().unwrap());
+    let (closed, base) = Overlord::reserve();
     drop(closed);
     receiver(&w, "unmatched");
     for (base, word, label) in [
         ("", "unconfigured", "Not delivered: AC_OVERLORD is not set"),
         (&base, "unanswered", "Waiting: overlord did not answer"),
     ] {
-        w.stop();
-        std::fs::write(&setting, base).unwrap();
-        w.start();
+        w.restart_with("overlord", base);
         let waiting = receiver(&w, word);
         assert_eq!(waiting["label"], label);
         assert_eq!(w.show()["files"], Value::Null);

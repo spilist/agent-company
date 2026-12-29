@@ -254,7 +254,7 @@ fn a_successor_reconciles_both_fileless_and_written_publications_using_original_
     }
 }
 
-fn inbox(w: &Workspace, session: &str) -> Value {
+pub(super) fn inbox(w: &Workspace, session: &str) -> Value {
     super::success(
         std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "inbox"])
