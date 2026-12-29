@@ -48,7 +48,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), named);
     let noted = |w: &Workspace, note: &str| {
         let off = format!("working · Mid-turn channel is off: {note}");
-        super::wait_receiver(w, "busy", Some(&off));
+        super::wait_receiver(w, "worker-a", "busy", Some(&off));
     };
     noted(&w, "this session's hook has not claimed yet");
     for name in ["PostToolBatch", "Stop"] {
