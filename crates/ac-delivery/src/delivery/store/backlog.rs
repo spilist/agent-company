@@ -21,6 +21,7 @@ const STAMP: &str = "SELECT json_array(
     (SELECT id FROM workspace_deliveries ORDER BY rowid DESC LIMIT 1),
     (SELECT json_array(COUNT(*),MAX(id),COUNT(ended_at),MAX(ended_at)) FROM workspace_occurrences),
     (SELECT json_array(COUNT(*),COUNT(resolved_at)) FROM workspace_publications),
+    (SELECT json_array(COUNT(*),MAX(json_extract(document,'$.observed_at'))) FROM workspace_receivers WHERE json_array_length(json_extract(document,'$.missed'))>0),
     (SELECT MAX(rowid) FROM workspace_threads))";
 
 fn stamp(db: &Connection, notices: &Notices) -> Result<Vec<String>> {

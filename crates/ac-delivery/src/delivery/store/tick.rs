@@ -72,6 +72,12 @@ pub(super) fn serve(
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let (known, found) = verdict(hosts, &session.provider_session, flying);
+    let ended_gone =
+        found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
+    let missed = ended_gone
+        .then(|| super::missed_of(db, &session.id, &checks.notices))
+        .transpose()?
+        .unwrap_or_default();
     let mut detail = match known {
         Receiver::Unanswered => hosts
             .iter()
@@ -88,6 +94,9 @@ pub(super) fn serve(
         Receiver::Busy => found
             .map(|(host, pane)| host.busy(&hosts[0], pane))
             .unwrap_or_default(),
+        _ if ended_gone && !missed.is_empty() => {
+            "The session ended; its selected messages were not delivered".into()
+        }
         _ => String::new(),
     };
     let target = found.filter(|_| generated::sendable(known, true));
@@ -148,5 +157,6 @@ pub(super) fn serve(
         target
             .as_ref()
             .map(|(h, p)| (h.base.as_str(), p.pane.as_str())),
+        missed,
     )
 }

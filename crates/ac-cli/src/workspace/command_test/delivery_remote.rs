@@ -16,7 +16,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
             json!({"state_approx":approximate}),
         )]);
     };
-    let detail = |expected: &str| wait_receiver(&w, "busy", Some(expected));
+    let detail = |expected: &str| wait_receiver(&w, "worker-a", "busy", Some(expected));
     peer("build_node-1");
     let down = receiver(&w, "unanswered");
     assert!(

@@ -62,7 +62,7 @@ pub(crate) fn main_and_worker(w: &Workspace, thread: &str) {
     );
 }
 
-pub(crate) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
+pub(crate) fn wait_receiver(w: &Workspace, who: &str, word: &str, detail: Option<&str>) -> Value {
     let version = counter(w);
     let mut last = None;
     until(detail.unwrap_or(word), || {
@@ -76,7 +76,7 @@ pub(crate) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> 
             .unwrap()
             .iter()
             .find(|r| {
-                r["session"] == "worker-a"
+                r["session"] == who
                     && r["receiver"] == word
                     && detail.is_none_or(|d| r["detail"] == d)
             })
@@ -94,7 +94,7 @@ pub(crate) fn counter(w: &Workspace) -> impl Fn() -> i64 {
 }
 
 fn receiver(w: &Workspace, word: &str) -> Value {
-    wait_receiver(w, word, None)
+    wait_receiver(w, "worker-a", word, None)
 }
 
 fn seen(w: &Workspace, index: usize) -> bool {

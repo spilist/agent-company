@@ -64,14 +64,7 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         "worker-b",
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Report while main is approximate.","evidence":[{"reference":"fixture","observation":"Observed."}]}),
     );
-    let observation = until("approximate main receiver observation", || {
-        let view = w.show();
-        view["delivery"]["receivers"]
-            .as_array()?
-            .iter()
-            .find(|r| r["session"] == "worker-c" && r["receiver"] == "approximate")
-            .cloned()
-    });
+    let observation = wait_receiver(&w, "worker-c", "approximate", None);
     assert!(observation["action"].as_str().unwrap().contains("Reopen"));
     let view = w.show();
     let pending = main_pending(&view);
@@ -220,14 +213,7 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     let post = stand.post(200, 0);
     assert!(post["text"].as_str().unwrap().contains("New instruction after recovery"));
     assert_eq!(post["expect_session_id"], "fixture-c");
-    until("receiver ready after recovery", || {
-        let view = w.show();
-        view["delivery"]["receivers"]
-            .as_array()?
-            .iter()
-            .find(|r| r["session"] == "worker-c" && r["receiver"] == "ready")
-            .cloned()
-    });
+    wait_receiver(&w, "worker-c", "ready", None);
     let recovered = w.show();
     assert!(recovered["home"]["stalled"]["main_receiver"].is_null());
     assert!(main_pending(&recovered).is_empty());
