@@ -45,6 +45,7 @@ impl Request {
                 reply_digest: None,
                 opinion_only: None,
                 landing_review: None,
+                handover: None,
                 outcome: None,
                 reason: None,
                 report: None,

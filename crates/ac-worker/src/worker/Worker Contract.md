@@ -730,7 +730,7 @@ A tick holds a lock in STORE, so overlapping runs wait instead of opening a seco
 A lost TARGET pane, for example after tmux restarts, makes every start fail until TARGET names a live pane again.
 
 An installation may instead run the tick from the controller, which opens the SSH connection to the peer, starts `ac worker peer` there and relays each request to `ac worker pull --host HOST` locally.
-Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository, so the next main cannot find them here: `ac worker pull` acts with the current main's credential from the store, and the relieve skill (`.agents/skills/relieve/SKILL.md`) has the incoming main list these files at handover.
+Its unit, relay script, SSH configuration and any pinned peer executable are operator files outside this repository. `ac worker pull` acts with the current main's credential from the store, so none of them needs to name a main key path.
 A relay or forced command that still passes a key keeps working, because the key is not read; a peer executable too old for this controller shows as that machine's `peer_refusal` in the [reading](#every-machine-in-one-reading).
 
 After enrollment the commander's **Automatic starts** switch, skip list and the landing backlog are the only controls.

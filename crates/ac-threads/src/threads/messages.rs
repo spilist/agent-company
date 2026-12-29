@@ -3,7 +3,7 @@ use crate::threads::{
     types::{Command, Request, nonblank},
 };
 use crate::{conversations::Event, journal::Source, storage};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 pub fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
@@ -53,11 +53,56 @@ pub fn append_anchored(
     if images.is_empty() || !body.is_empty() {
         nonblank(body, "Message")?;
     }
+    if let Command::Comment {
+        handover: Some(true),
+        landing_review,
+        opinion_only,
+        request_reply,
+        reply_digest,
+        in_reply_to,
+        outcome,
+        reason,
+        report,
+        ..
+    } = &request.command
+    {
+        nonblank(body, "Handover note")?;
+        if landing_review.is_some()
+            || opinion_only.is_some()
+            || request_reply.is_some()
+            || reply_digest.is_some()
+            || in_reply_to.is_some()
+            || outcome.is_some()
+            || reason.is_some()
+            || report.is_some()
+        {
+            return Err(
+                "A handover note stands alone without reply, review or report fields".into(),
+            );
+        }
+        if super::lifecycle::main_session(db)?.as_deref() != Some(request.actor.as_str()) {
+            return Err("Only the current main can record a handover note".into());
+        }
+        let route: Option<String> = db
+            .query_row(
+                "SELECT COALESCE(route_role,'') FROM workspace_threads WHERE id=?1",
+                [thread],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if route.as_deref() != Some("main") {
+            return Err("A handover note belongs on a main-routed conversation".into());
+        }
+    }
     let mut content = images::message_content(db, &request.command, images)?;
     if !body.is_empty() {
         content.insert(0, json!({"type":"text","text":body}));
     }
     let kind = match &request.command {
+        Command::Comment {
+            handover: Some(true),
+            ..
+        } => "handover",
         Command::Comment {
             landing_review: Some(true),
             in_reply_to,
@@ -145,6 +190,14 @@ pub(crate) fn event_with_kind(
     }
     let main = super::lifecycle::main_session(db).ok().flatten();
     record["main"] = json!(main.as_deref() == Some(&request.actor));
+    let route: Option<String> = db
+        .query_row(
+            "SELECT COALESCE(route_role,'') FROM workspace_threads WHERE id=?1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?;
+    record["main_route"] = json!(route.as_deref() == Some("main"));
     event(
         &request.key,
         role(&request.actor),

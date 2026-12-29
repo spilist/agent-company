@@ -127,5 +127,35 @@ fn officer(w: &Workspace) -> serde_json::Value {
     w.show()["main_brief"]["officer"].clone()
 }
 
+fn forget_recorded_route(w: &Workspace, id: &str) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let changed = db
+        .execute(
+            "UPDATE workspace_comments SET source=json_remove(source,'$.record.main_route') WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+fn task_thread(w: &Workspace, task: &str) -> String {
+    w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["target"]["kind"] == "task" && t["target"]["id"] == task)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[path = "handover.rs"]
+mod handover_tests;
+
+#[path = "handover_legacy.rs"]
+mod handover_legacy_tests;
+
 #[path = "officer.rs"]
 mod officer_tests;

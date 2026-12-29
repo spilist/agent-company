@@ -8,6 +8,8 @@ use crate::journal::{self, generated::Phase};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
+pub use super::handover::Handover;
+
 use super::delivery::generated::Standing;
 
 #[derive(Serialize)]
@@ -65,6 +67,7 @@ pub struct Brief {
     pub superseded_texts: Vec<SupersededText>,
     pub open_work: Vec<OpenWork>,
     pub open_promises: Vec<OpenPromise>,
+    pub handover: Vec<Handover>,
     pub waiting_delivery: Vec<serde_json::Value>,
     pub waiting_tasks: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -166,11 +169,12 @@ pub fn project(
     db: &Connection,
     journal: &journal::Journal,
     possible_answers: Vec<PossibleAnswer>,
-    session: Option<&str>,
+    reader: (Option<&str>, Option<&str>),
     delivery: &delivery::Projection,
     every: &[Thread],
     detailed: bool,
 ) -> Result<Brief> {
+    let (viewer, session) = reader;
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
     let mut superseded_texts = Vec::new();
@@ -248,6 +252,7 @@ pub fn project(
         })
     })?
     .collect::<rusqlite::Result<_>>()?;
+    let handover = super::handover::project(db, viewer, main)?;
     let (main_receiver, waiting_delivery) = main_reach(main, session, delivery, detailed)?;
     Ok(Brief {
         officer: Some(super::officer::project(db, journal, main)?),
@@ -257,6 +262,7 @@ pub fn project(
         superseded_texts,
         open_work,
         open_promises,
+        handover,
         waiting_delivery,
         waiting_tasks,
         main_receiver,

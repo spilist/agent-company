@@ -146,7 +146,9 @@ The [relief design](<../docs/design/Relief.md>) records why it is not one operat
 When main returns after interruption, `show` carries one `main_brief`.
 `instructions` is split into `valid`, `superseded` and `uncertain`, each with commander message id.
 Superseded is never delivered as current, and uncertain is never guessed.
-It also carries `open_work`, `open_promises`, `waiting_delivery` and `waiting_tasks`.
+It also carries `open_work`, `open_promises`, `handover`, `waiting_delivery` and `waiting_tasks`.
+A main leaving the post records its remaining work as a standalone `comment` with `"handover": true` on a main-routed conversation; the next bound main reads it in `main_brief.handover` with the latest body and digest.
+When the previous tenure has no marked handover, `main_brief.handover` shows its last standalone main-authored comment written on a main-routed conversation, using the route at write time (`origin: "last"`); other viewers and a vacancy see none.
 
 ## Open-goal limit
 

@@ -55,6 +55,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         landing_review: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        handover: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         request_reply: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reply_digest: Option<String>,

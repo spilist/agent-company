@@ -53,6 +53,8 @@ Keep `.agents/skills/relieve/SKILL.md` shared through the `.claude/skills/reliev
 Prepare the incoming identity, verified credential, preserved source, exact requests and landing handoff before vacating the post.
 The commander credential authorizes registration, revocation and commission.
 The incoming session binds and sets any missing hold under its own name.
+Before a holder is replaced, it posts its remaining work as a handover comment with `handover: true` on a main-routed conversation; the successor reads it in `main_brief.handover`, with the previous tenure's last standalone main-authored comment written on a main-routed conversation as fallback for unmarked notes, classified by its write-time route.
+No peer setting or operator file needs to name a main credential: `ac worker pull`, the resume tick and the landing supervisor read the current main's key from the store on each run.
 The [landing supervisor](../../crates/ac-landing/src/landing/supervisor.rs) can temporarily fence main even during a queue observation.
 
 During a vacancy main-following conversations have no receiver until bind reroutes them.
@@ -64,6 +66,7 @@ Reopen atomic replacement if input is lost during a vacancy, a concurrent bind d
 On a disposable controller start with one bound main and an unregistered provider session.
 Use the commander's invocation from its imported log and verify that the session credential authenticates before revocation.
 After binding check the sole active holder, unchanged scope and capabilities, every main-following route, preserved fixed routes and existing positive holds, and no added comment.
+Check that the successor's `main_brief.handover` carries the previous main's handover note with its latest digest, that other viewers and a vacant seat see none, and that a new main's own note does not appear to itself.
 Replay uncertain requests and repeat the invocation as the holder without replacing the commission again.
 
 On an enabled queue, a temporary fence must leave authority intact until the controller releases it.
