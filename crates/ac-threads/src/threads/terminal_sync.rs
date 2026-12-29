@@ -356,6 +356,10 @@ pub fn run(root: &Path, recorded: Recorded, given: Given) -> Result<Option<Durat
     Ok(None)
 }
 
+#[cfg(test)]
+#[path = "terminal_sync_tests.rs"]
+mod tests;
+
 fn place(root: &Path, tenure: &Tenure) -> (PathBuf, String) {
     (
         root.to_owned(),

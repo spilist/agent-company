@@ -212,3 +212,7 @@ fn clipped(text: &str) -> String {
         None => text.to_owned(),
     }
 }
+
+#[cfg(test)]
+#[path = "recent_tests.rs"]
+mod tests;
