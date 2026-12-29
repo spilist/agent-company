@@ -1,4 +1,4 @@
-use super::{Checks, Delivery, Notices, Result};
+use super::{Checks, Delivery, Message, Notices, Result};
 use crate::{
     delivery::marker::{self, Mark},
     journal,
@@ -21,6 +21,7 @@ const STAMP: &str = "SELECT json_array(
     (SELECT id FROM workspace_deliveries ORDER BY rowid DESC LIMIT 1),
     (SELECT json_array(COUNT(*),MAX(id),COUNT(ended_at),MAX(ended_at)) FROM workspace_occurrences),
     (SELECT json_array(COUNT(*),COUNT(resolved_at)) FROM workspace_publications),
+    (SELECT json_array(COUNT(*),MAX(json_extract(document,'$.observed_at'))) FROM workspace_receivers WHERE json_array_length(json_extract(document,'$.missed'))>0),
     (SELECT MAX(rowid) FROM workspace_threads))";
 
 fn stamp(db: &Connection, notices: &Notices) -> Result<Vec<String>> {
@@ -37,6 +38,7 @@ pub(super) struct Selected {
     pub(super) open: Vec<Delivery>,
     pub(super) nudging: bool,
     pub(super) recheck: Duration,
+    pub(super) targets: BTreeMap<String, Vec<Message>>,
 }
 
 pub struct Backlog {
@@ -76,7 +78,7 @@ impl Backlog {
             && crate::threads::owed::all(db)?
                 .iter()
                 .any(|owed| Some(&owed.session) == main.as_ref());
-        let (waiting, marked) =
+        let (waiting, marked, targets) =
             marker::mark(db, root, endpoint, Mark::Dispatch, &self.checks.notices)?;
         let unwritten = !marked && waiting.values().any(|needs_hook| *needs_hook);
         let selected = Selected {
@@ -86,6 +88,7 @@ impl Backlog {
             open: journal::store::query(db, &format!("SELECT document {WATCHED}"), [])?,
             nudging,
             recheck: self.full_check,
+            targets,
         };
         *last = (!unwritten).then(|| (now, Instant::now(), selected.clone()));
         Ok(selected)

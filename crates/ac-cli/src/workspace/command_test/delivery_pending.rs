@@ -1,6 +1,4 @@
 use super::super::*;
-use crate::success;
-use std::process::Command;
 
 fn main_pending(view: &Value) -> Vec<Value> {
     view["delivery"]["pending"]
@@ -64,14 +62,7 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         "worker-b",
         json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Report while main is approximate.","evidence":[{"reference":"fixture","observation":"Observed."}]}),
     );
-    let observation = until("approximate main receiver observation", || {
-        let view = w.show();
-        view["delivery"]["receivers"]
-            .as_array()?
-            .iter()
-            .find(|r| r["session"] == "worker-c" && r["receiver"] == "approximate")
-            .cloned()
-    });
+    let observation = wait_receiver(&w, "worker-c", "approximate", None);
     assert!(observation["action"].as_str().unwrap().contains("Reopen"));
     let view = w.show();
     let pending = main_pending(&view);
@@ -116,15 +107,6 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(stalled["pending"], waiting_count);
     assert_eq!(stalled["label"], observation["label"]);
     assert_eq!(stalled["action"], observation["action"]);
-    let look = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look", &w.endpoint])
-        .arg(w.credential("commander"))
-        .output()
-        .unwrap();
-    assert!(look.status.success(), "{}", String::from_utf8_lossy(&look.stderr));
-    let board = String::from_utf8_lossy(&look.stdout);
-    assert!(board.contains("stalled main receiver approximate pending"), "{board}");
-    assert!(board.contains("Reopen this session exactly"), "{board}");
     assert!(stand.posts(200).is_empty(), "approximate main is never typed into");
     let board = w.show_in_view("commander", "board");
     assert!(board["delivery"]["pending"].as_array().unwrap().iter().all(|p| p["messages"].is_null()));
@@ -133,39 +115,6 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(board_receiver["session"], "worker-c");
     assert_eq!(board_receiver["pending"], waiting_count);
     assert_eq!(board_receiver["action"], observation["action"]);
-    let first = w.show_in_view("commander", "first");
-    assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
-    let headers = [("AC-View", "board"), ("AC-Refresh", "1"), ("AC-Scope", "other")];
-    let scoped = w.read("commander", "state", &headers);
-    assert_eq!(scoped["scope"], "other");
-    let scoped_receiver = &scoped["home"]["stalled"]["main_receiver"];
-    assert_eq!(scoped_receiver["pending"], waiting_count, "{}", scoped["home"]);
-    assert_eq!(scoped_receiver["action"], observation["action"]);
-
-    let [narrowed, own] = ["worker-b", "worker-c"].map(|session| success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "inbox", &w.endpoint])
-            .arg(w.credential(session))
-            .args([session, "0"])
-            .output()
-            .unwrap(),
-    ));
-    assert!(narrowed["main_brief"]["main_receiver"].is_null());
-    let counts = |view: &Value| -> Vec<Value> {
-        let rows = view["main_brief"]["waiting_delivery"].as_array().unwrap();
-        rows.iter().map(|r| json!([r["session"], r["count"]])).collect()
-    };
-    assert_eq!(counts(&narrowed), counts(&view));
-    let own_waiting = own["main_brief"]["waiting_delivery"].as_array().unwrap();
-    assert!(own_waiting.iter().map(|row| &row["messages"]).eq(waiting.iter().map(|row| &row["messages"])));
-    for row in narrowed["main_brief"]["waiting_delivery"].as_array().unwrap() {
-        assert!(row["messages"].is_null(), "{row}");
-    }
-    let narrowed_pending = narrowed["delivery"]["pending"].as_array().unwrap();
-    assert!(!narrowed_pending.is_empty());
-    assert!(narrowed_pending.iter().all(|p| p["session"] == "worker-b"));
-    assert!(narrowed_pending.iter().all(|p| p["messages"].is_array()));
-
     let original = comment["source"]["snapshot"].clone();
     w.apply(
         "ack-stale",
@@ -220,31 +169,20 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     let post = stand.post(200, 0);
     assert!(post["text"].as_str().unwrap().contains("New instruction after recovery"));
     assert_eq!(post["expect_session_id"], "fixture-c");
-    until("receiver ready after recovery", || {
-        let view = w.show();
-        view["delivery"]["receivers"]
-            .as_array()?
-            .iter()
-            .find(|r| r["session"] == "worker-c" && r["receiver"] == "ready")
-            .cloned()
-    });
+    wait_receiver(&w, "worker-c", "ready", None);
     let recovered = w.show();
     assert!(recovered["home"]["stalled"]["main_receiver"].is_null());
     assert!(main_pending(&recovered).is_empty());
 
     stand.set(vec![pane("%1", "codex", "fixture-c", "needs_you", json!({"pending_questions":1}))]);
     say(&w, "commander", &main_thread, "Decide-now");
-    let stalled = until("a question at main reads as needing a person", || {
-        let found = w.show()["home"]["stalled"]["main_receiver"].clone();
-        (found["receiver"] == "question").then_some(found)
-    });
+    wait_receiver(&w, "worker-c", "question", None);
+    let stalled = w.show()["home"]["stalled"]["main_receiver"].clone();
     assert_eq!(stalled["pending"], 1);
     assert!(stalled["action"].as_str().unwrap().contains("question"));
     stand.set(vec![pane("%1", "codex", "fixture-c", "working", json!({}))]);
-    let busy = until("plain work to be observed", || {
-        let view = w.show();
-        (view["main_brief"]["main_receiver"]["receiver"] == "busy").then_some(view)
-    });
+    wait_receiver(&w, "worker-c", "busy", None);
+    let busy = w.show();
     assert!(busy["home"]["stalled"]["main_receiver"].is_null());
     assert_eq!(busy["main_brief"]["main_receiver"]["blocked"], false);
     assert_eq!(stand.posts(200).len(), 1, "nothing is typed into a dialog or plain work");

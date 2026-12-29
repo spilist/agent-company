@@ -121,8 +121,10 @@ pub fn host(base: &str) -> Result<String> {
 pub struct Roster {
     pub local: String,
     pub peers: BTreeMap<String, String>,
+    pub incomplete: bool,
 }
 
+#[rustfmt::skip]
 pub fn roster(base: &str) -> Result<Roster> {
     #[derive(Deserialize)]
     struct Listing {
@@ -140,26 +142,31 @@ pub fn roster(base: &str) -> Result<Roster> {
     if local.trim().is_empty() {
         return Err("overlord named no host".into());
     }
-    let mut peers = BTreeMap::new();
+    let (mut peers, mut incomplete) = (BTreeMap::new(), false);
     for Peer { name, url } in listing.peers {
-        if name == local || name.trim().is_empty() {
+        if name == local {
             continue;
         }
-        // Keep conflicts empty until the scan ends so a third entry cannot revive one.
+        if name.trim().is_empty() || url.trim().is_empty() {
+            incomplete = true;
+            continue;
+        }
         let route = peers.entry(name).or_insert_with(|| url.clone());
         if *route != url {
             route.clear();
+            incomplete = true;
         }
     }
     peers.retain(|_, url| !url.trim().is_empty());
-    Ok(Roster { local, peers })
+    Ok(Roster { local, peers, incomplete })
 }
 
-pub fn hosts(base: &str) -> Result<Vec<(String, String)>> {
-    let Roster { local, peers } = roster(base)?;
-    Ok(std::iter::once((local, base.to_owned()))
+#[rustfmt::skip]
+pub fn hosts(base: &str) -> Result<(Vec<(String, String)>, bool)> {
+    let Roster { local, peers, incomplete } = roster(base)?;
+    Ok((std::iter::once((local, base.to_owned()))
         .chain(peers)
-        .collect())
+        .collect(), incomplete))
 }
 
 /// An answer from overlord, or its refusal.

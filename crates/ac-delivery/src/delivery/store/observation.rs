@@ -52,7 +52,7 @@ pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>
     Ok(held.map(u64::try_from).transpose()?)
 }
 
-pub(super) fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
+pub(crate) fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
     let mut receivers: Vec<Observation> = journal::store::query(
         db,
         "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
@@ -77,6 +77,7 @@ pub(super) fn note(
     detail: String,
     (refused, refusal): (Vec<Message>, Option<Refusal>),
     target: Option<(&str, &str)>,
+    missed: Vec<Message>,
 ) -> Result<()> {
     let started = started(db)?;
     let previous: Vec<Observation> = journal::store::query(
@@ -85,11 +86,12 @@ pub(super) fn note(
         [session],
     )?;
     if previous.first().is_some_and(|p| {
-        p.observed_at.as_str() >= started
+        (p.observed_at.as_str() >= started || !missed.is_empty())
             && p.receiver == receiver
             && p.detail == detail
             && p.refused == refused
             && p.refusal == refusal
+            && p.missed == missed
     }) {
         return Ok(());
     }
@@ -102,6 +104,7 @@ pub(super) fn note(
         blocked: false,
         refused,
         refusal,
+        missed,
         observed_at: journal::store::now(db)?,
     };
     db.execute("INSERT INTO workspace_receivers(session,document) VALUES (?1,?2) ON CONFLICT(session) DO UPDATE SET document=excluded.document",params![session,serde_json::to_string(&observation)?])?;

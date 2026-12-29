@@ -1,13 +1,13 @@
 use super::{
     Backlog, claim,
-    hosts::{HostRead, observe, read_hosts, verdict},
+    hosts::{HostRead, matching_pane, observe, read_host, read_hosts, verdict},
     observation, undo, unseen,
 };
 use crate::{
     delivery::{
         generated::{self, Receiver},
         nudge, overlord,
-        types::{Channel, Checks},
+        types::{Channel, Checks, Message},
     },
     storage,
     threads::session_list,
@@ -24,7 +24,7 @@ pub fn tick(
     backlog: &Backlog,
 ) -> Result<Option<Duration>> {
     let (path, checks) = (root.join("journal.sqlite3"), &backlog.checks);
-    let (mut waiting, marked, nudging, mut open);
+    let (mut waiting, marked, nudging, mut open, targets);
     {
         let db = storage::read_database(&path)?;
         let selected = backlog.read(&db, root, endpoint)?;
@@ -36,6 +36,7 @@ pub fn tick(
         open = selected.open;
         open.retain(|d| belongs(&d.session));
         (waiting, marked) = (selected.waiting, selected.marked);
+        targets = selected.targets;
         nudging = primary && selected.nudging;
         waiting.retain(|id, _| belongs(id));
         if waiting.is_empty() && open.is_empty() && !nudging {
@@ -50,7 +51,11 @@ pub fn tick(
             &mut db,
             root,
             &hosts,
-            (&session, needs_hook.then_some(marked)),
+            (
+                &session,
+                needs_hook.then_some(marked),
+                targets.get(&session).map(Vec::as_slice),
+            ),
             checks,
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
@@ -66,12 +71,29 @@ pub(super) fn serve(
     db: &mut Connection,
     root: &Path,
     hosts: &[HostRead],
-    (session, channel): (&str, Option<bool>),
+    (session, channel, surveyed): (&str, Option<bool>, Option<&[Message]>),
     checks: &Checks,
 ) -> Result<()> {
     let session = session_list::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
     let (known, found) = verdict(hosts, &session.provider_session, flying);
+    let ended_gone =
+        found.is_none() && known == Receiver::Unmatched && super::ended(db, &session.id)?;
+    let missed = if ended_gone {
+        for host in hosts.iter().filter(|host| host.panes.is_some()) {
+            let fresh = read_host(host.base.clone(), host.name.clone());
+            if fresh.panes.is_none() || matching_pane(&fresh, &session.provider_session).is_some() {
+                return Ok(());
+            }
+        }
+        let current = super::missed_of(db, &session.id, &checks.notices)?;
+        if surveyed != Some(current.as_slice()) {
+            return Ok(());
+        }
+        current
+    } else {
+        vec![]
+    };
     let mut detail = match known {
         Receiver::Unanswered => hosts
             .iter()
@@ -88,6 +110,9 @@ pub(super) fn serve(
         Receiver::Busy => found
             .map(|(host, pane)| host.busy(&hosts[0], pane))
             .unwrap_or_default(),
+        _ if ended_gone && !missed.is_empty() => {
+            "The session ended; its selected messages were not delivered".into()
+        }
         _ => String::new(),
     };
     let target = found.filter(|_| generated::sendable(known, true));
@@ -148,5 +173,6 @@ pub(super) fn serve(
         target
             .as_ref()
             .map(|(h, p)| (h.base.as_str(), p.pane.as_str())),
+        missed,
     )
 }

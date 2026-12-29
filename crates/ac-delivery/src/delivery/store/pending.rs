@@ -3,11 +3,11 @@ use super::{
     observation::receivers_of,
     prior,
     selection::{ENGINE, UNREAD, rules},
-    threads,
+    threads::{self, connection},
 };
 use crate::delivery::{
     generated,
-    types::{Notices, Pending, PendingMessage, Projection, told},
+    types::{Message, Notices, Pending, PendingMessage, Projection, told},
 };
 use rusqlite::{functions::FunctionFlags, params};
 use std::collections::HashSet;
@@ -56,6 +56,34 @@ impl Waiting {
             |r| r.get(0),
         )?)
     }
+}
+
+pub(crate) fn missed_messages(rows: Vec<Pending>) -> Vec<Message> {
+    let mut missed: Vec<Message> = rows
+        .into_iter()
+        .flat_map(|row| row.messages)
+        .map(|m| Message {
+            id: m.id,
+            digest: m.digest,
+            corrects: None,
+        })
+        .collect();
+    missed.sort_by(|a, b| a.id.cmp(&b.id).then(a.digest.cmp(&b.digest)));
+    missed
+}
+
+pub(crate) fn missed_of(db: &Connection, session: &str, notices: &Notices) -> Result<Vec<Message>> {
+    let rows = pending(db, Some(session), View::Board { detail: true }, notices)?;
+    Ok(missed_messages(rows))
+}
+
+pub(crate) fn ended(db: &Connection, session: &str) -> Result<bool> {
+    let ended: bool = db.query_row(
+        "SELECT NOT (EXISTS(SELECT 1 FROM workspace_commissions c WHERE c.revoked_at IS NULL AND c.session=?1) OR EXISTS(SELECT 1 FROM workspace_grants g WHERE g.session=?1 AND g.revoked_at IS NULL AND NOT (json_extract(g.document,'$.scope.kind') IS 'target' AND NOT EXISTS(SELECT 1 FROM json_each(g.document,'$.capabilities') x WHERE x.value IS NOT 'work') AND EXISTS(SELECT 1 FROM tasks t WHERE 'task:'||t.id=json_extract(g.document,'$.scope.key') AND json_extract(t.document,'$.state.phase') IN ('accepted','cancelled')))) OR EXISTS(SELECT 1 FROM workspace_threads th LEFT JOIN tasks t ON th.target_key='task:'||t.id WHERE th.session=?1 AND json_extract(th.target,'$.kind') IS 'task' AND json_extract(t.document,'$.state.phase') IS NOT 'accepted' AND json_extract(t.document,'$.state.phase') IS NOT 'cancelled')) AND (EXISTS(SELECT 1 FROM workspace_comments WHERE actor=?1) OR EXISTS(SELECT 1 FROM workspace_grants WHERE session=?1) OR EXISTS(SELECT 1 FROM workspace_commissions c WHERE EXISTS(SELECT 1 FROM json_each(c.document,'$.sessions') x WHERE x.value=?1)))",
+        [session],
+        |r| r.get(0),
+    )?;
+    Ok(ended && !connection::live(db)?.values().any(|s| s == session))
 }
 
 #[derive(Clone, Copy)]
