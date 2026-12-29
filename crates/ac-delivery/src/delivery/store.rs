@@ -23,13 +23,13 @@ mod prior;
 mod selection;
 pub use backlog::Backlog;
 pub use pending::{View, Within, pending_for, stopped_refreshed};
-pub(super) use pending::{Waiting, pending};
+pub(super) use pending::{Waiting, ended, pending, targets};
 pub use selection::check_report;
 use selection::{ENGINE, UNREAD};
 pub mod hosts;
 mod observation;
 mod only;
-use observation::receivers_of;
+pub(in crate::delivery) use observation::receivers_of;
 pub use observation::{given, held, recorded, started};
 pub use only::Only;
 pub mod tick;
@@ -81,7 +81,11 @@ pub fn project(
     let pending = pending_for(db, session, (every, notices), only, view)?;
     for seen in &mut receivers {
         let refusal = refusing_now(db, seen)?;
-        seen.action = generated::receiver_action_for(seen.receiver, refusal);
+        seen.action = if seen.missed.is_empty() {
+            generated::receiver_action_for(seen.receiver, refusal)
+        } else {
+            "Read the missed messages with ac workspace show. Delivery checks resume when the pending messages change or the session becomes active again.".into()
+        };
         seen.blocked = generated::receiver_blocked(seen.receiver, refusal);
     }
     let prior_main = prior_main(db, session)?;
@@ -164,6 +168,7 @@ pub(super) fn claim(
     db: &mut Connection,
     root: &Path,
     (id, provider, host): (&str, &str, Option<&str>),
+    agent: Option<&str>,
     known: Receiver,
     channel: Channel<'_>,
     checks: &Checks,
@@ -255,6 +260,7 @@ pub(super) fn claim(
         session: session.id.clone(),
         provider_session: session.provider_session.clone(),
         host: host.map(str::to_owned),
+        agent: agent.map(str::to_owned),
         thread: thread.clone(),
         generation: u64::try_from(generation)?,
         hook: limit.is_some(),

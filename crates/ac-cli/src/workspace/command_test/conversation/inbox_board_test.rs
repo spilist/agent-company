@@ -1,5 +1,9 @@
 use super::*;
 
+fn summary(row: &Value) -> [&Value; 3] {
+    ["thread", "session", "count"].map(|key| &row[key])
+}
+
 #[test]
 fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     let w = Workspace::new();
@@ -27,70 +31,48 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
         (view["main_brief"]["main_receiver"]["session"] == "worker-a").then_some(view)
     });
     let other = inbox(&w, "worker-b");
-    let waiting = &narrowed["main_brief"]["waiting_delivery"];
-    assert!(!waiting.as_array().unwrap().is_empty());
-    let other_waiting = &other["main_brief"]["waiting_delivery"];
-    assert_eq!(
-        other_waiting.as_array().unwrap().len(),
-        waiting.as_array().unwrap().len()
-    );
-    for (narrow, main) in other_waiting
+    let waiting = narrowed["main_brief"]["waiting_delivery"]
         .as_array()
-        .unwrap()
-        .iter()
-        .zip(waiting.as_array().unwrap())
-    {
-        assert_eq!(
-            (&narrow["thread"], &narrow["session"], &narrow["count"]),
-            (&main["thread"], &main["session"], &main["count"])
-        );
-        assert!(narrow["messages"].is_null());
-        assert!(narrow.get("commander").is_none());
+        .unwrap();
+    assert!(!waiting.is_empty());
+    let other_waiting = other["main_brief"]["waiting_delivery"].as_array().unwrap();
+    assert_eq!(other_waiting.len(), waiting.len());
+    for (row, mine) in other_waiting.iter().zip(waiting) {
+        assert_eq!(summary(row), summary(mine));
+        assert!(mine["messages"].is_array());
+        assert!(row["messages"].is_null());
+        assert!(row.get("commander").is_none());
     }
-    assert!(
-        waiting
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| row["messages"].is_array())
-    );
     assert!(other["main_brief"]["main_receiver"].is_null());
-    assert!(
-        other["delivery"]["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["session"] == "worker-b")
-    );
+    let other_pending = other["delivery"]["pending"].as_array().unwrap();
+    assert!(!other_pending.is_empty());
+    for row in other_pending {
+        assert_eq!(row["session"], "worker-b");
+        assert!(row["messages"].is_array());
+    }
     let asked = |goals: &Value| {
         goals[0]["work"].as_array().unwrap().iter().any(|t| {
             t["task"] == theirs.as_str() && t["undecided"] == true && t["title"] == "Changed"
         })
     };
     assert!(asked(&narrowed["goals"]));
-    assert!(
-        narrowed["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["id"] != theirs.as_str())
-    );
+    let tasks = narrowed["journal"]["tasks"].as_array().unwrap();
+    assert!(tasks.iter().all(|t| t["id"] != theirs.as_str()));
     for actor in ["worker-a", "commander"] {
         let whole = super::super::success(
             std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "show"])
-                .arg(&w.endpoint)
+                .args(["workspace", "show", &w.endpoint])
                 .arg(w.credential(actor))
                 .output()
                 .unwrap(),
         );
         let detailed = whole["main_brief"]["waiting_delivery"].as_array().unwrap();
-        assert_eq!(detailed.len(), waiting.as_array().unwrap().len());
-        for (here, mine) in detailed.iter().zip(waiting.as_array().unwrap()) {
-            assert_eq!(
-                (&here["thread"], &here["session"], &here["count"]),
-                (&mine["thread"], &mine["session"], &mine["count"])
-            );
+        assert_eq!(detailed.len(), waiting.len());
+        for (here, mine) in detailed.iter().zip(waiting) {
+            assert_eq!(summary(here), summary(mine));
+            if actor == "worker-a" {
+                assert_eq!(here["messages"], mine["messages"]);
+            }
             let messages = here["messages"].as_array().unwrap();
             assert_eq!(messages.len() as u64, here["count"].as_u64().unwrap());
             assert!(

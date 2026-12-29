@@ -59,6 +59,8 @@ pub struct Message {
     pub corrects: Option<u64>,
 }
 
+pub type Targets = std::collections::BTreeMap<String, Vec<Message>>;
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Delivery {
     pub id: String,
@@ -67,6 +69,8 @@ pub struct Delivery {
     /// The overlord host name that typed it; absence is the controller's own host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub thread: String,
     pub generation: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -103,6 +107,8 @@ pub struct Observation {
     pub refused: Vec<Message>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<Refusal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missed: Vec<Message>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

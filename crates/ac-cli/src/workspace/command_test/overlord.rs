@@ -16,6 +16,7 @@ const NOT_CLEAR: &str = "agent does not report whether its input is clear";
 #[derive(Default)]
 pub(crate) struct Stand {
     panes: Vec<Value>,
+    pub(crate) old_empty: Option<(Instant, Value)>,
     peers: Vec<Value>,
     base: String,
     then: Option<Vec<Value>>,
@@ -49,12 +50,9 @@ pub(crate) struct Overlord(pub(crate) Arc<Mutex<Stand>>);
 
 impl Overlord {
     pub(crate) fn start(w: &Workspace, panes: Vec<Value>) -> Self {
-        let (listener, base) = Self::reserve();
+        let (listener, base, stand) = Self::unreachable(panes);
         std::fs::write(w.directory.path().join("overlord"), &base).unwrap();
-        let stand = Self(Arc::default());
-        stand.0.lock().unwrap().base = base;
         stand.extensions(vec![json!({"id":"codex","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})]);
-        stand.set(panes);
         Self::run(listener, stand.clone());
         stand
     }
@@ -95,7 +93,12 @@ impl Overlord {
         let mut stand = self.0.lock().unwrap();
         let (status, answer) = if head.starts_with("get /api/sessions?watcher=1 ") {
             stand.observations += 1;
-            let mut listed = json!({"host":"fixture","now":0,"sessions":stand.panes});
+            let panes = match stand.old_empty.as_ref().map(|(t, p)| (t.elapsed(), p)) {
+                Some((age, _)) if age < Duration::from_millis(800) => vec![],
+                Some((age, p)) if age < Duration::from_secs(3) => vec![p.clone()],
+                _ => stand.panes.clone(),
+            };
+            let mut listed = json!({"host":"fixture","now":0,"sessions":panes});
             if !stand.source.is_null() {
                 listed["source"] = stand.source.clone();
             }

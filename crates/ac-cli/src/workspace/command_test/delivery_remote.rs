@@ -8,24 +8,23 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     let (listener, remote_base, remote) = Overlord::unreachable(vec![remote_pane(json!({}))]);
     let peer = |name: &str| stand.set_peers(vec![json!({"name":name,"url":remote_base})]);
     let busy = |id: &str, state: &str, approximate: bool| {
-        remote.set(vec![pane(
-            id,
-            "codex",
-            OWN,
-            state,
-            json!({"state_approx":approximate}),
-        )]);
+        let more = json!({"state_approx":approximate});
+        remote.set(vec![pane(id, "codex", OWN, state, more)]);
     };
-    let detail = |expected: &str| wait_receiver(&w, "busy", Some(expected));
+    let detail = |expected: &str| wait_receiver(&w, "worker-a", "busy", Some(expected));
     peer("build_node-1");
     let down = receiver(&w, "unanswered");
-    assert!(
-        down["detail"].as_str().unwrap().contains("build_node-1"),
-        "{down}"
-    );
-    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
-    assert!(stand.posts(200).is_empty());
-    assert!(remote.posts(200).is_empty());
+    let problem = down["detail"].as_str().unwrap();
+    assert!(problem.contains("build_node-1"), "{down}");
+    let check_attempts = |w: &Workspace, count: usize| {
+        let view = w.show();
+        let attempts = view["delivery"]["attempts"].as_array().unwrap();
+        assert_eq!(attempts.len(), count);
+        let sent = remote.posts(200);
+        assert_eq!(sent.len(), count, "one remote post per message");
+        assert!(stand.posts(200).is_empty(), "nothing typed locally");
+    };
+    check_attempts(&w, 0);
 
     busy("%1", "working", false);
     Overlord::run(listener, remote.clone());
@@ -49,9 +48,12 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     detail("needs_you · Overlord build_node-1 %1");
     peer("build east");
     detail("needs_you");
-    assert!(remote.posts(200).is_empty());
-    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
-
+    let listed = |url: &str| json!({"name": "build east", "url": url});
+    stand.set_peers(vec![listed(&remote_base), listed(" ")]);
+    let conflict = "overlord roster: incomplete peer list";
+    wait_receiver(&w, "worker-a", "unanswered", Some(conflict));
+    check_attempts(&w, 0);
+    peer("build east");
     remote.set(vec![remote_pane(json!({}))]);
     let first = remote.post(200, 0);
     let id = first["id"].as_str().unwrap();
@@ -60,10 +62,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     let view = w.show();
     let attempt = &view["delivery"]["attempts"][0];
     assert_eq!(attempt["id"], id);
-    assert_eq!(
-        attempt["host"], "build east",
-        "the record names the remote host"
-    );
+    assert_eq!(attempt["host"], "build east", "recorded remote host");
     assert!(attempt["seen_at"].is_null());
     assert_eq!(stand.posts(200).len(), 0, "nothing typed locally");
 
@@ -81,12 +80,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     assert_eq!(receiver(&w, "ambiguous")["detail"], "");
     // A read of the remote follows the local one on each pass.
     remote.rounds();
-    assert_eq!(remote.posts(200).len(), 1, "ambiguous sends nothing");
-    assert_eq!(stand.posts(200).len(), 0, "ambiguous sends nothing");
-    assert_eq!(
-        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
-        1
-    );
+    check_attempts(&w, 1);
 
     // Clear the local holder: the pending message arrives once on the remote,
     // and a restart types nothing again.
@@ -97,14 +91,5 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     w.stop();
     w.start();
     remote.rounds();
-    assert_eq!(
-        remote.posts(200).len(),
-        2,
-        "one post per message, no duplicate"
-    );
-    assert_eq!(stand.posts(200).len(), 0);
-    assert_eq!(
-        w.show()["delivery"]["attempts"].as_array().unwrap().len(),
-        2
-    );
+    check_attempts(&w, 2);
 }
