@@ -351,6 +351,10 @@ As a [standing condition](../web/Workspace.md#show-standing-conditions), `--chec
 {"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}
 ```
 
+The watch automatically adds a read-only `External contributions` check for `spilist/agent-company` when its configuration contains `Integration PR lifecycle`. It uses the same running ac executable and does not change the checks file. A correctly configured check with that subject is not added again; an unrelated check using the same subject is reported as an unknown external monitor. One free subject and enough validity for another ten-second check are required; otherwise its current integration result remains visible and Home says the external monitor is unknown; an otherwise fine integration reading becomes unknown. The added check starts when the upgraded reporter next starts; changing the installed binary alone does not restart an already running reporter.
+
+Home shows the current count and as many newest titles as fit, with a link to the complete open PR list. Main receives the first observation and a followup when the open-list summary changes. An incomplete, changing, timed-out or failed listing is unknown, not an empty list; the last titles are no longer displayed during unknown. The check does not write to GitHub. Changes between polls, a PR closed before observation, same-list returns and other repositories are outside this initial monitor. Confirm the reporter's actual start and Home after installation.
+
 After setting that condition, verify on the board that the current main received it, and confirm recovery on the next complete reading.
 `--check` looks only for PRs left or unknown and an incomplete listing, so its success does not replace the inspection below.
 

@@ -1374,3 +1374,23 @@ test('a decision hidden by an older Home answer returns with the same answer rea
     await expect(card).toBeVisible();
   } finally { await context.close(); await f.close(); }
 });
+
+test('external contributions appear on commander home without a decision', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const report = (level: 'attention' | 'unknown' | 'ok', summary: string) => f.apply('fixture-claude', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'External contributions', level, summary }] });
+    await report('attention', '1 external contributions · #1446 · fixture-user · Synthetic contribution · 0123456789ab');
+    await page.reload();
+    const section = page.getByRole('region', { name: 'External contributions' });
+    await expect(section).toContainText('#1446 · fixture-user · Synthetic contribution');
+    await expect(section.getByRole('link', { name: 'Open pull requests' })).toHaveAttribute('href', 'https://github.com/spilist/agent-company/pulls');
+    await report('unknown', 'Synthetic outage');
+    await page.reload();
+    await expect(section).toContainText('Status unknown');
+    await report('ok', '');
+    await page.reload();
+    await expect(section).toHaveCount(0);
+  } finally { await f.close(); }
+});

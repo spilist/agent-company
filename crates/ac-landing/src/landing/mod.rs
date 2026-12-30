@@ -6,6 +6,7 @@ pub mod checkout;
 pub mod checks;
 mod evidence;
 mod external;
+pub mod external_pulls;
 mod fields;
 pub(crate) mod generated;
 mod github;
