@@ -4,7 +4,17 @@ use super::{
     github::GitHub,
     github_publish::{REPO, ours},
 };
+use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const SNAPSHOT: &str = "external-pulls.json";
+const MAX_BYTES: u64 = 1_000_000;
 
 const PAGE: usize = 50;
 const PAGES: usize = 10;
@@ -45,6 +55,7 @@ fn discover(gh: &GitHub) -> Result<Vec<Value>> {
 
 fn external(rows: Vec<Value>) -> Result<Vec<Value>> {
     let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for row in rows {
         if row["state"] != "open" || row["base"]["repo"]["full_name"] != REPO {
             return Err("Unexpected GitHub pull request state or repository".into());
@@ -63,6 +74,9 @@ fn external(rows: Vec<Value>) -> Result<Vec<Value>> {
             .as_u64()
             .filter(|n| *n > 0)
             .ok_or("Invalid PR number")?;
+        if !seen.insert(number) {
+            return Err("Duplicate PR number in listing".into());
+        }
         let author = row["user"]["login"]
             .as_str()
             .filter(|s| {
@@ -84,6 +98,118 @@ fn external(rows: Vec<Value>) -> Result<Vec<Value>> {
 /// Candidate data only. Calling this does not notify anyone or mutate the journal.
 pub fn list() -> Result<Value> {
     Ok(json!({"repository": REPO, "pulls": external(discover(&ours())?)}))
+}
+
+/// Read only local, fully validated data; a failed poll never replaces its prior list.
+pub fn snapshot(store: &Path) -> Result<Option<Value>> {
+    let path = store.join(SNAPSHOT);
+    let metadata = match fs::metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !metadata.is_file() || metadata.len() > MAX_BYTES {
+        return Err("Invalid external pull snapshot".into());
+    }
+    let mut saved: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let pulls = saved["pulls"].as_array().ok_or("Missing external pulls")?;
+    if saved["repository"] != REPO
+        || pulls.len() > PAGE * PAGES
+        || !matches!(saved["state"].as_str(), Some("ok" | "unknown"))
+    {
+        return Err("Invalid external pull snapshot".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for pull in pulls {
+        let number = pull["number"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or("Invalid pull number")?;
+        if !seen.insert(number) {
+            return Err("Duplicate PR in snapshot".into());
+        }
+        if pull["key"] != format!("external-pull-spilist-agent-company-{number}")
+            || pull["url"] != format!("https://github.com/{REPO}/pull/{number}")
+            || !pull["author"].as_str().is_some_and(|s| {
+                !s.is_empty()
+                    && s.len() <= 39
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            || !pull["title"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.chars().count() <= 256)
+        {
+            return Err("Invalid external pull snapshot entry".into());
+        }
+    }
+    let at = saved["observed_at"]
+        .as_u64()
+        .ok_or("Missing external pull observation time")?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let valid = saved["valid_seconds"]
+        .as_u64()
+        .filter(|n| (1..=86400).contains(n))
+        .ok_or("Missing external pull validity")?;
+    if at > now || now.saturating_sub(at) > valid {
+        saved["state"] = json!("unknown");
+    }
+    Ok(Some(saved))
+}
+
+fn save(store: &Path, valid_seconds: u64, result: Result<Value>) -> Result<Value> {
+    let previous = snapshot(store)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let (next, error) = match result {
+        Ok(mut value) => {
+            value["state"] = json!("ok");
+            value["observed_at"] = json!(now);
+            value["valid_seconds"] = json!(valid_seconds);
+            (value, None)
+        }
+        Err(error) => {
+            let mut value = previous
+                .unwrap_or_else(|| json!({"repository": REPO, "pulls": [], "observed_at": now, "valid_seconds": valid_seconds}));
+            value["state"] = json!("unknown");
+            (value, Some(error))
+        }
+    };
+    let temp = store.join(format!(".{SNAPSHOT}.{}.tmp", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp)?;
+    let written = (|| -> Result<()> {
+        file.write_all(&serde_json::to_vec(&next)?)?;
+        file.sync_all()?;
+        fs::rename(&temp, store.join(SNAPSHOT))?;
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    written?;
+    if let Some(error) = error {
+        return Err(error);
+    }
+    Ok(next)
+}
+
+/// Explicit scheduled refresh, never called by a board read.
+pub fn refresh(store: &Path, valid_seconds: u64) -> Result<Value> {
+    if !(1..=86400).contains(&valid_seconds) {
+        return Err("Invalid external pull validity".into());
+    }
+    let lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(store.join("external-pulls.lock"))?;
+    let _lock = FileLock::attempt(lock).map_err(|_| "External pull refresh is already running")?;
+    save(store, valid_seconds, list())
 }
 
 #[cfg(test)]
@@ -121,5 +247,28 @@ mod tests {
             "https://github.com/spilist/agent-company/pull/1446"
         );
         assert!(external(vec![row(5, "UNKNOWN")]).is_err());
+    }
+    #[test]
+    fn snapshot_survives_failure_and_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let pulls = external(vec![row(1446, "CONTRIBUTOR")]).unwrap();
+        save(
+            dir.path(),
+            600,
+            Ok(json!({"repository":REPO,"pulls":pulls})),
+        )
+        .unwrap();
+        let original = snapshot(dir.path()).unwrap().unwrap();
+        assert_eq!(original["state"], "ok");
+        assert!(save(dir.path(), 600, Err("offline".into())).is_err());
+        let failed = snapshot(dir.path()).unwrap().unwrap();
+        assert_eq!(failed["state"], "unknown");
+        assert_eq!(failed["pulls"], original["pulls"]);
+        let mut expired = original;
+        expired["observed_at"] = json!(0);
+        std::fs::write(dir.path().join(SNAPSHOT), expired.to_string()).unwrap();
+        let expired = snapshot(dir.path()).unwrap().unwrap();
+        assert_eq!(expired["state"], "unknown");
+        assert_eq!(expired["pulls"][0]["number"], 1446);
     }
 }

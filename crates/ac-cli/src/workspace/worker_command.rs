@@ -22,7 +22,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["merged"] => manual::merged()?,
         ["integrations", store] => retire::integrations(Path::new(store))?,
-        ["external-pulls"] => external_pulls::list()?,
+        ["external-pulls", store, valid_seconds] => external_pulls::refresh(Path::new(store), valid_seconds.parse()?)?,
         _ => return worker::commands::run(&args, checks::load, store::seat_view_in),
     };
     println!("{}", serde_json::to_string_pretty(&standing)?);

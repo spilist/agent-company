@@ -402,6 +402,14 @@ fn project(
         &reviewers,
     );
     home.stalled.main_receiver = board::stuck(&main_brief);
+    if session.is_none() && viewer == Some("commander") {
+        home.external_pulls = match landing::external_pulls::snapshot(root) {
+            Ok(snapshot) => snapshot,
+            Err(_) => Some(
+                serde_json::json!({"repository":"spilist/agent-company","state":"unknown","pulls":[]}),
+            ),
+        };
+    }
     if session.is_none() {
         home.checks(plan.goals);
     }
