@@ -619,7 +619,7 @@ The reporter reports changes, unknown past `unknown_seconds` without a listed oc
 Interval is 1 to 3600 seconds and validity at least twice interval plus ten seconds per check.
 
 It validates subjects before its first round, retries reports lost to unreachable or uncertain controllers, and stops on refusal.
-Checks are trusted host configuration run with reporter privileges and must only read, with host-specific values in the checks file rather than this repository.
+Checks are trusted host configuration run with reporter privileges and must only read, with host-specific values in the checks file rather than this repository. When the configured checks contain `Integration PR lifecycle`, watch adds one `External contributions` read-only check using its own executable unless the latter is already configured. If the check cannot fit within the subject or validity limit or its subject conflicts, the integration reading preserves an existing attention state and reports the external monitor as unknown; otherwise it becomes unknown and says why. The companion starts on the next reporter start; watch does not edit the checks file.
 
 `retract` removes only the reporter's named subjects (at most fifty, one transaction), keeps other readings' times and treats missing subjects as harmless retries.
 It ends the occurrence in the settling pass, and removing a silent reporter's last row ends its outage.
@@ -662,7 +662,7 @@ For untold or missing-listener ones it adds main, main's conversation and, only 
 A session without one is treated as gone, because the workspace records no end of a session.
 The reporter sends one ordinary comment to that owner, or the occurrence waits on the board unless `"notify_main_if_unowned": true` sends to main while attention or unknown.
 
-An open untold MCP occurrence with a missing listener may get one extra diagnostic per distinct fixed MCP fault, deduplicated by stable key and persisted comment.
+An open untold MCP occurrence with a missing listener may get one extra diagnostic per distinct fixed MCP fault, deduplicated by stable key and persisted comment. An open `External contributions` occurrence from the `worker external-pulls --check` command sends a followup when its nonempty open-list summary changes or the check becomes unknown; the original summary and persisted followup keys prevent repeats. An already told integration occurrence also sends a followup for a new companion capacity or configuration warning.
 Main's conversation is the main-targeted, main-role conversation the commander wrote to most recently, ties by later creation, never moved by others.
 The snapshot names it `main_conversation`, and a [hold](<../../../ac-delivery/src/delivery/Delivery Contract.md>) there batches automated outage posts.
 
