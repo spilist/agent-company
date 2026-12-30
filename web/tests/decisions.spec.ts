@@ -1028,7 +1028,6 @@ test.describe('answering where the grounds are open', () => {
     await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
     await expect(choice(page, question, '오늘 밤 켠다')).toBeEnabled();
     const option = await stood(choice(page, question, '오늘 밤 켠다'));
-    // The draft arrives after the choice was rendered, immediately before the click handler.
     await option.evaluate((el, id) => el.addEventListener('click', () => localStorage.setItem(`ac.answer.${id}`, '전력부터 확인하고'), { capture: true, once: true }), question);
     await option.tap();
     await expect(card(page, question)).toContainText('Your saved answer is waiting in the conversation.');
