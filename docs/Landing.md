@@ -351,6 +351,14 @@ As a [standing condition](../web/Workspace.md#show-standing-conditions), `--chec
 {"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}
 ```
 
+External contributions use a separate read-only GitHub listing and never enter the integration retirement path. To observe `spilist/agent-company`, add this entry to the existing reporter's checks, replacing `STORE`, `VALID_SECONDS`, and `REPORTER` with its store, the checks file's `valid_seconds`, and that reporter's session ID:
+
+```json
+{"subject":"External contributions","command":["ac","worker","external-pulls","STORE","VALID_SECONDS","REPORTER"],"external_pulls":true}
+```
+
+Unlike other check commands, this explicit producer atomically refreshes a private local snapshot. Only a complete listing replaces the last successful list. An unsuccessful or expired observation stays unknown; Home retains the last complete list. Existing workspace comment receipts identify already delivered PR numbers across reporter replacement. The configured reporter must match its current watch credential; an earlier receipt is accepted only for a registered watch session and matching main conversation, comment and request. Polling a different repository and a close/reopen between observations are outside this monitor's scope. An upgrade backup includes the local snapshot; `ac workspace copy` copies only databases, so after that copy the list remains unavailable until a fresh successful observation. Configure the normal watch validity and interval rules, and verify both the Home list and main delivery against a synthetic fixture before enabling it.
+
 After setting that condition, verify on the board that the current main received it, and confirm recovery on the next complete reading.
 `--check` looks only for PRs left or unknown and an incomplete listing, so its success does not replace the inspection below.
 

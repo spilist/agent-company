@@ -113,6 +113,8 @@ pub struct Home {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requests: Vec<String>,
     pub requests_more: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_pulls: Option<serde_json::Value>,
 }
 
 impl Home {
@@ -329,6 +331,7 @@ pub fn home(
         machines: vec![],
         requests: vec![],
         requests_more: 0,
+        external_pulls: None,
     }
 }
 

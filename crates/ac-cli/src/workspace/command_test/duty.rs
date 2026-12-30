@@ -456,3 +456,42 @@ fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
     assert_eq!(count("1"), 1999);
     assert_eq!(count("subject='new' AND ended_at IS NULL"), 1);
 }
+
+#[test]
+fn external_pulls_reach_main_once_per_number_across_watch_restart() {
+    let mut w = Workspace::new();
+    let probe = Probe::new(&w, None);
+    main(&w);
+    let stand = restart_with_main(&mut w);
+    let payload_path = w.directory.path().join("external-pulls-fixture.json");
+    let pull = |number| json!({"number":number,"key":format!("external-pull-spilist-agent-company-{number}"),"author":"fixture-author","title":"Synthetic external change","url":format!("https://github.com/spilist/agent-company/pull/{number}")});
+    let payload = |pulls: Vec<Value>| json!({"repository":"spilist/agent-company","reporter":"probe","pulls":pulls,"pending":pulls});
+    std::fs::write(&payload_path, payload(vec![pull(1446)]).to_string()).unwrap();
+    let mut checks: Value = serde_json::from_slice(&std::fs::read(&probe.checks).unwrap()).unwrap();
+    checks["checks"][0]["command"] = json!(["cat", payload_path]);
+    checks["checks"][0]["external_pulls"] = json!(true);
+    std::fs::write(&probe.checks, checks.to_string()).unwrap();
+    assert!(probe.watch(&w).arg("--once").status().unwrap().success());
+    delivered_once(&stand, "Synthetic external change");
+    assert_eq!(posts(&w).len(), 1);
+    assert!(probe.watch(&w).arg("--once").status().unwrap().success());
+    assert_eq!(posts(&w).len(), 1);
+    std::fs::write(
+        &payload_path,
+        payload(vec![pull(1446), pull(1447)]).to_string(),
+    )
+    .unwrap();
+    assert!(probe.watch(&w).arg("--once").status().unwrap().success());
+    assert_eq!(posts(&w).len(), 2);
+    let posts = posts(&w);
+    assert!(
+        posts
+            .iter()
+            .any(|p| p["body"].as_str().unwrap().contains("/1446"))
+    );
+    assert!(
+        posts
+            .iter()
+            .any(|p| p["body"].as_str().unwrap().contains("/1447"))
+    );
+}

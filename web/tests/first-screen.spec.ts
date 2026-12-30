@@ -1374,3 +1374,28 @@ test('a decision hidden by an older Home answer returns with the same answer rea
     await expect(card).toBeVisible();
   } finally { await context.close(); await f.close(); }
 });
+
+test('external contribution snapshot is shown on commander home with safe links', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const pull = { key: 'external-pull-spilist-agent-company-1446', number: 1446, author: 'fixture-author', title: 'Synthetic external change', url: 'https://github.com/spilist/agent-company/pull/1446' };
+    const snapshot = { repository: 'spilist/agent-company', state: 'ok', observed_at: Math.floor(Date.now() / 1000), valid_seconds: 600, pulls: [pull] };
+    writeFileSync(join(f.store, 'external-pulls.json'), JSON.stringify(snapshot));
+    await f.connect(page);
+    const section = page.getByRole('region', { name: 'External contributions' });
+    const link = section.getByRole('link', { name: '#1446 Synthetic external change' });
+    await expect(link).toHaveAttribute('href', 'https://github.com/spilist/agent-company/pull/1446');
+    await expect(section).toContainText('fixture-author');
+    snapshot.state = 'unknown';
+    writeFileSync(join(f.store, 'external-pulls.json'), JSON.stringify(snapshot));
+    await page.reload();
+    await expect(section).toContainText('status unknown');
+    await expect(link).toBeVisible();
+    snapshot.state = 'ok';
+    snapshot.pulls = [];
+    writeFileSync(join(f.store, 'external-pulls.json'), JSON.stringify(snapshot));
+    await page.reload();
+    await expect(section).toHaveCount(0);
+  } finally { await f.close(); }
+});
