@@ -37,7 +37,9 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 } else {
                     "api.github.com"
                 };
-                println!("Link: <https://{host}/repositories/42/pulls?state=open&sort=created&direction=desc&per_page=50&page=2>; rel=\"next\"");
+                println!(
+                    "Link: <https://{host}/repositories/42/pulls?state=open&sort=created&direction=desc&per_page=50&page=2>; rel=\"next\""
+                );
             }
             println!();
             print!(
