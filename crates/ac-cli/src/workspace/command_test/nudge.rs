@@ -27,18 +27,43 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     let since = Instant::now();
     assert_eq!(refused["expect_idle"], true);
     assert_eq!(refused["expect_session_id"], OWN);
+    let mut db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let refused_attempt: String = db
+        .query_row(
+            "SELECT attempt FROM workspace_nudges WHERE thread=?1",
+            [&thread],
+            |row| row.get(0),
+        )
+        .unwrap();
     stand.draft("");
     stand.rounds();
-    assert!(stand.posts(200).is_empty(), "a refusal waits like a reminder");
+    assert!(
+        stand.posts(200).is_empty(),
+        "a refusal waits like a reminder"
+    );
     say(&w, "commander", &thread, "after-refusal");
     let message = stand.post(200, 0);
-    assert!(message["text"].as_str().unwrap().contains("> after-refusal"));
-    assert!(since.elapsed() < Duration::from_secs(30), "a refusal holds no message");
-    sql(&w, "UPDATE workspace_deliveries SET seen_at=sent_at");
-    sql(
-        &w,
-        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds')",
+    assert!(
+        message["text"]
+            .as_str()
+            .unwrap()
+            .contains("> after-refusal")
     );
+    assert!(
+        since.elapsed() < Duration::from_secs(30),
+        "a refusal holds no message"
+    );
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    tx.execute("UPDATE workspace_deliveries SET seen_at=sent_at", [])
+        .unwrap();
+    assert_eq!(tx.execute(
+        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE thread=?1 AND attempt=?2",
+        [&thread, &refused_attempt],
+    ).unwrap(), 1, "the refused reminder must still be the latest attempt");
+    tx.commit().unwrap();
     let sent = stand.post(200, 1);
     assert!(
         sent["text"]
