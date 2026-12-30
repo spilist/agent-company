@@ -6,6 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "duty_external.rs"]
+mod external;
+
 #[path = "duty_notice_filter.rs"]
 mod notice_filter;
 /// A probe condition whose level is the exit status kept in a file, and the real reporter on it.
