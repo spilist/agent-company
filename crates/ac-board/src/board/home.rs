@@ -96,6 +96,8 @@ pub struct HomeStalled {
     pub conditions_attention: u64,
     pub conditions_unknown: u64,
     pub conditions_board: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_contributions: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attention: Vec<String>,
 }
@@ -321,6 +323,37 @@ pub fn home(
             conditions_attention: at(Level::Attention).count() as u64,
             conditions_unknown: at(Level::Unknown).count() as u64,
             conditions_board,
+            external_contributions: conditions
+                .iter()
+                .any(|condition| {
+                    condition.subject == "Integration PR lifecycle"
+                        && condition
+                            .summary
+                            .contains("External contributions monitor unknown")
+                })
+                .then(|| "Status unknown".to_owned())
+                .or_else(|| {
+                    conditions
+                        .iter()
+                        .filter(|condition| {
+                            condition.subject == "External contributions"
+                                && condition.level != Level::Ok
+                        })
+                        .min_by_key(|condition| {
+                            if condition.level == Level::Unknown {
+                                0
+                            } else {
+                                1
+                            }
+                        })
+                        .map(|condition| {
+                            if condition.level == Level::Unknown {
+                                "Status unknown".to_owned()
+                            } else {
+                                condition.summary.clone()
+                            }
+                        })
+                }),
             attention: at(Level::Attention)
                 .take(3)
                 .map(|c| format!("{} · {}", c.subject, c.summary))

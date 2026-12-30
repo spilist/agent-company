@@ -1,15 +1,21 @@
 use super::{
     Result,
-    landing::{checks, manual, retire, screens},
+    landing::{checks, external_pulls, manual, retire, screens},
     store, worker,
 };
 use std::path::Path;
 
 pub fn check(args: &[String]) -> Option<Result<bool>> {
-    let [command, store, flag] = args else {
-        return None;
-    };
-    (command == "integrations" && flag == "--check").then(|| retire::check(Path::new(store)))
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["integrations", store, "--check"] => Some(retire::check(Path::new(store))),
+        ["external-pulls", "--check"] => Some(external_pulls::check()),
+        _ => None,
+    }
 }
 
 pub fn run(args: &[String]) -> Result<()> {
