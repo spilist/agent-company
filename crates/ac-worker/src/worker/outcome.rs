@@ -21,6 +21,15 @@ pub(super) fn rested(p: &overlord::Pane) -> bool {
     p.state == "idle" && p.pending_questions == 0 && p.task["finished_at"].is_u64()
 }
 
+fn observable_completion(p: &overlord::Pane) -> bool {
+    rested(p)
+        || (p.agent == "pi"
+            && p.state == "error"
+            && !p.state_approx
+            && p.pending_questions == 0
+            && p.task["finished_at"].is_u64())
+}
+
 pub(super) struct Check<'a> {
     pub(super) record: &'a Value,
     pub(super) agent: Option<&'a overlord::Pane>,
@@ -142,7 +151,7 @@ impl Check<'_> {
 
     fn standing(&self, pane: &overlord::Pane) -> (generated::Standing, bool) {
         let standing = generated::stand(&generated::Facts {
-            rested: rested(pane),
+            rested: observable_completion(pane),
             ..*self.facts
         });
         let same = self.record["agent"] == pane.agent
@@ -212,6 +221,33 @@ impl Check<'_> {
             send(&current.request)?;
         }
         Ok(note)
+    }
+}
+
+#[cfg(test)]
+mod pi_error_observation_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_certain_finished_pi_error_is_an_observable_completion() {
+        let mut value = json!({"pane":"%1", "agent":"pi", "state":"error", "state_approx":false,
+            "pending_questions":0, "session_id":"session", "latest_request":null,
+            "task":{"finished_at":42}});
+        let observe = |v| observable_completion(&serde_json::from_value(v).unwrap());
+        assert!(observe(value.clone()));
+        for (field, changed) in [
+            ("agent", json!("codex")),
+            ("state", json!("working")),
+            ("state_approx", json!(true)),
+            ("pending_questions", json!(1)),
+            ("task", json!({})),
+        ] {
+            let original = value[field].clone();
+            value[field] = changed;
+            assert!(!observe(value.clone()), "{field}");
+            value[field] = original;
+        }
     }
 }
 

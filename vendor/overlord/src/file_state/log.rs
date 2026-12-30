@@ -88,11 +88,22 @@ impl Log {
             return;
         }
         if is_assistant_turn_stop(v) || is_interrupt(v) {
+            let pi_stop = v["type"] == "message" && v["message"]["role"] == "assistant";
+            if pi_stop
+                && let (Some(task), Some(at)) = (&self.task, at)
+                && (at < task.started_at || task.finished_at.is_some_and(|previous| at < previous))
+            {
+                return;
+            }
             self.activity = None;
             self.last_stop_error =
                 v["type"] == "message" && v["message"]["role"] == "assistant" && v["message"]["stopReason"] == "error";
             if let (Some(task), Some(at)) = (&mut self.task, at) {
-                task.finish(at);
+                if pi_stop {
+                    task.finish_latest(at);
+                } else {
+                    task.finish(at);
+                }
             }
         }
     }

@@ -67,6 +67,12 @@ impl Task {
             self.finished_at = Some(at);
         }
     }
+
+    pub(super) fn finish_latest(&mut self, at: u64) {
+        if at >= self.started_at && self.finished_at.is_none_or(|previous| at >= previous) {
+            self.finished_at = Some(at);
+        }
+    }
 }
 
 #[derive(Clone, Default)]

@@ -278,7 +278,7 @@ pub(super) fn observation(
         }
         let finished = dated(idle.finished_at)?;
         format!(
-            "Task {task} worker {} was observed idle at {at}. Last turn ended at {finished} without a report. Check current progress and pending questions before intervening. The task is still assigned.",
+            "Task {task} worker {} was observed idle or stopped with an error at {at}. Last turn ended at {finished} without a report. Check current progress and pending questions before intervening. The task is still assigned.",
             request.actor
         )
     } else {

@@ -483,6 +483,29 @@ fn pi_error_stop_reason_marks_error_state() {
         json!({"type":"message","timestamp":"2026-12-02T01:00:05Z","message":{"role":"assistant","content":[],"stopReason":"error"}}),
     );
     assert!(log.last_stop_error);
+    let first_failure = log.task.as_ref().unwrap().finished_at.unwrap();
+    feed_json(
+        &mut log,
+        json!({"type":"message","timestamp":"2026-12-02T01:00:07Z","message":{"role":"assistant","content":[],"stopReason":"error"}}),
+    );
+    let last_failure = log.task.as_ref().unwrap().finished_at.unwrap();
+    assert!(
+        last_failure > first_failure,
+        "a later Pi retry must replace the earlier stop"
+    );
+    feed_json(
+        &mut log,
+        json!({"type":"message","timestamp":"2026-12-02T01:00:09Z","message":{"role":"assistant","content":[],"stopReason":"stop"}}),
+    );
+    assert!(!log.last_stop_error);
+    let resolved = log.task.as_ref().unwrap().finished_at.unwrap();
+    assert!(resolved > last_failure);
+    feed_json(
+        &mut log,
+        json!({"type":"message","timestamp":"2026-12-02T01:00:06Z","message":{"role":"assistant","content":[],"stopReason":"error"}}),
+    );
+    assert!(!log.last_stop_error, "an older failure cannot replace a later success");
+    assert_eq!(log.task.as_ref().unwrap().finished_at, Some(resolved));
     feed_json(
         &mut log,
         json!({"type":"message","timestamp":"2026-12-02T01:00:10Z","message":{"role":"user","content":[{"type":"text","text":"retry"}]}}),
