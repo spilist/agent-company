@@ -59,13 +59,15 @@ fn external_check_handles_pages_failure_timeout_and_recovery() {
     let page2 = w.directory.path().join("pulls-page-2");
     let mode = w.directory.path().join("pulls-mode");
     let gh = w.directory.path().join("gh");
-    let pull = |number| json!({"number":number,"state":"open","base":{"repo":{"full_name":"spilist/agent-company"}},"user":{"login":"fixture-user"},"title":"Synthetic contribution","author_association":"CONTRIBUTOR"});
+    let pull = |number| json!({"number":number,"state":"open","base":{"repo":{"id":42,"full_name":"spilist/agent-company"}},"user":{"login":"fixture-user"},"title":"Synthetic contribution","author_association":"CONTRIBUTOR"});
     std::fs::write(
         &page1,
-        json!((1..=50).map(pull).collect::<Vec<_>>()).to_string(),
+        json!((1..=49).map(pull).collect::<Vec<_>>()).to_string(),
     )
     .unwrap();
-    std::fs::write(&page2, json!([pull(51)]).to_string()).unwrap();
+    let mut bot = pull(50);
+    bot["user"]["login"] = json!("dependabot[bot]");
+    std::fs::write(&page2, json!([bot, pull(51)]).to_string()).unwrap();
     std::fs::write(&mode, "ok").unwrap();
     crate::process_support::fixture(&gh, "external-gh");
     let mut checks: Value = serde_json::from_slice(&std::fs::read(&probe.checks).unwrap()).unwrap();
@@ -100,6 +102,14 @@ fn external_check_handles_pages_failure_timeout_and_recovery() {
     );
     std::fs::write(&mode, "fail").unwrap();
     assert_eq!(watch()["level"], "unknown");
+    std::fs::write(&mode, "bad-link").unwrap();
+    assert_eq!(watch()["level"], "unknown");
+    std::fs::write(&mode, "ok").unwrap();
+    let mut duplicate = pull(1);
+    duplicate["author_association"] = json!("OWNER");
+    std::fs::write(&page2, json!([duplicate, pull(51)]).to_string()).unwrap();
+    assert_eq!(watch()["level"], "unknown");
+    std::fs::write(&page2, json!([pull(50), pull(51)]).to_string()).unwrap();
     std::fs::write(&mode, "slow").unwrap();
     assert_eq!(watch()["level"], "unknown");
     std::fs::write(&mode, "ok").unwrap();

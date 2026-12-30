@@ -30,6 +30,16 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             if page == 2 && mode == "fail" {
                 exit(1);
             }
+            println!("HTTP/2.0 200 OK");
+            if page == 1 {
+                let host = if mode == "bad-link" {
+                    "attacker.example"
+                } else {
+                    "api.github.com"
+                };
+                println!("Link: <https://{host}/repositories/42/pulls?state=open&sort=created&direction=desc&per_page=50&page=2>; rel=\"next\"");
+            }
+            println!();
             print!(
                 "{}",
                 fs::read_to_string(dir.join(format!("pulls-page-{page}"))).unwrap()
