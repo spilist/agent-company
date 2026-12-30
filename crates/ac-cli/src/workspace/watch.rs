@@ -1,3 +1,5 @@
+mod companion;
+
 use super::{
     Result,
     client::{Refused, json_call},
@@ -106,15 +108,33 @@ fn post(
         && check.command.get(2).is_some_and(|arg| arg == "mcp-check");
     let known_diagnostic =
         mcp_check::known_diagnostic(reading["summary"].as_str().unwrap_or_default());
-    let followup = is_mcp_check
+    let told_followup = occurrence["followups"]
+        .as_array()
+        .is_some_and(|keys| keys.iter().any(|key| key == &followup_key));
+    let mcp_followup = is_mcp_check
         && known_diagnostic
         && occurrence["no_listener_told"] == true
-        && occurrence["told"] == true
-        && occurrence["cause"] == "unknown"
+        && occurrence["cause"] == "unknown";
+    let external_check = subject == "External contributions"
+        && check.command.get(1).is_some_and(|arg| arg == "worker")
+        && check
+            .command
+            .get(2)
+            .is_some_and(|arg| arg == "external-pulls")
+        && check.command.get(3).is_some_and(|arg| arg == "--check");
+    let first = format!(
+        "Output of the check, quoted as data: {}",
+        Value::from(reading["summary"].as_str().unwrap_or_default())
+    );
+    let changed_external = external_check
+        && !occurrence["first_body"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(&first);
+    let followup = occurrence["told"] == true
         && reading["level"] == "attention"
-        && !occurrence["followups"]
-            .as_array()
-            .is_some_and(|keys| keys.iter().any(|key| key == &followup_key));
+        && !told_followup
+        && (mcp_followup || changed_external);
     let (thread, reason) = match duty::tell(
         true,
         occurrence["told"] == true && !followup,
@@ -198,8 +218,21 @@ pub fn run(args: &[&str]) -> Result<()> {
         [endpoint, credential, path, "--once"] => (endpoint, credential, path, true),
         _ => return Err(HELP.into()),
     };
-    let checks: Checks = serde_json::from_slice(&std::fs::read(path)?)
+    let mut checks: Checks = serde_json::from_slice(&std::fs::read(path)?)
         .map_err(|error| format!("{path} is not a checks file: {error}"))?;
+    let companion_missing = if checks
+        .checks
+        .iter()
+        .any(|check| check.subject == "Integration PR lifecycle")
+    {
+        let executable = std::env::current_exe()?;
+        companion::include(
+            &mut checks,
+            executable.to_str().ok_or("Invalid watch executable path")?,
+        )
+    } else {
+        None
+    };
     // A round can take ten seconds for each check, and a report must land twice within the validity.
     let round = checks.every_seconds + 10 * checks.checks.len() as u64;
     let limit = checks
@@ -227,7 +260,32 @@ pub fn run(args: &[&str]) -> Result<()> {
     let mut refused: HashSet<String> = HashSet::new();
     super::client::patrol();
     loop {
-        let readings: Vec<Value> = checks.checks.iter().map(reading).collect();
+        let readings: Vec<Value> = checks
+            .checks
+            .iter()
+            .map(|check| {
+                let mut value = reading(check);
+                if let Some(reason) =
+                    companion_missing.filter(|_| check.subject == "Integration PR lifecycle")
+                {
+                    let previous_level = value["level"].as_str().unwrap_or("unknown").to_owned();
+                    let previous: String = value["summary"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .chars()
+                        .take(130)
+                        .collect();
+                    if previous_level == "ok" {
+                        value["level"] = json!("unknown");
+                    }
+                    value["summary"] = json!(format!(
+                        "{previous_level}: {previous}; {}: {reason}",
+                        companion::WARNING
+                    ));
+                }
+                value
+            })
+            .collect();
         let renew =
             at.elapsed() + Duration::from_secs(round) >= Duration::from_secs(checks.valid_seconds);
         for (check, reading) in checks.checks.iter().zip(&readings) {
@@ -421,3 +479,7 @@ fn a_check_that_cannot_start_or_finish_publishes_no_host_path() {
         "The check did not finish within 10 seconds."
     );
 }
+
+#[cfg(test)]
+#[path = "watch/external_tests.rs"]
+mod external_tests;

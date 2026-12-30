@@ -328,15 +328,16 @@ fn rest(db: &Connection) -> Result<Duration> {
 
 pub(crate) fn reported(db: &Connection, source: &str) -> Result<Value> {
     let open: Vec<Value> = db
-        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key,instr(COALESCE(c.body,''),'No local listener. Check the service address and startup log, then retry the read.') > 0,COALESCE((SELECT json_group_array(f.id) FROM workspace_comments f WHERE f.id GLOB 'watch-followup-'||o.id||'-*' AND f.actor=o.source),'[]') {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
+        .prepare(&format!("SELECT o.id,o.subject,o.cause,o.began_at,c.id IS NOT NULL,o.key,instr(COALESCE(c.body,''),'No local listener. Check the service address and startup log, then retry the read.') > 0,COALESCE((SELECT json_group_array(f.id) FROM workspace_comments f WHERE f.id GLOB 'watch-followup-'||o.id||'-*' AND f.actor=o.source),'[]'),COALESCE(c.body,'') {TOLD} WHERE o.kind='condition' AND o.source=?1 AND o.ended_at IS NULL ORDER BY o.id"))?
         .query_map([source], |row| {
-            Ok(json!({"id":row.get::<_, i64>(0)?,"key":row.get::<_, String>(5)?,"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?,"no_listener_told":row.get::<_, bool>(6)?,"followups":serde_json::from_str::<Value>(&row.get::<_, String>(7)?).unwrap_or_default()}))
+            Ok(json!({"id":row.get::<_, i64>(0)?,"key":row.get::<_, String>(5)?,"subject":row.get::<_, String>(1)?,"cause":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?,"told":row.get::<_, bool>(4)?,"no_listener_told":row.get::<_, bool>(6)?,"followups":serde_json::from_str::<Value>(&row.get::<_, String>(7)?).unwrap_or_default(),"first_body":row.get::<_, String>(8)?}))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    if open
-        .iter()
-        .all(|occurrence| occurrence["told"] == true && occurrence["no_listener_told"] != true)
-    {
+    if open.iter().all(|occurrence| {
+        occurrence["told"] == true
+            && occurrence["no_listener_told"] != true
+            && occurrence["subject"] != "External contributions"
+    }) {
         return Ok(json!({"open":open}));
     }
     let mut conversations = serde_json::Map::new();
