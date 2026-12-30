@@ -101,7 +101,14 @@ fn external_check_handles_pages_failure_timeout_and_recovery() {
             .contains("51 external contributions")
     );
     std::fs::write(&mode, "fail").unwrap();
-    assert_eq!(watch()["level"], "unknown");
+    let failed = watch();
+    assert_eq!(failed["level"], "unknown");
+    assert!(
+        failed["summary"]
+            .as_str()
+            .unwrap()
+            .contains("could not tell")
+    );
     std::fs::write(&mode, "bad-link").unwrap();
     assert_eq!(watch()["level"], "unknown");
     std::fs::write(&mode, "ok").unwrap();
@@ -111,7 +118,15 @@ fn external_check_handles_pages_failure_timeout_and_recovery() {
     assert_eq!(watch()["level"], "unknown");
     std::fs::write(&page2, json!([pull(50), pull(51)]).to_string()).unwrap();
     std::fs::write(&mode, "slow").unwrap();
-    assert_eq!(watch()["level"], "unknown");
+    let timed_out = watch();
+    assert_eq!(timed_out["level"], "unknown");
+    assert!(
+        timed_out["summary"]
+            .as_str()
+            .unwrap()
+            .contains("did not finish within 10 seconds")
+    );
+    assert_ne!(failed["summary"], timed_out["summary"]);
     std::fs::write(&mode, "ok").unwrap();
     assert_eq!(watch()["level"], "attention");
 

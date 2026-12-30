@@ -1,4 +1,3 @@
-
 use super::*;
 fn row(number: u64, association: &str) -> Value {
     json!({"number":number,"state":"open","base":{"repo":{"id":42,"full_name":REPO}},"user":{"login":"fixture-user"},"title":"Synthetic contribution","author_association":association})
@@ -96,6 +95,29 @@ fn pages_are_complete_and_changed_or_partial_scans_fail() {
     };
     assert!(previous_only().is_err());
     assert!(previous_only().is_err());
+    let empty_last = || {
+        stable(|number| {
+            Ok(Page {
+                rows: if number == 1 {
+                    vec![row(1, "NONE")]
+                } else {
+                    vec![]
+                },
+                links: if number == 1 {
+                    vec![link(2, "next"), link(2, "last")]
+                } else {
+                    vec![link(1, "prev")]
+                },
+            })
+        })
+    };
+    assert!(empty_last().is_err());
+    assert!(empty_last().is_err());
+    assert!(
+        pages(|_| Ok(fixture_page(vec![], None)))
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         pages(|number| {
             Ok(Page {

@@ -357,6 +357,8 @@ Home shows the current count and as many newest titles as fit, with a link to th
 
 An open same-repository PR using an automatic-queue branch name from an author who is not an owner or member is ambiguous. When confirmed external contributions also exist, Home shows them and names the uncertain count; if no confirmed contribution exists, the check reports unknown instead of silently excluding it.
 
+On macOS, the existing watch timeout stops the check process but does not stop its whole process group; a nested `gh` may outlive the ten-second check. The check remains unknown. This child lifetime has not been verified on a Mac.
+
 After setting that condition, verify on the board that the current main received it, and confirm recovery on the next complete reading.
 `--check` looks only for PRs left or unknown and an incomplete listing, so its success does not replace the inspection below.
 

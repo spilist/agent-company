@@ -145,6 +145,9 @@ fn pages(mut get: impl FnMut(usize) -> Result<Page>) -> Result<Vec<Value>> {
             repo_id = Some(id);
         }
         let (more, last) = next(&links, repo_id, page)?;
+        if rows.is_empty() && (page > 1 || more) {
+            return Err("GitHub returned an empty page within the listing".into());
+        }
         if let Some(last) = last {
             if expected_last.is_some_and(|previous| previous != last) {
                 return Err("GitHub last page changed during observation".into());
