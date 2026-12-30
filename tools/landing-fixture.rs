@@ -1,4 +1,5 @@
 //! Process doubles for the landing and upgrade tests. Each test owns its links and state.
+mod external_pull_fixture;
 mod fixture_log;
 mod github_cases;
 mod landing_cases;
@@ -244,6 +245,7 @@ fn main() {
             "github" => github_cases::run(&kind, dir, &args),
             "unit" => unit_cases::run(&kind, dir, &args),
             "argv" => record_argc_then_nul_terminated_argv(&args),
+            "external" => external_pull_fixture::run(&kind, dir, &args),
             _ => panic!("unknown fixture {kind}"),
         };
     }
