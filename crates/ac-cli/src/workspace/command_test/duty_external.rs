@@ -114,6 +114,35 @@ fn external_check_handles_pages_failure_timeout_and_recovery() {
     assert_eq!(watch()["level"], "unknown");
     std::fs::write(&mode, "ok").unwrap();
     assert_eq!(watch()["level"], "attention");
+
+    let mut bot = pull(70);
+    bot["user"]["login"] = json!("dependabot[bot]");
+    bot["title"] = json!("Update a dependency");
+    std::fs::write(&mode, "single").unwrap();
+    std::fs::write(&page1, json!([bot.clone()]).to_string()).unwrap();
+    let single = watch();
+    assert_eq!(single["level"], "attention");
+    assert!(
+        single["summary"]
+            .as_str()
+            .unwrap()
+            .contains("#70 · dependabot[bot] · Update a dependency")
+    );
+    let home = w.show()["home"]["stalled"]["external_contributions"].clone();
+    assert!(
+        home.as_str()
+            .unwrap()
+            .contains("#70 · dependabot[bot] · Update a dependency")
+    );
+    let mut ambiguous = pull(71);
+    ambiguous["head"] = json!({"ref":"ac-report-0123456789abcdef0123456789abcdef","repo":{"full_name":"spilist/agent-company"}});
+    std::fs::write(&page1, json!([bot, ambiguous.clone()]).to_string()).unwrap();
+    let mixed = watch();
+    assert_eq!(mixed["level"], "attention");
+    let text = mixed["summary"].as_str().unwrap();
+    assert!(text.contains("1 queue-like origin unknown") && text.contains("#70 · dependabot[bot]"));
+    std::fs::write(&page1, json!([ambiguous]).to_string()).unwrap();
+    assert_eq!(watch()["level"], "unknown");
 }
 
 #[test]

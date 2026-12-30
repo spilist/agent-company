@@ -1386,6 +1386,10 @@ test('external contributions appear on commander home without a decision', async
     const section = page.getByRole('region', { name: 'External contributions' });
     await expect(section).toContainText('#1446 · fixture-user · Synthetic contribution');
     await expect(section.getByRole('link', { name: 'Open pull requests' })).toHaveAttribute('href', 'https://github.com/spilist/agent-company/pulls');
+    await report('attention', '1 external contributions · #70 · dependabot[bot] · Update a dependency · 0123456789ab');
+    await page.reload();
+    await expect(section).toContainText('#70 · dependabot[bot] · Update a dependency');
+    await expect(section.getByRole('link', { name: 'Open pull requests' })).toHaveAttribute('href', 'https://github.com/spilist/agent-company/pulls');
     await report('unknown', 'Synthetic outage');
     await page.reload();
     await expect(section).toContainText('Status unknown');

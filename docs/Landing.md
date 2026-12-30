@@ -355,7 +355,7 @@ The watch automatically adds a read-only `External contributions` check for `spi
 
 Home shows the current count and as many newest titles as fit, with a link to the complete open PR list. Main receives the first observation and a followup when the open-list summary changes. An incomplete, changing, timed-out or failed listing is unknown, not an empty list; the last titles are no longer displayed during unknown. The check does not write to GitHub. Changes between polls, a PR closed before observation, same-list returns and other repositories are outside this initial monitor. Confirm the reporter's actual start and Home after installation.
 
-An open same-repository PR using an automatic-queue branch name from an author who is not an owner or member is ambiguous, so the check reports unknown instead of silently excluding it.
+An open same-repository PR using an automatic-queue branch name from an author who is not an owner or member is ambiguous. When confirmed external contributions also exist, Home shows them and names the uncertain count; if no confirmed contribution exists, the check reports unknown instead of silently excluding it.
 
 After setting that condition, verify on the board that the current main received it, and confirm recovery on the next complete reading.
 `--check` looks only for PRs left or unknown and an incomplete listing, so its success does not replace the inspection below.

@@ -31,7 +31,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 exit(1);
             }
             println!("HTTP/2.0 200 OK");
-            if page == 1 {
+            if page == 1 && mode != "single" {
                 let host = if mode == "bad-link" {
                     "attacker.example"
                 } else {

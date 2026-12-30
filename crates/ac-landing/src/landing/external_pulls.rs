@@ -48,7 +48,7 @@ fn response(bytes: &[u8]) -> Result<Page> {
     Ok(Page { rows, links })
 }
 
-fn next(links: &[String], repo_id: Option<u64>, page: usize) -> Result<bool> {
+fn next(links: &[String], repo_id: Option<u64>, page: usize) -> Result<(bool, Option<usize>)> {
     let mut relations = HashSet::new();
     let mut has_next = false;
     let mut last_page = None;
@@ -111,13 +111,14 @@ fn next(links: &[String], repo_id: Option<u64>, page: usize) -> Result<bool> {
     if has_next && last_page.is_some_and(|last| last <= page) {
         return Err("Contradictory GitHub page links".into());
     }
-    Ok(has_next)
+    Ok((has_next, last_page))
 }
 
 fn pages(mut get: impl FnMut(usize) -> Result<Page>) -> Result<Vec<Value>> {
     let mut all = Vec::new();
     let mut seen = HashSet::new();
     let mut repo_id = None;
+    let mut expected_last = None;
     for page in 1..=PAGES {
         let Page { rows, links } = get(page)?;
         if rows.len() > PAGE {
@@ -143,9 +144,18 @@ fn pages(mut get: impl FnMut(usize) -> Result<Page>) -> Result<Vec<Value>> {
             }
             repo_id = Some(id);
         }
-        let more = next(&links, repo_id, page)?;
+        let (more, last) = next(&links, repo_id, page)?;
+        if let Some(last) = last {
+            if expected_last.is_some_and(|previous| previous != last) {
+                return Err("GitHub last page changed during observation".into());
+            }
+            expected_last = Some(last);
+        }
         all.extend(rows);
         if !more {
+            if expected_last.is_some_and(|last| last != page) {
+                return Err("GitHub pull request listing was incomplete".into());
+            }
             return Ok(all);
         }
     }
@@ -187,8 +197,14 @@ fn discover(gh: &GitHub) -> Result<Vec<Value>> {
     })
 }
 
-fn external(rows: Vec<Value>) -> Result<Vec<Value>> {
+struct Pulls {
+    found: Vec<Value>,
+    uncertain: Vec<Value>,
+}
+
+fn external(rows: Vec<Value>) -> Result<Pulls> {
     let mut found = Vec::new();
+    let mut uncertain = Vec::new();
     for row in rows {
         if row["state"] != "open" || row["base"]["repo"]["full_name"] != REPO {
             return Err("Unexpected GitHub pull request state or repository".into());
@@ -208,9 +224,6 @@ fn external(rows: Vec<Value>) -> Result<Vec<Value>> {
                 .is_some_and(|suffix| {
                     suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
                 });
-        if queue_like {
-            return Err("Cannot verify whether a queue-like pull request is internal".into());
-        }
         let number = row["number"]
             .as_u64()
             .filter(|n| *n > 0)
@@ -234,33 +247,57 @@ fn external(rows: Vec<Value>) -> Result<Vec<Value>> {
             .filter(|s| !s.is_empty() && s.chars().count() <= 256)
             .ok_or("Invalid PR title")?;
         let key = format!("external-pull-spilist-agent-company-{number}");
-        found.push(json!({"key":key,"number":number,"author":author,"title":title,"url":format!("https://github.com/{REPO}/pull/{number}")}));
+        let item = json!({"key":key,"number":number,"author":author,"title":title,"url":format!("https://github.com/{REPO}/pull/{number}")});
+        if queue_like {
+            uncertain.push(item);
+        } else {
+            found.push(item);
+        }
     }
-    Ok(found)
+    Ok(Pulls { found, uncertain })
 }
 
-fn summary(pulls: &[Value]) -> Result<String> {
-    let digest = storage::digest(&serde_json::to_vec(pulls)?);
+fn clip(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        text.to_owned()
+    } else {
+        text.chars()
+            .take(limit - 1)
+            .chain(std::iter::once('…'))
+            .collect()
+    }
+}
+
+fn summary(pulls: &Pulls) -> Result<String> {
+    let digest = storage::digest(&serde_json::to_vec(&json!({
+        "found": pulls.found,
+        "uncertain": pulls.uncertain,
+    }))?);
     let mut names = Vec::new();
-    for pull in pulls {
+    for pull in &pulls.found {
         let title: String = pull["title"]
             .as_str()
             .unwrap_or_default()
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
-            .take(80)
             .collect();
         names.push(format!(
             "#{} · {} · {}",
             pull["number"],
             pull["author"].as_str().unwrap_or_default(),
-            title
+            clip(&title, 80)
         ));
     }
-    let preview: String = names.join("; ").chars().take(220).collect();
+    let preview = clip(&names.join("; "), 220);
+    let uncertain = if pulls.uncertain.is_empty() {
+        String::new()
+    } else {
+        format!(" · {} queue-like origin unknown", pulls.uncertain.len())
+    };
     Ok(format!(
-        "{} external contributions · {} · {}",
-        pulls.len(),
+        "{} external contributions{} · {} · {}",
+        pulls.found.len(),
+        uncertain,
         preview,
         &digest[..12]
     ))
@@ -268,7 +305,10 @@ fn summary(pulls: &[Value]) -> Result<String> {
 
 pub fn check() -> Result<bool> {
     let pulls = external(discover(&ours())?)?;
-    if pulls.is_empty() {
+    if pulls.found.is_empty() && !pulls.uncertain.is_empty() {
+        return Err("Cannot verify whether a queue-like pull request is internal".into());
+    }
+    if pulls.found.is_empty() {
         return Ok(true);
     }
     println!("{}", summary(&pulls)?);
@@ -276,129 +316,5 @@ pub fn check() -> Result<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn row(number: u64, association: &str) -> Value {
-        json!({"number":number,"state":"open","base":{"repo":{"id":42,"full_name":REPO}},"user":{"login":"fixture-user"},"title":"Synthetic contribution","author_association":association})
-    }
-    fn link(page: usize, relation: &str) -> String {
-        format!(
-            "<https://api.github.com/repositories/42/pulls?state=open&sort=created&direction=desc&per_page=50&page={page}>; rel=\"{relation}\""
-        )
-    }
-    fn fixture_page(rows: Vec<Value>, next_page: Option<usize>) -> Page {
-        Page {
-            rows,
-            links: next_page
-                .map(|next| vec![link(next, "next")])
-                .unwrap_or_default(),
-        }
-    }
-    #[test]
-    fn pages_are_complete_and_changed_or_partial_scans_fail() {
-        let all = pages(|page| match page {
-            1 => Ok(fixture_page(
-                (1..=49).map(|n| row(n, "CONTRIBUTOR")).collect(),
-                Some(2),
-            )),
-            2 => Ok(fixture_page(vec![row(50, "NONE")], None)),
-            _ => unreachable!(),
-        })
-        .unwrap();
-        assert_eq!(all.len(), 50);
-        assert!(
-            pages(|page| if page == 1 {
-                Ok(fixture_page(all[..49].to_vec(), Some(2)))
-            } else {
-                Err("fixture outage".into())
-            })
-            .is_err()
-        );
-        assert!(
-            pages(|number| Ok(fixture_page(
-                vec![row(number as u64, "NONE")],
-                Some(number + 1)
-            )))
-            .is_err()
-        );
-        assert!(
-            pages(|number| Ok(fixture_page(
-                vec![row(1, if number == 1 { "OWNER" } else { "NONE" })],
-                (number == 1).then_some(2)
-            )))
-            .is_err()
-        );
-        let mut read = 0;
-        assert!(
-            stable(|_| {
-                read += 1;
-                Ok(fixture_page(vec![row(read, "CONTRIBUTOR")], None))
-            })
-            .is_err()
-        );
-    }
-    #[test]
-    fn fork_and_queue_are_distinct_and_hidden_changes_change_summary() {
-        let mut bot = row(6, "NONE");
-        bot["head"] =
-            json!({"ref":"ac-report-0123456789abcdef0123456789abcdef","repo":{"full_name":REPO}});
-        assert!(external(vec![bot.clone()]).is_err());
-        bot["author_association"] = json!("OWNER");
-        assert!(external(vec![bot.clone()]).unwrap().is_empty());
-        bot["author_association"] = json!("NONE");
-        bot["head"]["repo"]["full_name"] = json!("fixture-fork/agent-company");
-        assert_eq!(external(vec![bot]).unwrap().len(), 1);
-        let mut collaborator = row(7, "COLLABORATOR");
-        collaborator["head"] = json!({"ref":"community-fix","repo":{"full_name":REPO}});
-        assert_eq!(external(vec![collaborator]).unwrap().len(), 1);
-        let first = external((1..=8).map(|n| row(n, "CONTRIBUTOR")).collect()).unwrap();
-        let mut second = first.clone();
-        second[7]["title"] = json!("A later change");
-        assert_ne!(summary(&first).unwrap(), summary(&second).unwrap());
-        let mut recent = first.clone();
-        recent.insert(0, external(vec![row(51, "CONTRIBUTOR")]).unwrap().remove(0));
-        assert!(summary(&recent).unwrap().contains("#51"));
-        assert!(summary(&first).unwrap().chars().count() <= 300);
-        assert!(external(vec![row(8, "UNKNOWN")]).is_err());
-        let mut robot = row(99, "NONE");
-        robot["user"]["login"] = json!("dependabot[bot]");
-        assert_eq!(
-            external(vec![robot]).unwrap()[0]["author"],
-            "dependabot[bot]"
-        );
-        let mut deleted = row(100, "CONTRIBUTOR");
-        deleted["user"]["login"] = Value::Null;
-        assert_eq!(external(vec![deleted]).unwrap()[0]["author"], "unknown");
-    }
-    #[test]
-    fn links_are_validated_without_following_untrusted_urls() {
-        assert!(next(&[link(2, "next")], Some(42), 1).unwrap());
-        assert!(!next(&[link(1, "prev")], Some(42), 2).unwrap());
-        assert!(next(&[link(3, "next")], Some(42), 1).is_err());
-        assert!(next(&[link(2, "next"), link(2, "next")], Some(42), 1).is_err());
-        assert!(
-            next(
-                &[link(2, "next").replace("api.github.com", "attacker.example")],
-                Some(42),
-                1
-            )
-            .is_err()
-        );
-        assert!(next(&[link(2, "next").replace("/42/", "/43/")], Some(42), 1).is_err());
-        assert!(
-            next(
-                &[link(2, "next").replace("state=open", "state=closed")],
-                Some(42),
-                1
-            )
-            .is_err()
-        );
-        assert!(next(&[link(2, "next")], None, 1).is_err());
-        assert!(next(&[link(2, "next"), link(1, "last")], Some(42), 1).is_err());
-        assert!(next(&[link(2, "next").replace("page=2", "page=02")], Some(42), 1).is_err());
-        let header = format!("HTTP/2.0 200 OK\r\nLink: {}\r\n\r\n[]", link(2, "next"));
-        assert_eq!(response(header.as_bytes()).unwrap().links.len(), 1);
-        assert!(response(b"HTTP/2.0 500 error\n\n[]").is_err());
-        assert!(response(b"[]").is_err());
-    }
-}
+#[path = "external_pulls_tests.rs"]
+mod tests;
