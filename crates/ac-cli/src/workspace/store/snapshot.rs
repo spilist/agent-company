@@ -409,6 +409,13 @@ fn project(
                 serde_json::json!({"repository":"spilist/agent-company","state":"unknown","pulls":[]}),
             ),
         };
+        if conditions.iter().any(|condition| {
+            condition.subject == "External contributions" && condition.level == Level::Unknown
+        }) {
+            if let Some(snapshot) = &mut home.external_pulls {
+                snapshot["state"] = serde_json::json!("unknown");
+            }
+        }
     }
     if session.is_none() {
         home.checks(plan.goals);

@@ -15,6 +15,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
        ac worker merged
        ac worker integrations STORE [--check]
+       ac worker external-pulls STORE VALID_SECONDS REPORTER
 
 shortcut sends only the chosen default shortcut for an already reviewed draft on
 a working agent in AC_OVERLORD. Inspect the live pane and confirm interactively.

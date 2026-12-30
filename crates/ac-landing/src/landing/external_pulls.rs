@@ -4,7 +4,9 @@ use super::{
     github::GitHub,
     github_publish::{REPO, ours},
 };
+use crate::storage;
 use ac_agents::file_lock::FileLock;
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
     fs::{self, OpenOptions},
@@ -157,7 +159,6 @@ pub fn snapshot(store: &Path) -> Result<Option<Value>> {
 }
 
 fn save(store: &Path, valid_seconds: u64, result: Result<Value>) -> Result<Value> {
-    let previous = snapshot(store)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let (next, error) = match result {
         Ok(mut value) => {
@@ -167,7 +168,7 @@ fn save(store: &Path, valid_seconds: u64, result: Result<Value>) -> Result<Value
             (value, None)
         }
         Err(error) => {
-            let mut value = previous
+            let mut value = snapshot(store)?
                 .unwrap_or_else(|| json!({"repository": REPO, "pulls": [], "observed_at": now, "valid_seconds": valid_seconds}));
             value["state"] = json!("unknown");
             (value, Some(error))
@@ -199,7 +200,7 @@ fn save(store: &Path, valid_seconds: u64, result: Result<Value>) -> Result<Value
 }
 
 /// Explicit scheduled refresh, never called by a board read.
-pub fn refresh(store: &Path, valid_seconds: u64) -> Result<Value> {
+pub fn refresh(store: &Path, valid_seconds: u64, reporter: &str) -> Result<Value> {
     if !(1..=86400).contains(&valid_seconds) {
         return Err("Invalid external pull validity".into());
     }
@@ -209,7 +210,33 @@ pub fn refresh(store: &Path, valid_seconds: u64) -> Result<Value> {
         .truncate(false)
         .open(store.join("external-pulls.lock"))?;
     let _lock = FileLock::attempt(lock).map_err(|_| "External pull refresh is already running")?;
-    save(store, valid_seconds, list())
+    let mut saved = save(store, valid_seconds, list())?;
+    let db = storage::read_database(&store.join("journal.sqlite3"))?;
+    let pending = undelivered(
+        &db,
+        saved["pulls"].as_array().ok_or("Missing external pulls")?,
+        reporter,
+    )?;
+    saved["reporter"] = json!(reporter);
+    saved["pending"] = json!(pending);
+    Ok(saved)
+}
+
+fn undelivered(db: &rusqlite::Connection, pulls: &[Value], reporter: &str) -> Result<Vec<Value>> {
+    let mut pending = Vec::new();
+    for pull in pulls {
+        let key = pull["key"].as_str().ok_or("Missing external pull key")?;
+        let receipt: Option<(String, String, bool)> = db.query_row(
+            "SELECT json_extract(request,'$.actor'),json_extract(request,'$.command.operation'),EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND actor=?2) FROM workspace_requests WHERE key=?1",
+            [key, reporter], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).optional()?;
+        match receipt {
+            None => pending.push(pull.clone()),
+            Some((actor, operation, true)) if actor == reporter && operation == "comment" => (),
+            Some(_) => return Err("External pull request key is occupied".into()),
+        }
+    }
+    Ok(pending)
 }
 
 #[cfg(test)]
@@ -270,5 +297,34 @@ mod tests {
         let expired = snapshot(dir.path()).unwrap().unwrap();
         assert_eq!(expired["state"], "unknown");
         assert_eq!(expired["pulls"][0]["number"], 1446);
+    }
+    #[test]
+    fn receipt_requires_matching_author_and_actual_comment() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE workspace_requests(key TEXT, request TEXT); CREATE TABLE workspace_comments(id TEXT, actor TEXT);").unwrap();
+        let pulls = external(vec![row(1446, "CONTRIBUTOR"), row(1447, "CONTRIBUTOR")]).unwrap();
+        assert_eq!(
+            undelivered(&db, &pulls, "fixture-reporter").unwrap().len(),
+            2
+        );
+        let key = pulls[0]["key"].as_str().unwrap();
+        let request =
+            json!({"actor":"fixture-reporter","command":{"operation":"comment"}}).to_string();
+        db.execute(
+            "INSERT INTO workspace_requests VALUES (?1,?2)",
+            rusqlite::params![key, request],
+        )
+        .unwrap();
+        assert!(undelivered(&db, &pulls, "fixture-reporter").is_err());
+        db.execute(
+            "INSERT INTO workspace_comments VALUES (?1,?2)",
+            rusqlite::params![key, "fixture-reporter"],
+        )
+        .unwrap();
+        assert_eq!(
+            undelivered(&db, &pulls, "fixture-reporter").unwrap()[0]["number"],
+            1447
+        );
+        assert!(undelivered(&db, &pulls, "another-reporter").is_err());
     }
 }
