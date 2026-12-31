@@ -98,7 +98,6 @@ fn active_controller_can_still_be_migrating() {
     let pending = w.store.join("evidence/perf-pending.json");
     let log = w.directory.path().join("systemctl.log");
 
-    // A healthy service can finish upgrading even if the sample stays unknown.
     let out = upgrade(&w, &next_build(), &origin)
         .env("AC_UPGRADE_WAIT_SECONDS", "0")
         .output()
@@ -112,7 +111,6 @@ fn active_controller_can_still_be_migrating() {
         .env("AC_UPGRADE_WAIT_SECONDS", "15")
         .spawn()
         .unwrap();
-    // The second active check proves the first already saw an older journal.
     until("controller active before migration", || {
         assert!(
             child.try_wait().unwrap().is_none(),

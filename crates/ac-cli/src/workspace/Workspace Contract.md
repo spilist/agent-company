@@ -702,7 +702,8 @@ It runs no `pi`, whose version is checked when a Pi worker starts, and it refuse
 A locally edited file is kept, and one found before writing starts leaves the others unchanged too.
 Any refusal is printed to the install log without failing the upgrade.
 A unit that is not active after the waiting period fails the command with the backup and previous release named, and nothing is removed.
-The installer uses the remaining wait to let the controller finish migrating an older journal before it times snapshots.
+The service can report active before the controller commits the journal migration.
+The installer uses the remaining wait to check the schema in read-only mode before it times snapshots.
 If the journal stays busy or behind, the sample remains unknown and active units can still complete the upgrade.
 
 After success it keeps this release and the one it replaced, and the three newest backups it made; backups with other names are left alone.

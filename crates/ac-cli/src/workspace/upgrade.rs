@@ -126,8 +126,6 @@ fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
     Ok(())
 }
 
-// systemd can report active before the controller commits the journal migration.
-// Probe without taking a writer lock or charging startup time to the first sample.
 fn migration_pending(store: &Path) -> bool {
     let version = crate::storage::read_database(&store.join("journal.sqlite3")).and_then(|db| {
         db.busy_timeout(Duration::ZERO)?;
