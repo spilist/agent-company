@@ -13,7 +13,8 @@ pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_D
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
 STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
-the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS.
+the release and starts the same units. They and the journal migration share a thirty-second wait
+budget, configurable through AC_UPGRADE_WAIT_SECONDS. A late migration leaves the sample unknown.
 Where `ac worker install-pi` has installed Pi files, it also refreshes them; a refusal is printed and never fails
 the install.
 It then takes the median of five full workspace snapshot times, alternates the previous and current executables over the
@@ -123,6 +124,22 @@ fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
     file.as_file().sync_all()?;
     file.persist(path).map_err(|e| e.error)?;
     Ok(())
+}
+
+// systemd can report active before the controller commits the journal migration.
+// Probe without taking a writer lock or charging startup time to the first sample.
+fn migration_pending(store: &Path) -> bool {
+    let version = crate::storage::read_database(&store.join("journal.sqlite3")).and_then(|db| {
+        db.busy_timeout(Duration::ZERO)?;
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+    });
+    match version {
+        Ok(v) => v < crate::journal::store::SCHEMA_VERSION,
+        Err(e) => matches!(
+            e.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        ),
+    }
 }
 
 pub fn run(args: &[&str]) -> Result<()> {
@@ -270,17 +287,23 @@ pub fn run(args: &[&str]) -> Result<()> {
         .ok()
         .and_then(|seconds| seconds.parse::<u64>().ok())
         .unwrap_or(30);
+    let budget = Duration::from_secs(wait);
+    let started = std::time::Instant::now();
     let mut down = Vec::new();
-    for _ in 0..=wait / 2 {
+    let ready = loop {
         down.clone_from(&units);
         down.retain(|unit| {
             !systemctl(&["is-active", "--quiet", unit]).is_ok_and(|o| o.status.success())
         });
-        if down.is_empty() {
-            break;
+        if down.is_empty() && !migration_pending(store) {
+            break true;
         }
-        std::thread::sleep(Duration::from_secs(2));
-    }
+        let remaining = budget.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            break false;
+        }
+        std::thread::sleep(remaining.min(Duration::from_secs(2)));
+    };
     if !down.is_empty() {
         return Err(format!(
             "Not running after the upgrade: {}. The backup is {} and the previous release is {}; nothing was removed.",
@@ -294,15 +317,19 @@ pub fn run(args: &[&str]) -> Result<()> {
         return Err("Current workspace revision differs from the upgrade target".into());
     }
     // One installed state-build measurement per successful install, before GC.
-    let origin =
-        super::settings::environment_value(&text, "AC_PERF_ORIGIN").filter(|id| !id.is_empty());
-    let previous_ac = previous.as_ref().map(|release| release.join("ac"));
-    super::perf::timing::measure_and_append(
-        store,
-        revision,
-        origin.as_deref(),
-        previous_ac.as_deref(),
-    );
+    if ready {
+        let origin =
+            super::settings::environment_value(&text, "AC_PERF_ORIGIN").filter(|id| !id.is_empty());
+        let previous_ac = previous.as_ref().map(|release| release.join("ac"));
+        super::perf::timing::measure_and_append(
+            store,
+            revision,
+            origin.as_deref(),
+            previous_ac.as_deref(),
+        );
+    } else {
+        eprintln!("perf measure skipped: journal was not ready within the upgrade wait");
+    }
     for old in entries(&releases)? {
         if old != release && Some(old.as_path()) != previous.as_deref() {
             fs::remove_dir_all(old)?;

@@ -19,6 +19,32 @@ fn install(w: &Workspace, build: &str, delays: [u64; 5], origin: &str) -> String
     install_confirmation(w, build, delays, 850, 0, origin)
 }
 
+fn upgrade(w: &Workspace, build: &str, origin: &str) -> Command {
+    let root = w.directory.path();
+    let settings = root.join("workspace.env");
+    fs::write(
+        &settings,
+        format!("STORE=/store\nAC_PERF_ORIGIN={origin}\n"),
+    )
+    .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    command
+        .env("AC_SYSTEMCTL", root.join("systemctl"))
+        .env("AC_REPOSITORIES", root.join("repositories.json"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", root)
+        .env_remove("PI_CODING_AGENT_DIR")
+        .args(["workspace", "upgrade"])
+        .arg(&w.store)
+        .arg(settings)
+        .arg(root.join("assets"))
+        // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
+        .arg(build)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    command
+}
+
 fn install_confirmation(
     w: &Workspace,
     build: &str,
@@ -27,25 +53,13 @@ fn install_confirmation(
     previous_confirmation_ms: u64,
     origin: &str,
 ) -> String {
-    let root = w.directory.path();
-    let settings = root.join("workspace.env");
-    fs::write(
-        &settings,
-        format!("STORE=/store\nAC_PERF_ORIGIN={origin}\n"),
-    )
-    .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
         .unwrap();
     let marker = w.store.join("runtime/upgrade-pending");
     fs::create_dir_all(marker.parent().unwrap()).unwrap();
     delay::prepare(&marker);
-    let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .env("AC_SYSTEMCTL", root.join("systemctl"))
-        .env("AC_REPOSITORIES", root.join("repositories.json"))
-        .env("PATH", "/usr/bin:/bin")
-        .env("HOME", root)
-        .env_remove("PI_CODING_AGENT_DIR")
+    let mut process = upgrade(w, build, origin)
         .env(
             "AC_PERF_CONFIRM_CURRENT_MS",
             (100 + current_confirmation_ms).to_string(),
@@ -54,14 +68,6 @@ fn install_confirmation(
             "AC_PERF_CONFIRM_PREVIOUS_MS",
             (100 + previous_confirmation_ms).to_string(),
         )
-        .args(["workspace", "upgrade"])
-        .arg(&w.store)
-        .arg(settings)
-        .arg(root.join("assets"))
-        // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
-        .arg(build)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     delay::snapshots(&marker, &mut process, &delays.map(Duration::from_millis));
@@ -81,6 +87,63 @@ fn latest(series: &Path) -> Value {
 
 fn tasks(view: &Value) -> &Vec<Value> {
     view["journal"]["tasks"].as_array().unwrap()
+}
+
+#[test]
+fn active_controller_can_still_be_migrating() {
+    let (mut w, _, origin, series) = prepare("migrating");
+    let mut db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("DROP INDEX workspace_grants_session; PRAGMA user_version=29;")
+        .unwrap();
+    let pending = w.store.join("evidence/perf-pending.json");
+    let log = w.directory.path().join("systemctl.log");
+
+    // A healthy service can finish upgrading even if the sample stays unknown.
+    let out = upgrade(&w, &next_build(), &origin)
+        .env("AC_UPGRADE_WAIT_SECONDS", "0")
+        .output()
+        .unwrap();
+    assert!(out.status.success() && pending.exists());
+    assert_eq!(latest(&series)["rev"], "previous");
+
+    fs::remove_file(&log).unwrap();
+    let build = next_build();
+    let mut child = upgrade(&w, &build, &origin)
+        .env("AC_UPGRADE_WAIT_SECONDS", "15")
+        .spawn()
+        .unwrap();
+    // The second active check proves the first already saw an older journal.
+    until("controller active before migration", || {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "lost sample before migration"
+        );
+        (fs::read_to_string(&log)
+            .unwrap_or_default()
+            .matches("is-active")
+            .count()
+            >= 2)
+            .then_some(())
+    });
+    let attempt = latest(&pending);
+    ac_journal::journal::store::begin(&mut db)
+        .unwrap()
+        .commit()
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!pending.exists());
+    assert_eq!(fs::read_to_string(&series).unwrap().lines().count(), 2);
+    assert_eq!(latest(&series)["id"], attempt["id"]);
+    w.start();
+    assert_eq!(
+        w.show()["installed"],
+        json!({"rev":build, "confirmed":true})
+    );
 }
 
 #[test]
