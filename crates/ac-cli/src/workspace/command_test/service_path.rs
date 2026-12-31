@@ -2,6 +2,60 @@ use super::*;
 use crate::upgrade_test::fixture_link;
 use std::os::unix::fs::symlink;
 
+#[test]
+fn linux_rejects_unexecutable_paths_before_changing_services() {
+    let temp = tempfile::tempdir().unwrap();
+    let tools = temp.path().join("tools");
+    fs::create_dir(&tools).unwrap();
+    fixture_link(&tools.join("uname"));
+    let marker = temp.path().join("called");
+    for name in ["tailscale", "systemctl", "loginctl", "install"] {
+        crate::process_support::fixture(&tools.join(name), "argv-log");
+    }
+    for home_name in ["a'b", "a\"b"] {
+        let home = temp.path().join(home_name);
+        let binary = home.join(".local/bin/overlord");
+        let unit = home.join(".config/systemd/user/dev.overlord.daemon.service");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::create_dir_all(unit.parent().unwrap()).unwrap();
+        fs::write(&binary, "original binary").unwrap();
+        fs::write(&unit, "original unit").unwrap();
+        let output = Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/overlord/scripts/install.sh"
+        ))
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+        .env("FIXTURE_OS", "Linux")
+        .env("ARGV_LOG", &marker)
+        .output()
+        .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("binary path containing quotes"));
+        assert_eq!(fs::read_to_string(&binary).unwrap(), "original binary");
+        assert_eq!(fs::read_to_string(&unit).unwrap(), "original unit");
+        assert!(!marker.exists());
+        let uninstall = Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/overlord/scripts/install.sh"
+        ))
+        .arg("--uninstall")
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+        .env("FIXTURE_OS", "Linux")
+        .env("ARGV_LOG", &marker)
+        .output()
+        .unwrap();
+        assert!(uninstall.status.success());
+        assert!(!unit.exists());
+        assert!(!binary.exists());
+        assert!(marker.exists());
+        fs::remove_file(&marker).unwrap();
+    }
+}
+
 fn service_path(root: &Path, os: &str) -> String {
     let bin = root.join("bin");
     let installer = root.join("package/scripts/install.sh");
@@ -18,7 +72,7 @@ fn service_path(root: &Path, os: &str) -> String {
         .env("HOME", root)
         .env("PATH", format!("{path}::relative"))
         .env("OVERLORD_HOSTS", "build test")
-        .env("OVERLORD_ALLOWED_LOGINS", "demo")
+        .env("OVERLORD_ALLOWED_LOGINS", "demo\"ops'one")
         .env("FIXTURE_OS", os);
     let invalid = install
         .env("OVERLORD_FILE_ROOTS", "/cli & tools%v\n")
@@ -39,7 +93,15 @@ fn service_path(root: &Path, os: &str) -> String {
         let unit =
             fs::read_to_string(root.join(".config/systemd/user/dev.overlord.daemon.service"))
                 .unwrap();
-        assert!(unit.contains("Environment=\"OVERLORD_ALLOWED_LOGINS=demo\""));
+        let executable = root
+            .join(".local/bin/overlord")
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%");
+        assert!(unit.contains(&format!("ExecStart=\"{executable}\" daemon ")));
+        assert!(unit.contains("Environment=\"OVERLORD_ALLOWED_LOGINS=demo\\\"ops'one\""));
         assert!(unit.contains("daemon --name test --listen"));
         assert!(unit.contains("Environment=\"OVERLORD_FILE_ROOTS=/cli & tools%%v\""));
         unit.split_once("Environment=\"PATH=")
@@ -52,7 +114,15 @@ fn service_path(root: &Path, os: &str) -> String {
     } else {
         let plist = fs::read_to_string(root.join("Library/LaunchAgents/dev.overlord.daemon.plist"))
             .unwrap();
-        assert!(plist.contains("<key>OVERLORD_ALLOWED_LOGINS</key><string>demo</string>"));
+        let executable = root
+            .join(".local/bin/overlord")
+            .display()
+            .to_string()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        assert!(plist.contains(&format!("<string>{executable}</string>")));
+        assert!(plist.contains("<key>OVERLORD_ALLOWED_LOGINS</key><string>demo\"ops'one</string>"));
         assert!(plist.contains("<string>--name</string><string>test</string>"));
         assert!(
             plist.contains("<key>OVERLORD_FILE_ROOTS</key><string>/cli &amp; tools%v</string>")
@@ -69,6 +139,37 @@ fn service_path(root: &Path, os: &str) -> String {
     };
     assert_eq!(decoded, path);
     decoded
+}
+
+#[test]
+fn supported_service_paths_install() {
+    let temp = tempfile::tempdir().unwrap();
+    for (name, os) in [
+        ("a'b", "Darwin"),
+        ("a\"b", "Darwin"),
+        ("space & %v", "Linux"),
+    ] {
+        let root = temp.path().join(name);
+        for dir in ["package/scripts", "bin", "cli & tools%v", "runtime"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        symlink(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../vendor/overlord/scripts/install.sh"
+            ),
+            root.join("package/scripts/install.sh"),
+        )
+        .unwrap();
+        symlink("/usr/bin/true", root.join("package/overlord")).unwrap();
+        for name in ["uname", "hostname", "tailscale"] {
+            fixture_link(&root.join("bin").join(name));
+        }
+        for name in ["systemctl", "loginctl", "launchctl", "plutil"] {
+            crate::process_support::fixture(&root.join("bin").join(name), "unit-ok");
+        }
+        service_path(&root, os);
+    }
 }
 
 #[test]

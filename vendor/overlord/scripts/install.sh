@@ -109,6 +109,12 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 
+if [ "$OS" = Linux ]; then
+  case "$BIN" in
+    *\"*|*\'*) echo "overlord: systemd cannot execute a binary path containing quotes" >&2; exit 1 ;;
+  esac
+fi
+
 [ -n "$TS" ] || { echo "tailscale CLI not found" >&2; exit 1; }
 
 case "$HOME$PATH${OVERLORD_FILE_ROOTS:-}${OVERLORD_ALLOWED_LOGINS:-}${OVERLORD_PROXY_UID:-}" in
