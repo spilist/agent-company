@@ -36,7 +36,32 @@ Use credential paths only and never print their contents.
    Do this even when no goal is running.
    For an interrupted handoff follow **Recovery** below.
    Without a predecessor or a proven recovery, get the missing authority from the commander.
-5. Inspect the [landing queue and holds](../../../docs/Landing.md#hold-or-disable) before switching.
+5. Prove the incoming machine's terminal route before any revocation. Use the
+   `ENDPOINT` value written in the incoming settings, not the outgoing main's
+   current `ENDPOINT` and not the loopback control endpoint. On a physical move
+   this is the new main's canonical board address; run it only after the incoming
+   `init` and Overlord restart have made that address live.
+
+   ```sh
+   INCOMING_SETTINGS="$HOME/.config/agent-company/workspace.env"
+   TERMINAL_ENDPOINT=$(awk -F= '$1=="ENDPOINT"{print substr($0,index($0,"=")+1)}' "$INCOMING_SETTINGS")
+   test -n "$TERMINAL_ENDPOINT"
+   ac workspace terminal-check "$TERMINAL_ENDPOINT" \
+     --settings "$INCOMING_SETTINGS" \
+     --overlord-config "$HOME/.config/overlord/hosts.env"
+   ac workspace terminal-smoke "$TERMINAL_ENDPOINT" \
+     --settings "$INCOMING_SETTINGS" \
+     --overlord-config "$HOME/.config/overlord/hosts.env"
+   ```
+
+   The first must exit 0 for the board frame, board Overlord roster, every
+   canonical host's CORS/read-only sessions, and the smoke must observe real pane
+   output and a key-written file in its own temporary window. A failure stops
+   the handoff before revocation: the old main remains in place, no success is
+   claimed, and the fix is to rerun `init`, restart Overlord and repeat both
+   checks. A loopback-only install has `AC_NO_TERMINALS=1`; record the skip
+   instead.
+6. Inspect the [landing queue and holds](../../../docs/Landing.md#hold-or-disable) before switching.
    Resolve outstanding merge or installation effects with the current holder in place.
    Reconcile [open publications](../../../docs/Landing.md#superseded-integrations) with live reports and check who received unresolved alerts before resuming the queue.
 
