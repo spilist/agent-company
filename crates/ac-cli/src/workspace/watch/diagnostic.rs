@@ -44,6 +44,7 @@ const TERMINAL_STAGES: &[&str] = &[
     "board frame policy",
     "board Overlord peer roster",
     "terminal embed and frame policy",
+    "public terminal embed and frame policy",
     "browser origin and session list",
     "peer roster",
 ];

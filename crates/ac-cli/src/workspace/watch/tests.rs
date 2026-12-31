@@ -128,6 +128,15 @@ fn endpoint_passing_and_abnormal_output_stay_private_by_default() {
         approved.as_deref(),
         Some("mac browser origin and session list: HTTP 503, expected 200 — could not verify")
     );
+    assert_eq!(
+        approved_terminal_diagnostic(
+            &command,
+            b"mac public terminal embed and frame policy: HTTP 404, expected 200 \xe2\x80\x94 could not verify\n",
+            endpoint,
+        )
+        .as_deref(),
+        Some("mac public terminal embed and frame policy: HTTP 404, expected 200 — could not verify")
+    );
     assert_eq!(approved_terminal_diagnostic(&command, b"", endpoint), None);
     assert_eq!(
         approved_terminal_diagnostic(

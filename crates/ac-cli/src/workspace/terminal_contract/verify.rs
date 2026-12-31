@@ -54,6 +54,19 @@ pub(super) fn check(options: &Options) -> ContractResult<String> {
     );
     if contract.board_overlord_host == *local {
         http::public_reachable(&contract.board_connect_url, &board_peers, deadline)?;
+        let public_embed_stage = format!(
+            "{} public terminal embed and frame policy",
+            contract.board_overlord_host
+        );
+        http::public_embed(
+            &format!(
+                "{}/embed/t/{}/0",
+                contract.board_connect_url, contract.board_overlord_host
+            ),
+            &contract.board_origin,
+            &public_embed_stage,
+            deadline,
+        )?;
     }
     let board_overlord_url = if contract.board_overlord_host == *local {
         &contract.local_base

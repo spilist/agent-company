@@ -118,28 +118,47 @@ fn get(url: &str, stage: &str, deadline: Deadline) -> ContractResult<Response<Bo
         .map_err(|_| CheckError::new(Failure::Unknown, format!("{stage}: no answer")))
 }
 
+fn local_refusal(response: &mut Response<Body>, stage: &str) -> ContractResult<bool> {
+    if response.status().as_u16() != 403 {
+        return Ok(false);
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024)
+        .read_to_vec()
+        .map_err(|_| CheckError::new(Failure::Unknown, format!("{stage}: body was not read")))?;
+    Ok(serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|value| value["error"].as_str().map(str::to_owned))
+        .is_some_and(|reason| reason == "local user not allowed"))
+}
+
 pub(super) fn public_reachable(base: &str, stage: &str, deadline: Deadline) -> ContractResult<()> {
     let mut response = get(&format!("{base}/api/peers"), stage, deadline)?;
     let status_code = response.status().as_u16();
     if status_code == 200 {
         return Ok(());
     }
-    if status_code == 403 {
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(64 * 1024)
-            .read_to_vec()
-            .map_err(|_| {
-                CheckError::new(Failure::Unknown, format!("{stage}: body was not read"))
-            })?;
-        let local_refusal = serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .and_then(|value| value["error"].as_str().map(str::to_owned))
-            .is_some_and(|reason| reason == "local user not allowed");
-        if local_refusal {
-            return Ok(());
-        }
+    if local_refusal(&mut response, stage)? {
+        return Ok(());
+    }
+    status(status_code, 200, stage)
+}
+
+pub(super) fn public_embed(
+    url: &str,
+    expected_origin: &str,
+    stage: &str,
+    deadline: Deadline,
+) -> ContractResult<()> {
+    let mut response = get(url, stage, deadline)?;
+    let status_code = response.status().as_u16();
+    if status_code == 200 {
+        return page(&response, "frame-ancestors", expected_origin, stage);
+    }
+    if local_refusal(&mut response, stage)? {
+        return Ok(());
     }
     status(status_code, 200, stage)
 }

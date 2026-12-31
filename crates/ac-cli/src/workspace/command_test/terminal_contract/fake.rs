@@ -23,6 +23,7 @@ pub(super) struct Behavior {
     pub smoke: bool,
     pub smoke_unverified: bool,
     pub local_refusal: bool,
+    pub embed_status: Option<u16>,
 }
 
 impl Behavior {
@@ -39,6 +40,7 @@ impl Behavior {
             smoke: false,
             smoke_unverified: false,
             local_refusal: false,
+            embed_status: None,
         }
     }
 }
@@ -165,7 +167,13 @@ fn answer(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
         ));
     }
     let mut payload = json!({});
-    if behavior.local_refusal {
+    if let Some(code) = behavior
+        .embed_status
+        .filter(|_| path.starts_with("/embed/t/"))
+    {
+        status = code;
+        payload = json!({"error": "embed route missing"});
+    } else if behavior.local_refusal {
         status = 403;
         payload = json!({"error": "local user not allowed"});
     } else if behavior.smoke && method == "POST" && path == "/api/terminal-create" {
