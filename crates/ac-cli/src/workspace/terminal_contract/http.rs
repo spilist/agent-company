@@ -134,16 +134,21 @@ fn local_refusal(response: &mut Response<Body>, stage: &str) -> ContractResult<b
         .is_some_and(|reason| reason == "local user not allowed"))
 }
 
-pub(super) fn public_reachable(base: &str, stage: &str, deadline: Deadline) -> ContractResult<()> {
-    let mut response = get(&format!("{base}/api/peers"), stage, deadline)?;
-    let status_code = response.status().as_u16();
-    if status_code == 200 {
-        return Ok(());
+fn accepted_status(
+    mut response: Response<Body>,
+    expected: u16,
+    allow_self_refusal: bool,
+    stage: &str,
+) -> ContractResult<Option<Response<Body>>> {
+    let actual = response.status().as_u16();
+    if actual == expected {
+        return Ok(Some(response));
     }
-    if local_refusal(&mut response, stage)? {
-        return Ok(());
+    if allow_self_refusal && local_refusal(&mut response, stage)? {
+        return Ok(None);
     }
-    status(status_code, 200, stage)
+    status(actual, expected, stage)?;
+    unreachable!()
 }
 
 pub(super) fn public_embed(
@@ -151,16 +156,13 @@ pub(super) fn public_embed(
     expected_origin: &str,
     stage: &str,
     deadline: Deadline,
+    allow_self_refusal: bool,
 ) -> ContractResult<()> {
-    let mut response = get(url, stage, deadline)?;
-    let status_code = response.status().as_u16();
-    if status_code == 200 {
-        return page(&response, "frame-ancestors", expected_origin, stage);
-    }
-    if local_refusal(&mut response, stage)? {
+    let response = get(url, stage, deadline)?;
+    let Some(response) = accepted_status(response, 200, allow_self_refusal, stage)? else {
         return Ok(());
-    }
-    status(status_code, 200, stage)
+    };
+    page(&response, "frame-ancestors", expected_origin, stage)
 }
 
 pub(super) fn board_page(
@@ -182,7 +184,30 @@ pub(super) fn peers(
     stage: &str,
     deadline: Deadline,
 ) -> ContractResult<()> {
+    public_peers(
+        url,
+        expected_self,
+        expected_board,
+        expected_urls,
+        stage,
+        deadline,
+        false,
+    )
+}
+
+pub(super) fn public_peers(
+    url: &str,
+    expected_self: &str,
+    expected_board: &str,
+    expected_urls: &std::collections::BTreeMap<String, String>,
+    stage: &str,
+    deadline: Deadline,
+    allow_self_refusal: bool,
+) -> ContractResult<()> {
     let response = get(&format!("{url}/api/peers"), stage, deadline)?;
+    let Some(response) = accepted_status(response, 200, allow_self_refusal, stage)? else {
+        return Ok(());
+    };
     let value = json(response, stage)?;
     if value["self"] != expected_self {
         return Err(CheckError::new(
@@ -278,6 +303,17 @@ pub(super) fn remote_sessions(
     stage: &str,
     deadline: Deadline,
 ) -> ContractResult<()> {
+    public_sessions(base, host, origin, stage, deadline, false)
+}
+
+pub(super) fn public_sessions(
+    base: &str,
+    host: &str,
+    origin: &str,
+    stage: &str,
+    deadline: Deadline,
+    allow_self_refusal: bool,
+) -> ContractResult<()> {
     let url = format!("{base}/api/sessions?read_only=1");
     let preflight = agent(deadline.remaining(stage)?)
         .options(&url)
@@ -291,29 +327,32 @@ pub(super) fn remote_sessions(
                 format!("{stage}: no CORS preflight answer"),
             )
         })?;
-    status(preflight.status().as_u16(), 204, stage)?;
-    cors(&preflight, origin, stage)?;
-    token_list(&preflight, "access-control-allow-methods", "GET", stage)?;
-    token_list(&preflight, "access-control-allow-methods", "POST", stage)?;
-    token_list(
-        &preflight,
-        "access-control-allow-headers",
-        "x-overlord",
-        stage,
-    )?;
-    token_list(
-        &preflight,
-        "access-control-allow-headers",
-        "content-type",
-        stage,
-    )?;
+    if let Some(preflight) = accepted_status(preflight, 204, allow_self_refusal, stage)? {
+        cors(&preflight, origin, stage)?;
+        token_list(&preflight, "access-control-allow-methods", "GET", stage)?;
+        token_list(&preflight, "access-control-allow-methods", "POST", stage)?;
+        token_list(
+            &preflight,
+            "access-control-allow-headers",
+            "x-overlord",
+            stage,
+        )?;
+        token_list(
+            &preflight,
+            "access-control-allow-headers",
+            "content-type",
+            stage,
+        )?;
+    }
     let response = agent(deadline.remaining(stage)?)
         .get(&url)
         .header("Origin", origin)
         .header("X-Overlord", "ac")
         .call()
         .map_err(|_| CheckError::new(Failure::Unknown, format!("{stage}: no session answer")))?;
-    status(response.status().as_u16(), 200, stage)?;
+    let Some(response) = accepted_status(response, 200, allow_self_refusal, stage)? else {
+        return Ok(());
+    };
     cors(&response, origin, stage)?;
     let value = json(response, stage)?;
     sessions_answer(&value, host, stage)

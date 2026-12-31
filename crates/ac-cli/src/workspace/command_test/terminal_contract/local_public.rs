@@ -28,13 +28,15 @@ fn local_public_route_must_answer_and_self_refusal_uses_loopback_for_config_chec
 }
 
 #[test]
-fn local_board_host_public_embed_is_probed_and_proxy_404_fails_closed() {
+fn local_board_host_public_embed_roster_and_sessions_are_probed_and_recover() {
     let mut world = World::new();
     let board_address = format!("{}/", world.endpoint);
+    let origin = world.board.base.clone();
     let public = Fake::start(behavior("main", &board_address, BOARD_OVERLORD));
     {
         let mut state = public.state.lock().unwrap();
         state.behavior.local_refusal = true;
+        state.behavior.frame_ancestors = origin.clone();
         state.behavior.peer_urls = vec![
             ("alpha".into(), "https://alpha.tail.test:7377".into()),
             ("main".into(), "https://main.tail.test:7377".into()),
@@ -53,18 +55,56 @@ fn local_board_host_public_embed_is_probed_and_proxy_404_fails_closed() {
     world.peer_map[1] = format!("main={}", public.base);
     World::assert_code(&world.check(), 0);
     let requests = public.state.lock().unwrap().requests.clone();
-    assert!(
-        requests
-            .iter()
-            .any(|request| request == "GET /embed/t/main/0"),
-        "{requests:?}"
-    );
+    for expected in [
+        "GET /api/peers",
+        "OPTIONS /api/sessions?read_only=1",
+        "GET /api/sessions?read_only=1",
+        "GET /embed/t/main/0",
+    ] {
+        assert!(
+            requests.iter().any(|request| request == expected),
+            "{expected}: {requests:?}"
+        );
+    }
 
     {
         let mut state = public.state.lock().unwrap();
-        state.behavior.local_refusal = false;
-        state.behavior.embed_status = Some(404);
+        state.behavior.session_get_status = Some(404);
     }
+    let session_refused = world.check();
+    World::assert_code(&session_refused, 1);
+    let text = World::text(&session_refused);
+    assert!(
+        text.contains("main browser origin and session list"),
+        "{text}"
+    );
+    public.state.lock().unwrap().behavior.session_get_status = None;
+    World::assert_code(&world.check(), 0);
+
+    public.state.lock().unwrap().behavior.local_refusal = false;
+    {
+        let mut state = public.state.lock().unwrap();
+        state.behavior.peer_urls = vec![
+            ("alpha".into(), "https://alpha.tail.test:7377".into()),
+            ("main".into(), "https://wrong.tail.test:7377".into()),
+            ("mac".into(), "https://mac.tail.test:7377".into()),
+        ];
+    }
+    let roster = world.check();
+    World::assert_code(&roster, 1);
+    let text = World::text(&roster);
+    assert!(text.contains("main board Overlord peer roster"), "{text}");
+    {
+        let mut state = public.state.lock().unwrap();
+        state.behavior.peer_urls = vec![
+            ("alpha".into(), "https://alpha.tail.test:7377".into()),
+            ("main".into(), "https://main.tail.test:7377".into()),
+            ("mac".into(), "https://mac.tail.test:7377".into()),
+        ];
+    }
+    World::assert_code(&world.check(), 0);
+
+    public.state.lock().unwrap().behavior.embed_status = Some(404);
     let missing = world.check();
     World::assert_code(&missing, 1);
     let text = World::text(&missing);
@@ -72,7 +112,6 @@ fn local_board_host_public_embed_is_probed_and_proxy_404_fails_closed() {
         text.contains("main public terminal embed and frame policy"),
         "{text}"
     );
-
     let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
     command
         .args(["workspace", "terminal-smoke", &world.endpoint])
@@ -95,4 +134,38 @@ fn local_board_host_public_embed_is_probed_and_proxy_404_fails_closed() {
         public.state.lock().unwrap().posts.is_empty(),
         "smoke must not create or key after failed public embed check"
     );
+
+    public.state.lock().unwrap().behavior.embed_status = None;
+    public.state.lock().unwrap().behavior.frame_ancestors = "https://old.tail.test:7377".into();
+    let frame = world.check();
+    World::assert_code(&frame, 1);
+    assert!(
+        World::text(&frame).contains("frame-ancestors"),
+        "{}",
+        World::text(&frame)
+    );
+    public.state.lock().unwrap().behavior.frame_ancestors = origin.clone();
+    World::assert_code(&world.check(), 0);
+
+    public.state.lock().unwrap().behavior.session_get_status = Some(404);
+    let sessions = world.check();
+    World::assert_code(&sessions, 1);
+    assert!(
+        World::text(&sessions).contains("main browser origin and session list"),
+        "{}",
+        World::text(&sessions)
+    );
+    public.state.lock().unwrap().behavior.session_get_status = None;
+    World::assert_code(&world.check(), 0);
+
+    public.state.lock().unwrap().behavior.embed_status = Some(503);
+    let unknown = world.check();
+    World::assert_code(&unknown, 2);
+    assert!(
+        World::text(&unknown).contains("main public terminal embed and frame policy"),
+        "{}",
+        World::text(&unknown)
+    );
+    public.state.lock().unwrap().behavior.embed_status = None;
+    World::assert_code(&world.check(), 0);
 }

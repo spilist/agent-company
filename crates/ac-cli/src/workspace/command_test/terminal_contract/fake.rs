@@ -24,6 +24,7 @@ pub(super) struct Behavior {
     pub smoke_unverified: bool,
     pub local_refusal: bool,
     pub embed_status: Option<u16>,
+    pub session_get_status: Option<u16>,
 }
 
 impl Behavior {
@@ -41,6 +42,7 @@ impl Behavior {
             smoke_unverified: false,
             local_refusal: false,
             embed_status: None,
+            session_get_status: None,
         }
     }
 }
@@ -173,6 +175,12 @@ fn answer(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
     {
         status = code;
         payload = json!({"error": "embed route missing"});
+    } else if let Some(code) = behavior
+        .session_get_status
+        .filter(|_| method == "GET" && path.starts_with("/api/sessions"))
+    {
+        status = code;
+        payload = json!({"error": "session route missing"});
     } else if behavior.local_refusal {
         status = 403;
         payload = json!({"error": "local user not allowed"});
