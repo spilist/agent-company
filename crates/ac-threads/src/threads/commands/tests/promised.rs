@@ -107,6 +107,7 @@ fn an_existing_comment_closes_its_promise_on_the_next_write() {
     let main = w.start(&EVERY);
     let mission = w.goal(&main);
     let task = w.apply("work", "worker-a", w.work(&main, &mission))["result"]["object"].clone();
+    w.apply("bind-b", "worker-b", json!({"operation":"bind","commission":"commission","generation":1,"session":"worker-b","reason":"f","evidence":[{"reference":"f","observation":"ok"}]}));
     w.apply("p-task", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Wait for acceptance.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     w.apply("p-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"o","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent"}));
     w.apply("p-miss", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"x","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing","outcome_phase":"accepted"}));
