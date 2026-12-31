@@ -25,7 +25,8 @@ export default function (pi: ExtensionAPI): void {
     try {
       mkdirSync(dir,{recursive:true,mode:0o700});
       writeFileSync(temporary,JSON.stringify({pid:process.pid,started_at:startedAt,cwd:ctx.cwd,
-        session_id:ctx.sessionManager.getSessionId(),latest_request:latest}),{mode:0o600});
+        session_id:ctx.sessionManager.getSessionId(),latest_request:latest,
+        ac_editor:process.env.AC_WORKER_PI === '1' ? 1 : undefined}),{mode:0o600});
       renameSync(temporary,path);
     } catch { /* Monitoring must never interrupt a Pi session. */ }
   };

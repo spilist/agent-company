@@ -22,7 +22,7 @@
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
   
-  let { delivery, delivered, status, recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { delivery: Snippet; delivered: (message: Comment) => string; status: Snippet; recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: ThreadsState; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
+  let { delivery, delivered, status, recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { delivery: Snippet; delivered: (message: Comment, source?: boolean) => string; status: Snippet; recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: ThreadsState; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   let mode = $state('conversation');
   const held = untrack(() => thread.id);
@@ -143,8 +143,10 @@
   {:else}<code>{text}</code>{/if}
 {/snippet}
 
-{#snippet receipt(message: Comment)}
-  {#if message.actor === 'commander'}
+{#snippet receipt(message: Comment, source = false)}
+  {#if source}
+    {delivered(message, true)}{connected ? '' : ' · last observation'}
+  {:else if message.actor === 'commander'}
     <Notice id="message-delivery" class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{delivered(message)}{connected ? '' : ' · last observation'}</Notice>
   {/if}
 {/snippet}

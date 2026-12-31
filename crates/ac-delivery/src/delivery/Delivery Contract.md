@@ -98,7 +98,8 @@ In these cases the controller takes back the attempt and acknowledgements, makin
 A refusal takes back only the text its attempt gave, so the next reading sends it again, a correction as a correction.
 
 If take-back fails, the attempt stays sent and not seen, the record names attempted text as held, and text is never sent again on its own.
-The controller records not-delivered when its write succeeds, and if that also fails the page still reads delivered and not seen.
+The controller records the refusal when its write succeeds.
+If that write also fails, the page shows an unconfirmed attempt.
 Only a changed amendment makes a message outstanding again; a fresh comment types alone naming the earlier message as not typed here.
 
 A hand-acknowledged text stays held through take-back, including a refused text, because take-back reads the highest text that session acknowledged, so confirmed input is never sent again.
@@ -149,8 +150,9 @@ Racing hooks get text once and hook and typed send never both go.
 
 The hook text is the typed text of commander messages alone under a first line stating who posted it, where and when, within adapter limit.
 It is rendered as additional context and never as a decision.
-A hook attempt is never watched or marked seen: the page reads "Handed to the agent's hook at".
-If the CLI discards output or a crash or slow answer loses it, words are still shown as handed.
+A hook attempt is never watched or marked seen.
+The page shows when the controller recorded the hook request.
+The request remains recorded even if the CLI discards the output or a crash or slow response loses it.
 
 The words arrive as a system reminder a model may weigh below a prompt.
 Hook details reach the CLI debug log, so the text is no more secret than a typed one.

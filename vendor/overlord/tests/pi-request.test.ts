@@ -13,11 +13,12 @@ test('Pi bridge tracks raw user requests, ignores injected input, switches sessi
   const mod: { exports: Record<string, unknown> } = { exports: {} };
   const source = readFileSync(new URL('../assets/pi-request-preview.ts', import.meta.url), 'utf8');
   const js = transformSync(source, { loader: 'ts', format: 'cjs', target: 'es2022' }).code;
+  const env = { OVERLORD_SOCK: join(dir, 'hook.sock'), AC_WORKER_PI: '0' };
   runInNewContext(js, {
     module: mod,
     exports: mod.exports,
     require: createRequire(import.meta.url),
-    process: { pid: 4242, uptime: () => 100, env: { OVERLORD_SOCK: join(dir, 'hook.sock') } },
+    process: { pid: 4242, uptime: () => 100, env },
   });
   const factory = mod.exports['default'];
   if (typeof factory !== 'function') throw Error('extension did not export a factory');
@@ -37,14 +38,17 @@ test('Pi bridge tracks raw user requests, ignores injected input, switches sessi
   try {
     handlers.get('session_start')?.({}, ctx);
     assert.equal(read()['latest_request'], 'previous request');
+    assert.equal(read()['ac_editor'], undefined);
     handlers.get('input')?.({ source: 'interactive', text: 'newest\n user request' }, ctx);
     assert.equal(read()['latest_request'], 'newest user request');
     handlers.get('input')?.({ source: 'extension', text: 'injected' }, ctx);
     assert.equal(read()['latest_request'], 'newest user request');
     assert.equal(statSync(file).mode & 0o777, 0o600);
     branch = [];
+    env.AC_WORKER_PI = '1';
     handlers.get('session_start')?.({}, ctx);
     assert.equal(read()['latest_request'], null);
+    assert.equal(read()['ac_editor'], 1);
     handlers.get('input')?.({ source: 'rpc', text: '한'.repeat(300) }, ctx);
     assert.equal(read()['latest_request'], '한'.repeat(240) + '…');
     handlers.get('session_shutdown')?.({}, ctx);

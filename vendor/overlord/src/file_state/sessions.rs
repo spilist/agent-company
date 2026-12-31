@@ -129,6 +129,7 @@ pub(super) fn claude(path: &Path, pid: i32, start: u64, _cwd: &str) -> Option<(O
 }
 
 pub(super) struct PiBridge {
+    pub(super) editor: Option<u64>,
     pub(super) request: Option<String>,
     pub(super) session_id: Option<String>,
     pub(super) born: u64,
@@ -145,6 +146,7 @@ fn parse_pi_bridge_fields(v: &Value, born: u64) -> Option<PiBridge> {
         .filter(|id| is_valid_claude_session_id(id))
         .map(String::from);
     Some(PiBridge {
+        editor: v.get("ac_editor").map(|version| version.as_u64().unwrap_or(0)),
         request,
         session_id,
         born,

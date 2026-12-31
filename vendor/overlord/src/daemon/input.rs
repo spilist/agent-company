@@ -139,7 +139,7 @@ pub(super) fn input_refusal(clear: Option<bool>) -> Option<&'static str> {
 pub(super) fn reported_input(sessions: &[Session], pane: &str, screen: &tmux::Screen) -> Option<bool> {
     let session = sessions.iter().find(|s| s.pane.id == pane)?;
     match session.agent {
-        Some(agent) => crate::file_state::input_clear(agent, screen),
+        Some(agent) => crate::file_state::input_clear(agent, screen, session.pid, session.state.as_ref()),
         None => session.input_clear,
     }
 }

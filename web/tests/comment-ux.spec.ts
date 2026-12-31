@@ -180,7 +180,7 @@ test.describe(name, () => {
       await nextPoll(page);
       await open(page, 'Alpha plan');
       const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
-      await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Seen by Codex worker');
+      await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Receipt unconfirmed for Codex worker');
       await expect(pane(page).getByRole('article', { name: 'Message from Codex worker', exact: true }).getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       const amends: unknown[] = [];
       page.on('request', request => { if (request.url().endsWith('/api/commands')) amends.push(request.postDataJSON()); });
@@ -405,9 +405,7 @@ test('another session corrects a middle message on the mounted board and while i
     await amend('End row', 'Newer preview edit');
     const closed = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200 && (await r.text()).includes('Closed reply C'));
     await wake(page);
-    await page.clock.resume();
     await closed;
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     await open(page, 'Review text');
     await expect(shown('Closed reply A')).toBeVisible();
     await expect(shown('Closed reply C')).toBeVisible();
@@ -473,9 +471,7 @@ test('a closed preview is not editable as full text until its full row arrives',
     await f.apply('commander', { operation: 'comment', thread, body: long });
     const closed = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200 && (await r.text()).includes(long.slice(0, 512)));
     await nextPoll(page);
-    await page.clock.resume();
     await closed;
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     const gate = Promise.withResolvers<void>();
     let held = true;
     await page.route('**/api/state*', async route => {

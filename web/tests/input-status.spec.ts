@@ -35,30 +35,71 @@ test('latest input updates on both surfaces and does not inherit another attempt
     snapshot.delivery.receivers.push({ session: thread.session, receiver: 'busy', label: 'Waiting: the receiver is not idle', detail: 'working', observed_at: new Date().toISOString() });
     await update('Waiting: the receiver is not idle · working');
     snapshot.delivery.attempts.push(attempt); message.acknowledged_by.push('fixture-codex');
-    await update('Delivered; not yet seen');
-    attempt.hook = true; await update("Handed to the agent's hook at "); delete attempt.hook;
+    await update('Delivery attempted · receipt unconfirmed');
+    attempt.hook = true; await update("Hook request recorded at "); delete attempt.hook;
     attempt.problem = 'overlord answered 500';
-    await update('Delivered; not yet seen · overlord answered 500');
+    await update('Delivery attempted · receipt unconfirmed · overlord answered 500');
     await pane.getByText('Delivery', { exact: true }).click();
-    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Delivered; not seen · overlord answered 500 attempt');
+    await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Delivery attempted · receipt unconfirmed · overlord answered 500 attempt');
     attempt.problem = 'Not delivered: the refusal could not be taken back (database is locked)';
     await update('Not delivered: the refusal could not be taken back (database is locked)');
     await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Not delivered: the refusal could not be taken back (database is locked) attempt');
     const status = (await note.getByLabel('Latest input delivery').textContent()) ?? '';
     expect(status.trim()).toBe('Latest message: Not delivered: the refusal could not be taken back (database is locked)');
     attempt.seen_at = new Date().toISOString();
-    await update('Seen by Codex worker');
+    await update('Input observed for Codex worker');
     thread.session = 'fixture-claude'; message.body = 'Reassigned receiver';
     await update('Waiting to deliver');
     thread.session = 'fixture-codex'; message.body = 'Restored receiver';
-    await update('Seen by Codex worker');
+    await update('Input observed for Codex worker');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await check('Message receipt unknown');
-    await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by Codex worker');
+    await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Input observed for Codex worker');
     await page.reload();
     await check('Message receipt unknown');
+  } finally { await f.close(); }
+});
+
+test('a provisional hold on an agent message can be refused before a later attempt reaches the input', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'Work in progress');
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Check this work' });
+    const snapshot = await f.state(), message = snapshot.comments.find(c => c.body === 'Check this work')!;
+    const session = 'fixture-claude', messages = [{ id: message.id, digest: message.source.snapshot }], now = new Date().toISOString();
+    const attempt: DeliveryAttempt = { id: 'first', thread, session, provider_session: 'test-fixture-claude', generation: 1, messages, sent_at: now, seen_at: null };
+    message.acknowledged_by = [session];
+    snapshot.delivery.attempts = [{ ...attempt, id: 'old', messages: [{ id: message.id, digest: 'old' }], seen_at: now }];
+    await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
+    const row = page.getByRole('article', { name: 'Message from main', exact: true }).filter({ hasText: message.body });
+    await wake(page);
+    await row.getByLabel('Message options').click();
+    const source = row.locator('.source .muted');
+    await expect(source).toContainText('Receipt unconfirmed for Claude worker');
+    snapshot.delivery.attempts.push(attempt);
+    await expectUpdate(source, 'Delivery attempted · receipt unconfirmed');
+    snapshot.delivery.attempts.pop(); message.acknowledged_by = [];
+    const pending = { thread, session, count: 1 };
+    const receiver = { session, receiver: 'ready', label: 'Waiting to deliver', detail: 'input is not clear', observed_at: now, refused: messages };
+    for (const other of [
+      { pending: { ...pending, thread: 'elsewhere' }, receiver },
+      { pending: { ...pending, session: 'fixture-codex' }, receiver },
+      { pending, receiver: { ...receiver, refused: [{ ...messages[0], digest: 'old' }] } },
+      { pending, receiver: { ...receiver, refused: [{ ...messages[0], id: 'other' }] } },
+    ]) {
+      snapshot.delivery.pending = [pending]; snapshot.delivery.receivers = [receiver];
+      await expectUpdate(source, 'Claude worker · Waiting to deliver · input is not clear');
+      snapshot.delivery.pending = [other.pending]; snapshot.delivery.receivers = [other.receiver];
+      await expectUpdate(source, 'No receipt confirmed');
+    }
+    snapshot.delivery.pending = []; snapshot.delivery.receivers = [receiver]; message.acknowledged_by = [session];
+    snapshot.delivery.attempts.push({ ...attempt, id: 'second', seen_at: now });
+    await expectUpdate(source, 'Input observed for Claude worker');
+    await expect(source).not.toContainText('input is not clear');
   } finally { await f.close(); }
 });
 
@@ -74,10 +115,10 @@ test('the real controller changes the visible message state without navigation',
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
     await f.read('fixture-codex', (await f.state()).comments.find(c => c.thread === thread)!);
-    await check('Seen by main');
+    await check('Receipt unconfirmed for main');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separately posted reply' });
     await expect(pane.getByText('A separately posted reply')).toBeVisible();
-    await check('Seen by main');
+    await check('Receipt unconfirmed for main');
   } finally { await f.close(); }
 });
 
@@ -90,15 +131,15 @@ test('main relief retains the actual receipt and shows who still owes a reply', 
     const message = (await f.state()).comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', message);
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
-    await expectUpdate(status, 'Seen by main');
+    await expectUpdate(status, 'Receipt unconfirmed for main');
     await f.apply('fixture-claude', { operation: 'bind', commission: (await f.state()).commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
     await expectUpdate(status, 'Previous main receipt · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
-    await expect(original.getByText('Source & receipt')).toBeHidden();
+    await expect(original.getByText('Source & delivery')).toBeHidden();
     await original.getByLabel('Message options').click();
-    await expect(original.getByText('Original human message · Recorded for former main')).toBeVisible();
+    await expect(original.getByText('Original human message · Acknowledged by former main')).toBeVisible();
     await original.getByLabel('Message options').click();
-    await expect(original.getByText('Source & receipt')).toBeHidden();
+    await expect(original.getByText('Source & delivery')).toBeHidden();
     await f.apply('fixture-claude', { operation: 'comment', thread, body: 'The successor has replied.' });
     await wake(page);
     await expect(status).not.toContainText('reply due');
@@ -124,18 +165,18 @@ test('a prior unobserved send keeps its uncertainty and the reply obligation', a
     view.delivery.attempts.push(attempt);
     await page.route('**/api/state', route => route.fulfill({ json: view }));
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
-    await expectUpdate(status, 'Previous main · Sent, not yet seen · reply due');
+    await expectUpdate(status, 'Previous main · Delivery attempted · receipt unconfirmed · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
-    await expect(original.getByText('Recorded for Claude worker')).toBeVisible();
+    await expect(original.getByText('Claude worker · Delivery attempted · receipt unconfirmed')).toBeVisible();
     await original.getByLabel('Message options').click();
     attempt.problem = 'overlord answered 500';
-    await expectUpdate(status, 'Sent, not yet seen · overlord answered 500 · reply due');
+    await expectUpdate(status, 'Delivery attempted · receipt unconfirmed · overlord answered 500 · reply due');
     attempt.seen_at = new Date().toISOString();
     prior.evidence = 'seen';
-    await expectUpdate(status, 'Previous main · Seen by Claude worker · reply due');
+    await expectUpdate(status, 'Previous main · Input observed for Claude worker · reply due');
     attempt.seen_at = null; attempt.hook = true; prior.evidence = 'hook';
-    await expectUpdate(status, "Handed to the agent's hook at");
+    await expectUpdate(status, "Hook request recorded at");
   } finally { await f.close(); }
 });
 
@@ -180,13 +221,13 @@ test('lost response keeps the prior message status even after the new message ap
     const earlier = (await f.state()).comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', earlier);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by main');
+    await expect(pane.getByLabel('Latest input delivery')).toContainText('Receipt unconfirmed for main');
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Committed with lost receipt');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(pane.getByText('Committed with lost receipt')).toBeVisible();
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Message receipt unknown');
-    await expect(pane.getByRole('article').filter({ hasText: 'Earlier input' }).getByLabel('Message delivery')).toContainText('Seen by main');
+    await expect(pane.getByRole('article').filter({ hasText: 'Earlier input' }).getByLabel('Message delivery')).toContainText('Receipt unconfirmed for main');
   } finally { await f.close(); }
 });
 
@@ -260,7 +301,7 @@ test('a new comment on accepted work is tracked separately from completion', asy
     const check = async (label: string) => { await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
     await f.read('fixture-codex', (await f.state()).comments.at(-1)!);
-    await check('Seen by main');
+    await check('Receipt unconfirmed for main');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
     expect((await f.thread(thread)).status.label).toBe('Work · Complete');
@@ -292,7 +333,7 @@ test('a decision shows main and owner delivery independently beside the answer o
     const mine = page.getByRole('article', { name: 'Message from You', exact: true });
     const receipt = mine.filter({ hasText: answer.body }).getByLabel('Latest input delivery');
     await expectUpdate(receipt, 'Main · Waiting: the receiver is not idle · working');
-    await expect(receipt).toContainText('Seen by Claude worker');
+    await expect(receipt).toContainText('Receipt unconfirmed for Claude worker');
     await expect(mine.filter({ hasText: 'Owner only' })).not.toContainText('working');
     receiver.receiver = 'unanswered'; receiver.label = 'Waiting: overlord did not answer'; receiver.detail = '';
     await expectUpdate(receipt, 'overlord did not answer');
@@ -309,7 +350,7 @@ test('a decision shows main and owner delivery independently beside the answer o
     await page.screenshot({ path: info.outputPath('waiting.png') });
     view.delivery.pending = [];
     view.delivery.attempts.push({ id: 'sent', thread: id, session: main, provider_session: 'provider', generation: 1, messages, sent_at: now, seen_at: now });
-    await expectUpdate(receipt, 'Seen by main');
+    await expectUpdate(receipt, 'Input observed for main');
     await expect(receipt).not.toContainText('input is not clear');
     await page.screenshot({ path: info.outputPath('recovered.png') });
   } finally { await f.close(); }
@@ -396,7 +437,7 @@ test('a phone rereads a stale first view at once, so an answered decision does n
   } finally { await phone.close(); await f.close(); }
 });
 
-test('a receipt recorded after two long messages shows on the older one, open or closed', async ({ page }) => {
+test('a hold recorded after two long messages stays unconfirmed on the older one, open or closed', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
@@ -412,16 +453,16 @@ test('a receipt recorded after two long messages shows on the older one, open or
     };
     await wake(page);
     await expect(row('Long 2')).toBeVisible();
-    await expect(receipt('Read this one.')).toContainText('No recipient recorded yet');
+    await expect(receipt('Read this one.')).toContainText('Not delivered: AC_OVERLORD is not set');
     await acknowledge('Read this one.');
     await wake(page);
-    await expect(receipt('Read this one.')).toContainText('Recorded for');
+    await expect(receipt('Read this one.')).toContainText('Receipt unconfirmed for main');
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await acknowledge('The first request.');
     await wake(page);
     await page.locator(`article[data-thread="${thread}"] .note-content`).click();
-    await expect(receipt('Read this one.')).toContainText('Recorded for');
-    await expect(receipt('The first request.')).toContainText('Recorded for');
+    await expect(receipt('Read this one.')).toContainText('Receipt unconfirmed for main');
+    await expect(receipt('The first request.')).toContainText('Receipt unconfirmed for main');
   } finally { await f.close(); }
 });
 

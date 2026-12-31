@@ -309,7 +309,9 @@ Routing provenance is separate from session identity; historical routes are neve
 Messages and source digests are immutable and ordered.
 Only the author may `amend`, the original stays while `show` exposes latest under `body` and original under `amended`.
 Coverage reads latest text, so an amendment stops earlier interpretation or proposal bases, while question currency skips coverage.
-`acknowledged_by` names only sessions holding the latest, and the [delivery contract](<../../../ac-delivery/src/delivery/Delivery Contract.md>) governs corrections.
+`acknowledged_by` names sessions holding the latest text, including a provisional claim while the receiver can still refuse it.
+A session-scoped read can include other sessions' holds while omitting their delivery attempts.
+The [delivery contract](<../../../ac-delivery/src/delivery/Delivery Contract.md#record-send-and-seen>) defines how to check receipt and correct the pending list.
 
 Known limits: `show` cannot read an intermediate text; an amended adopted message keeps `covered`.
 Amending back sends a correction equal to what a receiver missed.

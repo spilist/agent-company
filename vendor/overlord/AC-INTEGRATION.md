@@ -13,6 +13,7 @@ forward deliberately; a generally useful fix can be offered upstream separately.
 The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac delivery diagnostic.
 The input-box refusal reason in `src/daemon/input/refusal.rs` is shared with the ac delivery controller, which names that cause from it.
 Overlord alone decides whether input is clear.
+For managed Pi, the request bridge advertises `ac_editor` version 1. The policy renders the focused editor's readiness together with the session identity. Overlord checks both against the current registration and frame before accepting guarded input. A missing or mismatched signal keeps the pane open. Only unversioned registrations use the older footer check.
 This repository carries the deployed `install-vkb` changes through `93c6f7664e7409620413755fdba4f762fbb90362`, native Muse and OpenCode observers, Muse quota collection and separate Go accounts.
 This tree uses pnpm here, as part of the workspace at the repository root: upstream's `package-lock.json`, npm commands and GitHub workflows are left out.
 When an upstream update changes `package-lock.json`, copy its `package.json` change, run `pnpm install --lockfile-only` at the root and compare the versions it resolves with upstream's lock.

@@ -262,30 +262,32 @@ theorem the_page_says_the_channel_is_off_exactly_for_hook_input_without_a_marker
 
 /-- How one message's delivery reads on the page. -/
 inductive Status where
-  | written | unassigned | waiting | sent | seen
+  | written | unassigned | waiting | held | attempted | observed
   deriving Repr, DecidableEq
 
-/-- A message is `written` while it is its author's draft; once the author sends it, it is posted
-with the workspace, and `acknowledged`, `sent` and `seen` speak of the delivery of its latest text
-to its receiver. The page says send only of the author's act and deliver only of the workspace's. -/
-def status (posted assigned acknowledged sent seen : Bool) : Status :=
+def status (posted assigned held attempted observed : Bool) : Status :=
   if !posted then .written
   else if !assigned then .unassigned
-  else if sent && !seen then .sent
-  else if seen || acknowledged then .seen
+  else if attempted && observed then .observed
+  else if attempted then .attempted
+  else if held then .held
   else .waiting
 
-theorem a_message_reads_as_sent_exactly_when_typed_for_its_receiver_and_not_seen
-    (posted assigned acknowledged sent seen : Bool) :
-    status posted assigned acknowledged sent seen = .sent ↔
-      posted = true ∧ assigned = true ∧ sent = true ∧ seen = false := by grind [AcDelivery.status]
+theorem observed_requires_a_matching_attempt (posted assigned held attempted observed : Bool) :
+    status posted assigned held attempted observed = .observed ↔
+      posted = true ∧ assigned = true ∧ attempted = true ∧ observed = true := by grind [AcDelivery.status]
+
+theorem a_message_reads_as_attempted_exactly_when_unconfirmed (posted assigned held attempted observed : Bool) :
+    status posted assigned held attempted observed = .attempted ↔
+      posted = true ∧ assigned = true ∧ attempted = true ∧ observed = false := by grind [AcDelivery.status]
 
 theorem a_message_reads_as_written_exactly_until_it_is_posted
-    (posted assigned acknowledged sent seen : Bool) :
-    status posted assigned acknowledged sent seen = .written ↔ posted = false := by grind [AcDelivery.status]
+    (posted assigned held attempted observed : Bool) :
+    status posted assigned held attempted observed = .written ↔ posted = false := by grind [AcDelivery.status]
 
 def Status.name : Status → String
-  | .written => "written" | .unassigned => "unassigned" | .waiting => "waiting" | .sent => "sent" | .seen => "seen"
+  | .written => "written" | .unassigned => "unassigned" | .waiting => "waiting"
+  | .held => "held" | .attempted => "attempted" | .observed => "observed"
 
 /-- How a commander instruction stands for a returning main: valid, superseded by an
 explicit link, or uncertain when ordering or coverage is unknown or a later commander
@@ -431,10 +433,10 @@ def tsSource : String :=
     bools.flatMap fun k => bools.flatMap fun s => bools.map fun n =>
       "'" ++ (status p a k s n).name ++ "'") ++ "] as const;\n" ++
   "export type InputState = typeof inputStates[number];\n" ++
-  "export const handed = 'Handed to the agent\\'s hook at';\n" ++
-  "export const inputLabels: Record<InputState, string> = { written: 'Written; not sent', unassigned: 'Posted; no receiver assigned', waiting: 'Waiting to deliver', sent: 'Delivered; not yet seen', seen: 'Seen by' };\n" ++
-  "export function inputState(posted: boolean, assigned: boolean, acknowledged: boolean, sent: boolean, seen: boolean): InputState {\n" ++
-  "  const index = Number(posted) * 16 + Number(assigned) * 8 + Number(acknowledged) * 4 + Number(sent) * 2 + Number(seen);\n" ++
+  "export const hookRecorded = 'Hook request recorded at';\n" ++
+  "export const inputLabels: Record<InputState, string> = { written: 'Written; not sent', unassigned: 'Posted; no receiver assigned', waiting: 'Waiting to deliver', held: 'Receipt unconfirmed for', attempted: 'Delivery attempted · receipt unconfirmed', observed: 'Input observed for' };\n" ++
+  "export function inputState(posted: boolean, assigned: boolean, held: boolean, attempted: boolean, observed: boolean): InputState {\n" ++
+  "  const index = Number(posted) * 16 + Number(assigned) * 8 + Number(held) * 4 + Number(attempted) * 2 + Number(observed);\n" ++
   "  return inputStates[index]!;\n}\n"
 
 def outputs : List (String × String) := [

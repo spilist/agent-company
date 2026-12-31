@@ -249,12 +249,14 @@ Read and acknowledged one by one, never in bulk.
 
 The typed text is `Agent Company delivery ID`, conversation, then each unread message with author, time and id above quoted body.
 It holds at most fifty messages and 12 KiB.
-The receiver reads nothing back, and messages count delivered when recorded sent.
 A session receives no second text until the first is seen in the provider record or thirty seconds pass.
 
-The page says "Written; not sent" until sent.
-Then it shows posted with no receiver, waiting delivery with reason, delivered not yet seen, or seen.
-"Delivered; not yet seen" may not have arrived, so its sender or a person posts again.
+The [delivery status](src/delivery/input-status.ts#messageDelivery) distinguishes a saved message from evidence that it reached the intended session.
+A hold or an unseen attempt leaves receipt unconfirmed because the controller records both before sending.
+A refusal can return the text to the waiting list.
+“Input observed” means the pane showed the matching attempt for this version of the message.
+It leaves any reply obligation open.
+See [how the controller confirms input](<../crates/ac-delivery/src/delivery/Delivery Contract.md#record-send-and-seen>).
 
 Commander input also reaches a Claude Code session inside a running turn through the [hook channel](<../crates/ac-delivery/src/delivery/Delivery Contract.md#the-hook-channel>).
 The session starts in a checkout whose `.claude/settings.json` carries the two hooks and whose `cargo xtask context-hook-build` has run.

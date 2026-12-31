@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const PROVIDER = "opengateway";
 const KEY_SLOT = Symbol.for("ac.pi.opengatewayKey");
@@ -176,6 +176,43 @@ export default function (pi: ExtensionAPI) {
 			await sleep(Math.max(wait, 25));
 		}
 	};
+
+	pi.on("session_start", (_event, ctx) => {
+		if (!ctx.hasUI) return;
+		const session = ctx.sessionManager.getSessionId();
+		const tag = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(session)
+			? "AC ready " + Buffer.from(session.replaceAll("-", ""), "hex").toString("base64url") : "";
+		ctx.ui.setWidget("ac-input", (tui) => {
+			const signal = (width: number) => {
+				try {
+					const editor = tui.getFocusedComponent();
+					const clear = (
+						!tui.hasOverlay() && ctx.ui.getEditorComponent() === undefined &&
+						editor instanceof CustomEditor && editor.focused && !editor.isShowingAutocomplete() &&
+						editor.getText() === "" && editor.getExpandedText() === "" && ctx.ui.getEditorText() === "" &&
+						ctx.isIdle() && !ctx.hasPendingMessages() &&
+						ctx.sessionManager.getSessionId() === session &&
+						ctx.model?.provider === PROVIDER && ctx.model.id === model
+					);
+					if (!clear) return "";
+					const pad = Math.min(editor.getPaddingX(), Math.floor((width - 1) / 2));
+					return " ".repeat(pad) + tag;
+				} catch {
+					return "";
+				}
+			};
+			return {
+				invalidate() {},
+				render(width) {
+					const label = tag && width >= 8 ? signal(width) : "";
+					if (!label) return ["AC held".slice(0, width)];
+					const lines: string[] = [];
+					for (let start = 0; start < label.length; start += width) lines.push(label.slice(start, start + width));
+					return lines;
+				},
+			};
+		}, { placement: "belowEditor" });
+	});
 
 	pi.on("before_provider_request", async (_event, ctx) => {
 		if (ctx.model.provider !== PROVIDER || ctx.model.id !== model) {

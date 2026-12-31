@@ -1,4 +1,4 @@
-import { handed, inputLabels, inputState } from './input-status.generated.ts';
+import { hookRecorded, inputLabels, inputState } from './input-status.generated.ts';
 import { actorName, type Comment, type Thread, type ThreadsState } from '../threads/threads.ts';
 
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; action?: string; blocked?: boolean; observed_at: string }
@@ -16,28 +16,41 @@ export function inputStatus(data: DeliveryState, thread: Thread, messageId?: str
   return { message, label: messageDelivery(data, thread, message) };
 }
 
-export function messageDelivery(data: DeliveryState, thread: Thread, message: Comment) {
+export function messageDelivery(data: DeliveryState, thread: Thread, message: Comment, source = false) {
   const matches = (m: { id: string; digest: string }) => m.id === message.id && m.digest === (message.amended?.digest ?? message.source.snapshot);
   const attempts = data.delivery.attempts.filter(a => a.thread === thread.id && a.messages.some(matches));
+  const receiverFor = (session: string | null) => data.delivery.receivers.find(r => r.session === session && (!r.refused?.length || r.refused.some(matches)));
   function status(session: string | null, identify = false) {
     const attempt = attempts.findLast(a => a.session === session);
     const state = inputState(true, !!session, !!session && message.acknowledged_by.includes(session), !!attempt, !!attempt?.seen_at);
-    const receiver = data.delivery.receivers.find(r => r.session === session && (!r.refused?.length || r.refused.some(matches)));
-    if (state === 'seen') return `${inputLabels.seen} ${actorName(data, session)}`;
-    const label = state === 'sent' ? sent(attempt, inputLabels.sent) : state === 'waiting' && receiver ? waiting(receiver) : inputLabels[state];
+    const receiver = receiverFor(session);
+    if (state === 'observed' || state === 'held') return `${inputLabels[state]} ${actorName(data, session)}`;
+    const label = state === 'attempted' ? attemptLabel(attempt) : state === 'waiting' && receiver ? waiting(receiver) : inputLabels[state];
     return identify ? `${actorName(data, session)} · ${label}` : label;
   }
   const main = data.main_brief?.main_session;
   const pendingMain = data.delivery.pending.some(p => p.session === main && p.commander?.includes(message.id));
   const prior = data.delivery.prior_main?.[message.id];
+  if (source) {
+    const sessions = new Set(message.acknowledged_by);
+    for (const a of attempts) sessions.add(a.session);
+    for (const p of data.delivery.pending) {
+      if (p.thread !== thread.id) continue;
+      const selected = p.messages?.length ? p.messages.some(matches)
+        : p.commander?.includes(message.id) || receiverFor(p.session)?.refused?.length;
+      if (selected) sessions.add(p.session);
+    }
+    return [...sessions].map(s => prior?.session === s && prior.evidence === 'acknowledged'
+      ? `Acknowledged by ${actorName(data, s)}` : status(s, true)).join(' / ') || 'No receipt confirmed';
+  }
   if (prior && main && main === thread.session && thread.route_role === 'main' && !pendingMain
     && message.acknowledged_by.length && !message.acknowledged_by.includes(main)) {
     const owed = data.owed_replies?.some(reply => reply.session === main && reply.comment === message.id);
     const attempt = attempts.find(a => a.id === prior.attempt && a.session === prior.session);
     const label = prior.evidence === 'acknowledged' ? 'Previous main receipt'
-      : prior.evidence === 'seen' ? `Previous main · Seen by ${actorName(data, prior.session)}`
-      : prior.evidence === 'hook' && !attempt ? 'Handed to the previous main’s hook'
-      : `Previous main · ${sent(attempt, 'Sent, not yet seen')}`;
+      : prior.evidence === 'seen' && attempt?.seen_at ? `Previous main · ${inputLabels.observed} ${actorName(data, prior.session)}`
+      : prior.evidence === 'hook' && !attempt ? 'Previous main · Hook request recorded'
+      : `Previous main · ${attemptLabel(attempt)}`;
     return owed ? `${label} · reply due` : label;
   }
   if (!main || main === thread.session) return status(thread.session);
@@ -46,6 +59,6 @@ export function messageDelivery(data: DeliveryState, thread: Thread, message: Co
   return alsoMain ? `Main · ${status(main)}${thread.session ? ' / ' + status(thread.session, true) : ''}` : status(thread.session);
 }
 
-export const sent = (attempt: DeliveryAttempt | undefined, label: string) => attempt?.hook ? `${handed} ${new Date(attempt.sent_at).toLocaleString()}` : attempt?.problem?.startsWith('Not delivered: ') ? attempt.problem : waiting({ label, detail: attempt?.problem ?? '' });
+export const attemptLabel = (attempt: DeliveryAttempt | undefined) => attempt?.hook ? `${hookRecorded} ${new Date(attempt.sent_at).toLocaleString()}` : attempt?.problem?.startsWith('Not delivered: ') ? attempt.problem : waiting({ label: inputLabels.attempted, detail: attempt?.problem ?? '' });
 export const waiting = (receiver: { label: string; detail: string }) => receiver.detail ? `${receiver.label} · ${receiver.detail}` : receiver.label;
 export const written = inputLabels[inputState(false, false, false, false, false)];
