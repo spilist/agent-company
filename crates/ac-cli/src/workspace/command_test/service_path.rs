@@ -11,15 +11,35 @@ fn service_path(root: &Path, os: &str) -> String {
         root.display()
     );
     let path = format!("{}:/usr/bin:/bin:{dirs}", bin.display());
-    let mut install = Command::new(installer);
-    install
-        .arg("--no-statusline")
-        .env_clear()
-        .env("HOME", root)
-        .env("PATH", format!("{path}::relative"))
+    let base = || {
+        let mut command = Command::new(&installer);
+        command
+            .arg("--no-statusline")
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", format!("{path}::relative"))
+            .env("FIXTURE_OS", os);
+        command
+    };
+    let missing_board = base()
         .env("OVERLORD_HOSTS", "build test")
         .env("OVERLORD_ALLOWED_LOGINS", "demo")
-        .env("FIXTURE_OS", os);
+        .output()
+        .unwrap();
+    assert!(!missing_board.status.success());
+    assert!(String::from_utf8_lossy(&missing_board.stderr).contains("OVERLORD_BOARD"));
+    let missing_hosts = base()
+        .env("OVERLORD_BOARD", "https://board.test/agent-company/")
+        .env("OVERLORD_ALLOWED_LOGINS", "demo")
+        .output()
+        .unwrap();
+    assert!(!missing_hosts.status.success());
+    assert!(String::from_utf8_lossy(&missing_hosts.stderr).contains("OVERLORD_HOSTS"));
+    let mut install = base();
+    install
+        .env("OVERLORD_HOSTS", "build test")
+        .env("OVERLORD_BOARD", "https://board.test/agent-company/")
+        .env("OVERLORD_ALLOWED_LOGINS", "demo");
     let invalid = install
         .env("OVERLORD_FILE_ROOTS", "/cli & tools%v\n")
         .output()
@@ -40,6 +60,7 @@ fn service_path(root: &Path, os: &str) -> String {
             fs::read_to_string(root.join(".config/systemd/user/dev.overlord.daemon.service"))
                 .unwrap();
         assert!(unit.contains("Environment=\"OVERLORD_ALLOWED_LOGINS=demo\""));
+        assert!(unit.contains("Environment=\"OVERLORD_BOARD=https://board.test/agent-company/\""));
         assert!(unit.contains("daemon --name test --listen"));
         assert!(unit.contains("Environment=\"OVERLORD_FILE_ROOTS=/cli & tools%%v\""));
         unit.split_once("Environment=\"PATH=")
@@ -53,6 +74,9 @@ fn service_path(root: &Path, os: &str) -> String {
         let plist = fs::read_to_string(root.join("Library/LaunchAgents/dev.overlord.daemon.plist"))
             .unwrap();
         assert!(plist.contains("<key>OVERLORD_ALLOWED_LOGINS</key><string>demo</string>"));
+        assert!(plist.contains(
+            "<key>OVERLORD_BOARD</key><string>https://board.test/agent-company/</string>"
+        ));
         assert!(plist.contains("<string>--name</string><string>test</string>"));
         assert!(
             plist.contains("<key>OVERLORD_FILE_ROOTS</key><string>/cli &amp; tools%v</string>")

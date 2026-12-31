@@ -42,7 +42,7 @@ fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
     std::fs::create_dir_all(&store).unwrap();
     std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
     let settings = root.join("workspace.env");
-    std::fs::write(&settings, "STORE=/store\n").unwrap();
+    std::fs::write(&settings, "STORE=/store\nAC_NO_TERMINALS=1\n").unwrap();
     let assets = root.join("assets");
     std::fs::create_dir_all(&assets).unwrap();
     std::fs::write(assets.join("index.html"), "page").unwrap();
@@ -112,7 +112,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let email = ["op", "example.com"].join("@");
     let tailnet = ["tail1", "ts.net"].join(".");
     let installed = format!(
-        "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\nMACHINE=host1\nTAILNET={tailnet}\nCOMMANDER_LOGIN={email}\nMAIN=host1\nSTORE=/store\nASSETS=/old/workspace\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\n# Derived from the values above; stored so the service can read them, recomputed by init --check.\nAC_ORIGIN=https://host1.{tailnet}\nAC_COMMANDER_LOGIN={email}\nAC_OVERLORD_PAGE=https://host1.{tailnet}:7377\nAC_STORE=/store\nAC_ASSETS=/old/workspace\nAC_BIND=127.0.0.1:4817\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.{tailnet}/agent-company\nAC_REPOSITORY=keepme\n# keep me\n"
+        "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\nMACHINE=host1\nTAILNET={tailnet}\nCOMMANDER_LOGIN={email}\nMAIN=host1\nSTORE=/store\nASSETS=/old/workspace\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\n# Derived from the values above; stored so the service can read them, recomputed by init --check.\nAC_ORIGIN=https://host1.{tailnet}\nAC_COMMANDER_LOGIN={email}\nAC_OVERLORD_PAGE=https://host1.{tailnet}:7377\nAC_STORE=/store\nAC_ASSETS=/old/workspace\nAC_BIND=127.0.0.1:4817\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.{tailnet}/agent-company\nAC_NO_TERMINALS=1\nAC_REPOSITORY=keepme\n# keep me\n"
     );
     std::fs::write(&settings, &installed).unwrap();
     let assets = root.join("assets");
@@ -268,6 +268,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     assert_eq!(std::fs::read(&edited).unwrap(), b"mine");
     let workspace = fs::read_link(&active).unwrap().join("workspace");
     assert!(!store.join("runtime/upgrade-units").exists());
+    assert!(!store.join("runtime/upgrade-pending").exists());
     let healed = read(&settings);
     assert!(healed.contains(&format!("\nASSETS={}", workspace.display())));
     assert!(healed.contains(&format!("\nAC_ASSETS={}", workspace.display())));
@@ -286,3 +287,93 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
 
 #[path = "upgrade_build.rs"]
 pub(crate) mod upgrade_build;
+
+#[test]
+fn terminal_enabled_upgrade_needs_the_current_endpoint_and_canonical_contract_before_cleanup() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let store = root.join("store");
+    std::fs::create_dir_all(store.join("runtime/releases/old")).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let home = root.join("home");
+    std::fs::create_dir_all(home.join(".config/overlord")).unwrap();
+    std::fs::write(
+        home.join(".config/overlord/hosts.env"),
+        "OVERLORD_BOARD='https://host1.tail.test/agent-company/'\nOVERLORD_HOSTS='host1'\nOVERLORD_PORT='7377'\nOVERLORD_BOARD_OVERLORD_ORIGIN='https://host1.tail.test:7377'\n",
+    )
+    .unwrap();
+    let settings = root.join("workspace.env");
+    std::fs::write(
+        &settings,
+        "MACHINE=host1\nTAILNET=tail.test\nMAIN=host1\nSTORE=/store\nASSETS=/old\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\nAC_OVERLORD_PAGE=https://host1.tail.test:7377\nAC_BOARD_OVERLORD_PAGE=https://host1.tail.test:7377\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.tail.test/agent-company\n",
+    )
+    .unwrap();
+    let assets = root.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "page").unwrap();
+    let fake = root.join("systemctl");
+    fixture_link(&fake);
+    std::fs::write(root.join("units"), "controller").unwrap();
+    let revision = "0123456789abcdef";
+    let upgrade = |endpoint: Option<&str>| {
+        let mut command = upgrade_cmd(&store, &settings, &assets, revision);
+        command
+            .env("AC_SYSTEMCTL", &fake)
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &home)
+            .env("AC_UPGRADE_WAIT_SECONDS", "0");
+        if let Some(endpoint) = endpoint {
+            command.env("AC_UPGRADE_ENDPOINT", endpoint);
+        } else {
+            command.env_remove("AC_UPGRADE_ENDPOINT");
+        }
+        command.output().unwrap()
+    };
+    let no_endpoint = upgrade(None);
+    assert!(!no_endpoint.status.success());
+    assert!(String::from_utf8_lossy(&no_endpoint.stderr).contains("current ENDPOINT"));
+    assert!(!store.join("runtime/current").exists());
+    let missing = upgrade(Some("https://host1.tail.test/agent-company"));
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("AC_TERMINAL_HOSTS"));
+    assert!(!read(root.join("systemctl.log")).contains("--user stop "));
+    assert!(!store.join("runtime/current").exists());
+    assert!(!store.join("backups").exists());
+    assert!(store.join("runtime/releases/old").is_dir());
+    assert!(store.join("runtime/upgrade-units").is_file());
+    assert!(store.join("runtime/upgrade-pending").is_file());
+}
+
+#[test]
+fn an_outer_install_pending_marker_stays_until_install_cleanup() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let store = root.join("store");
+    std::fs::create_dir_all(store.join("runtime")).unwrap();
+    std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
+    let settings = root.join("workspace.env");
+    std::fs::write(&settings, "STORE=/store\nAC_NO_TERMINALS=1\n").unwrap();
+    let assets = root.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "page").unwrap();
+    let fake = root.join("systemctl");
+    fixture_link(&fake);
+    std::fs::write(root.join("units"), "controller").unwrap();
+    let revision = "0123456789abcdef";
+    let pending = store.join("runtime/upgrade-pending");
+    std::fs::write(&pending, format!("2026-12-30T00:00:00Z {revision}\n")).unwrap();
+    let output = upgrade_cmd(&store, &settings, &assets, revision)
+        .env("AC_SYSTEMCTL", &fake)
+        .env("AC_UPGRADE_MARKER_EXTERNAL", "1")
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", root)
+        .env("AC_UPGRADE_WAIT_SECONDS", "0")
+        .output()
+        .unwrap();
+    succeeded(&output);
+    assert!(pending.is_file());
+    assert_eq!(
+        std::fs::read_to_string(&pending).unwrap(),
+        format!("2026-12-30T00:00:00Z {revision}\n")
+    );
+}

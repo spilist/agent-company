@@ -244,6 +244,13 @@ fn main() {
             "github" => github_cases::run(&kind, dir, &args),
             "unit" => unit_cases::run(&kind, dir, &args),
             "argv" => record_argc_then_nul_terminated_argv(&args),
+            "tailscale" => {
+                let tailnet = env::var("FIXTURE_TAILNET").unwrap_or_else(|_| "tail.test".into());
+                let host = env::var("FIXTURE_HOST").unwrap_or_else(|_| "alpha".into());
+                println!(
+                    "{{\"MagicDNSSuffix\":\"{tailnet}\",\"Self\":{{\"HostName\":\"{host}\"}}}}"
+                );
+            }
             _ => panic!("unknown fixture {kind}"),
         };
     }
