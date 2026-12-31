@@ -293,7 +293,6 @@ fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
     crate::landing::checks::bind(&board.db, &work, &base_b, &head_b).unwrap();
     crate::landing::checks::confirm(&board.db, &work, &base_b, &head_b).unwrap();
     assert!(!selected(&board, "ws-task", "worker-b").contains(&request_a));
-    // A late confirmation of A must not reorder A above B.
     crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a).unwrap();
     let seq_a: i64 = board
         .db
@@ -311,7 +310,6 @@ fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
     );
     let ids = selected(&board, "ws-task", "worker-b");
     assert!(ids.contains(&request_b));
-    // Re-binding A after B raises A's bind order and keeps the restored A request.
     reset();
     crate::landing::checks::bind(&board.db, &work, &base_a, &head_a).unwrap();
     let request_a2 = request(

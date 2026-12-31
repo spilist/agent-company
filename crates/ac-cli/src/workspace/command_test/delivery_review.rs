@@ -147,7 +147,6 @@ fn a_superseded_review_request_keeps_its_report_notice_and_drops_at_claim() {
     assert_eq!(main_attempt_ids(&w, "worker-c"), vec!["report-b"]);
     assert_eq!(stand.posts(200).len(), 2, "one main delivery call");
 
-    // A new request for the current integration survives main rotation and reaches the successor.
     stand.set(vec![]);
     add_notice(
         &w,

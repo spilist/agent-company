@@ -391,8 +391,6 @@ fn observation_revisions(observation: &str) -> Option<(&str, &str)> {
     Some((head.trim(), base.trim()))
 }
 
-/// The exact report, head and base of a controller review request. Unknown
-/// layouts and mismatched threads return None so callers preserve the request.
 pub(super) fn request_binding(thread: &str, text: &str) -> Option<RequestBinding> {
     let (leading, _) = text.split_once(". ")?;
     let rest = leading.strip_prefix("Main review required for ")?;
