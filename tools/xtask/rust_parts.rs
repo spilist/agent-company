@@ -138,7 +138,7 @@ pub fn local(budget: usize, built: Vec<Built>, named: &[&str]) -> Result {
     let mut skipped = Vec::new();
     let mut suites = Vec::new();
     let mut all = checks(built, &mut suites, &mut skipped)?;
-    all.extend(web::spec_checks(&mut suites, &mut skipped)?);
+    all.extend(web::spec_checks(&mut suites, &mut skipped, budget)?);
     if !named.is_empty() {
         let holds = |name: &str| named.iter().any(|text| name.contains(text));
         let whole = |suite: &Suite| {

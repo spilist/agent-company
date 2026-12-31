@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { expectState, Fixture, recordState, wake, watchState } from './workspace-fixture.ts';
+import { expectState, Fixture, pauseClock, recordState, wake, watchState } from './workspace-fixture.ts';
 
 const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
@@ -154,8 +154,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     const page = await phone.newPage();
     await company(f, page);
     const { goals: goalRows, threads } = await f.state();
-    const large = goalRows[0].mission;
-    const thread = threads[0].id;
+    const large = goalRows[0].mission, thread = threads[0].id;
     const conditions = Array.from({ length: 12 }, (_, i) => `${i + 1}. Condition ${i + 1} holds.`).join('\n');
     const long = 'A long condition that names the exact screen, the width, the tap that opens it and the evidence that settles it, so that it cannot fit on one line of a phone.';
     const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
@@ -178,9 +177,11 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await f.apply('commander', { operation: 'place_goal', mission: large, area: 'board', previous: null, reason: 'This goal concerns the board.' });
     await f.apply('commander', { operation: 'place_goal', mission: small, area: 'company', previous: null, reason: 'This goal concerns the company.' });
     const ownReport = await report(own);
+    await f.receiverRecorded();
 
     // The phone's first read stays light: no full board request, yet each goal's pulse is there.
     const views = await recordState(page);
+    await pauseClock(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
@@ -191,15 +192,13 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await expectState(views, 'first');
     const beforeTap = views.length;
     await rest.click();
-    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await expect(early).toBeVisible();
     await expectState(views, 'first', 'board');
-    const firstBoard = views.findIndex(v => v.view === 'board');
-    expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
+    expect(views.findIndex(v => v.view === 'board'), `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
+    await page.clock.resume();
 
     const pages = [page, await desk.newPage()];
-    await pages[1]!.goto(`${f.origin}/agent-company/`);
-    await pages[1]!.getByLabel('Access key', { exact: true }).fill(f.token);
-    await pages[1]!.getByRole('button', { name: 'Connect', exact: true }).click();
+    await enter(pages[1]!, f);
     for (const p of pages) {
       const goals = p.locator('main').getByRole('region', { name: 'Goals', exact: true });
       await expect(goals.locator(`[data-goal="${small}"]`)).toBeVisible();
@@ -706,6 +705,7 @@ test('the last check keeps every hold accessible, marks what changed since, and 
     await run(21600, db => db.exec(age));
     const fresh = await goal('After the last check');
     await work(fresh, 'New delivery');
+    await f.receiverRecorded();
     const look = async (check: (page: Page, card: (mission: string) => Locator, phone: boolean) => Promise<void>) => {
       for (const phone of [true, false]) {
         const page = await browser.newPage(phone ? handset : { viewport: { width: 1280, height: 800 } });
@@ -955,8 +955,8 @@ test('Home after a deep link never asks for a key the phone already has, even wh
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha } = await twoGoals(f, browser);
-    const page = await context.newPage();
-    await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    const page = await context.newPage(), path = goalPath(alpha.mission);
+    await f.openAuthenticated(page, path);
     await expect(heading(page, 'Alpha works')).toBeVisible();
     const asked = await watch(page, 'form.connect');
     // The headers arrive long before the body.
@@ -967,17 +967,17 @@ test('Home after a deep link never asks for a key the phone already has, even wh
     await expect(firstView(page)).toBeVisible({ timeout: 30000 });
     expect(await asked()).toBe(false);
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-    f.hurried = 1000; await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    await pauseClock(page); await page.goto(f.origin + path);
     await expect(heading(page, 'Alpha works')).toBeVisible();
     const again = await watch(page, 'form.connect');
-    await page.route('**/api/state', route => route.fulfill({ status: 500, body: '{}' }));
+    await page.route('**/api/state', route => page.clock.runFor(9_000)
+      .then(() => route.fulfill({ status: 500, body: '{}' })));
     await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
     await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible({ timeout: 25000 });
     await page.unroute('**/api/state');
     await page.getByRole('button', { name: 'Reconnect', exact: true }).tap();
     await expect(firstView(page)).toBeVisible();
     expect(await again()).toBe(false);
-    // A refused key does bring the form.
     await page.route('**/api/state', route => route.fulfill({ status: 401, body: '{}' }));
     await wake(page);
     await expect(key(page)).toBeVisible();
