@@ -131,7 +131,7 @@ test('a real Overlord pane is opened from the Terminals UI, shows output and rec
   if (!systemTmux) throw new Error('tmux is required for the real terminal test');
   copyFileSync(systemTmux, tmuxBin);
   chmodSync(tmuxBin, 0o755);
-  const env = {
+  const env: Record<string, string | undefined> = {
     ...process.env,
     HOME: temp,
     PATH: `${binDir}:${process.env.PATH ?? ''}`,
