@@ -21,7 +21,7 @@ ac-worker/worker/machines/peer/transport.rs	ask:986936be	controller answer parse
 ac-worker/worker/opencode.rs	check:447afbed	model listing matched against pinned names; failure is a runner error
 ac-worker/worker/pi_setup.rs	require_version:8cf35e4e	version compared with a fixed string
 ac-landing/landing/absence.rs	boot_id:3f5c8fab	macOS boot id is only digested into evidence
-ac-landing/landing/arrival.rs	review:fe4cad13 run_adapter:96a4049d	clone error stays in local hold output; provider JSON parsed into an attempt row; adapter output is parsed as review JSON and a failure stays the attempt result
+ac-landing/landing/arrival.rs	review:0ee63712 run_adapter:96a4049d	clone error stays in local hold output; provider JSON is parsed into a fixed attempt result/cause; adapter output is parsed as review JSON and its detail or refusal reason stays in the private receipt
 ac-landing/landing/checkout.rs	fetch_ref:716b3b66 fetch_worker_refs:06499366 integrate:2c09ef73	stdout becomes 40-hex tree and head ids; errors are runner errors
 ac-landing/landing/github.rs	cancel:30d3318b list:da074cb6 mutation:2143b5bb projected:d08608d7 request:c640d8a5 rerun:0f5e08a9	gh JSON parsed; rerun and cancel replies discarded; errors are runner errors kept off shared text by runner_output_tests
 ac-landing/landing/github_publish.rs	run:17c302e4	runner error only, kept free of child output by runner_output_tests
