@@ -296,13 +296,33 @@ The file example below feeds a real check list.
 ```json
 {"every_seconds": 60, "valid_seconds": 600, "unknown_seconds": 900, "settle_seconds": 300, "checks": [
   {"subject": "failed units", "owner": "SESSION", "command": ["sh", "-c", "out=$(systemctl --user list-units --failed --no-legend --plain 'myapp-*') || exit 2; [ -z \"$out\" ] || { echo \"$(printf '%s\\n' \"$out\" | grep -c .) failed\"; exit 1; }"]},
-  {"subject": "overlord", "owner": "SESSION", "command": ["sh", "-c", "curl -fsS -m 5 -H 'X-Overlord: ac' -o /dev/null 'http://127.0.0.1:7378/api/sessions?watcher=1' || { echo 'overlord does not answer'; exit 1; }"]}
+  {"subject": "terminal route", "notify_main_if_unowned": true,
+   "command": ["ac", "workspace", "terminal-check", "--settings", "/opt/agent-company/workspace.env", "--overlord-config", "/opt/agent-company/overlord/hosts.env"]}
 ]}
 ```
 
+For a command whose arguments start `workspace terminal-check`, watch inserts
+its own current ENDPOINT after `terminal-check` when no endpoint argument is
+already present, so a stale local settings endpoint cannot certify an old
+board. This needs no new checks-file field, so an older watcher still parses
+the same file. `terminal-check` sends only GET/OPTIONS, checks the board frame, the
+board Overlord's own roster, every canonical host's CORS and read-only session
+answer, and exits 0/1/2. Watch publishes its fixed one-line host/stage summary
+on exit 2 only when the command is `ac workspace terminal-check` and the line
+matches the closed host/stage/reason diagnostic grammar; empty, unsafe or any
+other abnormal stdout stays private and becomes the fixed unknown message.
+Stderr is never published. The operational check never creates a window or sends a key.
+
 ```sh
-ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
+BOARD_ENDPOINT=https://MAIN.TAILNET/agent-company
+ac workspace watch "$BOARD_ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 ```
+
+Watch forwards the invocation's endpoint to `terminal-check` automatically.
+On `MAIN`, use the canonical `BOARD_ENDPOINT`, not the loopback control
+`ENDPOINT`: the check rejects a loopback invocation against canonical settings.
+The `agent-company-watch@.service` environment must use that same canonical
+address in `AC_WORKSPACE_ENDPOINT` for its checks.
 
 The company-work whiteboard shows attention and unknown checks and opens to every row.
 `show` and `inbox` list them under `conditions`.
@@ -351,6 +371,31 @@ A hold is at most 86400 seconds, and `seconds` 0 removes it.
 Run a release binary and matching assets outside the development checkout.
 The [user-service template](../deploy/agent-company-workspace.service) reads `AC_STORE`, `AC_ASSETS`, `AC_BIND`, `AC_ORIGIN` and `AC_COMMANDER_LOGIN` from `~/.config/agent-company/workspace.env`.
 `ac workspace init` writes it from per-machine values and checks it with `ac workspace init --check`.
+For a terminal-enabled machine, the same invocation writes the canonical
+terminal contract and, with `--overlord-config`, the Overlord `hosts.env`:
+
+```sh
+BOARD_ENDPOINT=https://MAIN.TAILNET/agent-company
+ac workspace init --machine HOST --tailnet TAILNET --login LOGIN --main MAIN \
+  --terminal-hosts "HOST MAIN" --overlord-config ~/.config/overlord/hosts.env
+OVERLORD_ALLOWED_LOGINS=LOGIN vendor/overlord/scripts/install.sh --no-statusline
+ac workspace terminal-check "$BOARD_ENDPOINT"
+ac workspace terminal-smoke "$BOARD_ENDPOINT"
+```
+
+`BOARD_ENDPOINT` is the canonical commander-facing board address, including
+when this runs on `MAIN`; the loopback control `ENDPOINT` is not a substitute.
+Use `--no-terminals` instead for a loopback-only install; when that machine
+still runs Overlord, add `--overlord-config ~/.config/overlord/hosts.env` so the
+local daemon receives its board and host without enabling terminal checks.
+Converting a remote roster to loopback-only also requires
+`--replace-terminal-hosts`; re-enable terminals later with
+`--terminal-hosts ... --overlord-config ... --replace-terminal-hosts`, which
+clears `AC_NO_TERMINALS` and replaces the loopback-only roster. Run the Overlord installer/restart after `init`
+and before the two checks. Only the smoke creates a temporary window, on this
+machine, and it exits that shell after observing real output and a key-written
+file. Upgrade repeats both checks before removing old releases or backups and
+leaves `runtime/upgrade-pending` on failure.
 Point the release symlink at a directory holding `ac` and `workspace/`.
 Set `AC_ASSETS` to that workspace directory and use loopback `AC_BIND`.
 Set `AC_ORIGIN` to the exact HTTPS origin without slash or path.
@@ -378,6 +423,19 @@ A rejected credential is asked again next wake, and an answer overtaken by Disco
 
 To install a later revision, run `./install.sh` from a clean checkout.
 It builds release and runs `ac workspace upgrade` from the new executable.
+For a terminal-enabled install, give the current endpoint explicitly so a stale
+local board cannot certify the deployment:
+
+```sh
+AC_UPGRADE_ENDPOINT="https://MAIN.TAILNET/agent-company" \
+AC_OVERLORD_CONFIG="$HOME/.config/overlord/hosts.env" ./install.sh
+```
+
+A direct `ac workspace upgrade STORE SETTINGS ASSETS REVISION "$BOARD_ENDPOINT"`
+takes the same canonical board endpoint as its fifth argument;
+`AC_UPGRADE_ENDPOINT` supplies it when the argument is absent. A missing endpoint or canonical terminal key fails the
+upgrade. `ac workspace terminal-check` and `terminal-smoke` run before release
+or backup cleanup, and a failure leaves the upgrade pending.
 That stops active `agent-company-*` user units and copies the store without write-once evidence and sources to `backups/TIME-before-REVISION`.
 It switches release, starts units and fails if one does not return within thirty seconds.
 
@@ -523,6 +581,7 @@ Use `journalctl --user -u agent-company-workspace.service` for service diagnosti
 
 The page serves no file; Overlord does.
 Set `AC_OVERLORD_PAGE` in `~/.config/agent-company/workspace.env` to the browser origin of overlord's page on this host, such as `https://HOST.TAILNET.ts.net:7377`, beside `AC_OVERLORD`, and restart the controller.
+Set `AC_BOARD_OVERLORD_PAGE` to the Overlord page the board embeds; on every host it is the canonical board Overlord page, normally on `MAIN`, and the board's `frame-src` uses it rather than the local `AC_OVERLORD_PAGE`.
 An absolute path reference, optionally with `:LINE`, in a report, assessment or interpretation opens `AC_OVERLORD_PAGE/f/HOST?file=PATH&line=LINE` in the same tab with `&from=ADDRESS`, where `HOST` is Overlord's name.
 Other references and all paths without the setting or answer stay text.
 
@@ -543,8 +602,8 @@ With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, **Terminals** in the rail lists e
 A copy command appears below its conversation header; a stored path opens in the same tab with `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item returning to `from`, and on phones back returns in one press.
 
-State carries Overlord's page address as `overlord`, and every identity that can read state sees it.
-`AC_OVERLORD_PAGE` must be an exact origin like the browser origin, or the server does not start.
+State carries `AC_BOARD_OVERLORD_PAGE` (falling back to `AC_OVERLORD_PAGE` when it is empty) as `overlord`, and every identity that can read state sees it.
+Both `AC_OVERLORD_PAGE` and a non-empty `AC_BOARD_OVERLORD_PAGE` must be exact origins like the browser origin, or the server does not start.
 
 While open and visible, the browser asks authenticated `/api/sidebar` once, then again five seconds after each answer, whatever host count.
 Only the commander credential may read it.
@@ -573,7 +632,7 @@ The [delivery contract](<../crates/ac-delivery/src/delivery/Delivery Contract.md
 ### The terminal inside the page
 
 This page holds no Overlord credential, sends it nothing and reads nothing from the frame but what it reports.
-Policy allows frames from `AC_OVERLORD_PAGE` alone.
+Policy allows frames from `AC_BOARD_OVERLORD_PAGE` alone (or `AC_OVERLORD_PAGE` when the board page is unset).
 Overlord allows only `OVERLORD_BOARD`'s origin to frame that screen while its dashboard, terminal and file pages refuse every frame.
 Putting terminal code and board in one origin removes browser-origin isolation.
 A compromised board script could use the page's terminal authority, repoint or add frames.

@@ -1,6 +1,11 @@
 import { expect } from '@playwright/test';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { Fixture, workspaceTest as test } from './workspace-fixture.ts';
 
 test.use({ workspaceSessions: ['fixture-codex'] });
@@ -73,4 +78,172 @@ test('the commander connects one terminal by hand and disconnects it on a phone'
     await expect(selected.getByText('Connected to your terminal')).toHaveCount(0);
     expect((await f.thread(thread)).connected).toBeUndefined();
   } finally { await f.close(); daemon.close(); }
+});
+
+const overlordBin = resolve('../vendor/overlord/target/debug/overlord');
+
+async function freePort() {
+  const socket = createTcpServer();
+  await new Promise<void>(done => socket.listen(0, '127.0.0.1', done));
+  const address = socket.address();
+  if (!address || typeof address === 'string') throw new Error('No free port');
+  await new Promise<void>((done, reject) => socket.close(error => error ? reject(error) : done()));
+  return address.port;
+}
+
+async function waitFor(url: string, child: ChildProcess, log: () => string) {
+  const until = Date.now() + 15000;
+  while (Date.now() < until) {
+    if (child.exitCode !== null) throw new Error(`Overlord exited ${child.exitCode}: ${log()}`);
+    try {
+      const response = await fetch(url, { headers: { 'X-Overlord': 'ac' } });
+      if (response.ok) return;
+    } catch {}
+    await new Promise(done => setTimeout(done, 100));
+  }
+  throw new Error(`Overlord did not answer: ${log()}`);
+}
+
+function stateTree(root: string, prefix = ''): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+    const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (name === 'metrics.jsonl') continue;
+    if (entry.isDirectory()) Object.assign(out, stateTree(root, name));
+    else out[name] = readFileSync(join(root, name)).toString('base64');
+  }
+  return out;
+}
+
+test('a real Overlord pane is opened from the Terminals UI, shows output and receives a key', async ({ page }) => {
+  test.setTimeout(120000);
+  if (!existsSync(overlordBin)) {
+    throw new Error(`Build the real Overlord daemon first: ${overlordBin} is missing`);
+  }
+  const temp = mkdtempSync(join(tmpdir(), 'ac-real-terminal-'));
+  const tmuxDir = join(temp, 'tmux');
+  const stateDir = join(temp, 'state');
+  const configDir = join(temp, 'overlord-config');
+  const binDir = join(temp, 'bin');
+  for (const dir of [tmuxDir, stateDir, configDir, binDir]) mkdirSync(dir, { recursive: true });
+  const tmuxBin = join(binDir, 'tmux');
+  const systemTmux = ['/usr/bin/tmux', '/opt/homebrew/bin/tmux', '/usr/local/bin/tmux'].find(existsSync);
+  if (!systemTmux) throw new Error('tmux is required for the real terminal test');
+  copyFileSync(systemTmux, tmuxBin);
+  chmodSync(tmuxBin, 0o755);
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    HOME: temp,
+    PATH: `${binDir}:${process.env.PATH ?? ''}`,
+    TMUX_TMPDIR: tmuxDir,
+    OVERLORD_CONFIG_DIR: configDir,
+    OVERLORD_SOCK: join(stateDir, 'hook.sock'),
+    OVERLORD_TMUX: tmuxBin,
+  };
+  delete env.TMUX;
+  delete env.TMUX_PANE;
+  execFileSync(tmuxBin, ['new-session', '-d', '-s', 'work', '-x', '120', '-y', '40'], { env });
+  execFileSync(tmuxBin, ['set-option', '-g', 'default-shell', '/bin/sh'], { env });
+  execFileSync(tmuxBin, ['set-option', '-g', 'default-command', '/bin/sh'], { env });
+  const port = await freePort();
+  const overlordPage = `http://127.0.0.1:${port}`;
+  let output = '';
+  let daemon: ChildProcess | undefined;
+  const f = new Fixture();
+  try {
+    f.overlord = { base: overlordPage, page: overlordPage };
+    await f.start();
+    daemon = spawn(overlordBin, [
+      'daemon',
+      '--listen',
+      `127.0.0.1:${port}`,
+      '--name',
+      'local',
+      '--peer',
+      `local=${overlordPage}`,
+    ], {
+      env: {
+        ...env,
+        OVERLORD_BOARD: `${f.origin}/agent-company/`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    daemon.stdout?.on('data', chunk => { output += chunk; });
+    daemon.stderr?.on('data', chunk => { output += chunk; });
+    await waitFor(`${overlordPage}/api/peers`, daemon, () => output);
+
+    const snapshot = () => ({ state: stateTree(stateDir), config: stateTree(configDir) });
+    await expect.poll(() => {
+      const names = readdirSync(stateDir);
+      return names.includes('quotas.json') && names.includes('vapid.json');
+    }).toBe(true);
+    const before = snapshot();
+    const readOnly = await fetch(`${overlordPage}/api/sessions?read_only=1`, {
+      headers: { 'X-Overlord': 'ac' },
+    });
+    expect(readOnly.status).toBe(200);
+    expect((await readOnly.json()).read_only).toBe(true);
+    expect(snapshot()).toEqual(before);
+
+    const created = await fetch(`${overlordPage}/api/terminal-create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Overlord': 'ac',
+      },
+      body: JSON.stringify({
+        request_id: 'real-terminal-open-1',
+        kind: 'window',
+        target: null,
+        cwd: temp,
+      }),
+    });
+    const createdText = await created.text();
+    expect(created.status, createdText).toBe(200);
+    const target = JSON.parse(createdText);
+    expect(target.pane).toMatch(/^%\d+$/);
+
+    await f.connect(page);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.getByRole('button', { name: 'Terminals', exact: true }).click();
+    const list = page.getByLabel('Overlord terminals');
+    await expect(list).toBeVisible();
+    await list.locator(`[data-tree-id="local|${target.pane}"]`).click();
+    const frame = page.frameLocator('.terminal-panel iframe');
+    await expect(page.locator('.terminal-panel iframe')).toHaveAttribute(
+      'src',
+      `${overlordPage}/embed/t/local/${target.pane.slice(1)}`,
+    );
+    await expect(page.getByRole('region', { name: 'Terminal', exact: true }).getByRole('heading')).toContainText('local');
+    await frame.getByLabel('Terminal input').click();
+    const nonce = `${Date.now()}`;
+    const outputMarker = `real-pane-output-${nonce}`;
+    const inputMarker = `key-arrived-${nonce}`;
+    const canary = join(temp, 'arrived');
+    await page.keyboard.type(
+      `printf 'real-pane-'; printf 'output-${nonce}'; printf '${inputMarker}' > '${canary}'`,
+    );
+    await page.keyboard.press('Enter');
+    await expect.poll(() => existsSync(canary) && readFileSync(canary, 'utf8')).toBe(inputMarker);
+    const screenUrl = `${overlordPage}/api/screen?pane=${encodeURIComponent(target.pane)}&lines=2000`;
+    await expect.poll(async () => {
+      const response = await fetch(screenUrl, { headers: { 'X-Overlord': 'ac' } });
+      if (!response.ok) return false;
+      const body = await response.json();
+      return body.text.includes(outputMarker);
+    }).toBe(true);
+  } finally {
+    if (f.directory) await f.close();
+    if (daemon && daemon.exitCode === null) {
+      daemon.kill('SIGTERM');
+      await new Promise(done => {
+        const timer = setTimeout(done, 5000);
+        daemon!.once('close', () => { clearTimeout(timer); done(undefined); });
+      });
+    }
+    try {
+      execFileSync(tmuxBin, ['kill-server'], { env, stdio: 'ignore' });
+    } catch {}
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 });

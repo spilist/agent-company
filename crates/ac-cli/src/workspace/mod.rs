@@ -17,6 +17,7 @@ mod store;
 pub mod tailscale;
 mod task_origin;
 mod task_sources;
+mod terminal_contract;
 mod upgrade;
 mod watch;
 mod work_index;
@@ -67,6 +68,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
        ac workspace init --help
+       ac workspace terminal-check --help
+       ac workspace terminal-smoke --help
        ac workspace upgrade --help
        ac workspace look --help
        ac workspace copy --help
@@ -169,6 +172,8 @@ pub fn run(args: &[String]) -> Result<()> {
         ["describe", names @ ..] => print(&describe::describe(names)?)?,
         ["watch", tail @ ..] => watch::run(tail)?,
         ["init", tail @ ..] => settings::run(tail)?,
+        ["terminal-check", tail @ ..] => terminal_contract::run(tail)?,
+        ["terminal-smoke", tail @ ..] => terminal_contract::smoke(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
         ["copy", "--help" | "-h"] => println!("{}", copy::HELP),

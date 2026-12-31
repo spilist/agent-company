@@ -328,18 +328,26 @@ fn install(store: &Path, revision: &str) -> Result {
     )?;
     clean(revision)?;
     let settings = location("AC_SETTINGS", ".config/agent-company/workspace.env")?;
-    install_run(
-        store,
+    let endpoint = env::var("AC_UPGRADE_ENDPOINT")
+        .ok()
+        .filter(|endpoint| !endpoint.is_empty());
+    let mut upgrade = vec![
+        "workspace",
+        "upgrade",
+        store.to_str().ok_or("Invalid store path")?,
+        settings.to_str().ok_or("Invalid settings path")?,
+        ".tools/upgrade-stage/web/dist/workspace",
+        revision,
+    ];
+    if let Some(endpoint) = endpoint.as_deref() {
+        upgrade.push(endpoint);
+    }
+    diagnosed(
+        command("target/release/ac")
+            .args(&upgrade)
+            .env("AC_UPGRADE_MARKER_EXTERNAL", "1"),
         "workspace upgrade",
-        "target/release/ac",
-        &[
-            "workspace",
-            "upgrade",
-            store.to_str().ok_or("Invalid store path")?,
-            settings.to_str().ok_or("Invalid settings path")?,
-            ".tools/upgrade-stage/web/dist/workspace",
-            revision,
-        ],
+        store,
     )?;
     if fs::read_to_string(store.join("runtime/current/revision"))?.trim_end() != revision {
         return Err("Installed revision differs from the upgrade target".into());
@@ -398,7 +406,10 @@ fn staged(store: &Path, target: &str, step: &mut &str) -> Result {
     installed?;
     *step = "upgrade cleanup";
     cleanup?;
-    fs::remove_file(pending)?;
+    match fs::remove_file(pending) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
     println!("Installed {revision}");
     Ok(())
 }

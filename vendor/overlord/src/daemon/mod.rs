@@ -7,6 +7,7 @@ mod http_util;
 mod input;
 mod peer;
 mod push_external;
+mod read_only;
 mod routes;
 mod scan;
 mod seen;
@@ -73,7 +74,73 @@ struct Http {
     view_key: String,
 }
 
+fn validated_board_overlord_origin(raw: &str) -> Option<String> {
+    let (scheme, rest) = raw.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https")
+        || rest.is_empty()
+        || rest.contains(['/', '?', '#', '@'])
+        || rest.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    let origin = http_util::board_origin(raw)?;
+    let authority = origin.strip_prefix("https://")?;
+    if authority.len() > 260 {
+        return None;
+    }
+    let valid = if let Some(rest) = authority.strip_prefix('[') {
+        let (name, tail) = rest.split_once(']')?;
+        let ipv6: std::net::Ipv6Addr = name.parse().ok()?;
+        let segments = ipv6.segments();
+        let embedded_v4 = segments[..6] == [0, 0, 0, 0, 0, 0]
+            || segments[..6] == [0, 0, 0, 0, 0, 0xffff];
+        let port_ok = tail.is_empty()
+            || tail.strip_prefix(':').is_some_and(|port| {
+                !port.is_empty()
+                    && port.bytes().all(|b| b.is_ascii_digit())
+                    && port.parse::<u16>().is_ok_and(|port| port != 0)
+            });
+        port_ok && !ipv6.is_loopback() && !ipv6.is_unspecified() && !embedded_v4
+    } else {
+        let (name, port) = authority
+            .rsplit_once(':')
+            .map_or((authority, None), |(name, port)| (name, Some(port)));
+        let port_ok = port.is_none_or(|port| {
+            !port.is_empty()
+                && port.bytes().all(|b| b.is_ascii_digit())
+                && port.parse::<u16>().is_ok_and(|port| port != 0)
+        });
+        let lower = name.to_ascii_lowercase();
+        let labels: Vec<&str> = name.split('.').collect();
+        let public = lower != "localhost"
+            && !lower.ends_with(".localhost")
+            && !lower.starts_with("0x")
+            && match lower.parse::<std::net::Ipv4Addr>() {
+                Ok(address) => !address.is_loopback() && !address.is_unspecified(),
+                Err(_) => labels
+                    .last()
+                    .is_some_and(|label| label.bytes().any(|b| b.is_ascii_alphabetic())),
+            };
+        let labels_ok = !name.is_empty()
+            && name.len() <= 253
+            && labels.iter().all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+            });
+        port_ok && public && labels_ok
+    };
+    valid.then_some(origin)
+}
+
 fn build_allowed_sets(cfg: &Config) -> (HashSet<String>, HashSet<String>) {
+    let board_overlord_origin = std::env::var("OVERLORD_BOARD_OVERLORD_ORIGIN").ok();
+    build_allowed_sets_with(cfg, board_overlord_origin.as_deref())
+}
+
+fn build_allowed_sets_with(cfg: &Config, board_overlord_origin: Option<&str>) -> (HashSet<String>, HashSet<String>) {
     let port = cfg.listen.rsplit(':').next().unwrap_or("7377");
     let mut hosts: HashSet<String> = [
         format!("127.0.0.1:{port}"),
@@ -101,6 +168,12 @@ fn build_allowed_sets(cfg: &Config) -> (HashSet<String>, HashSet<String>) {
             }
             origins.insert(o);
             hosts.insert(h);
+        }
+    }
+    if let Some(origin) = board_overlord_origin.and_then(validated_board_overlord_origin) {
+        if let Some((_, host)) = origin_of(&origin) {
+            origins.insert(origin);
+            hosts.insert(host);
         }
     }
     (hosts, origins)
