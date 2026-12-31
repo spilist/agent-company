@@ -970,9 +970,9 @@ test('Home after a deep link never asks for a key the phone already has, even wh
     await pauseClock(page); await page.goto(f.origin + path);
     await expect(heading(page, 'Alpha works')).toBeVisible();
     const again = await watch(page, 'form.connect');
-    await page.route('**/api/state', route => route.fulfill({ status: 500, body: '{}' }));
+    await page.route('**/api/state', route => page.clock.runFor(9_000)
+      .then(() => route.fulfill({ status: 500, body: '{}' })));
     await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
-    await page.clock.runFor(12_000);
     await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible({ timeout: 25000 });
     await page.unroute('**/api/state');
     await page.getByRole('button', { name: 'Reconnect', exact: true }).tap();
