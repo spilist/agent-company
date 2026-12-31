@@ -1,7 +1,7 @@
 #[path = "../../testing/executable.rs"]
 pub mod executable;
 
-use super::{conversation::found, overlord::Overlord, server::Workspace, success};
+use super::{overlord::Overlord, server::Workspace, success};
 use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{
@@ -236,6 +236,11 @@ impl Workspace {
         assert_eq!(before["comments"], after["comments"]);
         assert_eq!(before["threads"], after["threads"]);
     }
+}
+
+pub(super) fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
+    let rows = view[list].as_array().unwrap();
+    rows.iter().find(|item| item[key] == id).unwrap()
 }
 
 pub(crate) fn amend(thread: &str, comment: &str, body: &str) -> Value {

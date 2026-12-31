@@ -1,4 +1,5 @@
 use super::Workspace;
+pub(super) use super::fixture::found;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
@@ -261,14 +262,6 @@ pub(super) fn inbox(w: &Workspace, session: &str) -> Value {
             .output()
             .unwrap(),
     )
-}
-pub(super) fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
-    view[list]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item[key] == id)
-        .unwrap()
 }
 fn cancel(w: &Workspace, key: &str, task: &str) {
     w.apply(key,"commander",json!({"operation":"cancel","task":task,"expected":thread(w,task)["basis"]["task"]["expected"],"reason":"The work is no longer needed."}));
