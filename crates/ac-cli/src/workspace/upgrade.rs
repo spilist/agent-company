@@ -250,8 +250,6 @@ pub fn run(args: &[&str]) -> Result<()> {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
                 .join(".config/overlord/hosts.env")
         });
-    // Validate files while the old release is still serving. Only the new
-    // release can prove the live board route, so the HTTP gates stay below.
     let terminal = super::terminal_contract::upgrade_target(endpoint, settings, &overlord_config)?;
     let all = |verb: &str| -> Result<bool> {
         let mut args = vec![verb];
