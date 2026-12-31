@@ -53,7 +53,7 @@ Upstream does none of these.
 
 ## Daily exchange
 
-Reviewed upstream `f1a13289183e5eec65dd2edc79f6a08c3968aae3` on 2026-12-28; nothing was taken in this review, and what is worth taking is listed below for a later import.
+Reviewed upstream `8757330721ab9765b2780d47fd4cb7d8015c7fda` on 2026-12-31. Defer the headless notice pending an ac display contract.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -63,6 +63,23 @@ Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
 After an import, run the package, terminal authorization and phone keyboard checks, and keep the prior revision for rollback.
 
+### Changes since f1a13289
+
+The upstream review covers the eight commits after `f1a13289` through `87573307`; the earlier note was checked at `717b20d` and rechecked on current main and upstream. Nothing from upstream was imported in this task.
+
+| Upstream | Result |
+| --- | --- |
+| 717b20d | Defer. It adds a headless notice from the agent's own files (`Session.headless` and `test_session`/required keys); ac's shell embeds PaneTree and VirtualKeyboard, and a blank pane alone cannot establish where an agent sends output. Its `daemon/tests.rs` field addition is independent of pane identity but will need a merge-time test field update. |
+| d6d6ce6, 7d329b7 | Left out: file toolbar, project/file API and tablet file reading changes; ac does not use these file drawer flows. |
+| 6a05587, 6e2fcd6 | Left out: keyboard/VoiceComposer/typist component refactor and modifier letter display; overlaps local VirtualKeyboard, voice/typist and excluded input work. |
+| f541310 | Left out: tiny_http dependency bump for security advisories; a dependency update is separate from this identity change. |
+| 8038921 | Left out: quota detail slide animation. |
+| 87573307 | Left out: upstream agent team messages, projects and list refactor; ac delivery and the board own that work. |
+
+Open upstream pull requests 16, 24, 33 and 40 cover input refusal, dialog state, retry timing and free space. PR 16 changes `daemon/input.rs`, `daemon/tests.rs`, `file_state/input_box.rs` and `file_state/mod.rs`; PR 24 changes `tmux.rs`, `daemon/scan.rs` and dialog tracking, so later imports need ordinary merge-time comparison of those shared files; neither changes this seen-mark boundary. Compare the daemon tests in 16 and tmux parsing in 24 before changing pane identity: 16 adds `input_refusal`/`check_idle` and tests without changing seen state; 24 changes `capture_plain` visibility and dialog detection, not pane identity. The compact summary, missed drag, working directory, early refresh and service path fixes come from upstream. The macOS socket fixture is a separate contribution candidate. Keep the Linux service path checks local until a refused installation demonstrably preserves the service. No upstream change is imported or offered in this review.
+
+Local pane-identity seen marks: this task takes PR #1439 commit `a69c929a969524419d6c9a4cb032a26ff1cb8cbb` (single parent `a56f04e51`) on current main, which adds server pid and pane pid to every `stop_fingerprint`, together with the empty-list guard first added in `5ad7525`/`a56f04e51` and reverted in `873f81168`. The earlier guard was reverted because a new tmux server reuses pane numbers and bell counts; with the server/pane identity prefix restored, a brief empty list now keeps reads while a restarted server or recreated pane with the same `%0` and bell still shows unseen. No other PR #1439 or `5ad7525` input/keyboard change is imported. Retention is bounded: a non-empty scan keeps only current stopped pane ids, and an empty scan keeps the existing map unchanged without adding entries, so retained entries stay bounded by the last observed stopped pane set. Limits: OS pid reuse, missing `#{pid}` setting `server_pid=0`, partial/non-empty list loss or transient `stop_fingerprint=None` still clears that pane's mark, and old `seen.json` entries without the identity prefix show unseen once after upgrade. `ensure_bell_hook`'s static `HOOKED_PID` also skips reinstalling the hook if a restarted server reuses the old pid.
+
 ### Changes since 9dcf8e6
 
 The review covers 13 commits. It was read from upstream's history without building or running it, and nothing was imported with it.
@@ -71,7 +88,7 @@ The review covers 13 commits. It was read from upstream's history without buildi
 | --- | --- |
 | 602e186 | Worth taking, not yet taken: a Claude Code session that restarted in place or went to a background process keeps its state and session. It changes which session a pane reports, so the delivery tests run with it. |
 | 23957b9 | Worth taking, not yet taken: the previewed page that cannot read other files and the changes view that does not lock git's index. Left out the push held for the quiet time, which sits on a push split we do not have, whole-file saves and voice. |
-| 5ad7525 | Take the doubled `#` in a new pane's directory and the earlier look after a key. Leave out committing every held letter on Enter, Space or Backspace. This also commits a letter touched after Enter went down, so it can change the command being submitted. Leave out 512-byte raw input chunks. If a later chunk fails and the error reply is lost, a retry with the same ID reports success and a queued Enter can submit incomplete text. Leave out seen marks when no pane is listed because a new tmux server that reuses the same pane number and bell count would hide a new bell. Also leave out the screen sent as changed lines, typing kept across a lost connection, the separate WASM file, window moves, dialogs, quotas, voice and extensions. The turn cut short by the end of its process and the Stop hook wait change what delivery reads as idle, and are left until that is decided. |
+| 5ad7525 | Take the doubled `#` in a new pane's directory and the earlier look after a key. Leave out committing every held letter on Enter, Space or Backspace. This also commits a letter touched after Enter went down, so it can change the command being submitted. Leave out 512-byte raw input chunks. If a later chunk fails and the error reply is lost, a retry with the same ID reports success and a queued Enter can submit incomplete text. Leave out seen marks when no pane is listed because a new tmux server that reuses the same pane number and bell count would hide a new bell; later restored together with server/pane identity under Changes since f1a13289. Also leave out the screen sent as changed lines, typing kept across a lost connection, the separate WASM file, window moves, dialogs, quotas, voice and extensions. The turn cut short by the end of its process and the Stop hook wait change what delivery reads as idle, and are left until that is decided. |
 | 2374be7 | Take the compact summary that does not set a resting agent to work. Left out the 503 while tmux does not answer, request-body threads, the doorbell, bells, link ends, diffs, window restore, extensions and quota ages. |
 | db4f0ce | Left out. The rolled-key order needs the keyboard changes of 5ad7525 and collides with the local preview and modifier code; the rest is voice, drafts, the file panel, settings and Markdown. |
 | 623c6ca | Escape service paths by hand and validate the replacement plist before loading it. Reject line breaks in paths and access settings before installation so shell substitution cannot change the configured directory. Left out ignoring a failed `install-quota-statusline`. |
