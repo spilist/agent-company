@@ -1,11 +1,6 @@
 use super::*;
 use crate::fixture::git;
 
-fn bound_promise<'a>(view: &'a Value, id: &str) -> &'a Value {
-    let rows = view["promises"].as_array().unwrap();
-    rows.iter().find(|p| p["id"] == id).unwrap()
-}
-
 fn commit_checkout(w: &Workspace) -> (std::path::PathBuf, String) {
     let repo = w.directory.path().join("checkout");
     std::fs::create_dir_all(&repo).unwrap();
@@ -37,7 +32,7 @@ fn a_commit_not_on_main_stays_open_then_closes_on_main() {
     .unwrap();
     w.apply("promise-commit", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the commit on main.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
     let view = w.show();
-    let bound = bound_promise(&view, "promise-commit");
+    let bound = found(&view, "promises", "id", "promise-commit");
     assert_eq!(bound["status"], "open");
     assert_eq!(bound["checkable"], true);
     assert_eq!(bound["outcome_holds"], false);
@@ -49,7 +44,7 @@ fn a_commit_not_on_main_stays_open_then_closes_on_main() {
         json!({"operation":"comment","thread":main,"body":"A later note."}),
     );
     let view = w.show();
-    let bound = bound_promise(&view, "promise-commit");
+    let bound = found(&view, "promises", "id", "promise-commit");
     assert_eq!(bound["status"], "open");
     assert_eq!(bound["outcome_holds"], false);
     // Once the commit enters main, the next write closes only its promise.
@@ -60,7 +55,7 @@ fn a_commit_not_on_main_stays_open_then_closes_on_main() {
         json!({"operation":"comment","thread":main,"body":"Merged."}),
     );
     let view = w.show();
-    let bound = bound_promise(&view, "promise-commit");
+    let bound = found(&view, "promises", "id", "promise-commit");
     assert_eq!(bound["status"], "fulfilled");
     assert_eq!(bound["evidence"], feature);
     assert_eq!(bound["resolution"], "auto-close-promise-commit");
@@ -71,7 +66,7 @@ fn a_commit_not_on_main_stays_open_then_closes_on_main() {
     .unwrap();
     w.apply("promise-missing", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see a commit with no checkout.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":feature}));
     let view = w.show();
-    let missing = bound_promise(&view, "promise-missing");
+    let missing = found(&view, "promises", "id", "promise-missing");
     assert_eq!(missing["status"], "open");
     assert_eq!(missing["checkable"], false);
     std::fs::write(
@@ -81,7 +76,7 @@ fn a_commit_not_on_main_stays_open_then_closes_on_main() {
     .unwrap();
     w.apply("promise-unknown", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see an unknown commit.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"commit","outcome_reference":"0123456789abcdef0123456789abcdef01234567"}));
     let view = w.show();
-    let unknown = bound_promise(&view, "promise-unknown");
+    let unknown = found(&view, "promises", "id", "promise-unknown");
     assert_eq!(unknown["status"], "open");
     assert_eq!(unknown["checkable"], false);
 }
