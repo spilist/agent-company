@@ -332,9 +332,13 @@ fn terminal_enabled_upgrade_needs_the_current_endpoint_and_canonical_contract_be
     let no_endpoint = upgrade(None);
     assert!(!no_endpoint.status.success());
     assert!(String::from_utf8_lossy(&no_endpoint.stderr).contains("current ENDPOINT"));
+    assert!(!store.join("runtime/current").exists());
     let missing = upgrade(Some("https://host1.tail.test/agent-company"));
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("AC_TERMINAL_HOSTS"));
+    assert!(!read(root.join("systemctl.log")).contains("--user stop "));
+    assert!(!store.join("runtime/current").exists());
+    assert!(!store.join("backups").exists());
     assert!(store.join("runtime/releases/old").is_dir());
     assert!(store.join("runtime/upgrade-units").is_file());
     assert!(store.join("runtime/upgrade-pending").is_file());

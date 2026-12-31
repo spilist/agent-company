@@ -5,7 +5,7 @@ use super::types::{
 use crate::workspace::settings::envfile::environment_value;
 use std::{collections::BTreeMap, path::Path};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Contract {
     pub endpoint: String,
     pub board_address: String,

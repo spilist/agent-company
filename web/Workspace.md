@@ -431,13 +431,21 @@ AC_UPGRADE_ENDPOINT="https://MAIN.TAILNET/agent-company" \
 AC_OVERLORD_CONFIG="$HOME/.config/overlord/hosts.env" ./install.sh
 ```
 
-A direct `ac workspace upgrade STORE SETTINGS ASSETS REVISION "$BOARD_ENDPOINT"`
-takes the same canonical board endpoint as its fifth argument;
-`AC_UPGRADE_ENDPOINT` supplies it when the argument is absent. A missing endpoint or canonical terminal key fails the
-upgrade. `ac workspace terminal-check` and `terminal-smoke` run before release
-or backup cleanup, and a failure leaves the upgrade pending.
-That stops active `agent-company-*` user units and copies the store without write-once evidence and sources to `backups/TIME-before-REVISION`.
-It switches release, starts units and fails if one does not return within thirty seconds.
+A direct `ac workspace upgrade STORE SETTINGS ASSETS REVISION "$BOARD_ENDPOINT"` takes the current public board endpoint as its fifth argument.
+`AC_UPGRADE_ENDPOINT` supplies it when the argument is absent.
+A launcher without endpoint forwarding needs the same variable in the install job's environment.
+If that job is already held, follow [Install the held merge](../docs/Landing.md#install-the-held-merge) after it stops.
+
+Before enabling the gate on an existing installation, use the candidate CLI to [configure the approved terminal hosts](../docs/Install.md) and preserve the existing service options.
+Update the running Overlord on each listed host to support `read_only=1` before running the checks.
+A daemon that ignores this query cannot confirm a read-only observation.
+
+The installer validates the endpoint and terminal settings before stopping active `agent-company-*` user units.
+It copies the store without write-once evidence and sources to `backups/TIME-before-REVISION`.
+It switches releases, starts the units and fails if one does not return within thirty seconds.
+It reads the settings again and requires the same terminal configuration.
+The route check and the temporary terminal test must both pass before cleanup.
+An unreadable pane list or unconfirmed removal of the temporary pane leaves the upgrade pending.
 
 It atomically replaces `ac` on PATH, keeping previous contents and location in the backup.
 The invoking account needs write access there.

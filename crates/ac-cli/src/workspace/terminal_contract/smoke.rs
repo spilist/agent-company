@@ -233,9 +233,6 @@ pub fn run(args: &[&str]) -> super::super::Result<()> {
         println!("terminals are not enabled on this machine; smoke not needed");
         return Ok(());
     }
-    if let Err(error) = verify::check(&parsed) {
-        fail(error);
-    }
     let contract = config::load(
         &parsed.endpoint,
         &settings,
@@ -244,6 +241,7 @@ pub fn run(args: &[&str]) -> super::super::Result<()> {
         &parsed.peer_map,
     )
     .unwrap_or_else(|e| fail(e));
+    verify::routes(&contract).unwrap_or_else(|e| fail(e));
     match run_contract(&contract) {
         Ok(summary) => {
             println!("{summary}");

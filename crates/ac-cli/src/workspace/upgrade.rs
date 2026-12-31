@@ -13,7 +13,8 @@ pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_D
 
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
 STORE. For an Overlord-enabled install, ENDPOINT (or AC_UPGRADE_ENDPOINT) is the
-current commander-facing board endpoint. After services and the revision are
+current commander-facing board endpoint. Upgrade validates the terminal configuration before
+stopping services, then verifies it is unchanged. After services and the revision are
 verified, upgrade runs the same terminal contract and real temporary-window
 smoke as `ac workspace terminal-check`/`terminal-smoke`; failure leaves the
 upgrade pending and removes no old release or backup. It stops the active agent-company-* user units, copies everything in STORE that a build can
@@ -243,6 +244,15 @@ pub fn run(args: &[&str]) -> Result<()> {
     serde_json::to_writer(saved.as_file(), &units)?;
     saved.as_file().sync_all()?;
     saved.persist(&required)?;
+    let overlord_config = std::env::var_os("AC_OVERLORD_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+                .join(".config/overlord/hosts.env")
+        });
+    // Validate files while the old release is still serving. Only the new
+    // release can prove the live board route, so the HTTP gates stay below.
+    let terminal = super::terminal_contract::upgrade_target(endpoint, settings, &overlord_config)?;
     let all = |verb: &str| -> Result<bool> {
         let mut args = vec![verb];
         args.extend(units.iter().map(String::as_str));
@@ -335,31 +345,11 @@ pub fn run(args: &[&str]) -> Result<()> {
     if fs::read_to_string(runtime.join("current/revision"))?.trim() != revision {
         return Err("Current workspace revision differs from the upgrade target".into());
     }
-    let settings_text = fs::read_to_string(settings)?;
-    let overlord_config = std::env::var_os("AC_OVERLORD_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join(".config/overlord/hosts.env")
-        });
-    let overlord_text = match fs::read_to_string(&overlord_config) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => {
-            return Err("Overlord hosts.env: could not be read".into());
-        }
-    };
-    if super::terminal_contract::terminals_enabled(&settings_text, &overlord_text) {
-        let endpoint = endpoint
-            .map(str::to_owned)
-            .or_else(|| std::env::var("AC_UPGRADE_ENDPOINT").ok())
-            .filter(|endpoint| !endpoint.is_empty())
-            .ok_or(
-                "This Overlord-enabled upgrade needs the current ENDPOINT as its fifth argument or AC_UPGRADE_ENDPOINT",
-            )?;
-        super::terminal_contract::enforce(&endpoint, settings, &overlord_config)?;
-        super::terminal_contract::smoke_gate(&endpoint, settings, &overlord_config)?;
-    }
+    terminal.confirm(super::terminal_contract::upgrade_target(
+        endpoint,
+        settings,
+        &overlord_config,
+    )?)?;
     // One installed state-build measurement per successful install, before GC.
     let origin =
         super::settings::environment_value(&text, "AC_PERF_ORIGIN").filter(|id| !id.is_empty());

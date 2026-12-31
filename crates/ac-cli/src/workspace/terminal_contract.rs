@@ -8,66 +8,54 @@ pub use smoke::run as smoke;
 pub(crate) use types::HELP;
 
 use std::{collections::BTreeMap, io::Write, path::Path};
-use types::{ContractResult, Options};
+use types::ContractResult;
 
 pub(super) fn terminals_enabled(settings: &str, overlord: &str) -> bool {
     config::enabled(settings, overlord)
 }
 
-fn read_settings(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|_| "terminal settings: could not be read".to_owned())
-}
+#[derive(PartialEq, Eq)]
+pub(super) struct UpgradeTarget(Option<config::Contract>);
 
-pub(super) fn enforce(endpoint: &str, settings: &Path, overlord: &Path) -> Result<String, String> {
-    let settings_text = read_settings(settings)?;
-    let overlord_text = config::read_optional(overlord).map_err(|error| error.stage)?;
-    if !config::enabled(&settings_text, &overlord_text) {
-        return Ok("terminals are not enabled on this machine".into());
-    }
-    let options = Options {
-        endpoint: endpoint.to_owned(),
-        settings: settings.to_owned(),
-        overlord_config: overlord.to_owned(),
-        allow_http: false,
-        peer_map: BTreeMap::new(),
-    };
-    verify::check(&options).map_err(|error| {
-        format!(
-            "{} — {} (terminal-check exit {})",
-            error.stage,
-            error.failure.reason(),
-            error.failure.code()
-        )
-    })
-}
-
-pub(super) fn smoke_gate(
-    endpoint: &str,
+pub(super) fn upgrade_target(
+    endpoint: Option<&str>,
     settings: &Path,
     overlord: &Path,
-) -> Result<String, String> {
-    let settings_text = read_settings(settings)?;
+) -> Result<UpgradeTarget, String> {
+    let settings_text = config::read_required(settings).map_err(|error| error.stage)?;
     let overlord_text = config::read_optional(overlord).map_err(|error| error.stage)?;
     if !config::enabled(&settings_text, &overlord_text) {
-        return Ok("terminals are not enabled on this machine".into());
+        return Ok(UpgradeTarget(None));
     }
-    let options = Options {
-        endpoint: endpoint.to_owned(),
-        settings: settings.to_owned(),
-        overlord_config: overlord.to_owned(),
-        allow_http: false,
-        peer_map: BTreeMap::new(),
-    };
-    let contract = config::load(
-        &options.endpoint,
+    let endpoint = endpoint
+        .map(str::to_owned)
+        .or_else(|| std::env::var("AC_UPGRADE_ENDPOINT").ok())
+        .filter(|endpoint| !endpoint.is_empty())
+        .ok_or("This Overlord-enabled upgrade needs the current ENDPOINT as its fifth argument or AC_UPGRADE_ENDPOINT")?;
+    let target = config::load(
+        &endpoint,
         &settings_text,
         &overlord_text,
         false,
         &BTreeMap::new(),
     )
-    .map_err(|error| format!("{} — {}", error.stage, error.failure.reason()))?;
-    smoke::run_contract(&contract)
-        .map_err(|error| format!("{} — {}", error.stage, error.failure.reason()))
+    .map_err(|error| error.to_string())?;
+    Ok(UpgradeTarget(Some(target)))
+}
+
+impl UpgradeTarget {
+    pub(super) fn confirm(self, installed: Self) -> Result<(), String> {
+        if self != installed {
+            return Err("Terminal configuration changed during upgrade".into());
+        }
+        if let Some(contract) = self.0 {
+            verify::routes(&contract).map_err(|error| {
+                format!("{error} (terminal-check exit {})", error.failure.code())
+            })?;
+            smoke::run_contract(&contract).map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 fn exit(result: ContractResult<String>) -> ! {

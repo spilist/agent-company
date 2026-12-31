@@ -25,6 +25,10 @@ pub(super) fn check(options: &Options) -> ContractResult<String> {
         options.allow_http,
         &options.peer_map,
     )?;
+    routes(&contract)
+}
+
+pub(super) fn routes(contract: &config::Contract) -> ContractResult<String> {
     let deadline = http::Deadline::after(Duration::from_secs(8));
     let local = &contract.local_host;
     let local_stage = format!("{local} local session list");
@@ -89,7 +93,7 @@ pub(super) fn check(options: &Options) -> ContractResult<String> {
             )?;
         }
     }
-    let c = &contract;
+    let c = contract;
     let results = std::thread::scope(|scope| {
         let mut running = Vec::new();
         for host in &c.hosts {
