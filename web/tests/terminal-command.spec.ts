@@ -203,6 +203,32 @@ test('a real Overlord pane is opened from the Terminals UI, shows output and rec
     const target = JSON.parse(createdText);
     expect(target.pane).toMatch(/^%\d+$/);
 
+    const nonce = `${Date.now()}`;
+    const baselineMarker = `baseline-${nonce}`;
+    const outputMarker = `real-pane-output-${nonce}`;
+    // Observe the same event stream consumed by the iframe. Capture after the
+    // browser has had two animation frames to paint each matching snapshot.
+    await page.addInitScript(({ baseline, output }) => {
+      const NativeEventSource = window.EventSource;
+      window.EventSource = class extends NativeEventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          this.addEventListener('screen', (event: MessageEvent<string>) => {
+            const text = JSON.parse(event.data).text as string;
+            const key = text.includes(output) ? 'output' : text.includes(baseline) ? 'baseline' : null;
+            if (!key) return;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              const canvas = document.querySelector<HTMLCanvasElement>('#term canvas');
+              if (!canvas || !canvas.width || !canvas.height) return;
+              const pixels = Array.from(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data);
+              const observed = window as unknown as { terminalFrames?: Record<string, number[]> };
+              observed.terminalFrames ??= {};
+              observed.terminalFrames[key] ??= pixels;
+            }));
+          });
+        }
+      };
+    }, { baseline: baselineMarker, output: outputMarker });
     await f.connect(page);
     await page.setViewportSize({ width: 1280, height: 844 });
     await page.getByRole('button', { name: 'Terminals', exact: true }).click();
@@ -216,44 +242,30 @@ test('a real Overlord pane is opened from the Terminals UI, shows output and rec
     );
     await expect(page.getByRole('region', { name: 'Terminal', exact: true }).getByRole('heading')).toContainText('local');
     await frame.getByLabel('Terminal input').click();
-    const nonce = `${Date.now()}`;
-    const outputMarker = `real-pane-output-${nonce}`;
     const inputMarker = `key-arrived-${nonce}`;
     const canary = join(temp, 'arrived');
-    // Wait for the command echo to reach the embedded canvas before taking the
-    // baseline. The marker is split in the command so only its output joins it.
-    const screenUrl = `${overlordPage}/api/screen?pane=${encodeURIComponent(target.pane)}&lines=2000`;
     await page.keyboard.type(
-      `for i in 1 2 3 4 5 6 7 8; do printf 'real-pane-'; printf 'output-${nonce}\\n'; done; printf '${inputMarker}' > '${canary}'`,
+      `for i in 1 2 3 4 5 6 7 8; do printf 'real-pane-'; printf 'output-${nonce}\\n'; done; printf '${inputMarker}' > '${canary}' # ${baselineMarker}`,
     );
-    await expect.poll(async () => {
-      const response = await fetch(screenUrl, { headers: { 'X-Overlord': 'ac' } });
-      return response.ok && (await response.json()).text.includes(canary);
-    }).toBe(true);
     const canvas = frame.locator('#term canvas');
     await expect(canvas).toBeVisible();
-    // Let the stream paint the echo; a cursor blink alone changes far fewer pixels
-    // than the eight output lines required below.
-    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), { intervals: [500] }).toBeTruthy();
-    await page.waitForTimeout(1000);
-    const beforePixels = await canvas.evaluate((el: HTMLCanvasElement) => Array.from(el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data));
+    const observed = (key: string) => canvas.evaluate((el, name) => {
+      const state = el.ownerDocument.defaultView as unknown as { terminalFrames?: Record<string, number[]> };
+      return state.terminalFrames?.[name] ?? null;
+    }, key);
+    await expect.poll(() => observed('baseline')).not.toBeNull();
+    const beforePixels = (await observed('baseline'))!;
     await page.keyboard.press('Enter');
     await expect.poll(() => existsSync(canary) && readFileSync(canary, 'utf8')).toBe(inputMarker);
-    await expect.poll(async () => {
-      const response = await fetch(screenUrl, { headers: { 'X-Overlord': 'ac' } });
-      if (!response.ok) return false;
-      const body = await response.json();
-      return body.text.includes(outputMarker);
-    }).toBe(true);
-    await expect.poll(async () => canvas.evaluate((el: HTMLCanvasElement, before: number[]) => {
-      const after = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
-      if (after.length !== before.length) return 0;
-      let changed = 0;
-      for (let i = 0; i < after.length; i += 4) {
-        if (after[i] !== before[i] || after[i + 1] !== before[i + 1] || after[i + 2] !== before[i + 2]) changed++;
-      }
-      return changed;
-    }, beforePixels)).toBeGreaterThan(1000);
+    await expect.poll(() => observed('output')).not.toBeNull();
+    const afterPixels = (await observed('output'))!;
+    expect(afterPixels.length).toBe(beforePixels.length);
+    let changed = 0;
+    for (let i = 0; i < afterPixels.length; i += 4) {
+      if (afterPixels[i] !== beforePixels[i] || afterPixels[i + 1] !== beforePixels[i + 1] || afterPixels[i + 2] !== beforePixels[i + 2]) changed++;
+    }
+    // Eight output lines change more than a cursor blink or a transient repaint.
+    expect(changed).toBeGreaterThan(1000);
   } finally {
     if (f.directory) await f.close();
     if (daemon && daemon.exitCode === null) {
