@@ -11,6 +11,10 @@ use std::{
 
 pub const SHARES: usize = 2;
 
+pub fn cpus() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 pub struct Check {
     pub name: String,
     pub dir: PathBuf,

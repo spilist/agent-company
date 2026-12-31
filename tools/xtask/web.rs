@@ -3,8 +3,8 @@ use super::phase::phase;
 use super::prepare::pnpm;
 use super::process::{Result, ac, capture, cargo, command, run};
 use super::scope::local_playwright_scope;
-use super::suites::{Check, SHARES, Suite};
-use super::{ci, generated, prepare};
+use super::suites::{self, Check, SHARES, Suite};
+use super::{ci, generated, lanes, prepare};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -66,9 +66,35 @@ pub(super) fn lints(binary: &str) -> Result {
     script("check")
 }
 
+fn skip_playwright() -> Result {
+    eprintln!("Playwright skipped: no changed path can reach the screen (scope none)");
+    Ok(())
+}
+
 pub fn verify() -> Result {
+    if !cfg!(target_os = "linux") {
+        checks()?;
+        return playwright(None);
+    }
+    let _lease = lanes::reserve()?;
     checks()?;
-    playwright(None)
+    let budget = local_workers(suites::cpus()) * SHARES;
+    let (mut suites, mut skipped) = (Vec::new(), Vec::new());
+    let checks = spec_checks(&mut suites, &mut skipped, budget)?;
+    if suites.is_empty() {
+        return skip_playwright();
+    }
+    phase("Playwright", || {
+        suites::run(checks, &suites, budget, skipped)
+    })
+}
+
+fn local_workers(cpus: usize) -> usize {
+    cpus.min(generated::browser_workers() as usize)
+}
+
+fn part_workers(budget: usize) -> usize {
+    (budget / SHARES).clamp(1, 2)
 }
 
 pub fn hosted() -> Result {
@@ -92,7 +118,7 @@ pub(super) fn playwright_arguments(shard: Option<&str>, scope: &str) -> Vec<Stri
         args.extend(scope.split(' ').map(|p| format!("{}$", literal(p))));
     }
     args.push(shard.map_or_else(
-        || format!("--workers={}", generated::browser_workers()),
+        || format!("--workers={}", local_workers(suites::cpus())),
         Into::into,
     ));
     args.push(PLAYWRIGHT_OUTPUT.to_string());
@@ -100,6 +126,14 @@ pub(super) fn playwright_arguments(shard: Option<&str>, scope: &str) -> Vec<Stri
 }
 
 pub(super) fn cases() -> Result {
+    assert_eq!([1, 2, 4, 16].map(local_workers), [1, 2, 4, 4]);
+    assert_eq!(
+        [1, SHARES, 2 * SHARES, 10 * SHARES].map(part_workers),
+        [1, 1, 2, 2]
+    );
+    let hosted = playwright_arguments(Some("--shard=1/5"), "all");
+    assert!(hosted.iter().any(|arg| arg == "--shard=1/5"));
+    assert!(!hosted.iter().any(|arg| arg.starts_with("--workers=")));
     let found =
         listed("Listing tests:\n  a.spec.ts:3:1 › one\n  a.spec.ts:3:1 › one\nTotal: 2 tests")?;
     assert_eq!(found["tests/a.spec.ts:3:1 › one"], 2);
@@ -159,6 +193,7 @@ fn listed(text: &str) -> Result<BTreeMap<String, usize>> {
 pub(super) fn spec_checks(
     suites: &mut Vec<Suite>,
     skipped: &mut Vec<String>,
+    budget: usize,
 ) -> Result<Vec<Check>> {
     let scope = local_playwright_scope();
     let named: BTreeSet<String> = match scope.as_str() {
@@ -205,7 +240,7 @@ pub(super) fn spec_checks(
         name: "playwright".into(),
         owed,
     });
-    const WORKERS: usize = 2;
+    let workers = part_workers(budget);
     let mut checks = Vec::new();
     for spec in chosen {
         let tests: usize = found
@@ -223,12 +258,12 @@ pub(super) fn spec_checks(
                     "test".into(),
                     FORBID_ONLY.into(),
                     only(&dir, &spec)?,
-                    format!("--workers={WORKERS}"),
+                    format!("--workers={workers}"),
                     format!("--shard={part}/{parts}"),
                     format!("{PLAYWRIGHT_OUTPUT}/{}-{part}", spec.replace('/', "-")),
                 ],
-                workers: WORKERS,
-                shares: WORKERS * SHARES,
+                workers,
+                shares: workers * SHARES,
                 suite: "playwright".into(),
             });
         }
@@ -244,8 +279,7 @@ pub fn playwright(shard: Option<&str>) -> Result {
         local_playwright_scope()
     };
     if scope == "none" {
-        eprintln!("Playwright skipped: no changed path can reach the screen (scope none)");
-        return Ok(());
+        return skip_playwright();
     }
     if !matches!(scope.as_str(), "all" | "") {
         eprintln!("Playwright scope: {scope}");
@@ -264,7 +298,7 @@ pub fn webkit() -> Result {
     browser(&[
         "test",
         "--browser=webkit",
-        "--workers=2",
+        &format!("--workers={}", suites::cpus().min(2)),
         r"phone-.*\.spec\.ts",
     ])
 }

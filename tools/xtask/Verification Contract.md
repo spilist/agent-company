@@ -60,11 +60,17 @@ Files under `ac-verify/` in the shared Git directory hold timings and reuse mark
 
 ## Order and shares
 
-[Local verification](rust_parts.rs#checks) starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+[Local verification](rust_parts.rs#checks) starts each process test in its own launcher, and each part of a [spec file](web.rs#spec_checks) in its own launcher with up to two browser workers.
+On Linux, `cargo xtask web-verify` reserves the same lanes and runs the same browser parts with the [local worker limit](web.rs#local_workers) across all parts.
+Each launcher keeps its own time limit.
+Hosted browser jobs keep their CI shards and worker configuration.
 A part holds about ten tests, because a longer file would run on alone after everything else and each launcher costs several seconds of browser start.
 Every check runs even after another failed. A failed one prints its whole output.
 The test tool's own listing is the only statement of what must run. Browser discovery runs inside the same sandbox as the tests, and is skipped when no spec is selected. Results are compared with that listing as a multiset, including counts, so a missing test, an extra test or a test run twice fails in [one place](suites.rs#gaps).
-A lane has two shares for each CPU. A process test takes one share, a unit-test part two and a browser part four with its server. The [scheduler cases](suites.rs#cases) exercise a reachable mixed queue and a narrow lane.
+A lane has two shares for each CPU.
+The [local budget](verify.rs#plan_suites) caps the requested shares at this capacity.
+A process test takes one share, a unit-test part two and a browser part two per worker.
+A single worker can run alone on a one-share budget. The [scheduler cases](suites.rs#cases) exercise a reachable mixed queue and a narrow lane.
 The test runner is set with Cargo's host target key on the command line, so a developer's target runner configuration cannot replace it and no separate target directory is built.
 
 The [root manifest](../../Cargo.toml) optimizes the few libraries that take the most time in process tests, for `ac` and its tests alike.
