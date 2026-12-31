@@ -138,7 +138,10 @@ test('a real Overlord pane is opened from the Terminals UI, shows output and rec
     TMUX_TMPDIR: tmuxDir,
     OVERLORD_CONFIG_DIR: configDir,
     OVERLORD_SOCK: join(stateDir, 'hook.sock'),
+    OVERLORD_TMUX: tmuxBin,
   };
+  delete env.TMUX;
+  delete env.TMUX_PANE;
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'work', '-x', '120', '-y', '40'], { env });
   execFileSync(tmuxBin, ['set-option', '-g', 'default-shell', '/bin/sh'], { env });
   execFileSync(tmuxBin, ['set-option', '-g', 'default-command', '/bin/sh'], { env });
