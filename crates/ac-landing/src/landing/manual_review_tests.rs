@@ -7,19 +7,53 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
     let hold = dir.join("hold");
     let run = |v: &Value| attempt(&gh, &hold, "task", 7, false, || Ok(v.clone()));
     let mut view = workspace();
-    let review = json!({"id":12,"user":{"login":"spilist"},"body":format!("Head: `{HEAD}`\nBase: `{BASE}`\n\nTwo blockers in the implementation.")});
+    let quoted = format!("Head: `{HEAD}`\nBase: `{BASE}`\n\nTwo blockers in the implementation.");
     let snapshot = |items: &[Value]| external::snapshot(REPO, 7, HEAD, BASE, items, None);
     let old = json!({"id":11,"user":{"login":"spilist"},"body":ready_review("Earlier review")});
     snapshot(std::slice::from_ref(&old)).unwrap();
-    let body = review["body"].as_str().unwrap();
+    let body = quoted.as_str();
     let comment = |author: &str, text: &str| json!({"id":12,"user":{"login":author},"body":text});
+    snapshot(&[comment("spilist", body)]).unwrap();
+    let reordered =
+        format!("Reviewed head: {HEAD}\nVerdict: changes\nBase: {BASE}\n\nTwo blockers.");
+    let review = comment("spilist", &reordered);
+    let read = snapshot(std::slice::from_ref(&review)).unwrap().evidence;
+    assert!(
+        read["observation"]
+            .as_str()
+            .unwrap()
+            .contains(&crate::storage::digest(reordered.as_bytes()))
+    );
     for invalid in [
         comment("spilist", &body.replace(BASE, TRIAL)),
         comment("spilist", &body.replace(BASE, &BASE[..8])),
         comment("worker", body),
         comment("spilist", body.split_once("\n\n").unwrap().0),
+        comment("worker", &reordered),
+        comment("spilist", &reordered.replace(BASE, TRIAL)),
+        comment("spilist", &reordered.replace("Base:", "\nBase:")),
+        comment("spilist", &reordered.replace("changes", "later")),
+        comment(
+            "spilist",
+            &reordered.replace("changes", "changes\nVerdict: merge"),
+        ),
+        comment("spilist", &format!("{reordered}\nVerdict: changes")),
+        comment("spilist", reordered.split_once("\n\n").unwrap().0),
     ] {
         assert!(matches!(snapshot(&[old.clone(), invalid]), Err(e) if review_pending(e.as_ref())));
+    }
+    for text in [
+        format!("{reordered}\nBase: {TRIAL}"),
+        format!("{reordered}\nHead: {HEAD}"),
+        format!("{reordered}\nReviewed head: {TRIAL}"),
+    ] {
+        let read = snapshot(&[comment("spilist", &text)]).unwrap().evidence;
+        assert!(
+            read["observation"]
+                .as_str()
+                .unwrap()
+                .contains(&crate::storage::digest(text.as_bytes()))
+        );
     }
     for text in [body.replace(HEAD, &HEAD[..8]), format!("Mention\n{body}")] {
         assert!(
