@@ -220,18 +220,40 @@ test('a real Overlord pane is opened from the Terminals UI, shows output and rec
     const outputMarker = `real-pane-output-${nonce}`;
     const inputMarker = `key-arrived-${nonce}`;
     const canary = join(temp, 'arrived');
+    // Wait for the command echo to reach the embedded canvas before taking the
+    // baseline. The marker is split in the command so only its output joins it.
+    const screenUrl = `${overlordPage}/api/screen?pane=${encodeURIComponent(target.pane)}&lines=2000`;
     await page.keyboard.type(
-      `printf 'real-pane-'; printf 'output-${nonce}'; printf '${inputMarker}' > '${canary}'`,
+      `for i in 1 2 3 4 5 6 7 8; do printf 'real-pane-'; printf 'output-${nonce}\\n'; done; printf '${inputMarker}' > '${canary}'`,
     );
+    await expect.poll(async () => {
+      const response = await fetch(screenUrl, { headers: { 'X-Overlord': 'ac' } });
+      return response.ok && (await response.json()).text.includes(canary);
+    }).toBe(true);
+    const canvas = frame.locator('#term canvas');
+    await expect(canvas).toBeVisible();
+    // Let the stream paint the echo; a cursor blink alone changes far fewer pixels
+    // than the eight output lines required below.
+    await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), { intervals: [500] }).toBeTruthy();
+    await page.waitForTimeout(1000);
+    const beforePixels = await canvas.evaluate((el: HTMLCanvasElement) => Array.from(el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data));
     await page.keyboard.press('Enter');
     await expect.poll(() => existsSync(canary) && readFileSync(canary, 'utf8')).toBe(inputMarker);
-    const screenUrl = `${overlordPage}/api/screen?pane=${encodeURIComponent(target.pane)}&lines=2000`;
     await expect.poll(async () => {
       const response = await fetch(screenUrl, { headers: { 'X-Overlord': 'ac' } });
       if (!response.ok) return false;
       const body = await response.json();
       return body.text.includes(outputMarker);
     }).toBe(true);
+    await expect.poll(async () => canvas.evaluate((el: HTMLCanvasElement, before: number[]) => {
+      const after = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data;
+      if (after.length !== before.length) return 0;
+      let changed = 0;
+      for (let i = 0; i < after.length; i += 4) {
+        if (after[i] !== before[i] || after[i + 1] !== before[i + 1] || after[i + 2] !== before[i + 2]) changed++;
+      }
+      return changed;
+    }, beforePixels)).toBeGreaterThan(1000);
   } finally {
     if (f.directory) await f.close();
     if (daemon && daemon.exitCode === null) {
