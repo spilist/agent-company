@@ -955,8 +955,8 @@ test('Home after a deep link never asks for a key the phone already has, even wh
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha } = await twoGoals(f, browser);
-    const page = await context.newPage();
-    await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    const page = await context.newPage(), path = goalPath(alpha.mission);
+    await f.openAuthenticated(page, path);
     await expect(heading(page, 'Alpha works')).toBeVisible();
     const asked = await watch(page, 'form.connect');
     // The headers arrive long before the body.
@@ -967,17 +967,17 @@ test('Home after a deep link never asks for a key the phone already has, even wh
     await expect(firstView(page)).toBeVisible({ timeout: 30000 });
     expect(await asked()).toBe(false);
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-    f.hurried = 1000; await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    await pauseClock(page); await page.goto(f.origin + path);
     await expect(heading(page, 'Alpha works')).toBeVisible();
     const again = await watch(page, 'form.connect');
     await page.route('**/api/state', route => route.fulfill({ status: 500, body: '{}' }));
     await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
+    await page.clock.runFor(12_000);
     await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible({ timeout: 25000 });
     await page.unroute('**/api/state');
     await page.getByRole('button', { name: 'Reconnect', exact: true }).tap();
     await expect(firstView(page)).toBeVisible();
     expect(await again()).toBe(false);
-    // A refused key does bring the form.
     await page.route('**/api/state', route => route.fulfill({ status: 401, body: '{}' }));
     await wake(page);
     await expect(key(page)).toBeVisible();
