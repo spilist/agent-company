@@ -60,19 +60,18 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     );
     let mut db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
-    // The sender must not see the delivery as read before the refusal expires.
-    let tx = db
+    let mark_seen_and_expire = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    let seen = tx
+    let seen = mark_seen_and_expire
         .execute(
             "UPDATE workspace_deliveries SET seen_at=sent_at WHERE id=?1",
             [message["id"].as_str().unwrap()],
         )
         .unwrap();
     assert_eq!(seen, 1);
-    age_reminder(&tx, &thread, &refused, "-181 seconds");
-    tx.commit().unwrap();
+    age_reminder(&mark_seen_and_expire, &thread, &refused, "-181 seconds");
+    mark_seen_and_expire.commit().unwrap();
     let sent = stand.post(200, 1);
     assert!(
         sent["text"]
