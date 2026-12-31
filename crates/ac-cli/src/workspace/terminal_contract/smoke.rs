@@ -8,23 +8,13 @@ Runs the read-only terminal contract, then creates one temporary window on the l
 Overlord, observes real pane output and sends a key that writes a file only in a
 temporary directory. The temporary shell exits afterwards. Watch never runs it.";
 use std::{fs, io::Write, path::Path, time::Duration};
-use ureq::Agent;
 
 fn failure(failure: Failure, stage: impl Into<String>) -> CheckError {
     CheckError::new(failure, stage)
 }
 
-fn agent(timeout: Duration) -> Agent {
-    Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(timeout))
-        .build()
-        .into()
-}
-
 fn post(url: &str, body: Value, stage: &str) -> ContractResult<Value> {
-    let response = agent(Duration::from_secs(2))
+    let response = http::agent(Duration::from_secs(2))
         .post(url)
         .header("X-Overlord", "ac")
         .send_json(body)
@@ -33,7 +23,7 @@ fn post(url: &str, body: Value, stage: &str) -> ContractResult<Value> {
 }
 
 fn get(url: &str, stage: &str) -> ContractResult<Value> {
-    let response = agent(Duration::from_secs(2))
+    let response = http::agent(Duration::from_secs(2))
         .get(url)
         .header("X-Overlord", "ac")
         .call()

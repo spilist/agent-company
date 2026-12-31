@@ -26,7 +26,7 @@ impl Deadline {
     }
 }
 
-fn agent(timeout: Duration) -> Agent {
+pub(super) fn agent(timeout: Duration) -> Agent {
     Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
