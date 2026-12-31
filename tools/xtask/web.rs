@@ -99,7 +99,7 @@ fn local_budget() -> usize {
     browser_budget(
         cpus,
         set.as_deref()
-            .map(|value| super::verify::plan_suites(cpus, Some(value)).1),
+            .map(|value| suites::plan_suites(cpus, Some(value)).1),
     )
 }
 

@@ -4,8 +4,8 @@ use super::overlap::all;
 use super::phase::phase;
 use super::process::{Result, ac, clean_tree, command, git, run, slot};
 use super::{
-    ci, cycles, formal, generated, hook, lanes, main_receiver, overlap, overlord, passed, pins,
-    platform, prepare, reuse, rust_parts, scope, suites, web,
+    ci, cycles, formal, hook, lanes, main_receiver, overlap, overlord, passed, pins, platform,
+    prepare, reuse, rust_parts, scope, suites, web,
 };
 use std::{
     env, fs,
@@ -67,19 +67,10 @@ fn documents_pass(tree: &Option<String>, slot: bool, files: &[String]) -> Result
 }
 
 pub(super) fn suite_budget() -> (bool, usize) {
-    plan_suites(
+    suites::plan_suites(
         suites::cpus(),
         env::var("RUST_TEST_THREADS").ok().as_deref(),
     )
-}
-
-pub(super) fn plan_suites(cpus: usize, set: Option<&str>) -> (bool, usize) {
-    let capacity = cpus * suites::SHARES;
-    if generated::overlap_suites(set.is_some(), cpus as u64) {
-        return (true, capacity);
-    }
-    let requested = set.and_then(|n| n.parse().ok()).unwrap_or(6);
-    (false, requested.clamp(1, capacity))
 }
 
 fn described(binary: &str, hosted: bool) -> Result {
@@ -226,11 +217,14 @@ pub fn local() -> Result {
 }
 
 pub fn cases() -> Result {
-    assert_eq!(plan_suites(1, None), (false, suites::SHARES));
-    assert_eq!(plan_suites(2, Some("8")), (false, 2 * suites::SHARES));
-    assert_eq!(plan_suites(4, None), (false, 6));
-    assert_eq!(plan_suites(10, Some("1")), (false, 1));
-    assert_eq!(plan_suites(10, None), (true, 10 * suites::SHARES));
+    assert_eq!(suites::plan_suites(1, None), (false, suites::SHARES));
+    assert_eq!(
+        suites::plan_suites(2, Some("8")),
+        (false, 2 * suites::SHARES)
+    );
+    assert_eq!(suites::plan_suites(4, None), (false, 6));
+    assert_eq!(suites::plan_suites(10, Some("1")), (false, 1));
+    assert_eq!(suites::plan_suites(10, None), (true, 10 * suites::SHARES));
     platform::cases()?;
     web::cases()?;
     #[cfg(target_os = "linux")]

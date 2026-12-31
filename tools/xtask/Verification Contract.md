@@ -68,7 +68,7 @@ A part holds about ten tests, because a longer file would run on alone after eve
 Every check runs even after another failed. A failed one prints its whole output.
 The test tool's own listing is the only statement of what must run. Browser discovery runs inside the same sandbox as the tests, and is skipped when no spec is selected. Results are compared with that listing as a multiset, including counts, so a missing test, an extra test or a test run twice fails in [one place](suites.rs#gaps).
 A lane has two shares for each CPU.
-The [local budget](verify.rs#plan_suites) caps the requested shares at this capacity.
+The [local budget](suites.rs#plan_suites) caps the requested shares at this capacity.
 A process test takes one share, a unit-test part two and a browser part two per worker.
 A single worker can run alone on a one-share budget. The [scheduler cases](suites.rs#cases) exercise a reachable mixed queue and a narrow lane.
 The test runner is set with Cargo's host target key on the command line, so a developer's target runner configuration cannot replace it and no separate target directory is built.
