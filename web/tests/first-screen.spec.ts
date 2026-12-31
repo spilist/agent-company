@@ -178,6 +178,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await f.apply('commander', { operation: 'place_goal', mission: large, area: 'board', previous: null, reason: 'This goal concerns the board.' });
     await f.apply('commander', { operation: 'place_goal', mission: small, area: 'company', previous: null, reason: 'This goal concerns the company.' });
     const ownReport = await report(own);
+    await f.receiverRecorded();
 
     // The phone's first read stays light: no full board request, yet each goal's pulse is there.
     const views = await recordState(page);
@@ -197,9 +198,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
 
     const pages = [page, await desk.newPage()];
-    await pages[1]!.goto(`${f.origin}/agent-company/`);
-    await pages[1]!.getByLabel('Access key', { exact: true }).fill(f.token);
-    await pages[1]!.getByRole('button', { name: 'Connect', exact: true }).click();
+    await enter(pages[1]!, f);
     for (const p of pages) {
       const goals = p.locator('main').getByRole('region', { name: 'Goals', exact: true });
       await expect(goals.locator(`[data-goal="${small}"]`)).toBeVisible();
@@ -706,6 +705,7 @@ test('the last check keeps every hold accessible, marks what changed since, and 
     await run(21600, db => db.exec(age));
     const fresh = await goal('After the last check');
     await work(fresh, 'New delivery');
+    await f.receiverRecorded();
     const look = async (check: (page: Page, card: (mission: string) => Locator, phone: boolean) => Promise<void>) => {
       for (const phone of [true, false]) {
         const page = await browser.newPage(phone ? handset : { viewport: { width: 1280, height: 800 } });
