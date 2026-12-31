@@ -158,13 +158,15 @@ test('a prior unobserved send keeps its uncertainty and the reply obligation', a
     const view = await f.state();
     const message = view.comments.find(c => c.thread === thread)!;
     message.acknowledged_by = ['fixture-claude'];
-    const prior = { session: 'fixture-claude', attempt: 'earlier', evidence: 'sent' as 'sent' | 'seen' | 'hook' };
+    const prior = { thread, digest: 'older', session: 'fixture-claude', attempt: 'earlier', evidence: 'acknowledged' as 'acknowledged' | 'sent' | 'seen' | 'hook' };
     const attempt: DeliveryAttempt = { id: prior.attempt, session: prior.session, provider_session: 'test-fixture-claude', generation: 1, thread, messages: [{ id: message.id, digest: message.source.snapshot }], sent_at: new Date().toISOString(), seen_at: null };
-    view.delivery.pending = [];
+    view.delivery.pending = []; view.delivery.receivers = [{ session: 'fixture-codex', receiver: 'busy', label: 'Waiting for successor', detail: '', observed_at: attempt.sent_at }];
     view.delivery.prior_main = { [message.id]: prior };
     view.delivery.attempts.push(attempt);
     await page.route('**/api/state', route => route.fulfill({ json: view }));
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
+    await expectUpdate(status, 'Waiting for successor');
+    prior.digest = message.source.snapshot; prior.evidence = 'sent';
     await expectUpdate(status, 'Previous main · Delivery attempted · receipt unconfirmed · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();

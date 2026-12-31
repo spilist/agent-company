@@ -140,6 +140,8 @@ pub struct PriorMain {
     pub session: String,
     pub evidence: String,
     pub attempt: Option<String>,
+    pub thread: String,
+    pub digest: String,
 }
 
 #[derive(Default, Serialize)]

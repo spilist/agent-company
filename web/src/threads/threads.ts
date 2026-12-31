@@ -20,6 +20,7 @@ export function outcomeText(data: ThreadsState, kind: string, reference: string)
 }
 export interface Source { session: string; event: string; snapshot: string }
 export interface Comment { relay?: { conversation: string; event: string; revision: string; text: string }; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string; sequence?: number }; mark: 'uncovered' | 'recent' | 'covered'; preview?: boolean }
+export const digestOf = (message: Comment) => message.amended?.digest ?? message.source.snapshot;
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -66,7 +67,7 @@ export interface ThreadsListing {
 export interface ThreadsState extends ThreadsListing {
   amendment_cursors?: Record<string, string>; comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
-  message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
+  message_state?: { thread: string; readers: { session: string; comments: string[]; amendments?: [string, number][] }[]; uncovered: string[]; recent: string[] };
   lacking?: ReadonlySet<string>; own_messages?: boolean; scope?: string; read_publications?: string[];
   files?: string | null; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; interpretations: Interpretation[]; comments: Comment[];
   links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[];

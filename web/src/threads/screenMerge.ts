@@ -1,4 +1,4 @@
-import type { ThreadsState } from './threads.ts';
+import type { Comment, ThreadsState } from './threads.ts';
 
 const mergePreviewField = (before: Record<string, unknown>, out: Record<string, unknown>, incoming: Record<string, unknown>, field: string) => {
   if (incoming[`${field}_preview`] !== true) { delete out[`${field}_preview`]; return; }
@@ -129,9 +129,21 @@ export function mergeScreen<T extends ThreadsState>(current: T, next: T & { scre
   }
   delete merged.message_state;
   if (next.message_state) {
-    const { thread, readers, ...marks } = next.message_state, by = new Map<string, string[]>(), uncovered = new Set(marks.uncovered), recent = new Set(marks.recent);
-    for (const { session, comments } of readers) for (const id of comments) by.set(id, [...by.get(id) ?? [], session]);
-    merged.comments = (merged.comments as ThreadsState['comments']).filter(row => next.screen_pending || row.thread !== thread || !row.preview).map(row => row.thread === thread ? { ...row, acknowledged_by: by.get(row.id) ?? [], mark: uncovered.has(row.id) ? 'uncovered' : recent.has(row.id) ? 'recent' : 'covered' } : row);
+    const { thread, readers, uncovered, recent } = next.message_state;
+    const by = new Map<string, { session: string; version: number }[]>();
+    for (const { session, comments, amendments } of readers) {
+      const edits = new Map(amendments);
+      for (const id of comments) {
+        const entries = by.get(id) ?? [];
+        entries.push({ session, version: edits.get(id) ?? 0 });
+        by.set(id, entries);
+      }
+    }
+    const holders = (row: Comment) => (by.get(row.id) ?? [])
+      .filter(({ version }) => version === (row.amended ? row.amended.sequence : 0))
+      .map(({ session }) => session);
+    const unseen = new Set(uncovered), fresh = new Set(recent);
+    merged.comments = (merged.comments as ThreadsState['comments']).filter(row => next.screen_pending || row.thread !== thread || !row.preview).map(row => row.thread === thread ? { ...row, acknowledged_by: holders(row), mark: unseen.has(row.id) ? 'uncovered' : fresh.has(row.id) ? 'recent' : 'covered' } : row);
   }
   if (update.wiki && typeof update.wiki === 'object') {
     const before = current.wiki, after = update.wiki as ThreadsState['wiki'];

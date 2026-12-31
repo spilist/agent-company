@@ -220,12 +220,12 @@ fn a_receipt_for_an_older_message_reaches_an_open_conversation_without_its_body(
                     .unwrap()
                     .contains(&json!("early"))
             })
-            .map(|row| row["session"].clone())
+            .map(|row| json!([row["session"], row["amendments"]]))
             .collect()
     };
     assert!(readers(&poll()).is_empty());
     w.read_message("worker-a", "early", "Read this first.");
-    assert_eq!(readers(&poll()), [json!("worker-a")]);
+    assert_eq!(readers(&poll()), [json!(["worker-a", null])]);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
         "DELETE FROM workspace_acknowledgements WHERE comment='early'",
@@ -233,6 +233,14 @@ fn a_receipt_for_an_older_message_reaches_an_open_conversation_without_its_body(
     )
     .unwrap();
     assert!(readers(&poll()).is_empty(), "a withdrawn receipt stayed");
+    w.apply("correct", "commander", json!({"operation":"amend","thread":thread,"comment":"early","body":"Read the correction."}));
+    let edit = &rows_of(&poll(), &thread)["early"]["amended"];
+    assert!(edit["sequence"].is_u64());
+    w.apply("read-edit", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"early","digest":edit["digest"]}));
+    assert_eq!(
+        readers(&poll()),
+        [json!(["worker-a", [["early", edit["sequence"]]]])]
+    );
 }
 
 #[test]

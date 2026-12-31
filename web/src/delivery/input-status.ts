@@ -1,10 +1,10 @@
 import { hookRecorded, inputLabels, inputState } from './input-status.generated.ts';
-import { actorName, type Comment, type Thread, type ThreadsState } from '../threads/threads.ts';
+import { actorName, digestOf, type Comment, type Thread, type ThreadsState } from '../threads/threads.ts';
 
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; action?: string; blocked?: boolean; observed_at: string }
 export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; hook?: boolean; messages: { id: string; digest: string; corrects?: number }[]; sent_at: string; seen_at: string | null; problem?: string }
 export interface DeliveryState extends ThreadsState {
-  delivery: { prior_main?: Record<string, { session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[]; due_at?: string }[] };
+  delivery: { prior_main?: Record<string, { thread: string; digest: string; session: string; evidence: 'acknowledged' | 'sent' | 'seen' | 'hook'; attempt: string | null }>; attempts: DeliveryAttempt[]; receivers: Receiver[]; pending: { thread: string; session: string; count: number; commander?: string[]; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[]; due_at?: string }[] };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[] }[]; main_receiver?: { session: string; receiver: string; label: string; detail: string; action: string; blocked: boolean; observed_at: string } | null; waiting_tasks: string[] };
 }
@@ -17,7 +17,8 @@ export function inputStatus(data: DeliveryState, thread: Thread, messageId?: str
 }
 
 export function messageDelivery(data: DeliveryState, thread: Thread, message: Comment, source = false) {
-  const matches = (m: { id: string; digest: string }) => m.id === message.id && m.digest === (message.amended?.digest ?? message.source.snapshot);
+  const digest = digestOf(message);
+  const matches = (m: { id: string; digest: string }) => m.id === message.id && m.digest === digest;
   const attempts = data.delivery.attempts.filter(a => a.thread === thread.id && a.messages.some(matches));
   const receiverFor = (session: string | null) => data.delivery.receivers.find(r => r.session === session && (!r.refused?.length || r.refused.some(matches)));
   function status(session: string | null, identify = false) {
@@ -29,8 +30,9 @@ export function messageDelivery(data: DeliveryState, thread: Thread, message: Co
     return identify ? `${actorName(data, session)} · ${label}` : label;
   }
   const main = data.main_brief?.main_session;
-  const pendingMain = data.delivery.pending.some(p => p.session === main && p.commander?.includes(message.id));
-  const prior = data.delivery.prior_main?.[message.id];
+  const pendingMain = data.delivery.pending.some(p => p.thread === thread.id && p.session === main && p.commander?.includes(message.id));
+  const previous = data.delivery.prior_main?.[message.id];
+  const prior = previous?.thread === thread.id && previous.digest === digest && message.acknowledged_by.includes(previous.session) ? previous : undefined;
   if (source) {
     const sessions = new Set(message.acknowledged_by);
     for (const a of attempts) sessions.add(a.session);
@@ -44,7 +46,7 @@ export function messageDelivery(data: DeliveryState, thread: Thread, message: Co
       ? `Acknowledged by ${actorName(data, s)}` : status(s, true)).join(' / ') || 'No receipt confirmed';
   }
   if (prior && main && main === thread.session && thread.route_role === 'main' && !pendingMain
-    && message.acknowledged_by.length && !message.acknowledged_by.includes(main)) {
+    && !message.acknowledged_by.includes(main)) {
     const owed = data.owed_replies?.some(reply => reply.session === main && reply.comment === message.id);
     const attempt = attempts.find(a => a.id === prior.attempt && a.session === prior.session);
     const label = prior.evidence === 'acknowledged' ? 'Previous main receipt'

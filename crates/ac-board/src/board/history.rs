@@ -65,6 +65,8 @@ pub fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()>
 pub struct Reader {
     session: String,
     comments: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    amendments: Vec<(String, u64)>,
 }
 
 /// A task read rebuilds only its own opening words; sibling work opened from the same
@@ -122,10 +124,15 @@ pub(crate) fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
             readers.push(Reader {
                 session,
                 comments: Vec::new(),
+                amendments: Vec::new(),
             });
         }
         if let Some(reader) = readers.last_mut() {
-            reader.comments.push(row.get(1)?);
+            let id: String = row.get(1)?;
+            if latest != 0 {
+                reader.amendments.push((id.clone(), latest));
+            }
+            reader.comments.push(id);
         }
     }
     Ok(readers)

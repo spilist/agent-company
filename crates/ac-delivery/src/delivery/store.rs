@@ -103,7 +103,7 @@ fn prior_main(
 ) -> Result<std::collections::BTreeMap<String, PriorMain>> {
     Ok(db
         .prepare(
-            "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
+            "SELECT p.comment,p.session,p.evidence,p.attempt,c.thread,p.digest FROM prior_main p
          JOIN delivery_posts c ON c.id=p.comment WHERE c.actor='commander'
          AND (?1 IS NULL OR c.receiver=?1)",
         )?
@@ -114,6 +114,8 @@ fn prior_main(
                     session: r.get(1)?,
                     evidence: r.get(2)?,
                     attempt: r.get(3)?,
+                    thread: r.get(4)?,
+                    digest: r.get(5)?,
                 },
             ))
         })?

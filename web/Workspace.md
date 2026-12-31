@@ -256,6 +256,8 @@ A hold or an unseen attempt leaves receipt unconfirmed because the controller re
 A refusal can return the text to the waiting list.
 “Input observed” means the pane showed the matching attempt for this version of the message.
 It leaves any reply obligation open.
+For edited messages, **Source & delivery** separates the displayed version’s digest from the original.
+During a partial refresh, the [conversation](src/threads/screenMerge.ts#mergeScreen) applies a session’s hold only to the matching amendment.
 See [how the controller confirms input](<../crates/ac-delivery/src/delivery/Delivery Contract.md#record-send-and-seen>).
 
 Commander input also reaches a Claude Code session inside a running turn through the [hook channel](<../crates/ac-delivery/src/delivery/Delivery Contract.md#the-hook-channel>).

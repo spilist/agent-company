@@ -146,7 +146,7 @@ fn parse_pi_bridge_fields(v: &Value, born: u64) -> Option<PiBridge> {
         .filter(|id| is_valid_claude_session_id(id))
         .map(String::from);
     Some(PiBridge {
-        editor: v.get("ac_editor").map(|version| version.as_u64().unwrap_or(0)),
+        editor: v["ac_editor"].as_u64(),
         request,
         session_id,
         born,

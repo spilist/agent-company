@@ -18,6 +18,7 @@ The [Lean definition](spec/Delivery.lean) holds the rules, `ac workspace rules` 
 ## Main handoff
 
 A change of main holder preserves main's own posts and exact receipts as history, and a new holder sees them without fresh delivery.
+The [previous main’s evidence](store.rs#prior_main) carries the thread and digest so a partial board update cannot attach the receipt to an earlier edit still on screen.
 Explicit assignments keep per-session delivery, including an independent worker route and an answer to main there.
 An answer a main wrote or main duty already received is not sent to a later main.
 Its question keeps the answer while a successor reads answered questions and owed replies from the workspace.

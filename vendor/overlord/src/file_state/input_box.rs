@@ -45,15 +45,8 @@ pub(crate) fn input_clear(agent: Agent, screen: &Screen, pid: i32, state: Option
 }
 
 fn pi_registered(screen: &Screen, session: Option<&str>, bridge: Option<(&str, Option<u64>)>) -> bool {
-    let Some((id, version)) = bridge else { return false };
-    if session != Some(id) {
-        return false;
-    }
-    match version {
-        None => pi_clear(screen, None),
-        Some(1) => pi_clear(screen, Some(id)),
-        Some(_) => false,
-    }
+    let Some((id, Some(1))) = bridge else { return false };
+    session == Some(id) && pi_clear(screen, id)
 }
 
 fn pi_tag(session: &str) -> Option<String> {
@@ -72,11 +65,11 @@ fn pi_tag(session: &str) -> Option<String> {
     Some(format!("AC ready {}", URL_SAFE_NO_PAD.encode(bytes)))
 }
 
-fn pi_clear(screen: &Screen, managed: Option<&str>) -> bool {
+fn pi_clear(screen: &Screen, id: &str) -> bool {
     if screen.width < 8
         || !screen.cursor.visible
         || !screen.mode.is_empty()
-        || (managed.is_none() && screen.cursor.x != 0)
+        || screen.cursor.x >= screen.width
         || screen.cursor.y == 0
     {
         return false;
@@ -85,58 +78,25 @@ fn pi_clear(screen: &Screen, managed: Option<&str>) -> bool {
     if !current.iter().all(|(c, _)| c.is_whitespace()) {
         return false;
     }
-    let edge = |y: u32| -> Option<usize> {
+    let edge = |y| {
         let row = row_cells(&screen.text, y);
-        (row.len() >= 8 && row.iter().all(|(c, _)| *c == '─')).then_some(row.len())
+        row.len() == screen.width as usize && row.iter().all(|(c, _)| *c == '─')
     };
-    let matches = edge(screen.cursor.y - 1)
-        .zip(edge(screen.cursor.y + 1))
-        .is_some_and(|(above, below)| above == below && (managed.is_none() || above == screen.width as usize));
-    if !matches {
+    if !edge(screen.cursor.y - 1) || !edge(screen.cursor.y + 1) {
         return false;
     }
-    let row = |n| {
-        row_cells(&screen.text, screen.cursor.y + n)
+    let Some(tag) = pi_tag(id) else { return false };
+    let label = " ".repeat(screen.cursor.x as usize) + &tag;
+    for (offset, expected) in label.as_bytes().chunks(screen.width as usize).enumerate() {
+        let row: String = row_cells(&screen.text, screen.cursor.y + 2 + offset as u32)
             .into_iter()
             .map(|(c, _)| c)
-            .collect::<String>()
-    };
-    if let Some(id) = managed {
-        let Some(tag) = pi_tag(id) else { return false };
-        let first = row(2);
-        if first.len() - first.trim_start_matches(' ').len() != screen.cursor.x as usize {
+            .collect();
+        if row.trim_end().as_bytes() != expected.trim_ascii_end() {
             return false;
         }
-        let label = " ".repeat(screen.cursor.x as usize) + &tag;
-        let mut next = 2;
-        for expected in label.as_bytes().chunks(screen.width as usize) {
-            if row(next).trim_end().as_bytes() != expected.trim_ascii_end() {
-                return false;
-            }
-            next += 1;
-        }
-        return true;
     }
-    let directory = row(2);
-    if !directory.starts_with('~') && !directory.starts_with('/') {
-        return false;
-    }
-    legacy_footer(&row(3), screen.width as usize)
-}
-
-fn legacy_footer(footer: &str, width: usize) -> bool {
-    if footer.chars().count() >= width && footer.rsplit_once("   ").is_none_or(|(_, model)| model.contains(' ')) {
-        return false;
-    }
-    let fields: Vec<_> = footer.split_whitespace().collect();
-    let model = fields
-        .iter()
-        .rposition(|field| field.contains('/') && field.ends_with(char::is_alphanumeric));
-    let context = fields.iter().position(|field| field.contains("%/1.0M"));
-    context.zip(model).is_some_and(|(context, model)| {
-        model + 1 == fields.len()
-            && ((context + 1 == model) || (context + 2 == model && fields[context + 1] == "(auto)"))
-    })
+    true
 }
 
 #[cfg(test)]
@@ -233,7 +193,7 @@ mod tests {
             1,
         );
         let compact = Screen { width: 8, ..compact };
-        assert!(pi_clear(&compact, Some(id)));
+        assert!(pi_clear(&compact, id));
         for width in [124, 35, 70, 124] {
             let rule = "─".repeat(width);
             let status = if width == 35 {
@@ -259,8 +219,8 @@ mod tests {
             view.cursor.x = 0;
             assert!(!clear(&view));
             view.text = view.text.replace(&format!("  {label}"), label);
-            assert!(!pi_clear(&view, Some("22222222-2222-4333-8444-555555555555")));
-            assert!(!pi_clear(&view, None));
+            assert!(!pi_clear(&view, "22222222-2222-4333-8444-555555555555"));
+            assert!(!pi_registered(&view, Some(id), Some((id, None))));
             let mut old = screen(&[&rule, "", &rule, directory, footer], 0, 1);
             old.width = view.width;
             assert!(!clear(&old));
@@ -287,47 +247,14 @@ mod tests {
     }
 
     #[test]
-    fn pi_requires_an_empty_composer_between_equal_rules() {
-        let legacy = |s: &Screen| pi_registered(s, Some("legacy"), Some(("legacy", None)));
+    fn pi_holds_an_unversioned_editor_even_after_home_on_a_spaces_only_draft() {
+        let id = "11111111-2222-4333-8444-555555555555";
         let directory = "~/.cache/agent-company/slots/3/tree (worker)";
         let footer = "0.0%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        let rows = [RULE, "", RULE, directory, footer];
-        assert!(legacy(&screen(&rows, 0, 1)));
-        let santa = footer.replace("-eco", "-santa");
-        assert!(legacy(&screen(&[RULE, "", RULE, directory, &santa], 0, 1)));
-        let used = "↑1.2k ↓300 2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco";
-        assert!(legacy(&screen(&[RULE, "", RULE, directory, used], 0, 1)));
-        let provider = "2.1%/1.0M (auto) (other-provider) deepseek/deepseek-v4.1-flash-eco";
-        assert!(!legacy(&screen(&[RULE, "", RULE, directory, provider], 0, 1)));
-        let routed = "2.1%/1.0M (auto) deepseek/deepseek-v4.1-flash-eco → other/model";
-        assert!(!legacy(&screen(&[RULE, "", RULE, directory, routed], 0, 1)));
-        assert!(!legacy(&screen(&rows, 1, 1)));
-        assert!(!legacy(&screen(&[RULE, "draft", RULE, directory, footer], 0, 1)));
-        assert!(!legacy(&screen(&["menu", "", RULE, directory, footer], 0, 1)));
-        assert!(!legacy(&screen(&[RULE, "draft", RULE, directory, footer], 5, 1)));
-        assert!(!legacy(&screen(&["───", "", "────", directory, footer], 0, 1)));
-        assert!(!legacy(&screen(&[RULE, "", RULE, "not a directory", footer], 0, 1)));
-        let suffix = ["deepseek/deepseek-v4.1-flash-eco", "-other /1.0M"].concat();
-        assert!(!legacy(&screen(&[RULE, "", RULE, directory, &suffix], 0, 1)));
-        let truncated = "0.0%/1.0M (auto)   deepseek/deepseek-v4.1-flash-";
-        assert!(!legacy(&screen(&[RULE, "", RULE, directory, truncated], 0, 1)));
-        for gap in ["  ", "      "] {
-            let line = format!("0.0%/1.0M (auto){gap}local/fixture-mod");
-            let mut aligned = screen(&[RULE, "", RULE, directory, &line], 0, 1);
-            aligned.width = line.len() as u32;
-            assert_eq!(legacy(&aligned), gap.len() > 2);
+        let rule = "─".repeat(80);
+        for draft in ["   ", ""] {
+            let view = screen(&[&rule, draft, &rule, directory, footer], 0, 1);
+            assert!(!pi_registered(&view, Some(id), Some((id, None))));
         }
-        let mut narrow = screen(&[RULE, "", RULE, directory, truncated], 0, 1);
-        narrow.width = 40;
-        assert!(!legacy(&narrow));
-        let mut hidden = screen(&[RULE, "", RULE, directory, footer], 0, 1);
-        hidden.cursor.visible = false;
-        assert!(!legacy(&hidden));
-        let mut menu = screen(&[RULE, "", RULE, directory, footer], 0, 1);
-        menu.mode = "copy".into();
-        assert!(!legacy(&menu));
-        assert!(!legacy(&screen(&[RULE, "", RULE, "dialog controls"], 0, 1)));
-        let dim = [RULE, "draft", RULE, directory, footer];
-        assert!(!legacy(&screen(&dim, 0, 1)));
     }
 }

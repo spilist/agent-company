@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { echo } from '../src/threads/compose.generated.ts';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, wake } from './workspace-fixture.ts';
 import { message, open, pane, send, shot, started } from './comment-fixture.ts';
 
 const saving = echo(false, false, false, false, true);
@@ -15,6 +15,89 @@ function gate() {
   const wait = new Promise<void>(done => release = done);
   return { wait, release };
 }
+
+test('a handoff receipt waits for the edited text on an open conversation', async ({ page }, info) => {
+  const f = new Fixture(), edited = gate();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, session: null, body: 'First meeting' })).result.thread as string;
+    await f.enroll();
+    const before = await f.state(), original = before.comments.find(c => c.thread === thread)!;
+    await f.apply('commander', { operation: 'amend', thread, comment: original.id, body: 'Second meeting' });
+    const correction = (await f.state()).comments.find(c => c.id === original.id)!;
+    await f.read('fixture-codex', correction);
+    await f.apply('fixture-claude', { operation: 'bind', commission: before.commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
+    const endpoint = f.origin + '/agent-company/api/state';
+    const headers = { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '1', 'AC-Thread': thread };
+    const after = await (await fetch(endpoint, { headers })).json();
+    let started = false, partial = true;
+    await page.route(endpoint, async route => {
+      if (!started) return route.fulfill({ json: before });
+      if (partial) {
+        partial = false;
+        return route.fulfill({ json: { ...after, comments: [], screen_pending: true } });
+      }
+      await edited.wait;
+      return route.fulfill({ json: after });
+    });
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const row = pane(page).getByRole('article', { name: 'Message from You', exact: true });
+    const source = row.locator('.source'), status = row.getByLabel('Latest input delivery');
+    await row.getByLabel('Message options').click();
+    await expect(source.locator('code')).toHaveText([original.id, original.source.snapshot]);
+    await source.scrollIntoViewIfNeeded();
+    await shot(page, info, 'handoff-source-before-edit');
+    started = true;
+    await wake(page);
+    await expect(pane(page).getByText('Loading the rest of this conversation…').first()).toBeVisible();
+    await expect(row).toContainText('First meeting');
+    await expect(source).toContainText('No receipt confirmed');
+    await expect(status).not.toContainText('Previous main receipt');
+    edited.release();
+    await expect(row).toContainText('Second meeting');
+    await expect(status).toContainText('Previous main receipt · reply due');
+    await expect(source).toContainText('Edited human message · Acknowledged by former main');
+    await expect(source.locator('code')).toHaveText([original.id, correction.amended!.digest, original.source.snapshot]);
+    await source.scrollIntoViewIfNeeded();
+    await shot(page, info, 'handoff-source-after-edit');
+  } finally { edited.release(); await f.closeRouted(page); }
+});
+
+test('a full question shown over an older preview does not inherit its observation', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const session = 'fixture-codex', prefix = 'Agenda item. '.repeat(42);
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, session, body: 'Schedule' })).result.thread as string;
+    const id = (await f.apply('commander', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: prefix + 'Meet on Friday?', options: [], respondent: session, affects: [], supersedes: null })).key as string;
+    const endpoint = f.origin + '/agent-company/api/state';
+    const headers = { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '1' };
+    const board = await (await fetch(endpoint, { headers })).json();
+    await f.apply('commander', { operation: 'amend', thread, comment: id, body: prefix + 'Meet on Monday?' });
+    const after = await f.state(), corrected = after.comments.find(c => c.id === id)!;
+    const now = new Date().toISOString();
+    const attempt = { id: 'original', session, provider_session: 'test-fixture-codex', thread, generation: 1, messages: [{ id, digest: corrected.source.snapshot }], sent_at: now, seen_at: now };
+    after.delivery.attempts.push(attempt);
+    let view = { ...after, comments: board.comments };
+    await page.route(endpoint, route => route.fulfill({ json: view }));
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const row = pane(page).locator(`[data-decision-target="${id}"]`), source = row.locator('.source');
+    await expect(row).toHaveAttribute('data-preview', 'true');
+    await expect(row).toContainText('Meet on Monday?');
+    await row.getByLabel('Message options').click();
+    await expect(source).toContainText('Receipt unconfirmed for the displayed question');
+    await expect(source.locator('code')).toHaveText([id]);
+    await expect(row).not.toContainText('Input observed');
+    view = after;
+    await wake(page);
+    await expect(source.locator('code')).toHaveText([id, corrected.amended!.digest, corrected.source.snapshot]);
+    await expect(row).not.toContainText('Input observed');
+    after.delivery.attempts.push({ ...attempt, id: 'correction', messages: [{ id, digest: corrected.amended!.digest }] });
+    await wake(page);
+    await expect(row.getByLabel('Latest input delivery')).toContainText('Input observed for Codex worker');
+    await expect(source).toContainText('Input observed for Codex worker');
+  } finally { await f.closeRouted(page); }
+});
 
 const y = async (item: Locator) => (await item.boundingBox())!.y;
 const gap = (body: Locator) => body.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);

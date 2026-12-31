@@ -131,8 +131,11 @@ fn handoff_types_only_vacancy_input_and_never_retries_an_uncertain_attempt() {
     let view = w.show();
     let delivery = &view["delivery"];
     assert_eq!(delivery["attempts"][0]["id"], first["id"]);
-    assert_eq!(delivery["prior_main"]["heard"]["attempt"], first["id"]);
-    assert_eq!(delivery["prior_main"]["heard"]["evidence"], "sent");
+    let prior = &delivery["prior_main"]["heard"];
+    assert_eq!(prior["attempt"], first["id"]);
+    assert_eq!(prior["evidence"], "sent");
+    assert_eq!(prior["thread"], thread);
+    assert_eq!(prior["digest"], delivery["attempts"][0]["messages"][0]["digest"]);
     let messages = delivery["attempts"][1]["messages"].as_array().unwrap();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0]["id"], "during-vacancy");

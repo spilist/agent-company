@@ -7,7 +7,7 @@
   import LandingRecord from './LandingRecord.svelte';
   import Notice from '../shared/Notice.svelte';
   import { covers } from './boardScope.ts';
-  import { actorName, isLandingRecord, isSystemNote, messageOutcomes, outcomeText, outcomeSummary, type Comment, type ThreadsState, type Thread, type Target } from './threads.ts';
+  import { actorName, digestOf, isLandingRecord, isSystemNote, messageOutcomes, outcomeText, outcomeSummary, type Comment, type ThreadsState, type Thread, type Target } from './threads.ts';
   import { pressed, type Outgoing, type Submit } from './outbox.ts';
   import { clock } from '../shared/basics.ts';
   import type { Snippet } from 'svelte';
@@ -34,7 +34,6 @@
   let revision = $state('');
   let editComposing = $state('');
   let editInput = $state<AnswerInput>();
-  const digestOf = (message: Comment) => message.amended?.digest ?? message.source.snapshot;
   const editingMessage = $derived(data.comments.find(c => c.id === editing));
   const editChanged = $derived(!!editing && (!editingMessage || editingMessage.preview === true || !editingDigest || digestOf(editingMessage) !== editingDigest));
   function closeEdit() { editing = ''; editingDigest = ''; editNotice = ''; }
@@ -65,11 +64,20 @@
     known = keys;
   });
 </script>
-{#snippet controls(message: Comment)}
+{#snippet controls(message: Comment, borrowed = false)}
   <div class="meta">
     {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
     {#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" disabled={message.preview === true} onclick={() => { editInput?.flush(); editing = message.id; editingDigest = digestOf(message); editNotice = ''; revision = message.body; }}>Edit</button>{/if}
-    <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & delivery</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : `Agent-authored message by ${message.actor}`}{#if receipt}{' · '}{@render receipt(message, true)}{/if}</p><code>{message.source.snapshot}</code></div></details>
+    <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source">
+      <strong>Source & delivery</strong><code>{message.id}</code>
+      {#if borrowed}
+        <p class="muted">Receipt unconfirmed for the displayed question.</p>
+      {:else}
+        <p class="muted">{message.actor === 'commander' ? (message.amended ? 'Edited human message' : 'Original human message') : `Agent-authored message by ${message.actor}`}{#if receipt}{' · '}{@render receipt(message, true)}{/if}</p>
+        {#if message.amended}Displayed version{/if}<code>{digestOf(message)}</code>
+        {#if message.amended}Original version<code>{message.source.snapshot}</code>{/if}
+      {/if}
+    </div></details>
   </div>
   {#if editing === message.id}
     <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(editingMessage?.body ?? message.body); }}>
@@ -89,11 +97,12 @@
       aria-label={entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}
     {@const message = entry.value}
-      {@render controls(message)}
+    {@const borrowed = message.preview && !message.amended && !question?.body_preview ? question : undefined}
+      {@render controls(message, !!borrowed)}
       {#if editing !== message.id}
-      <div class="prose" {@attach unseen?.(message)}><Message text={message.preview && !message.amended && question && !question.body_preview ? question.body : message.body} {links} {data} {root} {repo} /></div>
+      <div class="prose" {@attach borrowed ? undefined : unseen?.(message)}><Message text={borrowed?.body ?? message.body} {links} {data} {root} {repo} /></div>
       {/if}
-      {@render receipt?.(message)}
+      {#if !borrowed}{@render receipt?.(message)}{/if}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><div class="prose"><Message text={message.amended.original} {links} {data} {root} {repo} /></div></details>{/if}
       {#each message.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}

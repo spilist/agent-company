@@ -588,13 +588,12 @@ test('merging comments keeps preview explicit across preview, full and changed v
   expect(changed.comments[0]!.body).toBe('y'.repeat(512) + '…');
 });
 
-test('screen cursors merge monotonically and clear screen_pending', () => {
-  const before = { screen_pending: true, comment_cursors: { t: '5' }, amendment_cursors: { t: '7' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace;
-  const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, message_state: { thread: 't', readers: [], uncovered: [], recent: [] }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
+test('screen cursors advance monotonically and only recorded amendments qualify receipts', () => {
+  const before = { screen_pending: true, comment_cursors: { t: '5' }, amendment_cursors: { t: '7' }, comments: [{ id: 'constructor', thread: 't' }, { id: 'other', thread: 't' }], journal: { tasks: [], missions: [] } } as unknown as Workspace;
+  const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, message_state: { thread: 't', readers: [{ session: 'main', comments: ['constructor', 'other'], amendments: [['other', 9]] }], uncovered: [], recent: [] }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
   const merged = mergeScreen(before, after);
-  expect(merged.comment_cursors).toEqual({ t: '5' });
-  expect(merged.amendment_cursors).toEqual({ t: '9' });
-  expect(merged.screen_pending).toBe(false);
+  expect(merged).toMatchObject({ comment_cursors: { t: '5' }, amendment_cursors: { t: '9' }, screen_pending: false });
+  expect(merged.comments.map(c => c.acknowledged_by)).toEqual([['main'], []]);
 });
 
 test('screen previews keep held full question, proposal content and decisions', () => {
