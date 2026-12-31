@@ -1027,9 +1027,12 @@ test.describe('answering where the grounds are open', () => {
     await f.openAuthenticated(page);
     await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
     await expect(choice(page, question, '오늘 밤 켠다')).toBeEnabled();
-    await page.evaluate(id => localStorage.setItem(`ac.answer.${id}`, '전력부터 확인하고'), question);
-    await (await stood(choice(page, question, '오늘 밤 켠다'))).tap();
+    const option = await stood(choice(page, question, '오늘 밤 켠다'));
+    await option.evaluate((el, id) => el.addEventListener('click', () => localStorage.setItem(`ac.answer.${id}`, '전력부터 확인하고'), { capture: true, once: true }), question);
+    await option.tap();
     await expect(card(page, question)).toContainText('Your saved answer is waiting in the conversation.');
+    expect(await page.evaluate(id => localStorage.getItem(`ac.answer.${id}`), question)).toBe('전력부터 확인하고');
+    expect((await f.state()).questions.find(q => q.id === question)?.answer ?? null).toBeNull();
     expect(sent).toEqual([]);
   });
 });
