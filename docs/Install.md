@@ -136,28 +136,13 @@ tailscale status --json | jq '{MagicDNSSuffix, Self: {HostName: .Self.HostName, 
 
    Use the actual service label throughout if the installation overrides the default.
 
-5. Run the same terminal gate the upgrade and handoff paths use. `BOARD_ENDPOINT`
-   is the new canonical board address from the table above, not the old board on
-   the machine being replaced and not the loopback control `ENDPOINT` on `MAIN`.
+5. For a terminal-enabled install, finish preparing the machine, then [make the Overlords peers](#make-the-overlords-peers) and [verify the terminal route](#verify-the-terminal-route).
+   Both checks require the running board and the complete roster on every peer, including `MAIN`.
 
-   ```sh
-   ac workspace terminal-check "$BOARD_ENDPOINT"
-   ac workspace terminal-smoke "$BOARD_ENDPOINT"
-   ```
-
-   The first command is read-only and must print the canonical route. The second
-   creates one temporary local window, reads real pane output, sends a key that
-   writes a temporary file, and exits that shell. Neither command sends a key to
-   a person's or worker's existing pane. If either fails, fix the configuration,
-   restart Overlord and rerun both; do not claim the install or handoff succeeded.
-   A loopback-only install instead uses `ac workspace init --no-terminals` and
-   skips this gate. If that machine still runs an Overlord service, give the
-   same init invocation `--overlord-config "$HOME/.config/overlord/hosts.env"`;
-   it writes the local board and host for the daemon without enabling terminal
-   checks. Converting a remote roster to loopback-only also requires
-   `--replace-terminal-hosts`; later re-enable terminals with
-   `--terminal-hosts ... --overlord-config ... --replace-terminal-hosts`, which
-   clears `AC_NO_TERMINALS` and replaces the loopback-only roster.
+   A loopback-only install uses `ac workspace init --no-terminals` and skips the terminal checks.
+   If that machine still runs an Overlord service, give the same init invocation `--overlord-config "$HOME/.config/overlord/hosts.env"` to write the local board and host for the daemon.
+   Converting a remote roster to loopback-only also requires `--replace-terminal-hosts`.
+   To re-enable terminals, use `--terminal-hosts ... --overlord-config ... --replace-terminal-hosts` to clear `AC_NO_TERMINALS` and replace the loopback-only roster.
 
 6. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling automatic starts, and repeat this when a CLI or its runtime moves.
 
@@ -190,6 +175,7 @@ Overlord accepts Claude Code's session file only when it starts within ten secon
 ### Check what a worker will find
 
 Run these checks in the worker's tmux shell with the installed CLIs and their runtimes on PATH.
+On a fresh host without a default tmux server, run `tmux` as the worker to open that shell and keep it open through setup.
 An SSH shell may have a different PATH.
 
 ```sh
@@ -331,17 +317,32 @@ installer cannot express, stop and use the
 step is required too: otherwise its board Overlord roster and CORS allowlist
 stay stale and the gate below fails.
 
-Run the `api/peers` check on both machines; each must list both names. Then run
-the same gate on both machines before claiming the new machine is ready:
+Repeat the [Overlord](#overlord) `api/peers` check on `NEW` and `MAIN`.
+Each must list the complete roster, including both names.
+
+### Verify the terminal route
+
+Every listed host needs a running default tmux server under the account that runs Overlord.
+Both terminal checks read the pane list before the smoke test can create a window.
+An unavailable server or unreadable pane list leaves the result unknown (exit 2).
+
+On both `NEW` and `MAIN`, set `BOARD_ENDPOINT` to the [current board address](#names-used-below) the commander opens.
+Use the same HTTPS address on `MAIN` even when its control `ENDPOINT` is loopback.
+Run both checks on each machine, as required for upgrade and handoff.
 
 ```sh
 ac workspace terminal-check "$BOARD_ENDPOINT"
 ac workspace terminal-smoke "$BOARD_ENDPOINT"
 ```
 
-`BOARD_ENDPOINT` is the canonical board address from the table above. A missing
-peer, stale roster or old board fails here rather than after the commander opens
-a terminal.
+`terminal-check` is read-only and must report all canonical hosts.
+`terminal-smoke` creates one temporary local window, reads its output, sends a key that writes a temporary file and confirms the pane disappears after exit.
+Neither command sends keys to an existing worker or user pane.
+
+Both checks must pass before declaring the install or handoff complete.
+For a mismatch (exit 1), correct the configuration or the reported response and restart any affected service.
+For an unknown result, restore access to the reported host or check the indicated stage.
+Rerun both checks after correcting the cause.
 
 ### Let the machine start workers
 

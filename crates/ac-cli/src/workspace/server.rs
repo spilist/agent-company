@@ -67,29 +67,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     } else {
         board_overlord_page.clone()
     };
-    for (name, origin) in [
-        ("Origin", origin),
-        ("AC_OVERLORD_PAGE", &local_overlord_page),
-        ("AC_BOARD_OVERLORD_PAGE", &board_overlord_page),
-    ] {
-        if !(identity::exact(origin) || (name != "Origin" && origin.is_empty())) {
-            return Err(format!("{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path").into());
-        }
-        if name == "AC_BOARD_OVERLORD_PAGE"
-            && !origin.is_empty()
-            && !origin.parse::<axum::http::Uri>().ok().is_some_and(|uri| {
-                uri.scheme_str() == Some("https")
-                    && uri.host().is_some_and(|host| {
-                        !super::terminal_contract::types::is_loopback_host(host)
-                    })
-            })
-        {
-            return Err(
-                "AC_BOARD_OVERLORD_PAGE must be a public HTTPS origin for the embedded dashboard"
-                    .into(),
-            );
-        }
-    }
+    super::terminal_contract::types::server_origins(
+        Some(origin),
+        &local_overlord_page,
+        &board_overlord_page,
+    )?;
     let assets = assets.canonicalize()?;
     if !assets.join("index.html").is_file() {
         return Err("Build the SvelteKit workspace assets before serving".into());

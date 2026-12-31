@@ -25,6 +25,7 @@ pub(super) fn upgrade_target(
     let settings_text = config::read_required(settings).map_err(|error| error.stage)?;
     let overlord_text = config::read_optional(overlord).map_err(|error| error.stage)?;
     if !config::enabled(&settings_text, &overlord_text) {
+        config::server_origins(&settings_text)?;
         return Ok(UpgradeTarget(None));
     }
     let endpoint = endpoint
@@ -40,6 +41,9 @@ pub(super) fn upgrade_target(
         &BTreeMap::new(),
     )
     .map_err(|error| error.to_string())?;
+    if target.controller_origin.is_none() {
+        return Err("Terminal-enabled upgrade needs AC_ORIGIN for the workspace service".into());
+    }
     Ok(UpgradeTarget(Some(target)))
 }
 

@@ -441,6 +441,8 @@ Update the running Overlord on each listed host to support `read_only=1` before 
 A daemon that ignores this query cannot confirm a read-only observation.
 
 The installer validates the endpoint and terminal settings before stopping active `agent-company-*` user units.
+For a terminal-enabled upgrade, the settings file must supply the controller's `AC_ORIGIN` even when the installer gets the public board endpoint separately.
+The controller and the installer apply the same origin rules to the unmodified page settings.
 It copies the store without write-once evidence and sources to `backups/TIME-before-REVISION`.
 It switches releases, starts the units and fails if one does not return within thirty seconds.
 It reads the settings again and requires the same terminal configuration.

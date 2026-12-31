@@ -136,6 +136,50 @@ pub(crate) fn valid_host_name(name: &str) -> bool {
             .is_some_and(u8::is_ascii_alphanumeric)
 }
 
+fn exact_origin(origin: &str) -> bool {
+    origin.parse::<axum::http::Uri>().is_ok_and(|uri| {
+        uri.authority().is_some()
+            && uri.path() == "/"
+            && uri.query().is_none()
+            && (uri.scheme_str() == Some("https")
+                || (uri.scheme_str() == Some("http")
+                    && matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+            && !origin.ends_with('/')
+    })
+}
+
+pub(in crate::workspace) fn server_origins(
+    origin: Option<&str>,
+    local: &str,
+    board: &str,
+) -> Result<(), String> {
+    for (name, origin) in [
+        ("Origin", origin),
+        ("AC_OVERLORD_PAGE", Some(local)),
+        ("AC_BOARD_OVERLORD_PAGE", Some(board)),
+    ] {
+        let Some(origin) = origin else { continue };
+        if !(exact_origin(origin) || (name != "Origin" && origin.is_empty())) {
+            return Err(format!(
+                "{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path"
+            ));
+        }
+        if name == "AC_BOARD_OVERLORD_PAGE"
+            && !origin.is_empty()
+            && !origin.parse::<axum::http::Uri>().ok().is_some_and(|uri| {
+                uri.scheme_str() == Some("https")
+                    && uri.host().is_some_and(|host| !is_loopback_host(host))
+            })
+        {
+            return Err(
+                "AC_BOARD_OVERLORD_PAGE must be a public HTTPS origin for the embedded dashboard"
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn is_loopback_host(host: &str) -> bool {
     let host = host
         .trim()

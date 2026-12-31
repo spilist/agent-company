@@ -318,8 +318,9 @@ fn terminal_enabled_upgrade_needs_the_current_endpoint_and_canonical_contract_be
     let upgrade = |endpoint: Option<&str>| {
         let mut command = upgrade_cmd(&store, &settings, &assets, revision);
         command
+            .env_remove("AC_OVERLORD_CONFIG")
             .env("AC_SYSTEMCTL", &fake)
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", &home)
             .env("HOME", &home)
             .env("AC_UPGRADE_WAIT_SECONDS", "0");
         if let Some(endpoint) = endpoint {
@@ -333,12 +334,50 @@ fn terminal_enabled_upgrade_needs_the_current_endpoint_and_canonical_contract_be
     assert!(!no_endpoint.status.success());
     assert!(String::from_utf8_lossy(&no_endpoint.stderr).contains("current ENDPOINT"));
     assert!(!store.join("runtime/current").exists());
-    let missing = upgrade(Some("https://host1.tail.test/agent-company"));
+    let endpoint = Some("https://host1.tail.test/agent-company");
+    let missing = upgrade(endpoint);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("AC_TERMINAL_HOSTS"));
+    let hosts = format!("{}AC_TERMINAL_HOSTS=host1\n", read(&settings));
+    fs::write(&settings, &hosts).unwrap();
+    let no_origin = upgrade(endpoint);
+    assert!(!no_origin.status.success());
+    assert!(String::from_utf8_lossy(&no_origin.stderr).contains("AC_ORIGIN"));
+    let canonical = format!("{hosts}AC_ORIGIN=https://host1.tail.test\n");
+    for key in ["AC_OVERLORD_PAGE", "AC_BOARD_OVERLORD_PAGE"] {
+        let page = format!("{key}=https://host1.tail.test:7377");
+        fs::write(&settings, canonical.replace(&page, &format!("{page}/"))).unwrap();
+        let invalid = upgrade(endpoint);
+        assert!(!invalid.status.success());
+        let error = String::from_utf8_lossy(&invalid.stderr);
+        assert!(error.contains(key), "{key}: {error}");
+    }
     assert!(!read(root.join("systemctl.log")).contains("--user stop "));
     assert!(!store.join("runtime/current").exists());
     assert!(!store.join("backups").exists());
+    assert!(store.join("runtime/releases/old").is_dir());
+    assert!(store.join("runtime/upgrade-units").is_file());
+    assert!(store.join("runtime/upgrade-pending").is_file());
+
+    fs::write(&settings, canonical).unwrap();
+    let backups = store.join("backups");
+    for index in 0..3 {
+        fs::create_dir_all(backups.join(format!("000000000{index}-before-aaaaaaaaaaaa"))).unwrap();
+    }
+    fs::write(root.join("disable-on-restart"), "").unwrap();
+    let changed = upgrade(endpoint);
+    assert!(!changed.status.success());
+    let error = String::from_utf8_lossy(&changed.stderr);
+    assert!(
+        error.contains("Terminal configuration changed during upgrade"),
+        "{error}"
+    );
+    assert!(read(root.join("systemctl.log")).contains("--user start "));
+    assert_eq!(
+        read(store.join("runtime/current/revision")).trim(),
+        revision
+    );
+    assert_eq!(fs::read_dir(backups).unwrap().count(), 4);
     assert!(store.join("runtime/releases/old").is_dir());
     assert!(store.join("runtime/upgrade-units").is_file());
     assert!(store.join("runtime/upgrade-pending").is_file());

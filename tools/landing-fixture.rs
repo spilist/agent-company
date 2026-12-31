@@ -220,6 +220,11 @@ fn systemctl(dir: &Path, args: &[&str]) {
                 exit(3);
             }
         }
+        ["--user", "start", units @ ..]
+            if units == expected && dir.join("disable-on-restart").exists() =>
+        {
+            writeln!(append(&dir.join("workspace.env")), "AC_NO_TERMINALS=1").unwrap();
+        }
         ["--user", "stop" | "start", units @ ..] if units == expected => (),
         _ => panic!("unexpected systemctl arguments {args:?}"),
     }

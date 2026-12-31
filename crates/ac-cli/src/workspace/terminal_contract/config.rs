@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, path::Path};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Contract {
     pub endpoint: String,
+    pub controller_origin: Option<String>,
     pub board_address: String,
     pub board_origin: String,
     pub board_overlord: String,
@@ -159,6 +160,16 @@ fn url_host(url: &str) -> Option<String> {
     authority_host(authority).map(str::to_ascii_lowercase)
 }
 
+pub(super) fn server_origins(settings: &str) -> Result<Option<String>, String> {
+    let origin = environment_value(settings, "AC_ORIGIN");
+    super::types::server_origins(
+        origin.as_deref(),
+        &environment_value(settings, "AC_OVERLORD_PAGE").unwrap_or_default(),
+        &environment_value(settings, "AC_BOARD_OVERLORD_PAGE").unwrap_or_default(),
+    )?;
+    Ok(origin)
+}
+
 pub(super) fn enabled(settings: &str, overlord: &str) -> bool {
     if value(settings, "AC_NO_TERMINALS").as_deref() != Some("1") {
         return true;
@@ -235,6 +246,11 @@ pub(super) fn load(
             "terminal settings have AC_NO_TERMINALS=1 but terminal settings or Overlord still have remote board, origin or host authority; rerun `ac workspace init --no-terminals --overlord-config FILE --replace-terminal-hosts`",
         ));
     }
+    let controller_origin = if allow_http {
+        None
+    } else {
+        server_origins(settings).map_err(|why| CheckError::new(Failure::Mismatch, why))?
+    };
     let endpoint = normalize_endpoint(endpoint_arg, allow_http, "current ENDPOINT")?;
     let stored_endpoint = normalize_endpoint(
         &required(settings, "ENDPOINT", "terminal settings")?,
@@ -403,6 +419,7 @@ pub(super) fn load(
 
     Ok(Contract {
         endpoint,
+        controller_origin,
         board_address,
         board_origin,
         board_overlord,
