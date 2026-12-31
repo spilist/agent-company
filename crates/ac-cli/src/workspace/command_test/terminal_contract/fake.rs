@@ -10,6 +10,18 @@ use std::{
     time::Duration,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cleanup {
+    Exit,
+    Refuse,
+    LoseReply,
+    Remain,
+    CannotRead,
+    Partial,
+    Declined,
+    Replaced,
+}
+
 #[derive(Clone)]
 pub(super) struct Behavior {
     pub host: String,
@@ -21,6 +33,7 @@ pub(super) struct Behavior {
     pub read_only: bool,
     pub status: Option<u16>,
     pub smoke: bool,
+    pub cleanup: Cleanup,
     pub smoke_unverified: bool,
     pub local_refusal: bool,
     pub embed_status: Option<u16>,
@@ -39,6 +52,7 @@ impl Behavior {
             read_only: true,
             status: None,
             smoke: false,
+            cleanup: Cleanup::Exit,
             smoke_unverified: false,
             local_refusal: false,
             embed_status: None,
@@ -193,6 +207,24 @@ fn answer(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
         let sent: Value = serde_json::from_str(&body).unwrap_or_default();
         state.posts.push(sent.clone());
         let text = sent["text"].as_str().unwrap_or_default();
+        let mut ok = true;
+        if text == "exit" {
+            match behavior.cleanup {
+                Cleanup::Exit => state.created = None,
+                Cleanup::Refuse => status = 503,
+                Cleanup::LoseReply => {
+                    state.created = None;
+                    return;
+                }
+                Cleanup::Declined => {
+                    state.created = None;
+                    ok = false;
+                }
+                Cleanup::Partial => state.created = None,
+                Cleanup::CannotRead => state.behavior.session_get_status = Some(503),
+                Cleanup::Remain | Cleanup::Replaced => {}
+            }
+        }
         if text.contains("; printf '") {
             let pieces = text
                 .split('\'')
@@ -207,8 +239,11 @@ fn answer(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
             let path = after.trim_end_matches('\'').to_owned();
             let _ = std::fs::write(&path, &content);
             state.writes.push((path, content));
+            if behavior.cleanup == Cleanup::Replaced {
+                state.behavior.smoke_unverified = true;
+            }
         }
-        payload = json!({"ok": true});
+        payload = json!({"ok": ok});
     } else if method == "OPTIONS" {
         status = behavior.status.unwrap_or(204);
         headers.push(("Access-Control-Allow-Methods", "GET, POST".to_owned()));
@@ -217,6 +252,12 @@ fn answer(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
             "content-type, x-overlord, if-none-match".to_owned(),
         ));
     } else if path.starts_with("/api/sessions") {
+        if behavior.cleanup == Cleanup::Partial
+            && !state.posts.is_empty()
+            && state.created.is_none()
+        {
+            status = 206;
+        }
         let sessions = if behavior.smoke {
             state
                 .created

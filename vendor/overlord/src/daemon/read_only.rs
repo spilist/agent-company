@@ -1,4 +1,4 @@
-use super::http_util::{Resp, header, json_resp, query};
+use super::http_util::{Resp, err, header, json_resp, query};
 use super::{Http, scan};
 use serde_json::json;
 use tiny_http::Request;
@@ -21,7 +21,9 @@ impl Http {
     }
 
     fn api_sessions_read_only(&self) -> Resp {
-        let list = scan::read_only(&self.seen);
+        let Some(list) = scan::read_only(&self.seen) else {
+            return err(503, "tmux pane list unavailable");
+        };
         json_resp(
             200,
             &json!({

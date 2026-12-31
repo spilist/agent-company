@@ -1,5 +1,5 @@
 use super::types::{CheckError, ContractResult, Failure, options};
-use super::{config, verify};
+use super::{config, http, verify};
 use serde_json::{Value, json};
 
 pub(super) const SMOKE_HELP: &str = "usage: ac workspace terminal-smoke ENDPOINT [--settings FILE] [--overlord-config FILE] [--allow-http] [--peer-map HOST=URL]...
@@ -8,7 +8,7 @@ Runs the read-only terminal contract, then creates one temporary window on the l
 Overlord, observes real pane output and sends a key that writes a file only in a
 temporary directory. The temporary shell exits afterwards. Watch never runs it.";
 use std::{fs, io::Write, path::Path, time::Duration};
-use ureq::{Agent, Body, http::Response};
+use ureq::Agent;
 
 fn failure(failure: Failure, stage: impl Into<String>) -> CheckError {
     CheckError::new(failure, stage)
@@ -23,42 +23,22 @@ fn agent(timeout: Duration) -> Agent {
         .into()
 }
 
-fn response_json(response: &mut Response<Body>, stage: &str) -> ContractResult<Value> {
-    let status = response.status().as_u16();
-    if !(200..300).contains(&status) {
-        let kind = if status >= 500 || matches!(status, 408 | 429) {
-            Failure::Unknown
-        } else {
-            Failure::Mismatch
-        };
-        return Err(failure(kind, format!("{stage}: HTTP {status}")));
-    }
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(16 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|_| failure(Failure::Unknown, format!("{stage}: body was not read")))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|_| failure(Failure::Mismatch, format!("{stage}: invalid JSON")))
-}
-
 fn post(url: &str, body: Value, stage: &str) -> ContractResult<Value> {
-    let mut response = agent(Duration::from_secs(2))
+    let response = agent(Duration::from_secs(2))
         .post(url)
         .header("X-Overlord", "ac")
         .send_json(body)
         .map_err(|_| failure(Failure::Unknown, format!("{stage}: no answer")))?;
-    response_json(&mut response, stage)
+    http::json(response, stage)
 }
 
 fn get(url: &str, stage: &str) -> ContractResult<Value> {
-    let mut response = agent(Duration::from_secs(2))
+    let response = agent(Duration::from_secs(2))
         .get(url)
         .header("X-Overlord", "ac")
         .call()
         .map_err(|_| failure(Failure::Unknown, format!("{stage}: no answer")))?;
-    response_json(&mut response, stage)
+    http::json(response, stage)
 }
 
 fn pane_id(pane: &str) -> bool {
@@ -81,47 +61,109 @@ fn wait_for(
     }
 }
 
-fn pane_is_temporary(base: &str, pane: &str, cwd: &Path) -> ContractResult<bool> {
-    let sessions = get(
-        &format!("{base}/api/sessions?read_only=1"),
-        "temporary window session list",
-    )?;
-    let found = sessions["sessions"].as_array().is_some_and(|sessions| {
-        sessions.iter().any(|session| {
-            session["pane"] == pane
-                && session["agent"] == "shell"
-                && session["cwd"]
-                    .as_str()
-                    .is_some_and(|listed| Path::new(listed) == cwd)
-        })
-    });
-    Ok(found)
-}
-
 fn send(base: &str, pane: &str, id: &str, text: &str, stage: &str) -> ContractResult<()> {
-    post(
+    let reply = post(
         &format!("{base}/api/keys"),
         json!({"pane": pane, "id": id, "text": text, "submit": true}),
         stage,
     )?;
+    if reply["ok"] != true {
+        return Err(failure(Failure::Unknown, "terminal input not acknowledged"));
+    }
     Ok(())
 }
 
 struct TemporaryWindow<'a> {
-    base: &'a str,
+    contract: &'a config::Contract,
     pane: &'a str,
+    cwd: &'a Path,
     nonce: &'a str,
 }
 
-impl Drop for TemporaryWindow<'_> {
-    fn drop(&mut self) {
-        let _ = send(
-            self.base,
+impl TemporaryWindow<'_> {
+    fn present(&self) -> ContractResult<bool> {
+        let stage = "temporary window session list";
+        let list = http::local_sessions(
+            &self.contract.local_base,
+            &self.contract.local_host,
+            stage,
+            http::Deadline::after(Duration::from_secs(2)),
+        )?;
+        let mut found = false;
+        for row in list["sessions"]
+            .as_array()
+            .ok_or_else(|| failure(Failure::Unknown, stage))?
+        {
+            let pane = row["pane"]
+                .as_str()
+                .filter(|id| pane_id(id))
+                .ok_or_else(|| failure(Failure::Unknown, stage))?;
+            if pane == self.pane {
+                if found
+                    || row["agent"] != "shell"
+                    || row["cwd"].as_str().map(Path::new) != Some(self.cwd)
+                {
+                    return Err(failure(
+                        Failure::Unknown,
+                        "temporary window identity uncertain",
+                    ));
+                }
+                found = true;
+            }
+        }
+        Ok(found)
+    }
+
+    fn submit(&self, action: &str, text: &str) -> ContractResult<()> {
+        if !self.present()? {
+            return Err(failure(
+                Failure::Unknown,
+                "temporary window no longer present",
+            ));
+        }
+        send(
+            &self.contract.local_base,
             self.pane,
-            &format!("ac-smoke-exit-{}", self.nonce),
-            "exit",
-            "temporary window cleanup",
+            &format!("ac-smoke-{action}-{}", self.nonce),
+            text,
+            &format!("terminal {action}"),
+        )
+    }
+
+    fn finish(&self) -> ContractResult<()> {
+        self.submit("exit", "exit")?;
+        wait_for(std::time::Instant::now() + Duration::from_secs(2), || {
+            self.present().map(|present| !present)
+        })
+    }
+
+    fn probe(&self, deadline: std::time::Instant) -> ContractResult<()> {
+        let output_marker = format!("ac-smoke-output-{}", self.nonce);
+        let (first, second) = output_marker.split_at(11);
+        self.submit("output", &format!("printf '{first}'; printf '{second}'"))?;
+        let screen_url = format!(
+            "{}/api/screen?pane=%25{}&lines=60",
+            self.contract.local_base,
+            &self.pane[1..]
         );
+        wait_for(deadline, || {
+            let screen = get(&screen_url, "terminal output probe")?;
+            Ok(screen["text"]
+                .as_str()
+                .is_some_and(|text| text.contains(&output_marker)))
+        })?;
+        let input_marker = format!("ac-key-arrived-{}", self.nonce);
+        let arrived = self.cwd.join("arrived");
+        self.submit(
+            "input",
+            &format!(
+                "printf '{input_marker}' > '{}'",
+                arrived.display().to_string().replace('\'', "'\\''")
+            ),
+        )?;
+        wait_for(deadline, || {
+            Ok(fs::read_to_string(&arrived).is_ok_and(|text| text == input_marker))
+        })
     }
 }
 
@@ -150,48 +192,19 @@ pub(super) fn run_contract(contract: &super::config::Contract) -> ContractResult
         .ok_or_else(|| failure(Failure::Mismatch, "temporary window creation named no pane"))?
         .to_owned();
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
-    wait_for(deadline, || {
-        pane_is_temporary(&contract.local_base, &pane, &cwd)
-    })?;
-    let _temporary = TemporaryWindow {
-        base: &contract.local_base,
+    let window = TemporaryWindow {
+        contract,
         pane: &pane,
+        cwd: &cwd,
         nonce: &nonce,
     };
-
-    let output_marker = format!("ac-smoke-output-{nonce}");
-    let (first, second) = output_marker.split_at(11);
-    send(
-        &contract.local_base,
-        &pane,
-        &format!("ac-smoke-output-{nonce}"),
-        &format!("printf '{first}'; printf '{second}'"),
-        "terminal output probe",
-    )?;
-    let screen_url = format!(
-        "{}/api/screen?pane=%25{}&lines=60",
-        contract.local_base,
-        &pane[1..]
-    );
-    wait_for(deadline, || {
-        let screen = get(&screen_url, "terminal output probe")?;
-        Ok(screen["text"]
-            .as_str()
-            .is_some_and(|text| text.contains(&output_marker)))
-    })?;
-
-    let input_marker = format!("ac-key-arrived-{nonce}");
-    let arrived = cwd.join("arrived");
-    send(
-        &contract.local_base,
-        &pane,
-        &format!("ac-smoke-input-{nonce}"),
-        &format!("printf '{input_marker}' > '{}'", arrived.display()),
-        "terminal input probe",
-    )?;
-    wait_for(deadline, || {
-        Ok(fs::read_to_string(&arrived).is_ok_and(|text| text == input_marker))
-    })?;
+    wait_for(deadline, || window.present())
+        .map_err(|_| failure(Failure::Unknown, "created window ownership not confirmed"))?;
+    let probe = window.probe(deadline);
+    window
+        .finish()
+        .map_err(|_| failure(Failure::Unknown, "temporary window cleanup not confirmed"))?;
+    probe?;
     let mut summary = format!(
         "real terminal smoke passed on {} ({pane})",
         contract.local_host

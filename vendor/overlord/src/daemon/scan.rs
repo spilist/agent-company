@@ -181,14 +181,16 @@ pub(super) fn scan(states: &States) -> Vec<Session> {
     scan_panes(tmux::list_panes(), states, false)
 }
 
-pub(super) fn read_only(seen: &std::sync::Mutex<std::collections::HashMap<String, String>>) -> Vec<Value> {
+pub(super) fn read_only(seen: &std::sync::Mutex<HashMap<String, String>>) -> Option<Vec<Value>> {
     let states: States = std::sync::Arc::new(std::sync::Mutex::new(crate::file_state::Tracker::default()));
-    let sessions = scan_panes(tmux::list_panes_read_only(), &states, true);
+    let sessions = scan_panes(tmux::list_panes_read_only()?, &states, true);
     let seen = lock(seen).clone();
-    sessions
-        .iter()
-        .map(|session| session_json(session, &seen, &HashSet::new()))
-        .collect()
+    Some(
+        sessions
+            .iter()
+            .map(|session| session_json(session, &seen, &HashSet::new()))
+            .collect(),
+    )
 }
 
 /// A pane ID is authorized by membership in this host's tmux server, regardless

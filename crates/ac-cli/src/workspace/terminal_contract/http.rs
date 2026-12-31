@@ -98,7 +98,7 @@ fn page(
     Ok(())
 }
 
-fn json(mut response: Response<Body>, stage: &str) -> ContractResult<Value> {
+pub(super) fn json(mut response: Response<Body>, stage: &str) -> ContractResult<Value> {
     status(response.status().as_u16(), 200, stage)?;
     let body = response
         .body_mut()
@@ -280,10 +280,11 @@ pub(super) fn local_sessions(
     host: &str,
     stage: &str,
     deadline: Deadline,
-) -> ContractResult<()> {
+) -> ContractResult<Value> {
     let response = get(&format!("{base}/api/sessions?read_only=1"), stage, deadline)?;
     let value = json(response, stage)?;
-    sessions_answer(&value, host, stage)
+    sessions_answer(&value, host, stage)?;
+    Ok(value)
 }
 
 fn sessions_answer(value: &Value, host: &str, stage: &str) -> ContractResult<()> {
