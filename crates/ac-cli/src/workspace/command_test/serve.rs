@@ -170,3 +170,34 @@ fn repository_files_refuse_workers_hidden_paths_and_symlink_escapes() {
 
 #[path = "web_boundary.rs"]
 mod web_boundary;
+
+#[test]
+fn the_board_frame_policy_uses_the_canonical_board_overlord_page() {
+    let mut w = Workspace::empty();
+    std::fs::write(w.directory.path().join("overlord"), "http://127.0.0.1:7378").unwrap();
+    std::fs::write(
+        w.directory.path().join("board-overlord-page"),
+        "https://main.tail.test:7377\n",
+    )
+    .unwrap();
+    w.start();
+    let response = w
+        .http
+        .get(format!("{}/", w.endpoint))
+        .call()
+        .expect("board response");
+    let policy = response
+        .headers()
+        .get("content-security-policy")
+        .expect("content security policy")
+        .to_str()
+        .unwrap();
+    assert!(
+        policy.contains("frame-src https://main.tail.test:7377;"),
+        "{policy}"
+    );
+    assert!(
+        !policy.contains("frame-src https://overlord.test;"),
+        "{policy}"
+    );
+}

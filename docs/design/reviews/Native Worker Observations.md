@@ -176,6 +176,7 @@ fi
 
 Enter one new message in the same disposable echo session and wait for its reply.
 Confirm the board link and terminal on the dashboard.
+For an ac workspace handoff, run `ac workspace terminal-check "$BOARD_ENDPOINT"` and `ac workspace terminal-smoke "$BOARD_ENDPOINT"` (see [Install](../../Install.md)) before claiming success; either failure stops the handoff.
 Run `rollback` immediately if either is missing.
 A capability alone, a Python observation or an unchanged timestamp cannot pass the next check.
 Move the old directory outside discovery only after proof.

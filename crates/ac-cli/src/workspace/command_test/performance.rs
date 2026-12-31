@@ -31,7 +31,7 @@ fn install_confirmation(
     let settings = root.join("workspace.env");
     fs::write(
         &settings,
-        format!("STORE=/store\nAC_PERF_ORIGIN={origin}\n"),
+        format!("STORE=/store\nAC_NO_TERMINALS=1\nAC_PERF_ORIGIN={origin}\n"),
     )
     .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();

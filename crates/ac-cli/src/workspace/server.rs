@@ -60,10 +60,34 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !address.ip().is_loopback() {
         return Err("Bind to a loopback address and use a tailnet-only reverse proxy".into());
     }
-    let terminals = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
-    for (name, origin) in [("Origin", origin), ("AC_OVERLORD_PAGE", &terminals)] {
+    let local_overlord_page = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
+    let board_overlord_page = std::env::var("AC_BOARD_OVERLORD_PAGE").unwrap_or_default();
+    let terminals = if board_overlord_page.is_empty() {
+        local_overlord_page.clone()
+    } else {
+        board_overlord_page.clone()
+    };
+    for (name, origin) in [
+        ("Origin", origin),
+        ("AC_OVERLORD_PAGE", &local_overlord_page),
+        ("AC_BOARD_OVERLORD_PAGE", &board_overlord_page),
+    ] {
         if !(identity::exact(origin) || (name != "Origin" && origin.is_empty())) {
             return Err(format!("{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path").into());
+        }
+        if name == "AC_BOARD_OVERLORD_PAGE"
+            && !origin.is_empty()
+            && !origin.parse::<axum::http::Uri>().ok().is_some_and(|uri| {
+                uri.scheme_str() == Some("https")
+                    && uri.host().is_some_and(|host| {
+                        !super::terminal_contract::types::is_loopback_host(host)
+                    })
+            })
+        {
+            return Err(
+                "AC_BOARD_OVERLORD_PAGE must be a public HTTPS origin for the embedded dashboard"
+                    .into(),
+            );
         }
     }
     let assets = assets.canonicalize()?;

@@ -7,11 +7,17 @@ use std::{
     process::Command,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use time::format_description::well_known::Rfc3339;
 
-pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION
+pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION [ENDPOINT]
 
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
-STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
+STORE. For an Overlord-enabled install, ENDPOINT (or AC_UPGRADE_ENDPOINT) is the
+current commander-facing board endpoint. Upgrade validates the terminal configuration before
+stopping services, then verifies it is unchanged. After services and the revision are
+verified, upgrade runs the same terminal contract and real temporary-window
+smoke as `ac workspace terminal-check`/`terminal-smoke`; failure leaves the
+upgrade pending and removes no old release or backup. It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS.
 Where `ac worker install-pi` has installed Pi files, it also refreshes them; a refusal is printed and never fails
@@ -99,6 +105,38 @@ fn named(path: &Path) -> &str {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("")
 }
 
+fn claim_pending(runtime: &Path, revision: &str) -> Result<bool> {
+    fs::create_dir_all(runtime)?;
+    let pending = runtime.join("upgrade-pending");
+    let external =
+        std::env::var_os("AC_UPGRADE_MARKER_EXTERNAL").is_some_and(|value| !value.is_empty());
+    if pending.try_exists()? && fs::metadata(&pending)?.is_file() {
+        let marker = fs::read_to_string(&pending)?;
+        let (_, current) = marker
+            .trim_end()
+            .split_once(' ')
+            .ok_or("Invalid pending upgrade marker")?;
+        if current != revision {
+            return Err(format!(
+                "Another upgrade is pending for {current}; finish it before upgrading to {revision}"
+            )
+            .into());
+        }
+        return Ok(!external);
+    }
+    if pending.try_exists()? {
+        return Ok(false);
+    }
+    if external {
+        return Err("The install's pending upgrade marker is missing".into());
+    }
+    let at = time::OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let temporary = runtime.join("upgrade-pending.new");
+    fs::write(&temporary, format!("{at} {revision}\n"))?;
+    fs::rename(temporary, pending)?;
+    Ok(true)
+}
+
 fn path_ac() -> Result<Option<PathBuf>> {
     for directory in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
         let path = directory.join("ac");
@@ -126,8 +164,12 @@ fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
 }
 
 pub fn run(args: &[&str]) -> Result<()> {
-    let [store, settings, assets, revision] = args else {
-        return Err(HELP.into());
+    let (store, settings, assets, revision, endpoint) = match args {
+        [store, settings, assets, revision] => (*store, *settings, *assets, *revision, None),
+        [store, settings, assets, revision, endpoint] => {
+            (*store, *settings, *assets, *revision, Some(*endpoint))
+        }
+        _ => return Err(HELP.into()),
     };
     let (store, settings, assets) = (Path::new(store), Path::new(settings), Path::new(assets));
     if revision.len() < 12 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -174,6 +216,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     {
         return Err("No active or pending agent-company-workspace.service. Restore the controller before upgrading".into());
     }
+    let owns_pending = claim_pending(&runtime, revision)?;
     let releases = runtime.join("releases");
     let release = releases.join(revision);
     if !release.join("ac").is_file() {
@@ -190,7 +233,7 @@ pub fn run(args: &[&str]) -> Result<()> {
         }
         fs::rename(&staging, &release)?;
     }
-    if fs::read_to_string(release.join("revision"))?.trim() != *revision {
+    if fs::read_to_string(release.join("revision"))?.trim() != revision {
         return Err("Staged workspace revision differs from the upgrade target".into());
     }
     let mut previous = fs::read_link(runtime.join("current")).ok();
@@ -201,6 +244,13 @@ pub fn run(args: &[&str]) -> Result<()> {
     serde_json::to_writer(saved.as_file(), &units)?;
     saved.as_file().sync_all()?;
     saved.persist(&required)?;
+    let overlord_config = std::env::var_os("AC_OVERLORD_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+                .join(".config/overlord/hosts.env")
+        });
+    let terminal = super::terminal_contract::upgrade_target(endpoint, settings, &overlord_config)?;
     let all = |verb: &str| -> Result<bool> {
         let mut args = vec![verb];
         args.extend(units.iter().map(String::as_str));
@@ -290,9 +340,14 @@ pub fn run(args: &[&str]) -> Result<()> {
         )
         .into());
     }
-    if fs::read_to_string(runtime.join("current/revision"))?.trim() != *revision {
+    if fs::read_to_string(runtime.join("current/revision"))?.trim() != revision {
         return Err("Current workspace revision differs from the upgrade target".into());
     }
+    terminal.confirm(super::terminal_contract::upgrade_target(
+        endpoint,
+        settings,
+        &overlord_config,
+    )?)?;
     // One installed state-build measurement per successful install, before GC.
     let origin =
         super::settings::environment_value(&text, "AC_PERF_ORIGIN").filter(|id| !id.is_empty());
@@ -322,6 +377,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         fs::remove_dir_all(old)?;
     }
     fs::remove_file(required)?;
+    if owns_pending {
+        fs::remove_file(runtime.join("upgrade-pending"))?;
+    }
     println!("Backup at {}.", backup.display());
     Ok(())
 }

@@ -59,6 +59,46 @@ fn get(http: &Http, path: &str, headers: &[(&str, &str)]) -> String {
 }
 
 #[test]
+fn read_only_sessions_distinguish_failed_listing_from_empty() {
+    // tmux_bin caches OVERLORD_TMUX process-wide. Isolate each command from other tests.
+    let Ok(case) = std::env::var("OVERLORD_TEST_LISTING") else {
+        let test = "read_only_sessions_distinguish_failed_listing_from_empty";
+        for (case, bin) in [
+            ("missing", "/dev/null/tmux"),
+            ("failed", "/usr/bin/false"),
+            ("incomplete", "/bin/echo"),
+            ("empty", "/usr/bin/true"),
+        ] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg(test)
+                .env("OVERLORD_TEST_LISTING", case)
+                .env("OVERLORD_TMUX", bin)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success() && String::from_utf8_lossy(&output.stdout).contains(test),
+                "{case}: {output:?}"
+            );
+        }
+        return;
+    };
+    let http = http();
+    let answer = get(&http, "/api/sessions?read_only=1", &[]);
+    if case == "empty" {
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+        assert!(answer.contains(r#""sessions":[]"#), "{answer}");
+    } else {
+        assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
+        assert!(
+            answer.ends_with(r#"{"error":"tmux pane list unavailable"}"#),
+            "{answer}"
+        );
+        let dashboard = get(&http, "/api/sessions?watcher=1", &[]);
+        assert!(dashboard.starts_with("HTTP/1.1 200 "), "{dashboard}");
+    }
+}
+
+#[test]
 fn only_text_for_a_reader_of_gzip_is_compressed() {
     let http = http();
     let served = |path: &str, accept: &str| {
