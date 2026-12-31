@@ -56,7 +56,7 @@ fn withdraw(
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => true,
         found => match found? {
             Some(pr) => {
-                confirm(db, work, base, head)?;
+                confirm(db, work, base, head, None)?;
                 github_publish::confirm_observed(store, REPO, &identity, head, &pr)?;
                 let age: Option<i64> = db.query_row(
                     "SELECT unixepoch('now')-unixepoch(?1)",

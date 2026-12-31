@@ -50,7 +50,8 @@ fn publish(
     if arrival && let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
         return Ok(stop);
     }
-    let confirmed = super::checks::bind_authorized(root, actor, token, work, &base, &head)?;
+    let (confirmed, attempt) =
+        super::checks::bind_authorized(root, actor, token, work, &base, &head)?;
     let identity = identity(&work.report, &base);
     let mut superseded = false;
     let published = if confirmed {
@@ -88,9 +89,9 @@ fn publish(
     if moved && pr["state"] != "open" {
         return Err(format!("Superseded PR #{number} on {base} is not open. Reconcile it").into());
     }
-    if !confirmed && pr["state"] == "open" && (moved || pr["base"]["sha"] == base) {
+    if pr["state"] == "open" && (moved || pr["base"]["sha"] == base) {
         let db = storage::database(&root.join("journal.sqlite3"))?;
-        super::checks::confirm(&db, work, &base, &head)?;
+        super::checks::confirm(&db, work, &base, &head, (!moved).then_some(attempt))?;
     }
     let state = || {
         let mut db = storage::read_database(&root.join("journal.sqlite3"))?;

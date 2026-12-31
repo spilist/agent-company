@@ -374,21 +374,42 @@ impl Receipt {
     }
 }
 
+#[derive(Eq, Hash, PartialEq)]
 pub(super) struct RequestBinding {
+    thread: String,
+    pull: String,
     pub report: String,
     pub head: String,
     pub base: String,
 }
 
-fn observation_revisions(observation: &str) -> Option<(&str, &str)> {
-    let (head, rest) = if let Some(rest) = observation.strip_prefix("Reviewed head: ") {
-        rest.split_once(", Base: ")?
-    } else {
-        let rest = observation.strip_prefix(LABEL)?;
-        rest.strip_prefix(". Head ")?.split_once(", base ")?
-    };
-    let (base, _) = rest.split_once(',')?;
-    Some((head.trim(), base.trim()))
+fn observation_revisions(receipt: &Receipt) -> Option<(&str, &str)> {
+    let observation = receipt.evidence["observation"].as_str()?;
+    let prefix = format!("https://github.com/{}/pull/", super::github_publish::REPO);
+    let reference = receipt.evidence["reference"]
+        .as_str()?
+        .strip_prefix(&prefix)?;
+    let positive = |s: &str| s.parse::<u64>().is_ok_and(|n| n > 0 && n.to_string() == s);
+    if let Some(rest) = observation.strip_prefix("Reviewed head: ") {
+        let (head, rest) = rest.split_once(", Base: ")?;
+        let (base, _) = rest.split_once(',')?;
+        let (pull, comment) = reference.split_once("#issuecomment-")?;
+        let verdict = rest.split_once(", Verdict: ").map(|(_, tail)| tail);
+        return (positive(pull)
+            && positive(comment)
+            && matches!(verdict, None | Some("merge" | "changes"))
+            && receipt.names_external(head, base))
+        .then_some((head, base));
+    }
+    let rest = observation.strip_prefix(LABEL)?.strip_prefix(". Head ")?;
+    let (head, rest) = rest.split_once(", base ")?;
+    let (base, rest) = rest.split_once(", empty since ")?;
+    let (since, scope) = rest.split_once(" ms UTC, scope ")?;
+    (positive(reference)
+        && since.parse::<u64>().ok()?.to_string() == since
+        && scope.len() == 64
+        && super::oid(scope))
+    .then_some((head, base))
 }
 
 pub(super) fn request_binding(thread: &str, text: &str) -> Option<RequestBinding> {
@@ -398,43 +419,46 @@ pub(super) fn request_binding(thread: &str, text: &str) -> Option<RequestBinding
     if task != thread {
         return None;
     }
-    let report = rest
-        .split_once(" after review record ")
-        .map_or(rest, |(report, _)| report);
-    if report.is_empty() {
+    let (report, since) = match rest.split_once(" after review record ") {
+        Some((report, n)) => (report, Some(n.parse::<u64>().ok()?)),
+        None => (rest, None),
+    };
+    if report.is_empty() || since == Some(0) {
         return None;
     }
     let (_, evidence) = text.split_once(" per docs/Landing.md for ")?;
-    let evidence: Value = serde_json::from_str(evidence).ok()?;
-    if evidence["reference"].as_str()?.trim().is_empty() {
+    let evidence: crate::journal::Evidence = serde_json::from_str(evidence).ok()?;
+    let receipt = Receipt {
+        evidence: json!(evidence),
+    };
+    if receipt.request(task, report, since) != text {
         return None;
     }
-    let (head, base) = observation_revisions(evidence["observation"].as_str()?)?;
+    let (head, base) = observation_revisions(&receipt)?;
     if !super::oid(head) || !super::oid(base) {
         return None;
     }
     Some(RequestBinding {
+        thread: thread.to_owned(),
+        pull: receipt.evidence["reference"]
+            .as_str()?
+            .split('#')
+            .next()?
+            .to_owned(),
         report: report.to_owned(),
         head: head.to_owned(),
         base: base.to_owned(),
     })
 }
 
-pub(super) fn subject(request: &str) -> Option<String> {
-    let (about, evidence) = request.split_once(". ")?;
-    let about = about.split(" after review record ").next()?;
-    let (_, reference) = evidence.split_once(r#""reference":""#)?;
-    Some(format!("{about} {}", reference.split(['#', '"']).next()?))
-}
-
-pub(super) fn answered(text: &str, report: &str, body: &str, original: bool) -> bool {
+pub(super) fn answered(thread: &str, text: &str, report: &str, body: &str, original: bool) -> bool {
     let Ok(decision) = serde_json::from_str::<Decision>(body) else {
         return false;
     };
     let receipt = Receipt {
         evidence: json!(&decision.review),
     };
-    let same = subject(text).is_some_and(|s| s.contains(&format!(" report {report} ")))
+    let same = request_binding(thread, text).is_some_and(|request| request.report == report)
         && text.ends_with(&format!(" {}", receipt.evidence));
     generated::review_answered(&decision.choice(original, same, receipt.internal()))
 }

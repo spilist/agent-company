@@ -51,9 +51,7 @@ pub(super) const UNREAD: &str = selected!(
 AND NOT EXISTS(SELECT 1 FROM retired_notices retired WHERE retired.id=c.id)
 AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
     SELECT 1 FROM main_reviews r WHERE r.thread=c.thread AND r.sequence>c.sequence
-    AND answered_review(c.body,r.report,r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id)))
-  AND NOT EXISTS(SELECT 1 FROM workspace_comments newer WHERE newer.thread=c.thread AND newer.sequence>c.sequence
-    AND newer.actor='controller' AND newer.id GLOB 'review-needed-*' AND review_subject(c.body)=review_subject(newer.body)))
+    AND answered_review(c.thread,c.body,r.report,r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id))))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'promise-due-*' OR EXISTS(
     SELECT 1 FROM workspace_comments src JOIN workspace_promises p ON p.id=src.id
     WHERE src.thread=c.thread AND src.sequence=CAST(substr(c.id,1+length('promise-due-')) AS INTEGER)

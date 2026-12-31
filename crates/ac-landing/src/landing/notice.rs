@@ -87,7 +87,6 @@ pub const fn notices<C>() -> Notices<C> {
         retired: retired_reviews,
         sources,
         answered: external::answered,
-        subject: external::subject,
     }
 }
 
@@ -119,30 +118,40 @@ fn sources(db: &Connection) -> Result<Vec<String>> {
             seen.push(db.query_row(&format!("SELECT {rows} FROM {table}"), [], |r| r.get(0))?);
         }
     }
-    if db.table_exists(None, "landing_publication_bindings")?
-        && db.column_exists(None, "landing_publication_bindings", "sequence")?
-    {
+    if ordered_bindings(db)? {
         seen.push(db.query_row(
-            "SELECT json_group_array(json_array(report,base,head,confirmed,sequence))
-             FROM (SELECT report,base,head,confirmed,sequence FROM landing_publication_bindings ORDER BY rowid)",
-            [], |r| r.get(0),
+            "SELECT json_group_array(json_array(report,base,head,sequence) ORDER BY report,base)
+             FROM landing_publication_bindings WHERE confirmed=1 AND sequence>0",
+            [],
+            |r| r.get(0),
         )?);
     }
     Ok(seen)
 }
 
+fn ordered_bindings(db: &Connection) -> Result<bool> {
+    Ok(db.table_exists(None, "landing_publication_bindings")?
+        && db.column_exists(None, "landing_publication_bindings", "sequence")?
+        && db.column_exists(None, "landing_publication_bindings", "attempt")?)
+}
+
 fn retired_reviews(db: &Connection) -> Result<Vec<String>> {
-    if !db.table_exists(None, "landing_publication_bindings")?
-        || !db.column_exists(None, "landing_publication_bindings", "sequence")?
-    {
-        return Ok(Vec::new());
-    }
-    let mut cached: std::collections::HashMap<String, Vec<(String, String, i64, i64)>> =
-        std::collections::HashMap::new();
+    let mut superseded = ordered_bindings(db)?
+        .then(|| {
+            db.prepare(
+                "SELECT EXISTS(SELECT 1 FROM landing_publication_bindings old
+         JOIN landing_publication_bindings newer ON newer.report=old.report
+         WHERE old.report=?1 AND old.base=?2 AND old.head=?3
+           AND old.confirmed=1 AND old.sequence>0
+           AND newer.confirmed=1 AND newer.sequence>old.sequence)",
+            )
+        })
+        .transpose()?;
+    let mut seen = std::collections::HashSet::new();
     let mut rows = db.prepare(
         "SELECT c.id,c.thread,c.body FROM workspace_comments c
          WHERE c.actor='controller' AND c.id GLOB 'review-needed-*'
-         AND NOT EXISTS(SELECT 1 FROM workspace_amendments m WHERE m.comment=c.id)",
+         AND NOT EXISTS(SELECT 1 FROM workspace_amendments m WHERE m.comment=c.id) ORDER BY c.sequence DESC",
     )?;
     let mut stale = Vec::new();
     let mut rows = rows.query([])?;
@@ -153,35 +162,14 @@ fn retired_reviews(db: &Connection) -> Result<Vec<String>> {
         let Some(request) = external::request_binding(&thread, &body) else {
             continue;
         };
-        let bindings = match cached.entry(request.report.clone()) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                let mut query = db.prepare(
-                    "SELECT base,head,confirmed,sequence FROM landing_publication_bindings
-                     WHERE report=?1 ORDER BY sequence,rowid",
-                )?;
-                let rows = query
-                    .query_map([&request.report], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, i64>(2)?,
-                            row.get::<_, i64>(3)?,
-                        ))
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                entry.insert(rows)
-            }
+        let outdated = match &mut superseded {
+            Some(query) => query
+                .query_row([&request.report, &request.base, &request.head], |r| {
+                    r.get::<_, bool>(0)
+                })?,
+            None => false,
         };
-        let Some(own) = bindings.iter().find(|(base, head, confirmed, _)| {
-            *confirmed == 1 && base == &request.base && head == &request.head
-        }) else {
-            continue;
-        };
-        let later_different = bindings.iter().any(|(base, head, confirmed, sequence)| {
-            *confirmed == 1 && *sequence > own.3 && (base != &request.base || head != &request.head)
-        });
-        if later_different {
+        if outdated || !seen.insert(request) {
             stale.push(id);
         }
     }

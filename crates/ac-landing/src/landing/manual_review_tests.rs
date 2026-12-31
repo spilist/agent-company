@@ -329,7 +329,7 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
         let actual = run(&view).unwrap();
         let body = view["comments"][1]["body"].as_str().unwrap();
         assert_eq!(
-            external::answered(&notice, "report", body, true),
+            external::answered("task", &notice, "report", body, true),
             passes == json!(["one", "two"])
         );
         if passes == json!(["one", "two"]) {

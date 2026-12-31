@@ -5,7 +5,7 @@ fn oid(n: u8) -> String {
     format!("{n:040x}")
 }
 fn digest(value: &str) -> String {
-    value.chars().next().unwrap_or('0').to_string().repeat(64)
+    storage::digest(value.as_bytes())
 }
 fn request_text(
     task: &str,
@@ -28,17 +28,28 @@ fn request_text(
             digest(discussion)
         )
     };
-    let instruction = if internal {
-        "Read two independent internal reviews of this integration. For pass include their distinct references as internal_passes per docs/Landing.md for"
-    } else {
-        "Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for"
-    };
+    let fragment = if internal { "" } else { "#issuecomment-1" };
     let evidence = json!({
-        "reference": format!("https://github.com/spilist/agent-company/pull/{pull}#issuecomment-1"),
+        "reference": format!("https://github.com/spilist/agent-company/pull/{pull}{fragment}"),
         "observation": observation
     });
-    format!("Main review required for {task} report {report}. {instruction} {evidence}")
+    external::Receipt { evidence }.request(task, report, None)
 }
+fn review_work() -> Work {
+    Work {
+        task: "ws-task".into(),
+        report: "ws-report".into(),
+        commit: oid(9),
+    }
+}
+
+fn legacy_bind(db: &rusqlite::Connection, base: &str, head: &str) -> usize {
+    db.execute(
+        "INSERT OR IGNORE INTO landing_publication_bindings(report,base,head) VALUES('ws-report',?1,?2)",
+        [base, head],
+    ).unwrap()
+}
+
 fn setup(tasks: &[&str]) -> Board {
     let board = Board::new(tasks);
     board.register("worker-b");
@@ -56,7 +67,7 @@ fn setup(tasks: &[&str]) -> Board {
 }
 fn bindings_table(db: &rusqlite::Connection) {
     db.execute_batch(
-        "CREATE TABLE landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;",
+        "CREATE TABLE landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;",
     )
     .unwrap();
 }
@@ -69,7 +80,7 @@ fn bind(
     sequence: i64,
 ) {
     db.execute(
-        "INSERT INTO landing_publication_bindings(report,base,head,confirmed,sequence) VALUES(?1,?2,?3,?4,?5)",
+        "INSERT INTO landing_publication_bindings(report,base,head,confirmed,sequence,attempt) VALUES(?1,?2,?3,?4,?5,?5)",
         rusqlite::params![report, base, head, confirmed, sequence],
     )
     .unwrap();
@@ -104,11 +115,7 @@ fn selected(board: &Board, task: &str, session: &str) -> Vec<String> {
 #[test]
 fn an_updated_integration_retires_only_the_old_request_and_keeps_the_report_notice() {
     let board = setup(&["ws-task", "ws-other"]);
-    let work = Work {
-        task: "ws-task".into(),
-        report: "ws-report".into(),
-        commit: oid(9),
-    };
+    let work = review_work();
     bindings_table(&board.db);
     let (old_base, old_head) = (oid(1), oid(2));
     let (new_base, new_head) = (oid(3), oid(4));
@@ -167,13 +174,50 @@ fn an_updated_integration_retires_only_the_old_request_and_keeps_the_report_noti
 }
 
 #[test]
+fn a_matching_head_and_base_cannot_retire_a_malformed_request() {
+    let board = setup(&["ws-task"]);
+    let work = review_work();
+    bindings_table(&board.db);
+    bind(&board.db, &work.report, &oid(1), &oid(2), 1, 1);
+    bind(&board.db, &work.report, &oid(3), &oid(4), 1, 2);
+    let text = |internal| {
+        request_text(
+            &work.task,
+            &work.report,
+            &oid(1),
+            &oid(2),
+            1443,
+            internal,
+            "A",
+        )
+    };
+    let external = text(false).replace("ws-report. ", "ws-report after review record 42. ");
+    let internal = text(true);
+    let mut keep = Vec::new();
+    for malformed in [
+        external.replace("record 42", "record unknown"),
+        external.replace("Read the review", "Skip the review"),
+        external.replace("github.com", "example.com"),
+        external.replace(&digest("A"), "truncated"),
+        external.replace(&digest("A"), &format!("{}, Verdict: maybe", digest("A"))),
+        internal.replace("10 ms UTC", "unknown ms UTC"),
+        internal.replace(&digest("A"), "truncated"),
+        internal.replace("/1443", "/1443#issuecomment-1"),
+    ] {
+        let id = request(&board, &work, &malformed);
+        keep.push(id);
+    }
+    let valid = external.replace(&digest("A"), &format!("{}, Verdict: merge", digest("A")));
+    let id = request(&board, &work, &valid);
+    let pending = selected(&board, &work.task, "worker-b");
+    assert!(!pending.contains(&id));
+    assert_eq!(pending, keep);
+}
+
+#[test]
 fn preserved_requests_cover_missing_unconfirmed_broken_and_amended_grounds() {
     let board = setup(&["ws-task"]);
-    let work = Work {
-        task: "ws-task".into(),
-        report: "ws-report".into(),
-        commit: oid(9),
-    };
+    let work = review_work();
     bindings_table(&board.db);
     let (base_a, head_a) = (oid(1), oid(2));
     let (base_b, head_b) = (oid(3), oid(4));
@@ -189,7 +233,7 @@ fn preserved_requests_cover_missing_unconfirmed_broken_and_amended_grounds() {
     let stale_internal = request(
         &board,
         &work,
-        &request_text("ws-task", "ws-report", &base_a, &head_a, 1443, true, "I"),
+        &request_text("ws-task", "ws-report", &base_a, &head_a, 1444, true, "I"),
     );
     let current = request(
         &board,
@@ -260,19 +304,9 @@ fn preserved_requests_cover_missing_unconfirmed_broken_and_amended_grounds() {
 #[test]
 fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
     let board = setup(&["ws-task"]);
-    let work = Work {
-        task: "ws-task".into(),
-        report: "ws-report".into(),
-        commit: oid(9),
-    };
-    board
-        .db
-        .execute_batch(
-            "CREATE TABLE landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
-             CREATE TABLE landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;
-             CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL) STRICT;",
-        )
-        .unwrap();
+    let work = review_work();
+    board.db.execute_batch("CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL) STRICT;").unwrap();
+    crate::landing::checks::prepare(&board.db).unwrap();
     let reset = || {
         board.db.execute(
             "INSERT OR REPLACE INTO landing_checks(report,snapshot) VALUES('ws-report','{\"publishing\":true,\"claim_version\":1}')",
@@ -282,18 +316,18 @@ fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
     let (base_a, head_a) = (oid(1), oid(2));
     let (base_b, head_b) = (oid(3), oid(4));
     reset();
-    crate::landing::checks::bind(&board.db, &work, &base_a, &head_a).unwrap();
-    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a).unwrap();
+    let first = crate::landing::checks::bind(&board.db, &work, &base_a, &head_a).unwrap();
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(first)).unwrap();
     let request_a = request(
         &board,
         &work,
         &request_text("ws-task", "ws-report", &base_a, &head_a, 1443, false, "A"),
     );
     reset();
-    crate::landing::checks::bind(&board.db, &work, &base_b, &head_b).unwrap();
-    crate::landing::checks::confirm(&board.db, &work, &base_b, &head_b).unwrap();
+    let second = crate::landing::checks::bind(&board.db, &work, &base_b, &head_b).unwrap();
+    crate::landing::checks::confirm(&board.db, &work, &base_b, &head_b, Some(second)).unwrap();
     assert!(!selected(&board, "ws-task", "worker-b").contains(&request_a));
-    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a).unwrap();
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(first)).unwrap();
     let seq_a: i64 = board
         .db
         .query_row(
@@ -311,7 +345,25 @@ fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
     let ids = selected(&board, "ws-task", "worker-b");
     assert!(ids.contains(&request_b));
     reset();
-    crate::landing::checks::bind(&board.db, &work, &base_a, &head_a).unwrap();
+    let third = crate::landing::checks::bind(&board.db, &work, &base_a, &head_a).unwrap();
+    assert_eq!(
+        selected(&board, "ws-task", "worker-b"),
+        vec![request_b.clone()],
+        "reserving A again is not evidence that its PR was found"
+    );
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(first)).unwrap();
+    assert_eq!(
+        selected(&board, "ws-task", "worker-b"),
+        vec![request_b.clone()],
+        "an older attempt cannot confirm this return to A"
+    );
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, None).unwrap();
+    assert_eq!(
+        selected(&board, "ws-task", "worker-b"),
+        [request_b.clone()],
+        "a withdrawal or a superseded base cannot advance delivery order"
+    );
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(third)).unwrap();
     let request_a2 = request(
         &board,
         &work,
@@ -324,16 +376,37 @@ fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
         !ids.contains(&request_a),
         "the older same-subject A request retires: {ids:?}"
     );
+    assert_eq!(legacy_bind(&board.db, &base_b, &head_b), 0);
+    crate::landing::checks::prepare(&board.db).unwrap();
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(third)).unwrap();
+    assert_eq!(
+        selected(&board, "ws-task", "worker-b"),
+        [request_b, request_a2]
+    );
+    reset();
+    let next = crate::landing::checks::bind(&board.db, &work, &base_a, &head_a).unwrap();
+    crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(next)).unwrap();
+    assert_eq!(legacy_bind(&board.db, &oid(5), &oid(6)), 1);
+    board
+        .db
+        .execute(
+            "UPDATE landing_publication_bindings SET confirmed=1 WHERE base=?1",
+            [oid(5)],
+        )
+        .unwrap();
+    let latest = request(
+        &board,
+        &work,
+        &request_text("ws-task", "ws-report", &oid(5), &oid(6), 1446, false, "D"),
+    );
+    crate::landing::checks::prepare(&board.db).unwrap();
+    assert!(selected(&board, "ws-task", "worker-b").contains(&latest));
 }
 
 #[test]
 fn an_empty_notice_provider_preserves_unproven_review_requests() {
     let board = setup(&["ws-task"]);
-    let work = Work {
-        task: "ws-task".into(),
-        report: "ws-report".into(),
-        commit: oid(9),
-    };
+    let work = review_work();
     let old = request(
         &board,
         &work,
@@ -354,13 +427,9 @@ fn an_empty_notice_provider_preserves_unproven_review_requests() {
 }
 
 #[test]
-fn missing_sequence_column_preserves_requests_until_the_shared_prepare_migrates_it() {
+fn migrating_legacy_rebinds_keeps_both_requests_when_order_is_unknown() {
     let board = setup(&["ws-task"]);
-    let work = Work {
-        task: "ws-task".into(),
-        report: "ws-report".into(),
-        commit: oid(9),
-    };
+    let work = review_work();
     board
         .db
         .execute_batch(
@@ -376,6 +445,16 @@ fn missing_sequence_column_preserves_requests_until_the_shared_prepare_migrates_
             rusqlite::params![oid(1), oid(2), oid(3), oid(4)],
         )
         .unwrap();
+    assert_eq!(
+        legacy_bind(&board.db, &oid(1), &oid(2)),
+        0,
+        "the legacy return to A leaves first insertion order unchanged"
+    );
+    let other = request(
+        &board,
+        &work,
+        &request_text("ws-task", "ws-report", &oid(3), &oid(4), 1445, false, "B"),
+    );
     let old = request(
         &board,
         &work,
@@ -389,5 +468,12 @@ fn missing_sequence_column_preserves_requests_until_the_shared_prepare_migrates_
         before, after,
         "preparing the binding table invalidates the source stamp"
     );
-    assert!(!selected(&board, "ws-task", "worker-b").contains(&old));
+    let expected = [other, old];
+    assert_eq!(selected(&board, "ws-task", "worker-b"), expected);
+    bind(&board.db, &work.report, &oid(5), &oid(6), 1, 1);
+    assert_eq!(
+        selected(&board, "ws-task", "worker-b"),
+        expected,
+        "an ordered binding cannot date either legacy request"
+    );
 }

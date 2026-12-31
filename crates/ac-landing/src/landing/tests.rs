@@ -85,9 +85,15 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     };
     let counts = || (selected_for("former").len(), selected_for("peer").len());
     let before = counts();
+    let evidence = |discussion: &str| {
+        json!({
+            "reference":"https://github.com/spilist/agent-company/pull/7#issuecomment-1",
+            "observation":format!("Reviewed head: {HEAD}, Base: {}, review SHA256 {}, discussion SHA256 {}", "2".repeat(40), "a".repeat(64), storage::digest(discussion.as_bytes()))
+        })
+    };
     let request = |discussion: &str, records: Value| {
         let receipt = external::Receipt {
-            evidence: json!({"reference":"review","observation":discussion}),
+            evidence: evidence(discussion),
         };
         let (verdict, detail) =
             receipt.verdict(&json!({"comments":records}), &other.task, &other.report);
@@ -113,7 +119,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     .unwrap();
     assert_eq!((after, counts()), ((before.0 + 1, before.1), before));
     let unknown = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":42,
-        "body":json!({"verdict":"unknown","review":{"reference":"review","observation":"B"}}).to_string()}]);
+        "body":json!({"verdict":"unknown","review":evidence("B")}).to_string()}]);
     request("B", json!([]));
     request("A", unknown.clone());
     request("A", unknown);
@@ -122,8 +128,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     // Keep the other discussion and the conversation history, even across a new poll.
     db.execute_batch("SAVEPOINT decision").unwrap();
     let decision = |key: &str, verdict: &str, report: &str, main: bool, discussion: &str| {
-        let body =
-            json!({"review":{"reference":"review","observation":discussion},"verdict":verdict});
+        let body = json!({"review":evidence(discussion),"verdict":verdict});
         db.execute(
             "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report)
              SELECT ?1,thread,'former',?2,recorded_at,json_set(source,'$.kind','landing_review','$.record.main',json(?3)),digest,?4
@@ -168,15 +173,31 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     let restored = fresh("A", at);
     assert_ne!(&restored, a);
     assert_eq!(selected(), [requests[0].clone(), restored]);
+    let mut retained = selected();
     for (from, to) in [
-        (r#":"review""#, r#":"another""#),
-        (&other.report, "another"),
+        ("/pull/7#", "/pull/8#"),
+        ("report report.", "report another."),
+        ("Read the review", "Skip the review"),
+        (&other.task, "another"),
     ] {
-        assert_ne!(
-            external::subject(&text),
-            external::subject(&text.replace(from, to))
-        );
+        let different = text.replace(from, to);
+        repair::review_comment(
+            db,
+            board.app(),
+            "former",
+            &other,
+            &json!({"review_request":different}),
+        )
+        .unwrap();
+        retained.push(format!(
+            "review-needed-{}",
+            storage::digest(different.as_bytes())
+        ));
     }
+    assert_eq!(selected(), retained);
+    decision("last-pass", "pass", &other.report, true, "A");
+    retained.remove(1);
+    assert_eq!(selected(), retained);
     db.execute_batch("ROLLBACK TO decision; RELEASE decision")
         .unwrap();
     post("former", "main text", "pass").unwrap();

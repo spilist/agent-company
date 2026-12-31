@@ -132,9 +132,8 @@ pub(super) fn refresh<C>(
 ) -> Result<()> {
     rules(db, reach)?;
     prior::refresh(db, reach)?;
-    let (answered, subject) = (notices.answered, notices.subject);
-    #[rustfmt::skip] db.create_scalar_function("answered_review",4,FunctionFlags::SQLITE_DETERMINISTIC,move |c| Ok(answered(&c.get::<String>(0)?,&c.get::<String>(1)?,&c.get::<String>(2)?,c.get(3)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("review_subject",1,FunctionFlags::SQLITE_DETERMINISTIC,move |c| Ok(subject(&c.get::<String>(0)?)))?;
+    let answered = notices.answered;
+    #[rustfmt::skip] db.create_scalar_function("answered_review",5,FunctionFlags::SQLITE_DETERMINISTIC,move |c| Ok(answered(&c.get::<String>(0)?,&c.get::<String>(1)?,&c.get::<String>(2)?,&c.get::<String>(3)?,c.get(4)?)))?;
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_notices(id TEXT PRIMARY KEY) WITHOUT ROWID;
         DELETE FROM live_notices;

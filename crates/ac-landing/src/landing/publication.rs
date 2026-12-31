@@ -28,16 +28,16 @@ pub(in crate::landing) fn bind_authorized(
     work: &Work,
     base: &str,
     head: &str,
-) -> Result<bool> {
+) -> Result<(bool, i64)> {
     let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
     let tx = crate::journal::store::begin(&mut db)?;
     if !authorized(&tx, root, actor, token, work)? {
         return Err("Publication authority changed before binding".into());
     }
-    bind(&tx, work, base, head)?;
+    let attempt = bind(&tx, work, base, head)?;
     let known = confirmed(&tx, &work.report, base, head)?;
     tx.commit()?;
-    Ok(known)
+    Ok((known, attempt))
 }
 
 pub(in crate::landing) fn confirm(
@@ -45,9 +45,15 @@ pub(in crate::landing) fn confirm(
     work: &Work,
     base: &str,
     head: &str,
+    attempt: Option<i64>,
 ) -> Result<()> {
-    if db.execute("UPDATE landing_publication_bindings SET confirmed=1 WHERE report=?1 AND base=?2 AND head=?3",
-        params![work.report, base, head])? != 1 {
+    if db.execute(
+        "UPDATE landing_publication_bindings SET confirmed=1,
+        sequence=CASE WHEN attempt=?4 THEN attempt ELSE sequence END
+        WHERE report=?1 AND base=?2 AND head=?3",
+        params![work.report, base, head, attempt],
+    )? != 1
+    {
         return Err("Missing publication binding".into());
     }
     Ok(())
@@ -143,7 +149,12 @@ pub(in crate::landing) fn claim(db: &Connection, work: &Work) -> Result<()> {
     Ok(())
 }
 
-pub(in crate::landing) fn bind(db: &Connection, work: &Work, base: &str, head: &str) -> Result<()> {
+pub(in crate::landing) fn bind(
+    db: &Connection,
+    work: &Work,
+    base: &str,
+    head: &str,
+) -> Result<i64> {
     let mut check = snapshot(db, work)?;
     if check["publishing"] != true || check["claim_version"] != 1 {
         return Err("Unbound legacy publication needs reconciliation".into());
@@ -153,13 +164,13 @@ pub(in crate::landing) fn bind(db: &Connection, work: &Work, base: &str, head: &
         return Err("Publication binding differs; reconcile the previous attempt".into());
     }
     let next: i64 = db.query_row(
-        "SELECT COALESCE(MAX(sequence),0)+1 FROM landing_publication_bindings WHERE report=?1",
+        "SELECT COALESCE(MAX(attempt),0)+1 FROM landing_publication_bindings WHERE report=?1",
         [&work.report],
         |row| row.get(0),
     )?;
     db.execute(
-        "INSERT INTO landing_publication_bindings(report,base,head,confirmed,sequence) VALUES(?1,?2,?3,0,?4)
-         ON CONFLICT(report,base) DO UPDATE SET sequence=excluded.sequence
+        "INSERT INTO landing_publication_bindings(report,base,head,attempt) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(report,base) DO UPDATE SET attempt=excluded.attempt
          WHERE landing_publication_bindings.head=excluded.head",
         params![work.report, base, head, next],
     )?;
@@ -172,7 +183,8 @@ pub(in crate::landing) fn bind(db: &Connection, work: &Work, base: &str, head: &
         return Err("Report and base already bind a different integration".into());
     }
     check["binding"] = identity;
-    save(db, work, &check)
+    save(db, work, &check)?;
+    Ok(next)
 }
 
 /// A failed final check invalidates its readiness. Only a parked decision still
