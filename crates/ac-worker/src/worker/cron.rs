@@ -338,6 +338,9 @@ pub(super) fn tick(
         &mut os_argv,
         &mut command,
     )?;
+    if let Some(row) = super::view::named(&now["selection"], "task", &json!(handed.task)) {
+        super::launch::git_identity(&mut command, row);
+    }
     super::cron_recovery::starting(
         tree,
         token,

@@ -115,15 +115,9 @@ pub fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String
     }
     let date = line(repo, &["show", "-s", "--format=%cI", commit])?;
     let mut command = command(repo);
-    for role in ["AUTHOR", "COMMITTER"] {
-        command
-            .env(format!("GIT_{role}_NAME"), "Workspace worker")
-            .env(
-                format!("GIT_{role}_EMAIL"),
-                concat!("worker@", "users.noreply.github.com"),
-            )
-            .env(format!("GIT_{role}_DATE"), &date);
-    }
+    ac_agents::worker_identity(&mut command)
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date);
     command.args([
         "commit-tree",
         &tree,
