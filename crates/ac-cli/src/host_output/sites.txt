@@ -34,5 +34,5 @@ workspace/perf.rs	timings:2b80ecc7	tree and parent ids compared; result is numbe
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs
 workspace/rule_changes.rs	output:61bef075	local rule-evidence command; git paths and samples are parsed, errors print in its own terminal and the server never runs it
 workspace/settings/check.rs	tailscale_fact:c12a12db	tailscale JSON parsed; mismatch printed by the local check command
-workspace/upgrade.rs	run:4f5ec74b systemctl:aead589c	local upgrade CLI; unit names parsed and terminal-check diagnostics stay in its invoking terminal and local install diagnostic, never a comment, board, decision or notice
+workspace/upgrade.rs	run:4cfc3725 systemctl:aead589c	local upgrade CLI; unit names parsed and terminal-check diagnostics stay in its invoking terminal and local install diagnostic, never a comment, board, decision or notice
 workspace/watch.rs	finish:7ae0f645	declared publication: a watch check prints one summary line that is its published reading
