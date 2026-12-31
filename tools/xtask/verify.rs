@@ -73,7 +73,7 @@ pub(super) fn suite_budget() -> (bool, usize) {
     )
 }
 
-fn plan_suites(cpus: usize, set: Option<&str>) -> (bool, usize) {
+pub(super) fn plan_suites(cpus: usize, set: Option<&str>) -> (bool, usize) {
     let capacity = cpus * suites::SHARES;
     if generated::overlap_suites(set.is_some(), cpus as u64) {
         return (true, capacity);

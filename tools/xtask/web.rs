@@ -94,10 +94,9 @@ fn local_workers(cpus: usize) -> usize {
 }
 
 fn local_budget() -> usize {
-    browser_budget(
-        suites::cpus(),
-        env::var_os("RUST_TEST_THREADS").map(|_| super::verify::suite_budget().1),
-    )
+    let cpus = suites::cpus();
+    let set = env::var("RUST_TEST_THREADS").ok();
+    browser_budget(cpus, set.as_deref().map(|value| super::verify::plan_suites(cpus, Some(value)).1))
 }
 
 fn browser_budget(cpus: usize, explicit: Option<usize>) -> usize {
