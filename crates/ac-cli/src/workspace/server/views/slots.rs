@@ -6,6 +6,7 @@ use std::{
 };
 
 pub(super) const MAX_BODY_AGE: Duration = Duration::from_secs(60);
+pub(super) const MAX_FLIGHTS: usize = 4;
 
 type Build = dyn Fn(&Turn, Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
 
@@ -192,11 +193,25 @@ fn run(
     }
     let coming = slot.flights.iter().map(|flight| flight.covers).max();
     let more = slot.requested > slot.finished.max(coming.unwrap_or(0));
-    if more {
-        let next = slot.requested;
-        start(inner, key, source, slot, next);
-    }
     slot.done.send_modify(|count| *count += 1);
+    if !more {
+        trim(inner, &mut slots);
+        return;
+    }
+    drop(slots);
+    let revision = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.revision)()))
+        .ok()
+        .flatten();
+    let mut slots = lock(inner);
+    if let Some(slot) = slots.get_mut(key) {
+        let coming = slot.flights.iter().map(|flight| flight.covers).max();
+        if slot.requested > slot.finished.max(coming.unwrap_or(0))
+            && slot.flights.len() < MAX_FLIGHTS
+        {
+            let next = slot.requested;
+            start(inner, key, source, slot, next, revision);
+        }
+    }
     trim(inner, &mut slots);
 }
 
@@ -261,8 +276,9 @@ pub(super) fn start(
     source: &Arc<Source>,
     slot: &mut Slot,
     covers: u64,
+    revision: Option<i64>,
 ) {
-    let (began, revision) = (Instant::now(), (source.revision)());
+    let began = Instant::now();
     let taken = next_turn(inner, key.starts_with("first"));
     let (views, key, source) = (inner.clone(), key.to_owned(), source.clone());
     let queued = match taken {

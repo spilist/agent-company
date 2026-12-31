@@ -298,10 +298,14 @@ async fn board(
 pub(super) async fn follow(app: Arc<App>) {
     let (mut last, mut changed) = (None, None::<Instant>);
     loop {
-        let seen = app.revision();
+        let probe = app.clone();
+        let seen = tokio::task::spawn_blocking(move || probe.revision())
+            .await
+            .ok()
+            .flatten();
         if seen != last {
             if changed.is_none_or(|at| at.elapsed() >= QUIET) {
-                app.views.follow();
+                app.views.follow(seen);
             }
             changed = Some(Instant::now());
         }

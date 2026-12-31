@@ -73,6 +73,8 @@ impl App {
     // data_version is comparable only on the same connection. Never write
     // through this handle or keep a transaction open across observations.
     pub(super) fn revision(&self) -> Option<i64> {
+        #[cfg(test)]
+        test_hooks::observe(&self.root, "revision");
         self.monitor
             .lock()
             .ok()?
@@ -105,5 +107,55 @@ impl App {
             *saved = key;
         }
         Ok(answer)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod test_hooks {
+    use std::{
+        collections::HashMap,
+        path::{Path, PathBuf},
+        sync::{Arc, Mutex, OnceLock},
+    };
+
+    type Hook = Arc<dyn Fn(&'static str) + Send + Sync>;
+
+    fn hooks() -> &'static Mutex<HashMap<PathBuf, Hook>> {
+        static HOOKS: OnceLock<Mutex<HashMap<PathBuf, Hook>>> = OnceLock::new();
+        HOOKS.get_or_init(Default::default)
+    }
+
+    pub(in crate::workspace::server) struct Guard(PathBuf);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            hooks()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&self.0);
+        }
+    }
+
+    pub(in crate::workspace::server) fn install(
+        root: &Path,
+        hook: impl Fn(&'static str) + Send + Sync + 'static,
+    ) -> Guard {
+        let key = root.to_path_buf();
+        hooks()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone(), Arc::new(hook));
+        Guard(key)
+    }
+
+    pub(in crate::workspace::server) fn observe(root: &Path, point: &'static str) {
+        let hook = hooks()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(root)
+            .cloned();
+        if let Some(hook) = hook {
+            hook(point);
+        }
     }
 }

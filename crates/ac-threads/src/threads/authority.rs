@@ -85,8 +85,13 @@ fn stands_in(granted: &[GrantView], bound: &[CommissionView], actor: &str) -> bo
             }))
 }
 
+const STAND_IN_GRANTS: &str = "WHERE session=?1 AND document LIKE '%\"stand_in\"%'";
+
 pub(crate) fn barred(db: &Connection, actor: &str) -> Result<bool> {
-    let granted = views(db, "WHERE document LIKE '%\"stand_in\"%'", [])?;
+    if actor == "commander" {
+        return Ok(false);
+    }
+    let granted = views(db, STAND_IN_GRANTS, [actor])?;
     Ok(stands_in(&granted, &super::lifecycle::all(db)?, actor))
 }
 
@@ -320,3 +325,7 @@ pub fn register(
     )?;
     Ok(document)
 }
+
+#[cfg(test)]
+#[path = "authority_tests.rs"]
+mod tests;

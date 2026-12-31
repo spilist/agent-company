@@ -287,42 +287,58 @@ async fn authenticate(
     mut request: HttpRequest<Body>,
     next: Next,
 ) -> Response {
-    let bearer = headers::bearer(request.headers());
-    let refused = |status, error: &str| refused(status, error).into_response();
-    let known = bearer.map(|token| super::credentials::authenticate(&app.root, token));
-    let actor = match known.transpose().map(Option::flatten) {
-        Ok(Some(actor)) => actor,
-        Ok(None) => {
-            return refused(
-                StatusCode::UNAUTHORIZED,
-                "Enter a valid workspace access credential to connect.",
-            );
-        }
-        Err(error) => {
-            eprintln!("workspace credential unread: {error}");
-            return refused(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The access key could not be checked; try again.",
-            );
-        }
-    };
-    if !same_origin(&app.origin, request.headers()) {
+    let Some(token) = headers::bearer(request.headers()).map(str::to_owned) else {
         return refused(
-            StatusCode::FORBIDDEN,
-            "The browser origin must match the configured workspace origin.",
-        );
-    }
-    match super::authority::shut(&app.root, &actor) {
-        Ok(false) => {}
-        Ok(true) => return refused(StatusCode::FORBIDDEN, super::authority::SHUT),
-        Err(error) => {
-            eprintln!("workspace session authority unread: {error}");
-            return refused(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "What this session may read could not be checked; try again.",
-            );
+            StatusCode::UNAUTHORIZED,
+            "Enter a valid workspace access credential to connect.",
+        )
+        .into_response();
+    };
+    let origin_ok = same_origin(&app.origin, request.headers());
+    let root = app.root.clone();
+    let checked = tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        app::test_hooks::observe(&root, "authenticate");
+        let actor = match super::credentials::authenticate(&root, &token) {
+            Ok(Some(actor)) => actor,
+            Ok(None) => {
+                return Err(refused(
+                    StatusCode::UNAUTHORIZED,
+                    "Enter a valid workspace access credential to connect.",
+                ));
+            }
+            Err(error) => {
+                eprintln!("workspace credential unread: {error}");
+                return Err(refused(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "The access key could not be checked; try again.",
+                ));
+            }
+        };
+        if !origin_ok {
+            return Err(refused(
+                StatusCode::FORBIDDEN,
+                "The browser origin must match the configured workspace origin.",
+            ));
         }
-    }
+        match super::authority::shut(&root, &actor) {
+            Ok(false) => Ok(actor),
+            Ok(true) => Err(refused(StatusCode::FORBIDDEN, super::authority::SHUT)),
+            Err(error) => {
+                eprintln!("workspace session authority unread: {error}");
+                Err(refused(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "What this session may read could not be checked; try again.",
+                ))
+            }
+        }
+    })
+    .await;
+    let actor = match checked {
+        Ok(Ok(actor)) => actor,
+        Ok(Err(failure)) => return failure.into_response(),
+        Err(error) => return broken(error).into_response(),
+    };
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
     if writes {

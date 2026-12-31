@@ -192,13 +192,13 @@ fn a_change_is_built_before_an_open_page_asks_and_for_nobody_else() {
         let fake = Fake::quick();
         fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
-        fake.views.follow();
+        fake.views.follow(Some(2));
         pause().await;
         assert_eq!(fake.builds.load(SeqCst), 1);
         let known = fake.ask("k", Some("\"1\""), Wait::Held);
         assert_eq!(known.await.unwrap(), Ok((2, false)));
         fake.state.store(3, SeqCst);
-        fake.views.follow();
+        fake.views.follow(Some(3));
         fake.built(3).await;
         until(|| lock(&fake.views.0)["k"].idle()).await;
         assert_eq!(fake.read("k").await, Ok((3, false)));

@@ -14,7 +14,7 @@ pub use super::documents::{load, now, query};
 
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
-pub const MIGRATIONS: [&str; 29] = [
+pub const MIGRATIONS: [&str; 30] = [
     include_str!("schema/journal.sql"),
     include_str!("schema/workspace.sql"),
     include_str!("schema/wiki.sql"),
@@ -47,6 +47,7 @@ pub const MIGRATIONS: [&str; 29] = [
     ),
     "PRAGMA user_version = 28;",
     super::outcomes::SCHEMA,
+    "CREATE INDEX IF NOT EXISTS workspace_grants_session ON workspace_grants(session); PRAGMA user_version = 30;",
 ];
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {

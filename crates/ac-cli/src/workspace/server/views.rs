@@ -13,7 +13,7 @@ mod slots;
 pub(super) use content::Ready;
 use respond::still_building;
 pub(super) use respond::{VARY, building, holds, respond, unchanged};
-use slots::{Inner, Slot, lock, next_turn, start, trim};
+use slots::{Inner, MAX_FLIGHTS, Slot, lock, next_turn, start, trim};
 pub(super) use slots::{Source, Turn};
 
 const MAX_STALE: Duration = Duration::from_secs(600);
@@ -22,7 +22,6 @@ const DRAWN_WAIT: Duration = Duration::from_secs(8);
 const COLD_WAIT: Duration = Duration::from_secs(3);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
-const MAX_FLIGHTS: usize = 4;
 pub(super) const MAX_BUILDS: usize = 4;
 const MAX_LATE: usize = 3;
 const FOLLOWED: Duration = Duration::from_secs(15);
@@ -131,7 +130,7 @@ impl Views {
         &self.0.sent
     }
 
-    pub(super) fn follow(&self) {
+    pub(super) fn follow(&self, revision: Option<i64>) {
         let inner = &self.0;
         for (key, slot) in lock(inner).iter_mut() {
             let Some((_, source)) = slot
@@ -145,7 +144,7 @@ impl Views {
             if slot.flights.is_empty() {
                 slot.requested += 1;
                 let ticket = slot.requested;
-                start(inner, key, &source, slot, ticket);
+                start(inner, key, &source, slot, ticket, revision);
             }
         }
     }
@@ -183,7 +182,10 @@ impl Views {
             let writes = inner.writes.lock().unwrap_or_else(|e| e.into_inner());
             writes.get(actor).copied()
         };
-        let seen = (source.revision)();
+        let revision = source.clone();
+        let seen = tokio::task::spawn_blocking(move || (revision.revision)())
+            .await
+            .map_err(broken)?;
         let drawn = known.is_some() && patience != Wait::Fresh;
         let (ticket, floor, mut changed) = {
             let mut slots = lock(inner);
@@ -212,7 +214,7 @@ impl Views {
                     _ => false,
                 };
                 if behind && slot.flights.len() < MAX_FLIGHTS {
-                    start(inner, key, &source, slot, ticket);
+                    start(inner, key, &source, slot, ticket, seen);
                 }
             }
             if ahead && drawn {
