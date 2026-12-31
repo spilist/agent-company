@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
-import { expectState, Fixture, recordState, wake, watchState } from './workspace-fixture.ts';
+import { expectState, Fixture, pauseClock, recordState, wake, watchState } from './workspace-fixture.ts';
 
 const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
@@ -154,8 +154,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     const page = await phone.newPage();
     await company(f, page);
     const { goals: goalRows, threads } = await f.state();
-    const large = goalRows[0].mission;
-    const thread = threads[0].id;
+    const large = goalRows[0].mission, thread = threads[0].id;
     const conditions = Array.from({ length: 12 }, (_, i) => `${i + 1}. Condition ${i + 1} holds.`).join('\n');
     const long = 'A long condition that names the exact screen, the width, the tap that opens it and the evidence that settles it, so that it cannot fit on one line of a phone.';
     const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
@@ -182,6 +181,7 @@ test('each goal reads its latest result and its oldest turns by area on the phon
 
     // The phone's first read stays light: no full board request, yet each goal's pulse is there.
     const views = await recordState(page);
+    await pauseClock(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
@@ -192,10 +192,10 @@ test('each goal reads its latest result and its oldest turns by area on the phon
     await expectState(views, 'first');
     const beforeTap = views.length;
     await rest.click();
-    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await expect(early).toBeVisible();
     await expectState(views, 'first', 'board');
-    const firstBoard = views.findIndex(v => v.view === 'board');
-    expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
+    expect(views.findIndex(v => v.view === 'board'), `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
+    await page.clock.resume();
 
     const pages = [page, await desk.newPage()];
     await enter(pages[1]!, f);
