@@ -1,7 +1,7 @@
 #[path = "../../testing/executable.rs"]
 pub mod executable;
 
-use super::{overlord::Overlord, server::Workspace, success};
+use super::{conversation::found, overlord::Overlord, server::Workspace, success};
 use ac_agents::file_lock::FileLock;
 use serde_json::{Value, json};
 use std::{
@@ -162,25 +162,15 @@ impl Workspace {
 
     pub(crate) fn read_message(&self, actor: &str, id: &str, body: &str) {
         let view = self.show();
-        let row = view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["id"] == id)
-            .unwrap();
+        let row = found(&view, "comments", "id", id);
         assert_eq!(row["body"], body);
         self.apply(&format!("read-{id}"), actor, json!({"operation":"acknowledge","thread":row["thread"],"comment":id,"digest":row["source"]["snapshot"]}));
     }
 
     pub(crate) fn basis_for(&self, task: &str) -> serde_json::Value {
         let view = self.show();
-        view["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|thread| thread["id"] == task)
-            .unwrap()["basis"]["task"]["expected"]
-            .clone()
+        let thread = found(&view, "threads", "id", task);
+        thread["basis"]["task"]["expected"].clone()
     }
 
     pub(crate) fn accepted(&self) {

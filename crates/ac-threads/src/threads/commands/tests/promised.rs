@@ -105,6 +105,9 @@ fn bound<'a>(v: &'a Value, id: &str) -> &'a Value {
 fn an_existing_comment_closes_its_promise_on_the_next_write() {
     let w = Store::new();
     let main = w.start(&EVERY);
+    let mission = w.goal(&main);
+    let task = w.apply("work", "worker-a", w.work(&main, &mission))["result"]["object"].clone();
+    w.apply("p-task", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Wait for acceptance.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     w.apply("p-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"o","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent"}));
     w.apply("p-miss", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"x","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing","outcome_phase":"accepted"}));
     w.apply("p-junk", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"j","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"any"}));
@@ -122,6 +125,10 @@ fn an_existing_comment_closes_its_promise_on_the_next_write() {
     w.apply("next", "worker-a", next);
     let view = shown(&w);
     assert_eq!(bound(&view, "p-ready")["status"], "fulfilled");
+    let pending = bound(&view, "p-task");
+    assert_eq!(pending["status"], "open");
+    assert_eq!(pending["checkable"], true);
+    assert_eq!(pending["outcome_holds"], false);
     let p = bound(&view, "p-other");
     assert_eq!(p["status"], "open");
     assert_eq!(p["checkable"], false);
