@@ -76,10 +76,7 @@ fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
     json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
 }
 fn create_work(w: &Workspace, main: &str) -> (String, String) {
-    let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let mission = create_mission(w, main);
     let task = w.apply("work", "worker-a", work(w, main, &mission))["result"]["object"]
         .as_str()
         .unwrap()

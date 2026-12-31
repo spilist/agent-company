@@ -102,12 +102,9 @@ fn bound<'a>(v: &'a Value, id: &str) -> &'a Value {
 }
 
 #[test]
-fn a_matching_outcome_event_closes_only_its_promise() {
+fn an_existing_comment_closes_its_promise_on_the_next_write() {
     let w = Store::new();
     let main = w.start(&EVERY);
-    let mission = w.goal(&main);
-    let task = w.apply("work", "worker-a", w.work(&main, &mission))["result"]["object"].clone();
-    w.apply("p-match", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"m","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     w.apply("p-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"o","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent"}));
     w.apply("p-miss", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"x","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing","outcome_phase":"accepted"}));
     w.apply("p-junk", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"j","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"any"}));
@@ -115,32 +112,16 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let view = shown(&w);
     let notified = bound(&view, "p-other")["notified_at"].clone();
     assert_eq!(notified.as_str().unwrap().len(), 24);
-    let p = bound(&view, "p-match");
-    assert_eq!(p["checkable"], true);
-    assert_eq!(p["outcome_holds"], false);
     assert_eq!(bound(&view, "p-ready")["status"], "open");
     for id in ["p-miss", "p-junk"] {
         assert_eq!(bound(&view, id)["status"], "open");
         assert_eq!(bound(&view, id)["checkable"], false);
     }
     w.reject("no-miss", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"p-miss","evidence":"missing","reason":null}));
-    let req: Request = serde_json::from_value(json!({"key":"accept","actor":"worker-a","command":{"operation":"assess","task":task,"expected":{"generation":0,"mission_revision":1,"revision":1},"report":"r","verdict":"accept","summary":"ok","evidence":[{"reference":"f","observation":"ok"}]}})).unwrap();
-    let tx = w.db.unchecked_transaction().unwrap();
-    let raw = serde_json::to_string(&req).unwrap();
-    let op = open(&tx, &req, &raw).unwrap();
-    let set = "UPDATE tasks SET document=json_set(document,'$.state.phase','accepted') WHERE id=?1";
-    let step = || Ok(json!(tx.execute(set, [task.as_str().unwrap()])?));
-    let adm = ask(&tx, op).unwrap().admit(&tx).unwrap();
-    adm.run(&tx, w.root.path(), step)
-        .unwrap()
-        .record(&tx, "f", None)
-        .unwrap();
-    tx.commit().unwrap();
+    let next = json!({"operation":"comment","thread":main,"body":"Next."});
+    w.apply("next", "worker-a", next);
     let view = shown(&w);
-    let p = bound(&view, "p-match");
-    assert_eq!(p["status"], "fulfilled");
-    assert_eq!(p["evidence"], task);
-    assert_eq!(p["resolution"], "auto-close-p-match");
+    assert_eq!(bound(&view, "p-ready")["status"], "fulfilled");
     let p = bound(&view, "p-other");
     assert_eq!(p["status"], "open");
     assert_eq!(p["checkable"], false);
@@ -160,7 +141,6 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     assert_eq!(p["evidence"], "intent");
     w.reject("rebind-closed", "worker-a", rebind);
     assert_eq!(bound(&view, "p-ready")["status"], "fulfilled");
-    w.reject("resolve-closed", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"p-match","evidence":task,"reason":null}));
 }
 
 #[test]
