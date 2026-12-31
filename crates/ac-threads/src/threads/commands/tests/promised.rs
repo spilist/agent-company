@@ -170,12 +170,16 @@ fn the_live_main_closes_a_promise_a_former_main_made_as_main() {
     w.reject("pre-tenure", "worker-b", close("before"));
     w.apply("after", "worker-a", p);
     w.reject("post-tenure", "worker-b", close("after"));
+    w.apply("wait", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Wait for a comment.","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
+    w.reject("rebind-after", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"wait","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     w.reject("rebind-inh", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"kept","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
     w.apply("close-kept", "worker-b", json!({"operation":"resolve_promise","thread":main,"promise":"kept","evidence":"0123456789abcdef0123456789abcdef01234567","reason":null}));
     w.apply("close-drop", "worker-b", close("dropped"));
     let view = shown(&w);
     assert_eq!(bound(&view, "kept")["status"], "fulfilled");
     assert_eq!(bound(&view, "dropped")["status"], "withdrawn");
+    assert_eq!(bound(&view, "wait")["status"], "open");
+    assert_eq!(bound(&view, "wait")["outcome_reference"], "absent-comment");
     let q = "SELECT actor FROM workspace_comments WHERE id='close-kept'";
     assert_eq!(w.text(q), "worker-b");
     w.apply("own-after", "worker-a", close("after"));
