@@ -361,6 +361,64 @@ The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
 Known limitation: each cron turn leaves a `turn-*.log` in `~/.local/state/agent-company/member`, and nothing removes it.
 
+## Keep worker CLIs ready
+
+Install the [update tool](../tools/worker-update.rs) on each worker host.
+Give it the same worker configuration environment: `PATH`, `PI_CODING_AGENT_DIR` if set, `AC_OVERLORD`, `AC_STORE`, `AC_WORKER_AGENTS`, `AC_WORKER_PROFILE_*`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, and the absolute ac executable.
+For example, set `AC` to the absolute path that starts workers on that host, such as `AC="$HOME/.local/share/agent-company/runtime/current/ac"`.
+Keep the controller, its survey and the launcher on the same worker paths.
+A personal upgrade can otherwise leave the launcher unable to pass the [Pi checks](<../crates/ac-worker/src/worker/Worker Contract.md#pi-and-opengateway>).
+
+1. Install the reviewed Pi into a separate prefix with `npm install --global --prefix "$HOME/.local/share/agent-company/worker-tools/pi-1.10.0" --ignore-scripts @earendil-works/pi-coding-agent@1.10.0`.
+   Prepend that prefix's `bin` to the worker path.
+   Install personal Pi in its own npm prefix with `npm install --global --prefix "$HOME/.local/share/agent-company/worker-tools/pi-personal" --ignore-scripts @earendil-works/pi-coding-agent`.
+   Set `AC_PERSONAL_PI` to that prefix's `bin/pi` symlink (`"$HOME/.local/share/agent-company/worker-tools/pi-personal/bin/pi"`); it must be a symlink into a Pi package outside the worker prefix and differ from the worker executable.
+   Use a private worker configuration directory if the personal configuration has other contents.
+   Run `ac worker install-pi` in the worker environment only for setup and approved ac upgrades.
+2. From the checkout root, build and install the updater:
+   ```sh
+   cargo build --locked --manifest-path tools/Cargo.toml --no-default-features --bin worker-update
+   mkdir -p "$HOME/.local/lib/agent-company"
+   install -m 0755 tools/target/debug/worker-update "$HOME/.local/lib/agent-company/worker-update"
+   ```
+   From home, run `"$HOME/.local/lib/agent-company/worker-update" --check "$AC" pi agy` with the worker environment and add `codex` on Linux where maintained; macOS refuses a schedule containing `codex`.
+3. Repeat the same command with `--schedule` in place of `--check`.
+   The [schedule writer](../tools/worker_schedule.rs) prints one complete native job for the selected CLIs using the current worker paths and never adds unselected targets.
+   `--schedule --os linux|macos` selects the job type explicitly, for tests or another host; omitting it uses this host's type.
+   The Pi observer and the launcher must share the same absolute `PI_CODING_AGENT_DIR`, or the observer may never see the session.
+4. For Linux, write the generated service and copy the [timer](../deploy/agent-company-worker-update.timer) to the same directory:
+   ```sh
+   mkdir -p "$HOME/.config/systemd/user"
+   "$HOME/.local/lib/agent-company/worker-update" --schedule "$AC" pi agy > "$HOME/.config/systemd/user/agent-company-worker-update.service"
+   cp deploy/agent-company-worker-update.timer "$HOME/.config/systemd/user/agent-company-worker-update.timer"
+   ```
+   The unit marks exit 75 successful and rejects an updater path containing quotes; run `systemctl --user daemon-reload` and enable the timer with `systemctl --user enable --now agent-company-worker-update.timer`.
+   Regenerating the files replaces the same service and timer, so no second schedule is added.
+   Inspect runs with `journalctl --user -u agent-company-worker-update.service`.
+5. For macOS, write the plist and reload the same label:
+   ```sh
+   mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/state/agent-company"
+   "$HOME/.local/lib/agent-company/worker-update" --schedule "$AC" pi agy > "$HOME/Library/LaunchAgents/org.agent-company.worker-update.plist"
+   plutil -lint "$HOME/Library/LaunchAgents/org.agent-company.worker-update.plist"
+   launchctl bootout "gui/$(id -u)/org.agent-company.worker-update" 2>/dev/null || true
+   launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/org.agent-company.worker-update.plist"
+   ```
+   Read `~/.local/state/agent-company/worker-update.log` and check the last exit status with `launchctl print "gui/$(id -u)/org.agent-company.worker-update"`.
+
+The schedule is independent of which CLIs may take work.
+For personal Pi, the tool copies the current package into a private staging prefix, runs `pi update --self --no-approve` with an empty private `PI_CODING_AGENT_DIR` and without `PI_SELF_UPDATE_COMMAND`, checks the staged version, and atomically replaces the `AC_PERSONAL_PI` symlink with the new immutable release under `AC_PERSONAL_PI_RELEASES` (default `~/.local/share/agent-company/worker-tools/pi-releases`).
+The worker Pi executable, its assets and its configuration are never replaced by this tool.
+Run personal Pi sessions through the `AC_PERSONAL_PI` path; the internal release directories are managed storage, not direct entry points.
+A running non-worker `pi` process or an unreadable process environment defers the personal update; a worker Pi marked by `AC_WORKER_PI=1` does not.
+New sessions keep resolving either the old or the new complete release, and live sessions keep their old release because up to two previous releases remain while no personal `pi` process is running.
+Set `AC_PERSONAL_PI_RELEASE_BYTES` to the retained plus staged byte ceiling; reaching it defers with `deferred-full` instead of replacing the current link.
+For `agy` and `codex`, the tool runs the CLI's own `update` only while no process with that name runs.
+An active target prints `deferred-busy`, a release budget reached before switching prints `deferred-full`, and a personal Pi whose separation or package layout cannot be confirmed prints `deferred-unclear`; all exit 75 if all other checks passed, increment the target's `deferrals` count in `AC_WORKER_UPDATE_STATE` (default `~/.local/state/agent-company/worker-update-state.json`), and retry on the next timer run.
+The timer wakes every 15 minutes; after a target succeeds, the state file skips that target's update work for `AC_WORKER_UPDATE_INTERVAL_SECS` (default 20 hours), so only deferred or failed targets retry soon without repeating the daily update on every tick while recognition and Pi credit observation still run each tick.
+An updater failure, an unrecognized configured worker, or a missing Pi credit reading yields exit status 1.
+Compare both reported versions and check the live board for quota and an actual assignment.
+After a peer upgrade, update the scheduled path and repeat the check.
+
 ## When something stops
 
 | What you see | What to do |

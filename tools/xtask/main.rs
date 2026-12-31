@@ -91,6 +91,7 @@ fn dispatch(args: &[&str]) -> Result {
         [] | ["verify"] => verify::local(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || launch::rust_tests(args)),
+        ["tool-tests"] => phase("Tool tests", checks::tool_tests),
         ["overlap-probe", path] => overlap::fixture(path),
         ["overlap-spawn", path] => overlap::spawner(path),
         ["isolation-test"] => launch::isolation(false),
@@ -180,6 +181,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-rust"] => rust_parts::verify(),
         ["ci-static"] => phase("Rust format", checks::format_rust)
             .and_then(|()| phase("Context hook", checks::context))
+            .and_then(|()| phase("Tool tests", checks::tool_tests))
             .and_then(|()| phase("Clippy", checks::clippy))
             .and_then(|()| cycles::check()),
         ["ci-docs"] => pins::ci_docs().and_then(|()| verify::verify_docs(true)),

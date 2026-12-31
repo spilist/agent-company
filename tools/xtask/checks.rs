@@ -60,6 +60,10 @@ pub fn format_rust() -> Result {
     ])
 }
 
+pub fn tool_tests() -> Result {
+    tools("test", &["--no-default-features"])
+}
+
 pub fn clippy() -> Result {
     cargo(&[
         "clippy",
@@ -69,5 +73,13 @@ pub fn clippy() -> Result {
         "-D",
         "warnings",
     ])?;
-    tools("clippy", &["--", "-D", "warnings"])
+    tools("clippy", &["--", "-D", "warnings"])?;
+    tools(
+        "clippy",
+        &["--test", "worker_update", "--", "-D", "warnings"],
+    )?;
+    tools(
+        "clippy",
+        &["--test", "worker_schedule", "--", "-D", "warnings"],
+    )
 }

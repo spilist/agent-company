@@ -1,0 +1,10 @@
+[Unit]
+Description=Check worker CLIs and retry deferred updates
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

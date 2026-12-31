@@ -51,7 +51,7 @@ The non-Linux path serializes full verification with its single machine lock and
 A run whose tree changes while it waits stops instead of certifying another tree.
 
 With ten or more CPUs, the steps overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
-[Proofs run beside the builds](verify.rs#prepared), and Clippy, web lint, the daemon and the search for file loops beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
+[Proofs run beside the builds](verify.rs#prepared), and tool tests, Clippy, web lint, the daemon and the search for file loops beside the Rust and browser tests, because the slowest browser files leave part of the lane idle.
 The first step that fails [stops every other step and its descendants](overlap.rs#all) and is the last line of the output. A step's new launches fail once stopping begins; its descendants are stopped, killed and reaped before the lane is released. The Rust and browser tests are one step, which fails after its last check.
 A model that was stopped keeps neither a pass nor a failure.
 Off Linux the tests, daemon and lint still run one after another.

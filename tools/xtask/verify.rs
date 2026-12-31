@@ -1,4 +1,6 @@
-use super::checks::{clippy, context_with, docs, document_checks, format_rust, structural_checks};
+use super::checks::{
+    clippy, context_with, docs, document_checks, format_rust, structural_checks, tool_tests,
+};
 use super::launch::{isolation, rust_tests};
 use super::overlap::all;
 use super::phase::phase;
@@ -142,6 +144,7 @@ fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Bui
         phase("Hook tests", || hook::test(false))?;
         phase("Web lint and check", || web::lints(binary))?;
         phase("Context hook", || context_with(binary))?;
+        phase("Tool tests", tool_tests)?;
         phase("Clippy", clippy)
     };
     all(

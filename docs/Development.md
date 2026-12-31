@@ -79,6 +79,7 @@ After a repair, run the affected checks again.
 | One Rust test | `cargo xtask formal` once, then `cargo xtask rust-test --test TARGET NAME` or `--lib NAME` |
 | Overlord or a native observer | `cargo xtask worker-observers` |
 | The runner or CI plan | `cargo xtask-meta ci-test` |
+| A program or test double under `tools/` | `cargo xtask tool-tests` |
 | Anything, before handing it off | `cargo xtask verify` |
 
 - `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0.

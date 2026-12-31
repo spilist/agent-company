@@ -16,6 +16,15 @@ name = "landing-fixture"
 path = "landing-fixture.rs"
 test = false
 
+[[bin]]
+name = "worker-update"
+path = "worker-update.rs"
+
+[[bin]]
+name = "worker-update-fixture"
+path = "worker-update-fixture.rs"
+test = false
+
 [features]
 default = ["tls"]
 tls = ["ureq/rustls"]
