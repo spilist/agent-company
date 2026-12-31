@@ -308,6 +308,21 @@ impl Controller<'_> {
             }
             rules::PeerReserve::Fresh => {}
         }
+        // The journal transaction fences a new reservation against an intent update.
+        // Existing reservations were handled above and can still be recovered/finished.
+        self.settings = seat_settings::settings(journal)?;
+        let paused = self
+            .settings
+            .route_intents
+            .as_ref()
+            .and_then(|routes| routes.get(self.host))
+            .and_then(Option::as_ref)
+            .map(|intent| intent.paused);
+        if !crate::threads::generated::route_allows(paused) {
+            return Ok(
+                json!({"act":"idle", "reason":if paused == Some(true) { "route_paused" } else { "route_unknown" }}),
+            );
+        }
         let (candidates, landing) =
             seat::available(&self.view, &self.main, || (self.landing)(journal))?;
         let held = holdings::held_all(self.root)?;

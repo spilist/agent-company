@@ -211,6 +211,8 @@ pub struct SeatStatus {
     pub enabled: bool,
     pub skip: Vec<String>,
     pub models: BTreeMap<String, Vec<String>>,
+    /// Desired state by logical route; absence is unknown and is not an observation.
+    pub route_intents: Option<BTreeMap<String, Option<seat_settings::RouteIntent>>>,
     /// Skip entries naming a machine that no reading or roster knows, so they skip nothing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unknown_skip: Vec<String>,
@@ -231,6 +233,7 @@ pub fn seat(
         enabled: settings.enabled,
         skip: settings.entries().to_vec(),
         unknown_skip: unknown_skip(root, &settings),
+        route_intents: settings.route_intents,
         models: settings.models,
         version: settings.version,
     })

@@ -11,7 +11,16 @@ pub struct Settings {
     /// reader asks which CLIs are skipped on one named machine instead of comparing raw text.
     skip: Vec<String>,
     pub models: BTreeMap<String, Vec<String>>,
+    /// Operator intent for a logical route. Absence is unknown, not active.
+    #[serde(default)]
+    pub route_intents: Option<BTreeMap<String, Option<RouteIntent>>>,
     pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct RouteIntent {
+    pub paused: bool,
+    pub revision: u64,
 }
 
 /// One stored entry as its CLI and the machine it is limited to, if any.
@@ -113,6 +122,74 @@ fn setting(db: &Connection, key: &str) -> Result<Option<i64>> {
 
 const SKIP: &str = "seat_loop_skip_";
 const MODEL: &str = "seat_loop_model/";
+const ROUTE: &str = "seat_loop_route/";
+const ROUTE_SEQUENCE: &str = "seat_loop_route_sequence";
+const MAX_ROUTES: usize = 50;
+
+fn route_name(host: &str) -> bool {
+    !host.is_empty()
+        && host.trim() == host
+        && host.len() <= 256
+        && !host.chars().any(char::is_control)
+}
+
+fn route_intents(db: &Connection) -> Result<BTreeMap<String, Option<RouteIntent>>> {
+    let sequence = setting(db, ROUTE_SEQUENCE)?.unwrap_or(0);
+    if !(0..=i64::MAX / 2).contains(&sequence) {
+        return Err("Stored route intent sequence is invalid".into());
+    }
+    let mut routes = BTreeMap::new();
+    let mut revisions = BTreeMap::<u64, Vec<String>>::new();
+    let entries = keys(db, ROUTE)?;
+    if entries.len() > MAX_ROUTES {
+        return Err("Stored route intents exceed the limit".into());
+    }
+    for (key, value) in entries {
+        let host = &key[ROUTE.len()..];
+        let route = (value >= 2 && value / 2 <= sequence).then(|| RouteIntent {
+            paused: value % 2 == 0,
+            revision: (value / 2) as u64,
+        });
+        if let Some(route) = &route {
+            revisions
+                .entry(route.revision)
+                .or_default()
+                .push(host.to_owned());
+        }
+        // Unsupported names are absent from the readable map, hence unknown.
+        // Preserve their raw keys and still count them towards the storage bound.
+        if route_name(host) {
+            routes.insert(host.to_owned(), route);
+        }
+    }
+    // Global sequence assigns a distinct revision to every actual route edit.
+    for hosts in revisions.values().filter(|hosts| hosts.len() > 1) {
+        for host in hosts {
+            if let Some(route) = routes.get_mut(host) {
+                *route = None;
+            }
+        }
+    }
+    Ok(routes)
+}
+
+// Do not let repairing one side of a duplicate revision silently validate the other.
+fn route_collisions(db: &Connection) -> Result<Vec<Vec<String>>> {
+    let sequence = setting(db, ROUTE_SEQUENCE)?.unwrap_or(0);
+    let mut revisions = BTreeMap::<i64, Vec<String>>::new();
+    for (key, value) in keys(db, ROUTE)? {
+        if value >= 2 && value / 2 <= sequence {
+            revisions
+                .entry(value / 2)
+                .or_default()
+                .push(key[ROUTE.len()..].to_owned());
+        }
+    }
+    Ok(revisions
+        .into_values()
+        .filter(|hosts| hosts.len() > 1)
+        .collect())
+}
 
 pub fn seed(db: &Connection) -> Result<()> {
     for (model, place) in ac_agents::worker::FIRST_MODELS {
@@ -155,6 +232,7 @@ pub fn settings(db: &Connection) -> Result<Settings> {
         enabled,
         skip,
         models,
+        route_intents: route_intents(db).ok(),
         version,
     })
 }
@@ -183,6 +261,7 @@ pub fn execute(db: &Connection, request: &Request) -> Result<Value> {
         enabled,
         skip,
         models,
+        route_intents,
         reason,
         expected,
     } = &request.command
@@ -242,6 +321,78 @@ pub fn execute(db: &Connection, request: &Request) -> Result<Value> {
                 .into(),
         );
     }
+    // Old clients omit this field. Per-route corruption is unknown for that route;
+    // corruption of the shared sequence makes all routes unknown.
+    let stored_routes = self::route_intents(db);
+    let routes;
+    let mut sequence = None;
+    let mut route_writes = Vec::new();
+    let mut quarantine = Vec::new();
+    if let Some(edits) = route_intents {
+        let mut changed = stored_routes?;
+        let unsupported = keys(db, ROUTE)?.len() - changed.len();
+        for hosts in route_collisions(db)? {
+            if hosts.iter().any(|host| edits.contains_key(host))
+                && !hosts.iter().all(|host| edits.contains_key(host))
+            {
+                return Err(
+                    "All routes sharing a corrupt revision must be explicitly resolved together"
+                        .into(),
+                );
+            }
+        }
+        let mut next = setting(db, ROUTE_SEQUENCE)?.unwrap_or(0);
+        let before = next;
+        for (host, edit) in edits {
+            if !route_name(host) {
+                return Err("Route name must be nonblank, unpadded, without control characters and at most 256 bytes".into());
+            }
+            let desired = crate::threads::generated::route_desired(*edit);
+            let same = match changed.get(host) {
+                None => desired.is_none(),
+                Some(None) => false,
+                Some(Some(route)) => Some(route.paused) == desired,
+            };
+            let reaffirm = matches!(
+                edit,
+                crate::threads::generated::RouteEdit::ReconfirmActive
+                    | crate::threads::generated::RouteEdit::ReconfirmPaused
+            );
+            if same && !reaffirm {
+                continue;
+            }
+            next = next
+                .checked_add(1)
+                .filter(|n| *n <= i64::MAX / 2)
+                .ok_or("Route intent sequence exhausted")?;
+            let value = desired.map(|paused| RouteIntent {
+                paused,
+                revision: next as u64,
+            });
+            if let Some(route) = &value {
+                changed.insert(host.clone(), Some(route.clone()));
+            } else {
+                changed.remove(host);
+            }
+            route_writes.push((host.clone(), value));
+        }
+        if changed.len() + unsupported > MAX_ROUTES {
+            return Err("At most 50 route intents may be kept".into());
+        }
+        if next > before {
+            // A future revision must not become valid merely because an unrelated
+            // route advanced the sequence. Negation retains the corrupt value.
+            for (key, value) in keys(db, ROUTE)? {
+                if value >= 2 && value / 2 > before {
+                    quarantine.push((key, -value));
+                }
+            }
+        }
+        routes = Some(changed);
+        sequence = Some(next);
+    } else {
+        routes = stored_routes.ok();
+    }
     store(db, "seat_loop_enabled", i64::from(*enabled))?;
     for (key, _) in keys(db, SKIP)? {
         store(db, &key, 0)?;
@@ -257,9 +408,27 @@ pub fn execute(db: &Connection, request: &Request) -> Result<Value> {
             store(db, &format!("{MODEL}{cli}/{model}"), place)?;
         }
     }
+    if let Some(sequence) = sequence {
+        for (key, value) in quarantine {
+            store(db, &key, value)?;
+        }
+        for (host, route) in route_writes {
+            let key = format!("{ROUTE}{host}");
+            if let Some(route) = route {
+                store(
+                    db,
+                    &key,
+                    (route.revision as i64) * 2 + i64::from(!route.paused),
+                )?;
+            } else {
+                db.execute("DELETE FROM workspace_settings WHERE key=?1", [&key])?;
+            }
+        }
+        store(db, ROUTE_SEQUENCE, sequence)?;
+    }
     store(db, "seat_loop_version", (expected + 1) as i64)?;
     Ok(
-        serde_json::json!({"enabled": enabled, "skip": skip, "models": models, "reason": reason, "version": expected + 1}),
+        serde_json::json!({"enabled": enabled, "skip": skip, "models": models, "route_intents": routes, "reason": reason, "version": expected + 1}),
     )
 }
 

@@ -219,6 +219,8 @@ impl Peer {
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")
+            .env_remove("AC_CRON_MEMBER")
+            .env_remove("AC_CRON_TASKS")
             .env("PATH", format!("{}:{path}", self.root.join("bin").display()));
         command
     }

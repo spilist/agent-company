@@ -156,3 +156,81 @@ fn each_survey_and_the_switch_decide_what_a_host_is_offered_and_reserves() {
     let empty = ask(discover("peer-c"));
     assert_eq!((&empty["act"], &empty["reason"]), (&json!("idle"), &json!("empty")), "closed work: {empty}");
 }
+
+#[test]
+fn route_intent_stops_fresh_reservations_but_preserves_replay_and_finish() {
+    let w = controller(&["peer-b", "peer-c", "other"], &[]);
+    switch(&w, "on", true, &[], 0);
+    w.apply("routes", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Route intent","expected":1,"route_intents":{"peer-b":"active","peer-c":"paused"}}));
+    assert_eq!(answer(&w, "other", discover("other"))["reason"], "route_unknown");
+    assert_eq!(answer(&w, "peer-c", discover("peer-c"))["reason"], "route_paused");
+    let offer = answer(&w, "peer-b", discover("peer-b"))["offers"][0].clone();
+    let reserved = answer(&w, "peer-b", nominate(discover("peer-b"), &offer));
+    assert_eq!(reserved["act"], "reserved", "{reserved}");
+    w.apply("pause-b", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Pause route","expected":2,"route_intents":{"peer-b":"paused"}}));
+    // This preserves recovery but also demonstrates an unclosed launch gap: the
+    // peer may still start this reservation after pause. Do not treat it as drained.
+    let replay = answer(&w, "peer-b", discover("peer-b"));
+    assert_eq!(replay["name"], reserved["name"], "{replay}");
+    assert_eq!(replay["act"], "reserved", "{replay}");
+    let finished = answer(&w, "peer-b", json!({"op":"finish","name":reserved["name"],"gone":true}));
+    assert_eq!(finished["act"], "finished", "{finished}");
+    assert_eq!(answer(&w, "peer-b", discover("peer-b"))["reason"], "route_paused");
+}
+
+#[test]
+fn pause_between_reserve_and_peer_tick_does_not_open_a_new_window() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    peer.stand.set(vec![peer.shell()]);
+    switch(&w, "on", true, &[], 0);
+    w.apply("fixture-active", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Enable route","expected":1,"route_intents":{"fixture":"active"}}));
+    let offer = answer(&w, "fixture", discover("fixture"))["offers"][0].clone();
+    let reserved = answer(&w, "fixture", nominate(discover("fixture"), &offer));
+    assert_eq!(reserved["act"], "reserved", "{reserved}");
+    w.apply("fixture-pause", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Pause route","expected":2,"route_intents":{"fixture":"paused"}}));
+    let tick = peer.step(&w);
+    assert_eq!(peer.stand.posts(201).len(), 0, "pause before peer tick must not open a window: {tick}");
+    assert_eq!(tick["reserve"]["reason"], "route_paused", "{tick}");
+    assert!(ledger(&w).iter().any(|(name, _, state)| name == reserved["name"].as_str().unwrap() && state == "reserved"));
+    let finished = answer(&w, "fixture", json!({"op":"finish","name":reserved["name"],"gone":true}));
+    assert_eq!(finished["act"], "finished", "{finished}");
+}
+
+#[test]
+fn paused_route_keeps_a_known_open_window_and_recovers_registration() {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    peer.stand.set(vec![peer.shell()]);
+    switch(&w, "on", true, &[], 0);
+    w.apply("fixture-active", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Enable route","expected":1,"route_intents":{"fixture":"active"}}));
+    let started = peer.step(&w);
+    assert_eq!(started["act"], "started", "{started}");
+    let name = started["reserve"]["name"].as_str().unwrap().to_owned();
+    let files = peer.slot().join("tree/.worker/.ac");
+    let dirty = peer.slot().join("tree/keep-work.txt");
+    fs::write(&dirty, "unsaved work").unwrap();
+    fs::write(files.join("agent"), "123").unwrap();
+    let agent = pane("%5", "codex", "native-peer", "running", json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":null}}));
+    let other = pane("%6", "shell", "", "running", json!({"pid":987,"started":7,"cwd":"/tmp/other"}));
+    peer.stand.set(vec![agent, other]);
+    assert_eq!(peer.stand.posts(201).len(), 1);
+    assert!(!w.show()["sessions"].as_array().unwrap().iter().any(|s| s["id"] == name));
+    let keys_before_pause = peer.stand.posts(200);
+    w.apply("fixture-pause", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Pause route","expected":2,"route_intents":{"fixture":"paused"}}));
+    // The observed existing pane may still register. The reserved row cannot be
+    // mistaken for permission to open an additional window.
+    let following = peer.step(&w);
+    assert_eq!(following["workers"][0]["act"], "register", "{following}");
+    assert_eq!(following["reserve"]["act"], "busy", "{following}");
+    assert_eq!(peer.stand.posts(201).len(), 1, "no duplicate window while held");
+    assert_eq!(peer.stand.posts(200), keys_before_pause, "no close or key sent to either pane");
+    assert_eq!(fs::read_to_string(&dirty).unwrap(), "unsaved work");
+    assert!(!files.join("exit").exists());
+    assert!(w.show()["sessions"].as_array().unwrap().iter().any(|s| s["id"] == name));
+    w.apply("fixture-resume", "commander", json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Resume route","expected":3,"route_intents":{"fixture":"active"}}));
+    let resumed = peer.step(&w);
+    assert_eq!(resumed["workers"][0]["act"], "wait", "{resumed}");
+    assert_eq!(peer.stand.posts(201).len(), 1, "the original window is reused");
+    assert_eq!(fs::read_to_string(dirty).unwrap(), "unsaved work");
+}

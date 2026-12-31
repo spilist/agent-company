@@ -380,6 +380,8 @@ pub enum Command {
         skip: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         models: Option<std::collections::BTreeMap<String, Vec<String>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        route_intents: Option<std::collections::BTreeMap<String, super::generated::RouteEdit>>,
         reason: String,
         expected: u64,
     },

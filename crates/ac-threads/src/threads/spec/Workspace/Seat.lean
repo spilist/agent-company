@@ -81,4 +81,26 @@ inductive Idle where
   | observed | alert | closed
   deriving Repr, DecidableEq
 
+/-- A command updates an operator's intent for one logical route. Forgetting
+leaves that route unknown rather than granting permission to contact it. -/
+inductive RouteEdit where
+  | active | paused | forget | reconfirmActive | reconfirmPaused
+  deriving Repr, DecidableEq
+
+/-- `none` means no intent is stored; it never means active. -/
+def routeDesired : RouteEdit → Option Bool
+  | .active => some false
+  | .paused => some true
+  | .forget => none
+  | .reconfirmActive => some false
+  | .reconfirmPaused => some true
+
+/-- Only an explicit active intent may authorize a new reservation. -/
+def routeAllows (paused : Option Bool) : Bool :=
+  match paused with | some value => !value | none => false
+
+theorem unknown_route_does_not_allow_a_start : routeAllows none = false := rfl
+theorem forgotten_route_is_unknown : routeDesired .forget = none := rfl
+theorem paused_route_stays_paused : routeDesired .paused = some true := rfl
+
 end AcWorkspace

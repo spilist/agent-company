@@ -187,6 +187,276 @@ fn only_the_commander_sets_the_seat_switch_skips_and_models_and_a_restart_keeps_
     assert_eq!(models["pi"], json!(["deepseek/deepseek-v4.1-flash-santa"]));
 }
 
+#[test]
+fn route_intent_is_bounded_versioned_and_unknown_when_corrupt() {
+    let mut w = Workspace::new();
+    ready_task(&w);
+    let command = |expected, edits| json!({"operation":"seat_loop","enabled":false,"skip":[],"route_intents":edits,"reason":"Manage route","expected":expected});
+    let long_host = "x".repeat(257);
+    let unsafe_host = "bad\0name";
+    for (i, host) in [long_host.as_str(), unsafe_host, " padded", "line\nbreak"]
+        .iter()
+        .enumerate()
+    {
+        w.reject(
+            &format!("route-unsupported-{i}"),
+            "commander",
+            command(0, json!({(*host):"paused"})),
+        );
+    }
+    w.reject(
+        "route-worker",
+        "worker-a",
+        command(0, json!({"peer_a":"paused"})),
+    );
+    w.reject(
+        "route-main",
+        STARTER,
+        command(0, json!({"peer_a":"paused"})),
+    );
+    w.apply(
+        "route-pause",
+        "commander",
+        command(0, json!({"peer_a":"paused"})),
+    );
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["peer_a"],
+        json!({"paused":true,"revision":1})
+    );
+    // An old client omits the new field entirely; it must not change it.
+    w.apply("old-client", "commander", json!({"operation":"seat_loop","enabled":false,"skip":[],"reason":"Unrelated","expected":1}));
+    assert_eq!(w.show()["seat"]["route_intents"]["peer_a"]["revision"], 1);
+    w.reject(
+        "route-stale",
+        "commander",
+        command(1, json!({"peer_a":"active"})),
+    );
+    w.apply(
+        "route-forget",
+        "commander",
+        command(2, json!({"peer_a":"forget"})),
+    );
+    assert!(w.show()["seat"]["route_intents"]["peer_a"].is_null());
+    w.apply(
+        "route-readd",
+        "commander",
+        command(3, json!({"peer_a":"paused"})),
+    );
+    assert_eq!(w.show()["seat"]["route_intents"]["peer_a"]["revision"], 3);
+    let mut fifty = serde_json::Map::new();
+    for n in 0..49 {
+        let name = match n {
+            2 => "prod.us".to_owned(),
+            3 => "서울".to_owned(),
+            _ => format!("route_{n}"),
+        };
+        fifty.insert(name, json!("paused"));
+    }
+    w.apply("route-fill", "commander", command(4, Value::Object(fifty)));
+    w.reject(
+        "route-overflow",
+        "commander",
+        command(5, json!({"one_more":"paused"})),
+    );
+    assert_eq!(
+        w.show()["seat"]["route_intents"].as_object().unwrap().len(),
+        50
+    );
+    w.apply(
+        "route-replace",
+        "commander",
+        command(5, json!({"route_0":"forget","one_more":"paused"})),
+    );
+    assert_eq!(
+        w.show()["seat"]["route_intents"].as_object().unwrap().len(),
+        50
+    );
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET value=-1 WHERE key='seat_loop_route/peer_a'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET key=?1 WHERE key='seat_loop_route/route_4'",
+        [format!("seat_loop_route/{long_host}")],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET key=?1 WHERE key='seat_loop_route/route_5'",
+        [format!("seat_loop_route/{unsafe_host}")],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    let reading = w.show()["seat"]["route_intents"].clone();
+    assert!(reading["peer_a"].is_null());
+    assert!(reading.get(&long_host).is_none());
+    assert!(reading.get(unsafe_host).is_none());
+    assert_ne!(setting(&w, &format!("seat_loop_route/{long_host}")), 0);
+    assert_ne!(setting(&w, &format!("seat_loop_route/{unsafe_host}")), 0);
+    let other = reading["one_more"].clone();
+    assert_eq!(other["paused"], true);
+    w.apply("old-client-corrupt", "commander", json!({"operation":"seat_loop","enabled":false,"skip":[],"reason":"Unrelated","expected":6}));
+    let repair = command(7, json!({"peer_a":"paused"}));
+    w.apply("route-repair", "commander", repair.clone());
+    let repaired = w.show()["seat"]["route_intents"].clone();
+    assert_eq!(repaired["peer_a"]["paused"], true);
+    assert_eq!(repaired["one_more"], other);
+    w.apply("route-repair", "commander", repair);
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["peer_a"],
+        repaired["peer_a"]
+    );
+    w.apply(
+        "route-same",
+        "commander",
+        command(8, json!({"peer_a":"paused"})),
+    );
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["peer_a"],
+        repaired["peer_a"]
+    );
+    let reconfirm = command(9, json!({"peer_a":"reconfirm_paused"}));
+    w.apply("route-reconfirm", "commander", reconfirm.clone());
+    let first_confirmation = w.show()["seat"]["route_intents"]["peer_a"].clone();
+    w.apply("route-reconfirm", "commander", reconfirm);
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["peer_a"],
+        first_confirmation
+    );
+    assert_eq!(w.show()["seat"]["version"], 10);
+    let confirmed = w.show()["seat"]["route_intents"].clone();
+    assert!(
+        confirmed["peer_a"]["revision"].as_u64().unwrap()
+            > repaired["peer_a"]["revision"].as_u64().unwrap()
+    );
+    assert_eq!(confirmed["one_more"], other);
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_settings SET value=(SELECT value*2+3 FROM workspace_settings WHERE key='seat_loop_route_sequence') WHERE key='seat_loop_route/peer_a'", []).unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET value=?1 WHERE key='seat_loop_route/route_1'",
+        [i64::MIN],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    assert!(w.show()["seat"]["route_intents"]["peer_a"].is_null());
+    assert!(w.show()["seat"]["route_intents"]["route_1"].is_null());
+    w.apply(
+        "route-other-change",
+        "commander",
+        command(10, json!({"one_more":"active"})),
+    );
+    assert!(w.show()["seat"]["route_intents"]["peer_a"].is_null());
+    assert!(w.show()["seat"]["route_intents"]["route_1"].is_null());
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["one_more"]["paused"],
+        false
+    );
+    assert!(setting(&w, "seat_loop_route/peer_a") < 0);
+    assert_eq!(setting(&w, "seat_loop_route/route_1"), i64::MIN);
+    w.apply(
+        "route-future-repair",
+        "commander",
+        command(11, json!({"peer_a":"paused"})),
+    );
+    assert_eq!(w.show()["seat"]["route_intents"]["peer_a"]["paused"], true);
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["one_more"]["paused"],
+        false
+    );
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_settings SET value=(SELECT value FROM workspace_settings WHERE key='seat_loop_route/peer_a') WHERE key='seat_loop_route/one_more'", []).unwrap();
+    drop(db);
+    w.start();
+    assert!(w.show()["seat"]["route_intents"]["peer_a"].is_null());
+    assert!(w.show()["seat"]["route_intents"]["one_more"].is_null());
+    w.reject(
+        "route-partial-repair",
+        "commander",
+        command(12, json!({"peer_a":"paused"})),
+    );
+    w.apply(
+        "route-joint-repair",
+        "commander",
+        command(12, json!({"peer_a":"paused","one_more":"paused"})),
+    );
+    assert_eq!(w.show()["seat"]["route_intents"]["peer_a"]["paused"], true);
+    assert_eq!(
+        w.show()["seat"]["route_intents"]["one_more"]["paused"],
+        true
+    );
+    let first = w.command(
+        "route-race-a",
+        "commander",
+        command(13, json!({"peer_a":"active"})),
+    );
+    let second = w.command(
+        "route-race-b",
+        "commander",
+        command(13, json!({"peer_a":"paused"})),
+    );
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let run = |mut process: std::process::Command, barrier: std::sync::Arc<std::sync::Barrier>| {
+        std::thread::spawn(move || {
+            barrier.wait();
+            process.output().unwrap().status.success()
+        })
+    };
+    let one = run(first, barrier.clone());
+    let two = run(second, barrier);
+    assert_ne!(
+        one.join().unwrap(),
+        two.join().unwrap(),
+        "only one concurrent version may commit"
+    );
+    assert_eq!(w.show()["seat"]["version"], 14);
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET value=-1 WHERE key='seat_loop_route_sequence'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    assert!(w.show()["seat"]["route_intents"].is_null());
+    w.reject(
+        "route-bad-sequence",
+        "commander",
+        command(14, json!({"peer_a":"paused"})),
+    );
+    w.apply("old-client-bad-sequence", "commander", json!({"operation":"seat_loop","enabled":false,"skip":[],"reason":"Unrelated","expected":14}));
+    assert!(w.show()["seat"]["route_intents"].is_null());
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_settings SET value=?1 WHERE key='seat_loop_route_sequence'",
+        [i64::MAX / 2 - 1],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    w.apply(
+        "route-last-revision",
+        "commander",
+        command(15, json!({"peer_a":"reconfirm_active"})),
+    );
+    assert_eq!(setting(&w, "seat_loop_route/peer_a"), i64::MAX);
+    w.reject(
+        "route-sequence-overflow",
+        "commander",
+        command(16, json!({"peer_a":"paused"})),
+    );
+    assert_eq!(setting(&w, "seat_loop_route/peer_a"), i64::MAX);
+    assert_eq!(setting(&w, "seat_loop_route_sequence"), i64::MAX / 2);
+    assert_eq!(w.show()["seat"]["version"], 16);
+}
+
 #[path = "machine_facts.rs"]
 mod machine_facts;
 
