@@ -1,6 +1,7 @@
 The [supervisor](supervisor.rs) lands delivered reports of `spilist/agent-company` through the [ac queue](serial.rs) in process; operators follow the [landing guide](../../../../docs/Landing.md).
 It lands no other repository. Once `AC_LANDING_PROVIDER` is set, it refuses to run with another provider, repository or slug, or without managed installation.
 On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
+`landing_publication_bindings` records each report's bind order in a per-report sequence; confirmation preserves that order, and delivery uses the latest bound/confirmed integration to retire only older review requests while preserving unproven ones.
 
 The supervisor lands only the explicit commit of a current, delivered report.
 A checkout's HEAD or prose is never evidence of that commit.

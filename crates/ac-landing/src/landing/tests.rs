@@ -4,6 +4,8 @@ use std::process::Command;
 
 mod board;
 pub(super) use board::Board;
+#[path = "review_liveness_tests.rs"]
+mod review_liveness;
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
 

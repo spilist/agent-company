@@ -137,11 +137,17 @@ pub(super) fn refresh<C>(
     #[rustfmt::skip] db.create_scalar_function("review_subject",1,FunctionFlags::SQLITE_DETERMINISTIC,move |c| Ok(subject(&c.get::<String>(0)?)))?;
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_notices(id TEXT PRIMARY KEY) WITHOUT ROWID;
-        DELETE FROM live_notices;",
+        DELETE FROM live_notices;
+        CREATE TEMP TABLE IF NOT EXISTS retired_notices(id TEXT PRIMARY KEY) WITHOUT ROWID;
+        DELETE FROM retired_notices;",
     )?;
     let mut keep = db.prepare("INSERT INTO live_notices VALUES(?1)")?;
     for id in (notices.live)(db, every)? {
         keep.execute([id])?;
+    }
+    let mut drop = db.prepare("INSERT INTO retired_notices VALUES(?1)")?;
+    for id in (notices.retired)(db)? {
+        drop.execute([id])?;
     }
     Ok(())
 }

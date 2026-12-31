@@ -374,6 +374,54 @@ impl Receipt {
     }
 }
 
+pub(super) struct RequestBinding {
+    pub report: String,
+    pub head: String,
+    pub base: String,
+}
+
+fn observation_revisions(observation: &str) -> Option<(&str, &str)> {
+    let (head, rest) = if let Some(rest) = observation.strip_prefix("Reviewed head: ") {
+        rest.split_once(", Base: ")?
+    } else {
+        let rest = observation.strip_prefix(LABEL)?;
+        rest.strip_prefix(". Head ")?.split_once(", base ")?
+    };
+    let (base, _) = rest.split_once(',')?;
+    Some((head.trim(), base.trim()))
+}
+
+/// The exact report, head and base of a controller review request. Unknown
+/// layouts and mismatched threads return None so callers preserve the request.
+pub(super) fn request_binding(thread: &str, text: &str) -> Option<RequestBinding> {
+    let (leading, _) = text.split_once(". ")?;
+    let rest = leading.strip_prefix("Main review required for ")?;
+    let (task, rest) = rest.split_once(" report ")?;
+    if task != thread {
+        return None;
+    }
+    let report = rest
+        .split_once(" after review record ")
+        .map_or(rest, |(report, _)| report);
+    if report.is_empty() {
+        return None;
+    }
+    let (_, evidence) = text.split_once(" per docs/Landing.md for ")?;
+    let evidence: Value = serde_json::from_str(evidence).ok()?;
+    if evidence["reference"].as_str()?.trim().is_empty() {
+        return None;
+    }
+    let (head, base) = observation_revisions(evidence["observation"].as_str()?)?;
+    if !super::oid(head) || !super::oid(base) {
+        return None;
+    }
+    Some(RequestBinding {
+        report: report.to_owned(),
+        head: head.to_owned(),
+        base: base.to_owned(),
+    })
+}
+
 pub(super) fn subject(request: &str) -> Option<String> {
     let (about, evidence) = request.split_once(". ")?;
     let about = about.split(" after review record ").next()?;

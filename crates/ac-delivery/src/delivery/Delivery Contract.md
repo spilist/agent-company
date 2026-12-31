@@ -31,6 +31,9 @@ Each pending scan and claim checks active report, integration, observed base, sa
 The last fetched main ref bounds local knowledge, so a new remote change unobserved by the controller is outside it.
 Once the ac queue installs a report main judges, the next action changes from queue to main's assessment.
 The queue records one main-only notice keyed by task and report.
+A controller review request is current only while its own confirmed `landing_publication_bindings` row matches the request head and base and no later confirmed binding for the same report names another integration.
+The binding sequence follows publication binds and a later confirmation does not reorder it; a missing table, missing sequence column, unconfirmed row or unparseable request preserves the request.
+The notice scan returns retired review request IDs separately from the live notice allowance, and claim recomputes that set in its transaction, so an integration change between a pending read and send drops only the old request while report, wait and correction notices remain.
 
 The notice is included only while report is current and installed, main is its consumer and the Board's `assessing` holds, so a question or recorded wait blocks it.
 The scan uses the Board's own row, and a three-hour premortem notice names the same action but is not typed while this notice is deliverable or acknowledged.

@@ -10,7 +10,7 @@ use std::{
 
 #[path="amend.rs"] #[rustfmt::skip] mod amend; #[path="delivery_noise.rs"] #[rustfmt::skip] mod delivery_noise;
 #[path="delivery_patrol.rs"] #[rustfmt::skip] mod delivery_patrol; #[path="delivery_remote.rs"] #[rustfmt::skip] mod delivery_remote; #[path="delivery_reach.rs"] #[rustfmt::skip] mod delivery_reach;
-#[path="delivery_notices.rs"] #[rustfmt::skip] pub(super) mod delivery_notices; #[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief;
+#[path="delivery_notices.rs"] #[rustfmt::skip] pub(super) mod delivery_notices; #[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief; #[path="delivery_review.rs"] #[rustfmt::skip] mod delivery_review;
 #[path="nudge.rs"] #[rustfmt::skip] mod nudge; #[path="worker.rs"] #[rustfmt::skip] pub(super) mod worker;
 #[path="connect_test.rs"] #[rustfmt::skip] mod connect_test;
 #[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert;

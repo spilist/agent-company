@@ -48,6 +48,7 @@ pub(super) const UNREAD: &str = selected!(
     r#"AND NOT EXISTS(SELECT 1 FROM live_connections k WHERE k.thread=c.thread AND k.session=?2
     AND coalesce(c.latest_at,c.recorded_at)<k.since AND (c.actor<>'commander' OR EXISTS(
         SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND NOT outstanding(a.amendment,c.latest))))
+AND NOT EXISTS(SELECT 1 FROM retired_notices retired WHERE retired.id=c.id)
 AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
     SELECT 1 FROM main_reviews r WHERE r.thread=c.thread AND r.sequence>c.sequence
     AND answered_review(c.body,r.report,r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id)))

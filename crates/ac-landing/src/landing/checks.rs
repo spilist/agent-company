@@ -28,8 +28,12 @@ pub(super) fn prepare_turns(db: &Connection) -> Result<()> {
 
 pub(super) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
-        CREATE TABLE IF NOT EXISTS landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;
+        CREATE TABLE IF NOT EXISTS landing_publication_bindings(report TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(report,base)) STRICT;
         DELETE FROM landing_checks WHERE report NOT IN (SELECT report FROM landing_progress WHERE status='active');")?;
+    if !db.column_exists(None, "landing_publication_bindings", "sequence")? {
+        db.execute_batch("ALTER TABLE landing_publication_bindings ADD COLUMN sequence INTEGER NOT NULL DEFAULT 0;
+            UPDATE landing_publication_bindings SET sequence=rowid WHERE sequence=0;")?;
+    }
     Ok(())
 }
 

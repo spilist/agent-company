@@ -152,9 +152,16 @@ pub(in crate::landing) fn bind(db: &Connection, work: &Work, base: &str, head: &
     if !check["binding"].is_null() && check["binding"] != identity {
         return Err("Publication binding differs; reconcile the previous attempt".into());
     }
+    let next: i64 = db.query_row(
+        "SELECT COALESCE(MAX(sequence),0)+1 FROM landing_publication_bindings WHERE report=?1",
+        [&work.report],
+        |row| row.get(0),
+    )?;
     db.execute(
-        "INSERT OR IGNORE INTO landing_publication_bindings(report,base,head) VALUES(?1,?2,?3)",
-        params![work.report, base, head],
+        "INSERT INTO landing_publication_bindings(report,base,head,confirmed,sequence) VALUES(?1,?2,?3,0,?4)
+         ON CONFLICT(report,base) DO UPDATE SET sequence=excluded.sequence
+         WHERE landing_publication_bindings.head=excluded.head",
+        params![work.report, base, head, next],
     )?;
     let recorded: String = db.query_row(
         "SELECT head FROM landing_publication_bindings WHERE report=?1 AND base=?2",

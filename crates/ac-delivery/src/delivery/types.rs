@@ -9,6 +9,7 @@ type Live<C> = fn(&Connection, &[Thread<C>]) -> Result<Vec<String>>;
 
 pub struct Notices<C = ()> {
     pub live: Live<C>,
+    pub retired: fn(&Connection) -> Result<Vec<String>>,
     pub sources: fn(&Connection) -> Result<Vec<String>>,
     pub answered: fn(&str, &str, &str, bool) -> bool,
     pub subject: fn(&str) -> Option<String>,
@@ -18,6 +19,7 @@ pub struct Notices<C = ()> {
 impl<C> Notices<C> {
     pub const NONE: Self = Self {
         live: |_, _| Ok(vec![]),
+        retired: |_| Ok(vec![]),
         sources: |_| Ok(vec![]),
         answered: |_, _, _, _| false,
         subject: |_| None,

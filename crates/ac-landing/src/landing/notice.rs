@@ -84,6 +84,7 @@ pub(super) fn tell(
 pub const fn notices<C>() -> Notices<C> {
     Notices {
         live,
+        retired: retired_reviews,
         sources,
         answered: external::answered,
         subject: external::subject,
@@ -118,7 +119,73 @@ fn sources(db: &Connection) -> Result<Vec<String>> {
             seen.push(db.query_row(&format!("SELECT {rows} FROM {table}"), [], |r| r.get(0))?);
         }
     }
+    if db.table_exists(None, "landing_publication_bindings")?
+        && db.column_exists(None, "landing_publication_bindings", "sequence")?
+    {
+        seen.push(db.query_row(
+            "SELECT json_group_array(json_array(report,base,head,confirmed,sequence))
+             FROM (SELECT report,base,head,confirmed,sequence FROM landing_publication_bindings ORDER BY rowid)",
+            [], |r| r.get(0),
+        )?);
+    }
     Ok(seen)
+}
+
+fn retired_reviews(db: &Connection) -> Result<Vec<String>> {
+    if !db.table_exists(None, "landing_publication_bindings")?
+        || !db.column_exists(None, "landing_publication_bindings", "sequence")?
+    {
+        return Ok(Vec::new());
+    }
+    let mut cached: std::collections::HashMap<String, Vec<(String, String, i64, i64)>> =
+        std::collections::HashMap::new();
+    let mut rows = db.prepare(
+        "SELECT c.id,c.thread,c.body FROM workspace_comments c
+         WHERE c.actor='controller' AND c.id GLOB 'review-needed-*'
+         AND NOT EXISTS(SELECT 1 FROM workspace_amendments m WHERE m.comment=c.id)",
+    )?;
+    let mut stale = Vec::new();
+    let mut rows = rows.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let thread: String = row.get(1)?;
+        let body: String = row.get(2)?;
+        let Some(request) = external::request_binding(&thread, &body) else {
+            continue;
+        };
+        let bindings = match cached.entry(request.report.clone()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut query = db.prepare(
+                    "SELECT base,head,confirmed,sequence FROM landing_publication_bindings
+                     WHERE report=?1 ORDER BY sequence,rowid",
+                )?;
+                let rows = query
+                    .query_map([&request.report], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, i64>(3)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                entry.insert(rows)
+            }
+        };
+        let Some(own) = bindings.iter().find(|(base, head, confirmed, _)| {
+            *confirmed == 1 && base == &request.base && head == &request.head
+        }) else {
+            continue;
+        };
+        let later_different = bindings.iter().any(|(base, head, confirmed, sequence)| {
+            *confirmed == 1 && *sequence > own.3 && (base != &request.base || head != &request.head)
+        });
+        if later_different {
+            stale.push(id);
+        }
+    }
+    Ok(stale)
 }
 
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
