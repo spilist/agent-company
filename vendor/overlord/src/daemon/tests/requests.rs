@@ -66,6 +66,7 @@ fn read_only_sessions_distinguish_failed_listing_from_empty() {
         for (case, bin) in [
             ("missing", "/dev/null/tmux"),
             ("failed", "/usr/bin/false"),
+            ("incomplete", "/bin/echo"),
             ("empty", "/usr/bin/true"),
         ] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())

@@ -97,21 +97,25 @@ fn list_panes_with_hooks(install_hook: bool) -> Option<Vec<Pane>> {
             }
         }
     };
-    let (panes, server_pid) = parse_panes(&raw);
+    let (panes, server_pid, complete) = parse_panes(&raw);
+    if !install_hook && !complete {
+        return None;
+    }
     if install_hook && let Some(pid) = server_pid {
         ensure_bell_hook(pid);
     }
     Some(panes)
 }
 
-fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
+fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>, bool) {
     // Sessions in one group share their windows, so `-a` repeats those panes once
     // per session. A pane id names one PTY: keep its first listing.
     let mut seen = std::collections::HashSet::new();
     let mut server_pid = None;
+    let mut complete = true;
     let panes = out
         .lines()
-        .filter_map(|l| {
+        .map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             if f.len() < 13 {
                 return None;
@@ -134,9 +138,11 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
                 bell: f[10].parse().unwrap_or(0),
             })
         })
+        .inspect(|row| complete &= row.is_some())
+        .flatten()
         .filter(|pane| seen.insert(pane.id.clone()))
         .collect();
-    (panes, server_pid)
+    (panes, server_pid, complete)
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
@@ -355,7 +361,9 @@ mod tests {
                    %0\tb\t0\t0\t100\t/x\tzsh\t$1\t0\t0\t3\t4200\tReady | one\ttwo\n\
                    %2\tb\tbad\n\
                    %3\tb\t1\t0\tnot-a-pid\t/z\tzsh\t$1\t0\t0\t0\t4200\t\n";
-        let (panes, server_pid) = parse_panes(out);
+        let (panes, server_pid, complete) = parse_panes(out);
+        assert!(!complete);
+        assert!(parse_panes(out.split_once("%2").unwrap().0).2);
         assert_eq!(server_pid, Some(4200));
         assert_eq!(
             panes
