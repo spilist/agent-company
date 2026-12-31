@@ -981,7 +981,7 @@ test('a same-title row without a task thread keeps its title instead of a false 
     const row = card.locator('[data-turn="ws-nothread-task"]');
     await expect(row).toContainText('Threadless title in\u00a0overlord');
     await expect(card.getByRole('link', { name: /^Open task/ })).toHaveCount(0);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
 
 test('a same-title task whose question is on another conversation shows the question destination, not Open task', async ({ page }) => {
