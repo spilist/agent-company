@@ -244,6 +244,7 @@ test('a real Overlord pane is opened from the Terminals UI, shows output and rec
       return body.text.includes(outputMarker);
     }).toBe(true);
     await expect.poll(rendered).toBe(true);
+    await expect(frame.locator('#term')).toHaveCSS('opacity', '1');
   } finally {
     if (f.directory) await f.close();
     if (daemon && daemon.exitCode === null) {
