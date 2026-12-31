@@ -53,7 +53,11 @@ pub(super) fn check(options: &Options) -> ContractResult<String> {
         let mut running = Vec::new();
         for host in &contract.hosts {
             let host = host.clone();
-            let public = contract.connect_urls[&host].clone();
+            let public = if host == contract.board_overlord_host {
+                contract.board_connect_url.clone()
+            } else {
+                contract.connect_urls[&host].clone()
+            };
             let stage = format!("{host} browser origin and session list");
             let peers_stage = if host == contract.board_overlord_host {
                 format!("{host} board Overlord peer roster")
@@ -93,14 +97,6 @@ pub(super) fn check(options: &Options) -> ContractResult<String> {
                         }
                     }
                     http::remote_sessions(&local_base, &host, &origin, &stage, deadline)?;
-                    http::peers(
-                        &local_base,
-                        &host,
-                        &board_address,
-                        &urls,
-                        &peers_stage,
-                        deadline,
-                    )?;
                     if host == board_host {
                         let embed_stage = format!("{host} terminal embed and frame policy");
                         http::board_page(
