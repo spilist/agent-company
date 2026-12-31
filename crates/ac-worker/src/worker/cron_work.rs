@@ -18,19 +18,23 @@ pub(super) fn prompt(
         [] => "none".to_owned(),
         rows => rows[..rows.len().min(8)].join(", "),
     };
+    let check = if handed.unread.is_empty() {
+        ""
+    } else {
+        "Compare the incoming messages with the latest wait before planning. For a missing checkpoint, check the exact commit in this task's authorized repository first; require a local branch or checkpoint there, or a successful `git fetch --prune origin` in that repository. Never resume from another repository, a new clone, or a stale remote-tracking ref. If absent locally, fetch from origin and check again before deciding nothing changed. If the blocker and evidence are unchanged and no useful work can proceed, acknowledge the versions you read, keep the existing wait and end this turn without another wait or comment. Otherwise continue."
+    };
     let start = match &handed.continues {
-        Some(saved) => format!(
-            "from its saved commit {saved}: git fetch, then use the tip of its handoff branch {branch} only if `git merge-base --is-ancestor {saved} origin/{branch}` succeeds, else check out {saved}; if origin lacks it, wait and say so"
-        ),
+        Some(saved) => super::prompt::saved_start(saved, Some(branch)),
         None => format!(
-            "on its handoff branch {branch}. Continue from its tip if it exists, otherwise create it"
+            "Continue on its handoff branch {branch}. Continue from its tip if it exists, otherwise create it."
         ),
     };
     format!(
         "Use the member skill (.agents/skills/member/SKILL.md in this checkout). Takeable now, none: the wake already took this turn's task. Do not take it again or any other task.\n\
          AC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Keep all workspace request files and other temporary files in `{scratch}`.\n\
-         First work on task {task} with its existing sortie {sortie} {start}. If another checkout holds the branch, use a detached HEAD at the chosen commit and push HEAD:refs/heads/{branch}. Other members share your session name. Keep commits and pushes confined to this handoff.\n\
-         Read its full conversation with `ac workspace task`, never the whole workspace with `show`. Acknowledge each incoming current digest, report or wait with that sortie, then end your turn. Leave every other running or waiting task alone. Not takeable now, so do not take: {blocked}.",
+         First work on task {task} with its existing sortie {sortie}. Read its full conversation with `ac workspace task`, never the whole workspace with `show`. {check}\n\
+         {start} If another checkout holds the branch, use a detached HEAD at the chosen commit. Keep unfinished commits on a private local branch before leaving the slot. Other members share your session name. Push only verified work authorized for publication, after the required checks, to HEAD:refs/heads/{branch}.\n\
+         Acknowledge each incoming current digest you read. Report the result or a new blocker with that sortie. Leave every other running or waiting task alone. Not takeable now, so do not take: {blocked}.",
         ac.display(),
         key.display(),
     )
@@ -133,7 +137,7 @@ pub(super) struct Stopped {
     pub(super) handoff: String,
     pub(super) fresh: bool,
     pub(super) unread: Vec<String>,
-    pub(super) report: Value,
+    pub(super) report: Option<Value>,
     pub(super) continues: Option<String>,
 }
 
@@ -192,7 +196,7 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
             let resumes = generated::cron_resume(running, waiting, !unread.is_empty());
             (routed && resumes && task["works"] != false).then(|| Stopped {
                 unread,
-                report: task["latest_report"].clone(),
+                report: task.get("latest_report").cloned(),
                 task: id.to_owned(),
                 sortie: sortie.to_owned(),
                 handoff: super::handoff_branch(actor, id),

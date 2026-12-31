@@ -22,8 +22,15 @@ pub fn handoff_branch(actor: &str, task: &str) -> String {
 }
 
 pub fn continue_from(commit: &str) -> String {
+    saved_start(commit, None)
+}
+
+pub(super) fn saved_start(commit: &str, handoff: Option<&str>) -> String {
+    let tip = handoff.map_or_else(String::new, |branch| format!(
+        " Prefer a freshly fetched {branch} tip instead only if that successful prune left `origin/{branch}` and `git merge-base --is-ancestor {commit} origin/{branch}` succeeds."
+    ));
     format!(
-        "Continue from {commit}: git fetch, then check it out before working. If origin lacks it, wait and say so; start over only when the task says to."
+        "Continue from {commit}: use only this task's authorized repository. Verify `git cat-file -t {commit}` returns commit locally and that it is reachable from a local branch or checkpoint in this repository (`git for-each-ref --contains {commit} refs/heads`), fetching from origin if missing. Use the exact saved commit even if absent on origin. Never resume from another repository, a new clone that lacks the checkpoint, or an object left only by a stale remote-tracking ref; a `refs/remotes/origin/...` value is usable only after a successful `git fetch --prune origin` in this repository and proof that the saved commit is still contained.{tip} Check out and verify HEAD before working. If the repository or commit is unavailable, keep one wait naming the repository, ID, result and recovery owner. Start over only when the task says to. Retain unfinished work on a private local branch."
     )
 }
 
@@ -38,11 +45,11 @@ pub(super) fn prompt_tail(view: &Value, task: &str, slug: &str) -> String {
             None => "The controller's publication route is unknown. Keep the commit local and report with one ac:outside-queue evidence row explaining the missing route. Ask main to confirm the route before publication. Follow an explicit queue handoff direction from main for this task only for authorized public work.\n",
         });
     } else {
-        prompt.push_str("Commit on the handoff branch your take receipt names, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
+        prompt.push_str("Use the handoff branch your take receipt names and report its full commit. Push only verified work authorized for publication after all publication checks pass.\n");
     }
     let known = named(&view["journal"]["tasks"], "id", &json!(task));
     if known.is_some_and(|t| t["continues"].is_string()) {
-        prompt.push_str("Only after a successful take, follow result.continues in that receipt to fetch the saved commit before working.\n");
+        prompt.push_str("Only after a successful take, follow result.continues in that receipt before working.\n");
     }
     if let Some(t) = known
         && let Some(a) = t["assessments"]
@@ -105,6 +112,21 @@ fn publication_route_comes_only_from_the_controller() {
         "journal":{"tasks":[{"id":"task","continues":"c1"}]}});
     let other = prompt_tail(&other, "task", "other");
     assert!(other.contains("result.continues") && !other.contains("c1"));
-    assert!(other.contains("another machine"));
+    assert!(other.contains("handoff branch your take receipt names"));
+    assert!(other.contains("only verified work authorized for publication"));
     assert!(!other.contains("ac:queue"));
+}
+
+#[test]
+fn saved_checkpoint_instructions_require_local_reference_and_fresh_fetch() {
+    let manual = continue_from("abc123");
+    assert!(manual.contains("authorized repository"));
+    assert!(manual.contains("refs/heads"));
+    assert!(manual.contains("stale remote-tracking"));
+    assert!(manual.contains("git fetch --prune origin"));
+    assert!(manual.contains("keep one wait naming the repository"));
+    let branch = saved_start("abc123", Some("worker/old@task"));
+    assert!(branch.contains("only if that successful prune left `origin/worker/old@task`"));
+    assert!(branch.contains("git merge-base --is-ancestor abc123 origin/worker/old@task"));
+    assert!(!branch.contains("If origin lacks it"));
 }

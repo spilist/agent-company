@@ -234,24 +234,21 @@ pub(super) fn claim(
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let commander = kind == "main" && rows.iter().any(|r| r.actor == "commander");
-    let reply = render::reply(&thread, commander, connected);
-    let mut blocks = vec![];
+    let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
-        blocks.push(render::block(
-            heading.len() + usize::try_from(reserve)? + reply.len(),
-            &render::Entry {
-                id: &row.id,
-                actor: &row.actor,
-                at: &row.at,
-                automated: generated::automated(&row.engine),
-                images: images::from_source(&row.source)?.len(),
-                body: &row.body,
-                corrected: row.corrected.as_deref(),
-            },
-        ));
+        let source: ac_sessions::conversations::Event = serde_json::from_str(&row.source)?;
+        entries.push(render::Entry {
+            id: &row.id,
+            actor: &row.actor,
+            at: &row.at,
+            automated: generated::automated(&row.engine),
+            wait_notice: source.kind == "wait_notice",
+            images: images::from_content(source.content).len(),
+            body: &row.body,
+            corrected: row.corrected.as_deref(),
+        });
     }
-    let (count, mut text) = render::text(heading, &blocks, reserve + reply.len() as u64);
-    text.push_str(&reply);
+    let (count, text) = render::batch(&heading, &thread, commander, connected, reserve, &entries);
     if count == 0 {
         return Ok(None);
     }

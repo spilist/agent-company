@@ -1,5 +1,44 @@
 use super::*;
 
+#[test]
+fn first_saved_report_spends_only_handed_messages_even_if_the_cli_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut handed = Stopped {
+        task: "task".into(),
+        sortie: "sortie".into(),
+        handoff: "branch".into(),
+        fresh: false,
+        unread: vec!["old".into()],
+        report: Some(Value::Null),
+        continues: None,
+    };
+    let board = json!({"actor":"worker","journal":{"tasks":[
+        {"id":"task","current_sortie":"sortie","latest_report":"first"}
+    ]}});
+    assert!(saved_new_report(&board, "worker", &handed));
+    handed.offers(dir.path(), Some(|_| OFFERS)).unwrap();
+    assert!(!handed.offers(dir.path(), None).unwrap());
+    handed.unread.push("new".into());
+    assert!(handed.offers(dir.path(), None).unwrap());
+    handed.report = None;
+    assert!(!saved_new_report(&board, "worker", &handed));
+    handed.report = Some(json!(""));
+    assert!(!saved_new_report(&board, "worker", &handed));
+    handed.report = Some(json!("first"));
+    assert!(!saved_new_report(&board, "worker", &handed));
+    handed.report = Some(Value::Null);
+    assert!(!saved_new_report(&board, "other", &handed));
+    let mut wrong_sortie = board.clone();
+    wrong_sortie["journal"]["tasks"][0]["current_sortie"] = json!("other");
+    assert!(!saved_new_report(&wrong_sortie, "worker", &handed));
+    let mut missing = board.clone();
+    missing["journal"]["tasks"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("latest_report");
+    assert!(!saved_new_report(&missing, "worker", &handed));
+}
+
 fn limits(wall: u64, stall: u64) -> Limits {
     Limits {
         wall: Duration::from_secs(wall),

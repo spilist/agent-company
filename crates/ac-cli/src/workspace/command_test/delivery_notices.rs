@@ -24,7 +24,7 @@ fn a_long_report_types_once_to_main_and_never_to_a_successor_or_a_new_main() {
     w.apply("report-b", "worker-b", report.clone());
     notice_to_main(&w, &stand, "report-b", &[
         &format!("Report task:{thread}"), "Done once.", "pass/blocker/unknown", "fixture:Checked.",
-        "gate:fail", "make verify failed at docs check", "report:ws-report-b",
+        "gate:fail", "make verify failed at docs check", "report:ws-report-b", "Reply on the page:",
     ]);
     let view = w.show();
     let body = |id: &str| {
@@ -203,6 +203,27 @@ fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
 }
 
 #[test]
+fn only_the_delivered_wait_gets_the_reminder_when_the_answer_follows_separately() {
+    let (w, stand, thread, sortie) = taken_by_b();
+    stand.set(vec![]);
+    w.apply("held", "worker-b", json!({"operation":"wait","task":thread,"expected":w.basis(),
+        "sortie":sortie,"reason":"w".repeat(4000),"resume_when":"Evidence arrives","uncertain":false}));
+    let question = w.apply("which", "worker-c", json!({"operation":"question","thread":thread,
+        "basis":w.show()["threads"][0]["basis"],"body":"Which boundary?","options":[],
+        "respondent":"worker-b","affects":[],"supersedes":null}));
+    w.apply("answered", "worker-b", json!({"operation":"answer","thread":thread,"question":"which",
+        "basis":question["result"]["response_basis"],"body":"a".repeat(9000)}));
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let wait = receive(&w, &stand, 1, "fixture-c");
+    let answer = receive(&w, &stand, 2, "fixture-c");
+    let first = wait["text"].as_str().unwrap();
+    let next = answer["text"].as_str().unwrap();
+    assert!(first.contains("message held") && first.contains("skip confirmation"));
+    assert!(next.contains("message answered") && next.contains("Reply on the page:"));
+    assert!(!next.contains("skip confirmation"));
+}
+
+#[test]
 fn waits_survive_main_rotation_and_follow_the_current_report() {
     let (mut w, stand, thread, sortie) = taken_by_b();
     let read = |w: &Workspace| crate::success(Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -213,7 +234,7 @@ fn waits_survive_main_rotation_and_follow_the_current_report() {
         "sortie":sortie,"reason":"Need decision","resume_when":"Decision recorded","uncertain":false}));
     notice_to_main(&w, &stand, "first-wait", &[
         &format!("Waiting task:{thread}"), "Need decision", "resume_when:Decision recorded",
-        "uncertain:false", "commit:none",
+        "uncertain:false", "commit:none", "A reply can wake the worker", "skip confirmation",
     ]);
     delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "first-wait")]);
     rotate_main(&w);
