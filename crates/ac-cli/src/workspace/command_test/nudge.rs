@@ -1,10 +1,23 @@
 use super::{OWN, Workspace, begun, install_main, pane, receiver, say, seen, sql, until};
-use serde_json::json;
+use rusqlite::{Connection, TransactionBehavior};
+use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 fn bind_main(w: &Workspace) {
     w.issue_key("worker-a");
     install_main(w, "worker-a", "nudge-commission", "nudge-bind");
+}
+
+fn age_reminder(db: &Connection, thread: &str, post: &Value, offset: &str) {
+    let attempt = post["id"].as_str().unwrap();
+    let changed = db.execute(
+        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?1) WHERE thread=?2 AND attempt=?3",
+        [offset, thread, attempt],
+    ).unwrap();
+    assert_eq!(
+        changed, 1,
+        "{attempt} must still be the latest reminder for {thread}"
+    );
 }
 
 #[test]
@@ -21,21 +34,12 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     );
     stand.rounds();
     assert!(stand.posts(200).is_empty());
-    stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     stand.draft("human is typing");
+    stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     let refused = stand.post(409, 0);
     let since = Instant::now();
     assert_eq!(refused["expect_idle"], true);
     assert_eq!(refused["expect_session_id"], OWN);
-    let mut db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
-    let refused_attempt: String = db
-        .query_row(
-            "SELECT attempt FROM workspace_nudges WHERE thread=?1",
-            [&thread],
-            |row| row.get(0),
-        )
-        .unwrap();
     stand.draft("");
     stand.rounds();
     assert!(
@@ -54,15 +58,20 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
         since.elapsed() < Duration::from_secs(30),
         "a refusal holds no message"
     );
+    let mut db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    // The sender must not see the delivery as read before the refusal expires.
     let tx = db
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
-    tx.execute("UPDATE workspace_deliveries SET seen_at=sent_at", [])
+    let seen = tx
+        .execute(
+            "UPDATE workspace_deliveries SET seen_at=sent_at WHERE id=?1",
+            [message["id"].as_str().unwrap()],
+        )
         .unwrap();
-    assert_eq!(tx.execute(
-        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE thread=?1 AND attempt=?2",
-        [&thread, &refused_attempt],
-    ).unwrap(), 1, "the refused reminder must still be the latest attempt");
+    assert_eq!(seen, 1);
+    age_reminder(&tx, &thread, &refused, "-181 seconds");
     tx.commit().unwrap();
     let sent = stand.post(200, 1);
     assert!(
@@ -73,10 +82,6 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     );
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 2, "same debt is throttled");
-    sql(
-        &w,
-        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')",
-    );
     stand.set(vec![pane("%1", "codex", OWN, "working", json!({}))]);
     w.apply("second-request", "commander", json!({"operation":"open","title":"Second","body":"A second debt","requirements":"Reply","session":"worker-a","consumer":"commander"}));
     let second = "ws-second-request-task";
@@ -84,6 +89,7 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
         &w,
         "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) SELECT 'worker-a',id,recorded_at,0 FROM workspace_comments WHERE id='second-request'",
     );
+    age_reminder(&db, &thread, &sent, "-31 seconds");
     stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     let changed = stand.post(200, 2);
     let text = changed["text"].as_str().unwrap();
@@ -92,14 +98,26 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
         !text.contains(&thread),
         "a new debt does not bypass another debt's cooldown"
     );
-    sql(
-        &w,
-        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds')",
-    );
-    let _ = stand.post(200, 3);
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    age_reminder(&tx, &thread, &sent, "-181 seconds");
+    age_reminder(&tx, second, &changed, "-181 seconds");
+    tx.commit().unwrap();
+    let repeated = stand.post(200, 3);
+    let text = repeated["text"].as_str().unwrap();
+    for id in [thread.as_str(), second] {
+        assert!(text.contains(&format!("ac workspace reply '{id}'")));
+    }
     say(&w, "worker-a", &thread, "answered-nudge");
     say(&w, "worker-a", second, "answered-second");
+    assert_eq!(w.show()["owed_replies"], json!([]));
     std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(
+        stand.posts(409).len(),
+        1,
+        "only the draft blocked a reminder"
+    );
     assert_eq!(stand.posts(200).len(), 4, "replies clear the debts");
 }
 
