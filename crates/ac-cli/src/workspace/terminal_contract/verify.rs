@@ -49,86 +49,75 @@ pub(super) fn check(options: &Options) -> ContractResult<String> {
         deadline,
     )?;
 
+    let board = &contract.board_overlord_host;
+    let board_url = &contract.board_connect_url;
+    let peer_urls = &contract.connect_urls;
+    let same_host = board == local;
+    let board_peers = format!("{board} board Overlord peer roster");
+    let embed = format!("{board} terminal embed and frame policy");
+    if same_host {
+        http::board_page(
+            &format!("{}/embed/t/{board}/0", contract.local_base),
+            "frame-ancestors",
+            &contract.board_origin,
+            &embed,
+            deadline,
+        )?;
+    }
+    if !same_host || board_url != &contract.local_base {
+        let stage = if same_host {
+            format!("{board} public terminal embed and frame policy")
+        } else {
+            embed
+        };
+        http::public_embed(
+            &format!("{board_url}/embed/t/{board}/0"),
+            &contract.board_origin,
+            &stage,
+            deadline,
+            same_host,
+        )?;
+        if board_url != &peer_urls[board] {
+            http::public_peers(
+                board_url,
+                board,
+                &contract.board_address,
+                &contract.urls,
+                &board_peers,
+                deadline,
+                same_host,
+            )?;
+        }
+    }
+    let c = &contract;
     let results = std::thread::scope(|scope| {
         let mut running = Vec::new();
-        for host in &contract.hosts {
-            let host = host.clone();
-            let public = if host == contract.board_overlord_host {
-                contract.board_connect_url.clone()
-            } else {
-                contract.connect_urls[&host].clone()
-            };
+        for host in &c.hosts {
+            let public = &peer_urls[host];
             let stage = format!("{host} browser origin and session list");
-            let peers_stage = if host == contract.board_overlord_host {
-                format!("{host} board Overlord peer roster")
+            let peers_stage = if host == board && public == board_url {
+                board_peers.clone()
             } else {
                 format!("{host} peer roster")
             };
-            let origin = contract.board_overlord_origin.clone();
-            let board_address = contract.board_address.clone();
-            let board_origin = contract.board_origin.clone();
-            let urls = contract.urls.clone();
-            let local_base = contract.local_base.clone();
-            let local = contract.local_host.clone();
-            let board_host = contract.board_overlord_host.clone();
             running.push(scope.spawn(move || {
+                let origin = &c.board_overlord_origin;
                 if host == local {
-                    if public != local_base {
-                        http::public_sessions(&public, &host, &origin, &stage, deadline, true)?;
-                        http::public_peers(
-                            &public,
-                            &host,
-                            &board_address,
-                            &urls,
-                            &peers_stage,
-                            deadline,
-                            true,
-                        )?;
-                        if host == board_host {
-                            let embed_stage =
-                                format!("{host} public terminal embed and frame policy");
-                            http::public_embed(
-                                &format!("{public}/embed/t/{host}/0"),
-                                &board_origin,
-                                &embed_stage,
-                                deadline,
-                                true,
-                            )?;
-                        }
-                    }
-                    http::remote_sessions(&local_base, &host, &origin, &stage, deadline)?;
-                    if host == board_host {
-                        let embed_stage = format!("{host} terminal embed and frame policy");
-                        http::board_page(
-                            &format!("{local_base}/embed/t/{host}/0"),
-                            "frame-ancestors",
-                            &board_origin,
-                            &embed_stage,
-                            deadline,
-                        )?;
-                    }
-                } else {
-                    http::remote_sessions(&public, &host, &origin, &stage, deadline)?;
-                    http::peers(
-                        &public,
-                        &host,
-                        &board_address,
-                        &urls,
-                        &peers_stage,
-                        deadline,
-                    )?;
-                    if host == board_host {
-                        let embed_stage = format!("{host} terminal embed and frame policy");
-                        http::public_embed(
-                            &format!("{public}/embed/t/{host}/0"),
-                            &board_origin,
-                            &embed_stage,
-                            deadline,
-                            false,
-                        )?;
+                    http::remote_sessions(&c.local_base, host, origin, &stage, deadline)?;
+                    if public == &c.local_base {
+                        return Ok(());
                     }
                 }
-                Ok(())
+                http::public_sessions(public, host, origin, &stage, deadline, host == local)?;
+                http::public_peers(
+                    public,
+                    host,
+                    &c.board_address,
+                    &c.urls,
+                    &peers_stage,
+                    deadline,
+                    host == local,
+                )
             }));
         }
         running
