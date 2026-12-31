@@ -372,7 +372,7 @@ pub(super) fn pass(
 ) -> Vec<String> {
     let settled = (|| {
         let mut db = storage::database(&app.root.join("journal.sqlite3"))?;
-        if lifecycle::main_session(&db)?.as_deref() != Some(main) {
+        if !lifecycle::officer_is(&db, main)? {
             return Ok(Vec::new());
         }
         let scope = scope(&db)?;
@@ -399,7 +399,7 @@ pub fn settle(
         })
         .ok();
     let tx = journal::store::begin(db)?;
-    if lifecycle::main_session(&tx)?.as_deref() != Some(main) {
+    if !lifecycle::officer_is(&tx, main)? {
         return Ok(Vec::new());
     }
     held.extend(run(&tx, app, main, scope, holders.as_deref(), &reaches)?);

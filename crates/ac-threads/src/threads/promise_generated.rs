@@ -10,7 +10,7 @@ pub fn promise_allowed(source_is_commander: bool, same_thread: bool, is_session:
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn outcome_kind(kind: &str) -> bool {
-    ((*kind == *(&"answered".to_owned())) || (*kind == *(&"work".to_owned()))) || (*kind == *(&"declined".to_owned()))
+    (((*kind == *(&"answered".to_owned())) || (*kind == *(&"work".to_owned()))) || (*kind == *(&"declined".to_owned()))) || (*kind == *(&"handed_over".to_owned()))
 }
 
 #[rustfmt::skip]
@@ -22,7 +22,7 @@ pub fn outcome_reason(declined: bool, has_reason: bool) -> bool {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reply_kind(kind: &str) -> bool {
-    (*kind == *(&"answered".to_owned())) || (*kind == *(&"declined".to_owned()))
+    ((*kind == *(&"answered".to_owned())) || (*kind == *(&"declined".to_owned()))) || (*kind == *(&"handed_over".to_owned()))
 }
 
 #[rustfmt::skip]

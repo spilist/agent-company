@@ -2,6 +2,7 @@
 use super::{Result, client, relay};
 #[path = "mcp_http.rs"]
 pub(super) mod http;
+mod stand_in;
 use serde_json::{Map, Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
@@ -56,6 +57,30 @@ const TOOLS: &[Tool] = &[
         name: "suggest_answer",
         description: "Comment on a question as this session. The respondent still decides. Reuse the same key on retry.",
         fields: &["key", "question", "text"],
+    },
+    Tool {
+        name: "wake",
+        description: "Claim one pending commander, relayed or proposed input while main is vacant and the stand_in grant is unlocked. Supply comment, digest and attempt. Keep that attempt for retries and delivery of opened work across unlocks. Start a new attempt on amended input or after an unlock before work opened.",
+        fields: &["comment", "digest", "attempt"],
+    },
+    Tool {
+        name: "open_work",
+        description: "Stand-in action: open work from a woken input on this connected thread as the active stand-in. Supply mission, mission_revision (a nonnegative integer string), title, requirements, consumer and the exact comment, digest and attempt from wake. Reuse the same arguments after uncertainty.",
+        fields: &[
+            "mission",
+            "mission_revision",
+            "title",
+            "requirements",
+            "consumer",
+            "comment",
+            "digest",
+            "attempt",
+        ],
+    },
+    Tool {
+        name: "hand_over",
+        description: "Stand-in response: reply to a commander or relayed input with body and the exact comment, digest and attempt from wake. Records handed_over. Reuse the same arguments after uncertainty.",
+        fields: &["comment", "digest", "body", "attempt"],
     },
 ];
 
@@ -287,7 +312,7 @@ impl Bridge<'_> {
                             .filter(|o| o["source"] == c["id"] && o["digest"] == *digest)
                             .map(|o| {
                                 let mut outcome = o.clone();
-                                if o["kind"] == "answered" {
+                                if o["kind"] == "answered" || o["kind"] == "handed_over" {
                                     outcome["reply"] = json!(
                                         related("comments").find(|r| r["id"] == o["reference"])
                                     );
@@ -317,6 +342,15 @@ impl Bridge<'_> {
                     return Err("Unknown question in connected thread".into());
                 }
                 (args["key"].clone(), "Session answer suggestion")
+            }
+            "wake" | "open_work" | "hand_over" => {
+                let request = stand_in::request(self.thread, thread, tool.name, args)?;
+                return client::session_call(
+                    self.endpoint,
+                    self.credential,
+                    "commands",
+                    Some(&request),
+                );
             }
             _ => return Err("Unknown tool".into()),
         };

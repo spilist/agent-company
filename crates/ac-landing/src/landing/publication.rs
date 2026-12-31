@@ -12,7 +12,7 @@ pub(in crate::landing) fn authorized(
             "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.state.phase')='reported' AND json_extract(document,'$.latest_report')=?2)",
             params![work.task, work.report], |r| r.get(0))?;
     Ok(current
-        && lifecycle::main_session(db)?.as_deref() == Some(actor)
+        && lifecycle::officer_is(db, actor)?
         && credentials::authenticate(root, token)?.as_deref() == Some(actor)
         && queue::manages(db, actor, &work.task)?)
 }

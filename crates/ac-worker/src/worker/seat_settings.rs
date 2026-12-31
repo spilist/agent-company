@@ -185,6 +185,10 @@ pub fn execute(db: &Connection, request: &Request) -> Result<Value> {
         models,
         reason,
         expected,
+        stand_in_wakes,
+        stand_in_quiet_minutes,
+        stand_in_unlock,
+        stand_in_lock,
     } = &request.command
     else {
         return Err("A seat_loop operation is required".into());
@@ -241,6 +245,101 @@ pub fn execute(db: &Connection, request: &Request) -> Result<Value> {
             "Automatic starts changed since this page loaded; read the current switch and save again"
                 .into(),
         );
+    }
+    if let Some(wakes) = stand_in_wakes
+        && *wakes > 1000
+    {
+        return Err("The stand-in wake budget must be 0 to 1000".into());
+    }
+    if let Some(minutes) = stand_in_quiet_minutes
+        && *minutes > 1440
+    {
+        return Err("The stand-in quiet minutes must be 0 to 1440".into());
+    }
+    if stand_in_unlock.is_some() && stand_in_lock.is_some() {
+        return Err("Unlock or lock one stand-in grant, not both".into());
+    }
+    let stand_in_grant = |id: &str| -> Result<String> {
+        crate::journal::store::validate_key(id)?;
+        let found: Option<(String, String, Option<String>)> = db
+            .query_row(
+                "SELECT session,document,revoked_at FROM workspace_grants WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let (session, document, revoked) = found.ok_or("Unknown stand-in grant")?;
+        if revoked.is_some() {
+            return Err("A revoked grant cannot be a stand-in".into());
+        }
+        let grant: crate::types::Grant = serde_json::from_str(&document)?;
+        if grant.id != id || grant.session != session {
+            return Err("A stand-in grant must match its stored id and session".into());
+        }
+        if !matches!(grant.scope, crate::types::Scope::Company) {
+            return Err("A stand-in grant must have company scope".into());
+        }
+        if !grant
+            .capabilities
+            .contains(&crate::types::Capability::StandIn)
+        {
+            return Err("That grant does not carry the stand_in capability".into());
+        }
+        Ok(id.to_owned())
+    };
+    if let Some(id) = stand_in_unlock {
+        let id = stand_in_grant(id)?;
+        if crate::lifecycle::main_session(db)?.is_some() {
+            return Err("A stand-in grant can be unlocked only while no main is bound".into());
+        }
+        let another: Option<String> = db
+            .query_row(
+                "SELECT g.id FROM workspace_grants g
+                 JOIN workspace_settings s ON s.key='stand_in_unlocked:'||g.id AND s.value=1
+                 WHERE g.id<>?1 AND g.revoked_at IS NULL
+                   AND json_extract(g.document,'$.scope.kind')='company'
+                   AND json_extract(g.document,'$.id')=g.id
+                   AND json_extract(g.document,'$.session')=g.session
+                   AND EXISTS(SELECT 1 FROM json_each(g.document,'$.capabilities') WHERE value='stand_in')
+                 LIMIT 1",
+                [&id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(other) = another {
+            return Err(format!("Lock the other unlocked stand-in grant {other} first").into());
+        }
+        let baseline: i64 = db
+            .query_row(
+                "SELECT COALESCE(MAX(sequence),0) FROM workspace_requests",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        store(db, &format!("stand_in_unlocked:{id}"), 1)?;
+        store(db, &format!("stand_in_unlocked_at:{id}"), baseline)?;
+        db.execute(
+            "DELETE FROM workspace_stand_in_wakes WHERE state='claimed'",
+            [],
+        )?;
+    }
+    if let Some(id) = stand_in_lock {
+        crate::journal::store::validate_key(id)?;
+        store(db, &format!("stand_in_unlocked:{id}"), 0)?;
+        db.execute(
+            "DELETE FROM workspace_settings WHERE key=?1",
+            [format!("stand_in_unlocked_at:{id}")],
+        )?;
+        db.execute(
+            "DELETE FROM workspace_stand_in_wakes WHERE grant_id=?1 AND state='claimed'",
+            [&id],
+        )?;
+    }
+    if let Some(wakes) = stand_in_wakes {
+        store(db, "stand_in_wakes", i64::try_from(*wakes)?)?;
+    }
+    if let Some(minutes) = stand_in_quiet_minutes {
+        store(db, "stand_in_quiet_minutes", i64::try_from(*minutes)?)?;
     }
     store(db, "seat_loop_enabled", i64::from(*enabled))?;
     for (key, _) in keys(db, SKIP)? {

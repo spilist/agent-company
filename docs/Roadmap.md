@@ -80,7 +80,7 @@ Response delay and idle cost still count as costs to reduce.
 | A comment or a scheduled notice wakes main | Wanted. Delivery reaches an open, idle main; nothing starts or resumes a closed one. |
 | Goal checks and the daily retro wake main | Wanted. Their results are records and messages, and wait while main is closed. |
 | Goal check results appear on the board | Wanted for all results, not only the latest sample. |
-| Grok Bot acts as officer while main is closed | Wanted, not adopted. |
+| Grok Bot acts as officer while main is closed | Wanted, not adopted on the operating board. A locked stand-in grant, disposable-store trial, and routine queue path exist; the live board stays locked until the commander sees the result. |
 
 Waking a closed main, or handing its duty to Grok Bot, needs a separate decision of the commander and a safe trial.
 The [end picture design](<design/End Picture.md>) holds the present choice that periodic devices do not wake main.

@@ -352,11 +352,34 @@ fn recent_takes_an_answer_and_work_by_their_own_record_over_the_message_they_fol
         (&now["work"], &now["promises"]),
         (&Value::Null, &Value::Null)
     );
-    w.apply(
-        "now-reply",
-        "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Done.","in_reply_to":"intent"}),
-    );
+    let pending = || {
+        let view = w.show();
+        view["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["comment"] == "intent")
+            .map(|r| r["digest"].clone())
+    };
+    let open = || {
+        w.show()["main_brief"]["officer"]["left"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["comment"] == "intent")
+    };
+    let digest = pending().unwrap();
+    assert!(open());
+    let reply = |version: &Value| {
+        json!({"operation":"comment","thread":main,"body":"Done.",
+        "in_reply_to":"intent","reply_digest":version})
+    };
+    w.reject("wrong-version", "worker-a", reply(&json!("old")));
+    w.reject("wrong-owner", "worker-b", reply(&digest));
+    assert_eq!(pending(), Some(digest.clone()));
+    w.apply("now-reply", "worker-a", reply(&digest));
+    assert_eq!(pending(), None);
+    assert!(!open());
     w.apply("stale", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"again","evidence":null,"reason":"Asked otherwise."}));
     assert_eq!(row("intent")["answer"]["id"], "now-reply");
 }

@@ -119,6 +119,12 @@ Connect it only when it may read the full thread and post as that session.
 - Reading or posting from a connection not bound as main discharges nothing; only ordinary `relieve` holds the seat, preventing two owners or none.
 - `record_statement` posts an unverified quote with provider-qualified `conversation`, `event`, `revision` and verbatim `text`; the relay proves no original author or human authority. Preserve source identifiers on retry and advance revision for corrections.
 - `propose_goal` proposes `title` and `intent`; `suggest_answer` posts `text` about a `question` in the thread. Both take a stable `key`; only workspace workflow opens work or records answers.
+- In write mode the stand-in calls `wake` with `comment`, `digest` and `attempt`.
+  Reuse those exact values to open a linked task with `open_work` (add `mission`, `mission_revision`, `title`, `requirements` and `consumer`) or return a result with `hand_over` (add `body`).
+  Retry an uncertain call with identical arguments.
+  Keep the opening attempt with the task until delivery.
+  After an edit, or after an unlock with no task opened, read the current input and call `wake` with a new attempt.
+  For an already open task on unchanged input, use its original attempt to deliver the result after an unlock.
 
 All arguments are nonblank strings; writes use the ordinary comment rule and delivery effects.
 The bridge derives the request key from thread, tool and source identifiers or supplied key.
@@ -143,7 +149,7 @@ It sends no stream or cross-origin headers.
 It limits no rate or concurrency and times out no idle/slow connection.
 [run](mcp_http.rs#run) has no graceful shutdown, so stopping ends it at once.
 Nothing is held between requests and a stalled caller cannot delay stop.
-- `read` offers only status, evidence and decisions; write mode adds `record_statement`, `propose_goal`, `suggest_answer`.
+- `read` offers only status, evidence and decisions; write mode adds `record_statement`, `propose_goal`, `suggest_answer`, `wake`, `open_work` and `hand_over`.
 - HTTP `status` returns thread, work, frames, interpretations, viewer and a short `board`. `{"board":"full"}` gives detailed `look` lines without bodies, endpoint or credential path; dedicated conversations get only suggestion IDs/times, and titles are untrusted.
 - The [projection](store/connected.rs) reads one transaction per default HTTP read, targeting at most one second p95 on loopback excluding full board and proxy. The [regression](command_test/mcp_summary.rs) tests current answers while another conversation is unreadable. Upgrade controller before bridge because summary fields are required.
 - Each admitted message writes one stderr line with method, tool/protocol and client, plus refusals since the previous admitted message. Token-bearing refusals for `Origin` or protocol write the value quoted and cut to 80 characters or `undecodable`, while refusals without token only count. Arguments, results and token are not written.
@@ -183,6 +189,8 @@ Identical calls and older retries replay receipts, while a legacy quote replay c
 
 Missing receipt, connection or tool error is unconfirmed: check the original thread before retrying.
 `status.statements` explains reply requests and coverage limits; the bridge has no feed of unsent messages and cannot establish completeness.
+To answer an edited commander message, use `ac workspace reply --to THREAD COMMENT DIGEST TEXT` with its current entry in `owed_replies`.
+Only the assigned session can answer that version. An unversioned direct reply refers to the original wording.
 Peer requests reach main through hook and idle reminder, and main answers with `ac workspace reply --to THREAD COMMENT DIGEST TEXT` from `owed_replies`.
 Corrections use the author's amendment with predecessor checked after receipt replay.
 
@@ -246,9 +254,19 @@ A successor reconstructs and reconciles unfinished responsibilities but cannot c
 Rerouting does not transfer a journal sortie, so it fences the old sortie with an authorized revision then claims freshly.
 
 A grant names issuer, registered session, company or stable-target scope, capabilities, original source and rationale.
-This build stores and preserves newer `stand_in` grants, unknown operations, `handed_over` outcomes, `stand_in_` settings and `unseen_since` observations so a newer build can roll back, but acts on none.
-It refuses to make a `stand_in` grant or commission.
-A session that ever held one has no authority here and its credential is refused for every read and request.
+Commander `grant` may carry `stand_in` with other capabilities and must use company scope; a main commission still refuses it and a target-scoped stand-in grant is refused. A grant starts locked (`stand_in_unlocked:<grant>` absent or zero). An unrevoked locked `stand_in` grant refuses its session every read and request until unlocked; a revoked grant or a seated main removes only the stand-in effect, while the current main is never barred and ordinary grant authority stays as recorded.
+The single unlocked `stand_in` grant is the active officer only while no main is bound. Commander-only `seat_loop` optional fields set `stand_in_wakes` (0 to 1000, default 40) and `stand_in_quiet_minutes` (0 to 1440, default 10), unlock one grant while no main is bound, or lock it. Another unlocked active stand-in grant is refused until the first is locked. A main commission, bind or revocation clears unlocks so a later vacancy needs a fresh commander decision.
+The first upgrade to schema 31 closes older unlocks. Recorded replies, grants and limits survive. Only a fresh commander unlock lets that session act, and ordinary restarts preserve the new unlock.
+A comparison in the retrospective uses the role recorded when its author wrote or revised that version. A later grant cannot turn an old comment into a decision.
+`wake` requires the active stand-in, a current input routed to main (commander, unverified relay quote, goal proposal or routine check), the latest digest, remaining budget for this unlock and elapsed quiet time since the last committed wake. A pickup or assessment notice must still be active at wake and at work creation. If the notice retires after work has already opened, its result can still be handed over.
+It stores one claim per thread, comment and digest with its origin.
+A duplicate request replays its receipt, and a competing claim fails.
+For raw commands, set `wake_key` on the linked `work` or `handed_over` comment to the `key` from the wake receipt.
+The server checks the key and rechecks whether someone already handled that input before it spends a claim.
+After a change of officer, the active stand-in can still deliver the result of an open task with its original wake key if the input still awaits a reply.
+One wake opens at most one task. Main and the commander may link additional work to the same source with separate requests. A work link alone leaves delivery of an open task pending.
+The `handed_over` outcome returns the claim origin and settles only the matching message and digest. A quote, proposal or other standalone post by the stand-in leaves that reply pending.
+Only the commander can make reserved decisions, and an unverified quote cannot authorize one.
 
 The original source resolves to an exact preserved user event.
 Identity and digest are checked, not the semantic scope of the human instruction, and a grant cannot authorize beyond its original meaning.
@@ -267,14 +285,14 @@ An authorized technical consumer may assess its own work while independent criti
 
 The named consumer holds the judging seat, except a consumer that held main was named as main, so the seat follows the role.
 After a main change, current main assesses the standing report on its existing revision from its own observation, without `revise` or release.
-Former main no longer judges even with a grant, and nobody does while no main is bound.
+Former main no longer judges even with a grant. While no main is bound, the single unlocked `stand_in` grant session holds the former main's seat and may judge reports it did not deliver; otherwise nobody does. A stand-in never judges its own report, and the historical witness is its `stand_in` grant history, kept distinct from real main bindings.
 A main inheriting the seat never judges a report it delivered; that needs the commander's revision, and until then views name former main.
 
 A session named as independent judge loses its seat after holding and being relieved from main.
 To stay independent, name the commander or a session that never held main.
 Naming a former main is allowed because revisions carry the consumer over, and views show the holder at once.
 The board, waiting list, pulse, installed-report notice, premortem, retro summary and wiki conclusion name the same seat.
-They name former main while vacant (marked former by the pulse).
+They name former main while vacant without a stand-in (marked former by the pulse), or the active unlocked stand-in while one exists.
 The bind history decides, and [Seat.lean](../../../ac-threads/src/threads/spec/Workspace/Seat.lean) holds the rules.
 
 The assessment records the judging session, and usage counts an accepted change judged from the seat.

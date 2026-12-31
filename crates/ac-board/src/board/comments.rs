@@ -171,6 +171,7 @@ fn comments_where(tx: &Connection, wanted: &str, ids: &[&str]) -> Result<Vec<Com
             amended,
             mark: crate::board::threads::generated::Mark::Covered,
             main_at_write: source.record["main"] == true,
+            stand_in_at_write: source.record["stand_in"] == true,
         });
     }
     Ok(comments)
@@ -240,7 +241,7 @@ pub fn on_screen(
              UNION SELECT c.id,c.thread,0 FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id
              UNION SELECT c.id,c.thread,coalesce((SELECT json_extract(r.source,'$.record.relay')=1
                  FROM workspace_comments r WHERE r.id=o.source),0) FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.reference
-                 WHERE o.kind='answered'",
+                 WHERE o.kind IN ('answered','handed_over')",
         )?;
         let mut rows = named.query([])?;
         while let Some(row) = rows.next()? {

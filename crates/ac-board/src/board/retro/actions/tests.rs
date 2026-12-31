@@ -10,6 +10,7 @@ fn claim(effect: Effect, sequence: Option<i64>) -> Record {
         sequence,
         actor: "commander".into(),
         main: false,
+        stand_in: false,
     }
 }
 

@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, expect, type Locator } from '@playwright/test';
+import { outcomeSummary, type MessageOutcome } from '../src/threads/threads.ts';
 import { Fixture, recordState } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
 
@@ -63,6 +64,14 @@ test('finished work folds by fact and opens only for something unanswered or wai
     const after = await f.state();
     expect(after.journal.tasks.map(t => t.id)).toEqual(before.journal.tasks.map(t => t.id));
   } finally { await f.close(); }
+});
+
+test('a stand-in handover appears on the original message alone or alongside work', () => {
+  const handover: MessageOutcome = { thread: 'thread', source: 'request', kind: 'handed_over', reference: 'reply', reason: null };
+  const work: MessageOutcome = { ...handover, kind: 'work', reference: 'task' };
+  expect(outcomeSummary({ message_outcomes: [handover] }, 'request')).toBe('Handed over');
+  expect(outcomeSummary({ message_outcomes: [work, handover] }, 'request')).toBe('Work · Handed over');
+  expect(outcomeSummary({ message_outcomes: [work, handover] }, 'other')).toBe('No outcome yet');
 });
 
 const parts = (row: Locator) => row.locator('.about, .said, .answer, .now').allTextContents().then(all => all.map(text => text.replace(/\s+/g, ' ').trim()));

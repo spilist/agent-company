@@ -42,12 +42,105 @@ pub fn main_session(db: &Connection) -> Result<Option<String>> {
         .flatten())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandIn {
+    pub session: String,
+    pub grant: String,
+}
+
+pub fn stand_in_session(db: &Connection) -> Result<Option<StandIn>> {
+    if main_session(db)?.is_some() {
+        return Ok(None);
+    }
+    let mut stmt = db.prepare(
+        "SELECT g.id,g.session,g.document FROM workspace_grants g
+         JOIN workspace_settings s ON s.key='stand_in_unlocked:'||g.id AND s.value=1
+         WHERE g.revoked_at IS NULL AND g.document LIKE '%\"stand_in\"%'
+           AND json_extract(g.document,'$.scope.kind')='company'
+         ORDER BY g.id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (grant, session, document) = row?;
+        let parsed: Grant = serde_json::from_str(&document)?;
+        if parsed.id == grant
+            && parsed.session == session
+            && parsed.capabilities.contains(&Capability::StandIn)
+        {
+            return Ok(Some(StandIn { session, grant }));
+        }
+    }
+    Ok(None)
+}
+
+pub fn stand_in_grant_for(db: &Connection, actor: &str) -> Result<Option<String>> {
+    Ok(stand_in_session(db)?
+        .filter(|s| s.session == actor)
+        .map(|s| s.grant))
+}
+
+pub fn stand_in_holders(db: &Connection) -> Result<std::collections::HashSet<String>> {
+    let mut holders = std::collections::HashSet::new();
+    let mut stmt = db.prepare(
+        "SELECT id,session,document FROM workspace_grants WHERE document LIKE '%\"stand_in\"%'",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let session: String = row.get(1)?;
+        let g: Grant = serde_json::from_str(row.get_ref(2)?.as_str()?)?;
+        if g.id == id
+            && g.session == session
+            && matches!(g.scope, Scope::Company)
+            && g.capabilities.contains(&Capability::StandIn)
+        {
+            holders.insert(g.session);
+        }
+    }
+    Ok(holders)
+}
+
+pub fn officer_session(db: &Connection) -> Result<Option<String>> {
+    if let Some(main) = main_session(db)? {
+        return Ok(Some(main));
+    }
+    Ok(stand_in_session(db)?.map(|s| s.session))
+}
+
+pub fn officer_is(db: &Connection, actor: &str) -> Result<bool> {
+    Ok(officer_session(db)?.as_deref() == Some(actor))
+}
+
+pub fn clear_stand_in_unlocks(db: &Connection) -> Result<()> {
+    db.execute(
+        "UPDATE workspace_settings SET value=0 WHERE key GLOB 'stand_in_unlocked:*'",
+        [],
+    )?;
+    db.execute(
+        "DELETE FROM workspace_settings WHERE key GLOB 'stand_in_unlocked_at:*'",
+        [],
+    )?;
+    db.execute(
+        "DELETE FROM workspace_stand_in_wakes WHERE state='claimed'",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Who held the main role and who holds it now, as the bind history records it. Only an actual
 /// binding establishes a tenure.
 #[derive(Default)]
 pub struct Mains {
     pub held: std::collections::HashSet<String>,
     pub live: Option<String>,
+    pub stand_in: Option<String>,
+    pub stand_ins: std::collections::HashSet<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,11 +164,21 @@ impl Mains {
             }
             mains.held.insert(session);
         }
+        drop(rows);
+        drop(stmt);
+        if mains.live.is_none() {
+            mains.stand_in = stand_in_session(db)?.map(|s| s.session);
+        }
+        mains.stand_ins = stand_in_holders(db)?;
         Ok(mains)
     }
 
     pub fn held(&self, session: &str) -> bool {
         self.held.contains(session)
+    }
+
+    pub fn held_stand_in(&self, session: &str) -> bool {
+        self.stand_ins.contains(session)
     }
 
     pub fn named(&self, sessions: Vec<super::types::Session>) -> Vec<NamedSession> {
@@ -110,13 +213,19 @@ impl Mains {
 
     /// As `judge`, from the named consumer and the session that delivered the latest report.
     pub fn shown(&self, named: &str, reporter: Option<&str>) -> String {
-        let own = reporter.is_some() && reporter == self.live.as_deref();
-        generated::shown_judge(named, self.held(named), own, &self.live)
+        let own = reporter.is_some()
+            && (reporter == self.live.as_deref() || reporter == self.stand_in.as_deref());
+        generated::shown_judge(named, self.held(named), own, &self.live, &self.stand_in)
     }
 
     /// Whether a recorded assessment by `judge` came from the seat of `named` (Lean `seated`).
     pub fn seated(&self, judge: &str, named: &str) -> bool {
-        generated::seated(judge == named, self.held(named), self.held(judge))
+        generated::seated(
+            judge == named,
+            self.held(named),
+            self.held(judge),
+            self.held_stand_in(judge),
+        )
     }
 
     pub fn may_judge(&self, session: &str, task: &journal::types::Task) -> bool {
@@ -136,6 +245,7 @@ impl Mains {
             self.held(named),
             self.live.as_deref() == Some(actor),
             reporter == Some(actor),
+            self.stand_in.as_deref() == Some(actor),
         )
     }
 }
@@ -187,9 +297,12 @@ pub fn record(
     journal::store::apply_seated(db, root, request, judges)
 }
 
-pub(super) fn refuse_stand_in(capabilities: &[Capability]) -> Result<()> {
+pub(super) fn refuse_stand_in_commission(capabilities: &[Capability]) -> Result<()> {
     if capabilities.contains(&Capability::StandIn) {
-        return Err("This build has no officer stand-in and cannot grant `stand_in`".into());
+        return Err(
+            "A main commission cannot carry `stand_in`; grant the stand-in capability instead"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -277,7 +390,7 @@ pub(crate) fn execute(db: &Connection, root: &Path, request: &Request, at: &str)
                     return Err("Enrollment must not repeat a session".into());
                 }
             }
-            refuse_stand_in(capabilities)?;
+            refuse_stand_in_commission(capabilities)?;
             validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let c = Commission {
@@ -295,6 +408,7 @@ pub(crate) fn execute(db: &Connection, root: &Path, request: &Request, at: &str)
                 "INSERT INTO workspace_commissions(id,role,document) VALUES(?1,?2,?3)",
                 params![c.id, role, serde_json::to_string(&c)?],
             )?;
+            clear_stand_in_unlocks(db)?;
             Ok(serde_json::to_value(c)?)
         }
         Command::Bind {
@@ -321,6 +435,7 @@ pub(crate) fn execute(db: &Connection, root: &Path, request: &Request, at: &str)
                 return Err("Commission generation or revocation changed; read it again".into());
             }
             let routed = db.execute("UPDATE workspace_threads SET session=?1,generation=generation+1 WHERE route_role='main'",[session])?;
+            clear_stand_in_unlocks(db)?;
             super::terminal::acknowledge_answered(db, at)?;
             Ok(
                 json!({"commission":commission,"generation":generation+1,"session":session,"previous":previous,"rerouted":routed,"reason":reason,"evidence":evidence,"reconciliation":"Inspect outstanding tasks, pending publications and uncertain effects; routing does not transfer an existing sortie."}),
@@ -333,6 +448,7 @@ pub(crate) fn execute(db: &Connection, root: &Path, request: &Request, at: &str)
                 return Err("Commission is absent or already revoked".into());
             }
             db.execute("UPDATE workspace_threads SET session=NULL,generation=generation+1 WHERE route_role='main'",[])?;
+            clear_stand_in_unlocks(db)?;
             let session: Option<String> = db.query_row(
                 "SELECT session FROM workspace_commissions WHERE id=?1",
                 [commission],

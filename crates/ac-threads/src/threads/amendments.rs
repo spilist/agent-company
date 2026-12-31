@@ -106,7 +106,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         refused => return Err(generated::amending_refusal(refused).into()),
     }
     let content = vec![json!({"type":"text","text":body})];
-    let record = json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body,"amends":comment,"main":false});
+    let mut record = json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body,"amends":comment});
+    messages::record_roles(db, request, &mut record);
     let role = messages::role(&request.actor);
     let (source, digest) = messages::event(&request.key, role, "message", at, content, record)?;
     db.execute(

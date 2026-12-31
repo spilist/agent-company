@@ -53,6 +53,58 @@ fn accepted_for_main(w: &Workspace, thread: &str) -> String {
 }
 
 #[test]
+fn a_retro_claim_uses_the_role_at_the_time_of_that_version() {
+    let (mut w, thread) = setup();
+    let task = accepted_for_main(&w, &thread);
+    next_retro(&mut w);
+    claim(
+        &w,
+        "before-grant",
+        "worker-b",
+        &task,
+        "stopped before the grant",
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "officer",
+        "commander",
+        json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},
+        "capabilities":["stand_in","work"],"source":source,"reason":"Test a later stand-in"}),
+    );
+    assert!(standing_of(&w, &task).ends_with("효과 미확인"));
+    w.apply(
+        "vacate",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"commission","reason":"Test vacancy"}),
+    );
+    w.apply(
+        "unlock",
+        "commander",
+        json!({"operation":"seat_loop","enabled":false,"skip":[],"expected":0,
+        "stand_in_unlock":"officer","reason":"Trial"}),
+    );
+    assert!(standing_of(&w, &task).ends_with("효과 미확인"));
+    let edit = |key: &str| {
+        w.apply(
+            key,
+            "worker-b",
+            json!({"operation":"amend","thread":task,
+        "comment":"before-grant","body":format!("ac:effect:stopped {task} {key}")}),
+        )
+    };
+    edit("on-duty");
+    assert!(standing_of(&w, &task).contains("on-duty"));
+    w.apply(
+        "retire",
+        "commander",
+        json!({"operation":"revoke","grant":"officer","reason":"End trial"}),
+    );
+    assert!(standing_of(&w, &task).contains("on-duty"));
+    edit("off-duty");
+    assert!(standing_of(&w, &task).ends_with("효과 미확인"));
+}
+
+#[test]
 fn an_improvement_survives_a_change_of_main() {
     let (mut w, thread) = setup();
     let task = accepted_for_main(&w, &thread);

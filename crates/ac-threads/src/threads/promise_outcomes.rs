@@ -189,3 +189,47 @@ pub(crate) fn close_matching_outcomes(db: &Connection, at: &str, skip: Option<&s
     }
     Ok(())
 }
+
+pub(super) enum OutcomeSource<'a> {
+    Commander(&'a str),
+    Wake(&'a str),
+}
+
+pub(super) fn link_outcome(
+    db: &Connection,
+    id: &str,
+    thread: &str,
+    source: OutcomeSource<'_>,
+    kind: &str,
+    reference: &str,
+    reason: Option<&str>,
+) -> Result<()> {
+    let (source, source_valid) = match source {
+        OutcomeSource::Commander(id) => (id, db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![id,thread],|r|r.get(0))?),
+        OutcomeSource::Wake(id) => (id, db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_stand_in_wakes WHERE comment=?1 AND thread=?2 AND state IN ('opened','handed_over'))",params![id,thread],|r|r.get(0))?),
+    };
+    if !promise_generated::promise_allowed(source_valid, true, true)
+        || !promise_generated::outcome_kind(kind)
+    {
+        return Err(
+            "An outcome needs a valid source in this conversation and a valid outcome kind".into(),
+        );
+    }
+    if !promise_generated::outcome_reason(kind == "declined", reasoned(reason)) {
+        return Err("A declined outcome requires a nonblank reason".into());
+    }
+    let reference_valid: bool = if kind == "work" {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_interpretations WHERE json_extract(document,'$.object')=?1 AND thread=?2 AND json_extract(document,'$.kind')='work')",params![reference,thread],|r|r.get(0))?
+    } else {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor!='commander' AND length(trim(body))>0)",params![reference,thread],|r|r.get(0))?
+    };
+    if !reference_valid {
+        return Err("Outcome must reference an existing agent response or task created in this conversation".into());
+    }
+    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,source,kind,reference,reason])?;
+    Ok(())
+}
+
+pub fn reasoned(reason: Option<&str>) -> bool {
+    reason.is_some_and(|s| !s.trim().is_empty())
+}

@@ -80,7 +80,7 @@ Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [:
 With --exit-on-stdin-close, serve exits 0 when standard input reaches end of file and 2 when it cannot be read, dropping active connections and keeping the store.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply --request explicitly asks the bound main for a reply. Use your own session credential.
-reply --to answers one peer request by its comment and latest digest from owed_replies.
+reply --to answers one pending request by its comment and latest digest from owed_replies.
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
