@@ -58,6 +58,24 @@ pub(super) enum Ended {
     Stalled,
 }
 
+fn saved_new_report(board: &Value, actor: &str, handed: &Stopped) -> bool {
+    let valid_id = |v: &Value| v.as_str().is_some_and(|s| !s.trim().is_empty());
+    let Some(before) = handed
+        .report
+        .as_ref()
+        .filter(|v| v.is_null() || valid_id(v))
+    else {
+        return false;
+    };
+    board["actor"] == actor
+        && super::cron_work::rows(&board["journal"]["tasks"]).any(|t| {
+            t["id"] == handed.task
+                && t["current_sortie"] == handed.sortie
+                && t.get("latest_report")
+                    .is_some_and(|after| valid_id(after) && after != before)
+        })
+}
+
 pub(super) fn run_bounded(
     mut command: Command,
     log: &Path,
@@ -389,14 +407,11 @@ pub(super) fn tick(
         Err(error) => Err(error.to_string().into()),
     };
     let after = crate::next_work::cron_call(endpoint, &key);
-    let answered = after.as_ref().is_ok_and(|board| {
-        super::cron_work::rows(&board["journal"]["tasks"])
-            .any(|t| t["id"] == handed.task && t["latest_report"] != handed.report)
-    });
+    let answered = after
+        .as_ref()
+        .is_ok_and(|board| saved_new_report(board, &actor, &handed));
     let offered = match ended {
-        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) if answered => {
-            handed.offers(state, Some(|_| OFFERS))
-        }
+        _ if answered => handed.offers(state, Some(|_| OFFERS)),
         Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) => counted,
         _ => handed.offers(state, Some(|n| n.saturating_sub(1))),
     };

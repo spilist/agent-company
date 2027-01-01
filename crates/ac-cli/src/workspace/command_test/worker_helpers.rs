@@ -253,7 +253,9 @@ pub(crate) fn check_limits(
     ).unwrap();
     let body = wake["text"].as_str().unwrap();
     assert!(
-        body.contains(&latest) && body.matches(stalled).count() == 1,
+        body.contains(&latest)
+            && body.matches(stalled).count() == 1
+            && body.contains("if the task is waiting for input"),
         "{body}"
     );
     assert_eq!(w.basis_for(id), sortie["basis"]);
@@ -327,7 +329,10 @@ pub(crate) fn check_limits(
     assert_eq!(post["pane"], "%90");
     let text = post["text"].as_str().unwrap();
     assert!(
-        text.contains("16628000") && text.contains("quota reset") && !text.contains("private"),
+        text.contains("16628000")
+            && text.contains("quota reset")
+            && !text.contains("private")
+            && text.contains("if the task is waiting for input"),
         "{text}"
     );
     restart(w);

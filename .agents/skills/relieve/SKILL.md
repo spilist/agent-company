@@ -175,6 +175,7 @@ Review `open_work`, `open_promises`, `main_brief.handover`, `waiting_delivery`, 
 You can `resolve_promise` what a former main [promised as main](../../../web/Workspace.md#promises-and-outcomes): close each kept or dropped one.
 Run `ac workspace waits ENDPOINT KEY` to read each waiting task's latest report even when the outgoing main received its only notice.
 Check `summary`, `outcome` and `resume_when` against the current conversation before acting. A failed read leaves the waits unknown.
+Reply on a waiting task when you can change the next action or provide new evidence. A confirmation alone can wake its owner and repeat the same wait. Receipt is already recorded by acknowledgement.
 Check [landing and recovery](../../../docs/Landing.md) before continuing worker operations.
 
 Act as operations officer by the [core operating principles](<../../../docs/Core Operating Principles.md>), the [company decision](<../../../docs/adr/Company and Conversations.md>) and the [roadmap](../../../docs/Roadmap.md#smallest-company).
