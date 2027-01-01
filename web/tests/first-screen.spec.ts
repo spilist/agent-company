@@ -386,7 +386,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const page = await phone.newPage();
     await f.connect(page);
     const thread = await f.say(page, 'Show me whether each goal moves.');
-    await f.enroll();
+    await f.enroll(); await f.receiverRecorded();
     const source = (await f.state()).comments[0].source;
     const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Goals read their progress', intent: 'Progress is visible.', source, reason: 'Interpret the request.' })).result.object as string;
     const quiet = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'A goal with no result yet', intent: 'Nothing accepted.', source, reason: 'Interpret the request.' })).result.object as string;
