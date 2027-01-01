@@ -260,6 +260,16 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
             if let Some(sortie) = sortie {
                 blocked.push(block("taken", sortie));
             }
+            if task.reports.last().is_some_and(|r| {
+                r.outcome == Outcome::Returned
+                    && r.basis.revision == task.state.revision
+                    && matches!(facts.taker, Taker::Session { id, .. } if r.actor == id)
+            }) {
+                blocked.push(block(
+                    "handed_back",
+                    "another member must take this handback",
+                ));
+            }
             match (thread, route) {
                 (Some(thread), Some(route)) => {
                     if held {

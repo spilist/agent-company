@@ -174,6 +174,19 @@ pub(super) fn take(
     };
     crate::workspace::worker::machines::retire::check_take(db, root, &request.actor)?;
     check_pickup(db, task)?;
+    let current: Task =
+        crate::journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    if current.state.phase == crate::journal::generated::Phase::Ready
+        && current.reports.last().is_some_and(|r| {
+            r.outcome == crate::journal::types::Outcome::Returned
+                && r.basis.revision == current.state.revision
+                && r.actor == request.actor
+        })
+    {
+        return Err(
+            "Another member must take a returned handback before it can return again".into(),
+        );
+    }
     let claim = JournalCommand::Claim {
         task: task.clone(),
         expected: *expected,

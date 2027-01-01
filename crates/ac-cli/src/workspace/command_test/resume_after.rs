@@ -365,12 +365,12 @@ fn a_handback_returns_ready_once_and_the_second_handback_waits_for_main() {
 }
 #[test]
 #[rustfmt::skip]
-fn same_member_retakes_a_handback_and_a_reported_result_cannot_be_erased() {
+fn another_member_takes_a_handback_and_a_reported_result_cannot_be_erased() {
     let w = Workspace::new(); w.open(); let task = "ws-request-task";
-    let retake = |key: &str| w.apply(key, "worker-a", json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone();
-    let first = retake("same-first"); w.apply("same-return", "worker-a", wait(&w, task, &first, json!(null), false));
-    let second = retake("same-second"); assert_ne!(first, second);
-    let held = w.apply("same-wait", "worker-a", wait(&w, task, &second, json!(null), false));
+    let first = w.apply("same-first","worker-a",json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone(); w.apply("same-return", "worker-a", wait(&w, task, &first, json!(null), false));
+    w.reject("same-second", "worker-a", json!({"operation":"take","task":task,"expected":w.basis_for(task)}));
+    let second = w.apply("second-take","worker-b",json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone(); assert_ne!(first, second);
+    let held = w.apply("second-wait", "worker-b", wait(&w, task, &second, json!(null), false));
     assert_eq!(held["result"]["state"]["phase"], "waiting");
     let w = Workspace::new(); w.open(); let sortie = w.apply("report-take", "worker-a", take(task, w.basis_for(task)))["result"]["key"].clone(); w.apply("uncertain", "worker-a", wait(&w, task, &sortie, json!(null), true));
     w.apply("delivered", "worker-a", json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Delivered","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]})); let before = w.show()["journal"]["tasks"][0].clone();
