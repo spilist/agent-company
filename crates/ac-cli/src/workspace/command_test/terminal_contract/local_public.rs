@@ -20,6 +20,24 @@ fn local_public_route_must_answer_and_self_refusal_uses_loopback_for_config_chec
         format!("mac={}", world.mac.base),
     ];
     World::assert_code(&world.check(), 0);
+    world.local.state.lock().unwrap().behavior.login_allowed = false;
+    let denied = world.check();
+    World::assert_code(&denied, 1);
+    let text = World::text(&denied);
+    assert!(text.contains("alpha browser origin"), "{text}");
+    assert!(text.contains("commander login"), "{text}");
+    world.local.state.lock().unwrap().behavior.login_allowed = true;
+    World::assert_code(&world.check(), 0);
+    assert!(
+        world
+            .local
+            .state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|request| request.starts_with("GET /api/access?login="))
+    );
     world.peer_map[0] = "alpha=http://127.0.0.1:9".into();
     let down = world.check();
     World::assert_code(&down, 2);

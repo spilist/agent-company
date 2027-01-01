@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, path::Path};
 pub(super) struct Contract {
     pub endpoint: String,
     pub controller_origin: Option<String>,
+    pub commander_login: String,
     pub board_address: String,
     pub board_origin: String,
     pub board_overlord: String,
@@ -391,6 +392,7 @@ pub(super) fn load(
                 .to_owned(),
         ));
     }
+    let commander_login = required(settings, "COMMANDER_LOGIN", "terminal settings")?;
 
     let mut urls = BTreeMap::new();
     let mut connect_urls = BTreeMap::new();
@@ -420,6 +422,7 @@ pub(super) fn load(
     Ok(Contract {
         endpoint,
         controller_origin,
+        commander_login,
         board_address,
         board_origin,
         board_overlord,

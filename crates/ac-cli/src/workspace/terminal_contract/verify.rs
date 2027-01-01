@@ -107,12 +107,27 @@ pub(super) fn routes(contract: &config::Contract) -> ContractResult<String> {
             running.push(scope.spawn(move || {
                 let origin = &c.board_overlord_origin;
                 if host == local {
-                    http::remote_sessions(&c.local_base, host, origin, &stage, deadline)?;
+                    http::remote_sessions(
+                        &c.local_base,
+                        host,
+                        origin,
+                        &c.commander_login,
+                        &stage,
+                        deadline,
+                    )?;
                     if public == &c.local_base {
                         return Ok(());
                     }
                 }
-                http::public_sessions(public, host, origin, &stage, deadline, host == local)?;
+                http::public_sessions(
+                    public,
+                    host,
+                    origin,
+                    &c.commander_login,
+                    &stage,
+                    deadline,
+                    host == local,
+                )?;
                 http::public_peers(
                     public,
                     host,

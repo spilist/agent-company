@@ -36,6 +36,7 @@ pub(super) struct Behavior {
     pub cleanup: Cleanup,
     pub smoke_unverified: bool,
     pub local_refusal: bool,
+    pub login_allowed: bool,
     pub embed_status: Option<u16>,
     pub session_get_status: Option<u16>,
 }
@@ -55,6 +56,7 @@ impl Behavior {
             cleanup: Cleanup::Exit,
             smoke_unverified: false,
             local_refusal: false,
+            login_allowed: true,
             embed_status: None,
             session_get_status: None,
         }
@@ -278,6 +280,8 @@ fn answer(mut stream: TcpStream, state: &Arc<Mutex<State>>) {
             "read_only": behavior.read_only,
             "sessions": sessions,
         });
+    } else if path.starts_with("/api/access") {
+        payload = json!({"allowed": behavior.login_allowed});
     } else if path == "/api/peers" {
         let peers = behavior
             .peer_urls

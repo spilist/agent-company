@@ -83,7 +83,7 @@ fn canonical_hosts_must_contain_the_local_machine_too() {
 
 #[test]
 fn local_overlord_page_does_not_become_the_board_page() {
-    let settings = "MACHINE=alpha\nTAILNET=tail.test\nMAIN=main\nAC_OVERLORD_PAGE=https://alpha.tail.test:7377\nAC_OVERLORD=http://127.0.0.1:7378\nAC_BOARD_OVERLORD_PAGE=https://main.tail.test:7377\nAC_TERMINAL_HOSTS=alpha main\nENDPOINT=https://main.tail.test/agent-company\n";
+    let settings = "MACHINE=alpha\nTAILNET=tail.test\nMAIN=main\nCOMMANDER_LOGIN=a@x\nAC_OVERLORD_PAGE=https://alpha.tail.test:7377\nAC_OVERLORD=http://127.0.0.1:7378\nAC_BOARD_OVERLORD_PAGE=https://main.tail.test:7377\nAC_TERMINAL_HOSTS=alpha main\nENDPOINT=https://main.tail.test/agent-company\n";
     let overlord = "OVERLORD_HOSTS=alpha main\nOVERLORD_BOARD=https://main.tail.test/agent-company/\nOVERLORD_PORT=7377\nOVERLORD_BOARD_OVERLORD_ORIGIN=https://main.tail.test:7377\n";
     let contract = load(
         "https://main.tail.test/agent-company",
@@ -99,7 +99,7 @@ fn local_overlord_page_does_not_become_the_board_page() {
 
 #[test]
 fn a_service_name_board_overlord_page_keeps_the_main_host_identity() {
-    let settings = "MACHINE=alpha\nTAILNET=tail.test\nMAIN=main\nOVERLORD_PORT=8443\nAC_OVERLORD_PAGE=https://alpha.tail.test:8443\nAC_OVERLORD=http://127.0.0.1:7378\nBOARD_OVERLORD_PAGE=https://terminals.tail.test:8443\nAC_BOARD_OVERLORD_PAGE=https://terminals.tail.test:8443\nAC_TERMINAL_HOSTS=alpha main\nENDPOINT=https://main.tail.test/agent-company\n";
+    let settings = "MACHINE=alpha\nTAILNET=tail.test\nMAIN=main\nCOMMANDER_LOGIN=a@x\nOVERLORD_PORT=8443\nAC_OVERLORD_PAGE=https://alpha.tail.test:8443\nAC_OVERLORD=http://127.0.0.1:7378\nBOARD_OVERLORD_PAGE=https://terminals.tail.test:8443\nAC_BOARD_OVERLORD_PAGE=https://terminals.tail.test:8443\nAC_TERMINAL_HOSTS=alpha main\nENDPOINT=https://main.tail.test/agent-company\n";
     let overlord = "OVERLORD_HOSTS=alpha main\nOVERLORD_BOARD=https://main.tail.test/agent-company/\nOVERLORD_PORT=8443\nOVERLORD_BOARD_OVERLORD_ORIGIN=https://terminals.tail.test:8443\n";
     let contract = load(
         "https://main.tail.test/agent-company",
@@ -117,6 +117,22 @@ fn a_service_name_board_overlord_page_keeps_the_main_host_identity() {
         contract.board_connect_url,
         "https://terminals.tail.test:8443"
     );
+}
+
+#[test]
+fn terminal_settings_need_the_commander_login() {
+    let settings = "MACHINE=alpha\nTAILNET=tail.test\nMAIN=main\nAC_OVERLORD_PAGE=https://alpha.tail.test:7377\nAC_OVERLORD=http://127.0.0.1:7378\nAC_BOARD_OVERLORD_PAGE=https://main.tail.test:7377\nAC_TERMINAL_HOSTS=alpha main\nENDPOINT=https://main.tail.test/agent-company\n";
+    let overlord = "OVERLORD_HOSTS=alpha main\nOVERLORD_BOARD=https://main.tail.test/agent-company/\nOVERLORD_PORT=7377\nOVERLORD_BOARD_OVERLORD_ORIGIN=https://main.tail.test:7377\n";
+    let error = load(
+        "https://main.tail.test/agent-company",
+        settings,
+        overlord,
+        false,
+        &BTreeMap::new(),
+    )
+    .unwrap_err();
+    assert_eq!(error.failure, Failure::Mismatch);
+    assert!(error.stage.contains("COMMANDER_LOGIN"), "{}", error.stage);
 }
 
 #[test]

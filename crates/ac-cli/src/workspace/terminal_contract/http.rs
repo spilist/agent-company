@@ -301,16 +301,46 @@ pub(super) fn remote_sessions(
     base: &str,
     host: &str,
     origin: &str,
+    login: &str,
     stage: &str,
     deadline: Deadline,
 ) -> ContractResult<()> {
-    public_sessions(base, host, origin, stage, deadline, false)
+    public_sessions(base, host, origin, login, stage, deadline, false)
+}
+
+fn commander_login(
+    base: &str,
+    login: &str,
+    allow_self_refusal: bool,
+    stage: &str,
+    deadline: Deadline,
+) -> ContractResult<()> {
+    let response = agent(deadline.remaining(stage)?)
+        .get(&format!("{base}/api/access"))
+        .query("login", login)
+        .header("X-Overlord", "ac")
+        .call()
+        .map_err(|_| CheckError::new(Failure::Unknown, format!("{stage}: no answer")))?;
+    let Some(response) = accepted_status(response, 200, allow_self_refusal, stage)? else {
+        return Ok(());
+    };
+    let value = json(response, stage)?;
+    if value.as_object().map(|object| object.len()) != Some(1)
+        || value["allowed"].as_bool() != Some(true)
+    {
+        return Err(CheckError::new(
+            Failure::Mismatch,
+            format!("{stage}: commander login is not allowed"),
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn public_sessions(
     base: &str,
     host: &str,
     origin: &str,
+    login: &str,
     stage: &str,
     deadline: Deadline,
     allow_self_refusal: bool,
@@ -356,7 +386,8 @@ pub(super) fn public_sessions(
     };
     cors(&response, origin, stage)?;
     let value = json(response, stage)?;
-    sessions_answer(&value, host, stage)
+    sessions_answer(&value, host, stage)?;
+    commander_login(base, login, allow_self_refusal, stage, deadline)
 }
 
 #[cfg(test)]

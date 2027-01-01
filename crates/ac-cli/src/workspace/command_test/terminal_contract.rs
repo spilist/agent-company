@@ -227,6 +227,14 @@ fn missing_keys_rosters_and_every_http_stage_fail_closed_and_recover() {
     let missing = world.check();
     World::assert_code(&missing, 1);
     assert!(World::text(&missing).contains("AC_TERMINAL_HOSTS"));
+    fs::write(
+        &world.settings,
+        settings.replace("COMMANDER_LOGIN=a@x\n", ""),
+    )
+    .unwrap();
+    let missing_login = world.check();
+    World::assert_code(&missing_login, 1);
+    assert!(World::text(&missing_login).contains("COMMANDER_LOGIN"));
     fs::write(&world.settings, settings).unwrap();
 
     let overlord = fs::read_to_string(&world.overlord).unwrap();
@@ -308,6 +316,15 @@ fn missing_keys_rosters_and_every_http_stage_fail_closed_and_recover() {
     let text = World::text(&cors);
     assert!(text.contains("mac browser origin"), "{text}");
     world.mac.state.lock().unwrap().behavior.cors_origin = BOARD_OVERLORD.into();
+
+    world.mac.state.lock().unwrap().behavior.login_allowed = false;
+    let login = world.check();
+    World::assert_code(&login, 1);
+    let text = World::text(&login);
+    assert!(text.contains("mac browser origin"), "{text}");
+    assert!(text.contains("commander login"), "{text}");
+    world.mac.state.lock().unwrap().behavior.login_allowed = true;
+    World::assert_code(&world.check(), 0);
 
     world.mac.state.lock().unwrap().behavior.status = Some(503);
     let unknown = world.check();

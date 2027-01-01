@@ -99,6 +99,30 @@ fn read_only_sessions_distinguish_failed_listing_from_empty() {
 }
 
 #[test]
+fn access_route_reports_configured_logins() {
+    let limited = {
+        let mut http = http();
+        http.access = peer::Access::from_logins("Alice, bob");
+        http
+    };
+    let allowed = get(&limited, "/api/access?login=alice", &[]);
+    assert!(allowed.starts_with("HTTP/1.1 200 "), "{allowed}");
+    assert!(allowed.ends_with(r#"{"allowed":true}"#), "{allowed}");
+    let refused = get(&limited, "/api/access?login=eve", &[]);
+    assert!(refused.starts_with("HTTP/1.1 200 "), "{refused}");
+    assert!(refused.ends_with(r#"{"allowed":false}"#), "{refused}");
+    let missing = get(&limited, "/api/access", &[]);
+    assert!(missing.starts_with("HTTP/1.1 400 "), "{missing}");
+    let open = {
+        let mut http = http();
+        http.access = peer::Access::from_logins("");
+        http
+    };
+    let any = get(&open, "/api/access?login=eve", &[]);
+    assert!(any.ends_with(r#"{"allowed":true}"#), "{any}");
+}
+
+#[test]
 fn only_text_for_a_reader_of_gzip_is_compressed() {
     let http = http();
     let served = |path: &str, accept: &str| {
