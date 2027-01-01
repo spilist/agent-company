@@ -100,7 +100,7 @@ pub(super) fn start(
                 .map_or("AC_REPOSITORIES".into(), |f| f.display().to_string())
         )
     })?;
-    let mut record = json!({"task":task,"agent":agent,"seat_start":false});
+    let mut record = json!({"task":task,"repository":slug,"agent":agent,"seat_start":false});
     if let Some(selected) = &selected {
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);

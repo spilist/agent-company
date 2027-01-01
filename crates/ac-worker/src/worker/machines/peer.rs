@@ -40,7 +40,7 @@ fn launch(
             .and_then(|r| r.credits.clone())
     };
     let selected = rotation::select_with(store, base, &models, &|| Ok(skip.clone()), &credits)?;
-    let mut record = json!({"task":task,"agent":selected.agent,"peer":true,"peer_store":store});
+    let mut record = json!({"task":task,"repository":slug,"agent":selected.agent,"peer":true,"peer_store":store});
     record["account_binding"] = serde_json::to_value(&selected.binding)?;
     selected.record(&mut record);
     let key = key_path(store, &name)?;

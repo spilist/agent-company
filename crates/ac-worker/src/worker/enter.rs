@@ -110,6 +110,7 @@ fn prepare(
     if let Some(config) = &config {
         command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
     }
+    launch::git_identity(&mut command, record);
     command.args(&start.argv[1..]);
     opencode::record_fallback(record, config.as_ref(), write)?;
     if let Some(hold) = machines::network::before_start(record)? {

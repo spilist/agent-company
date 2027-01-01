@@ -2,6 +2,48 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn only_ac_workers_commit_with_the_public_identity_in_both_roles() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = || {
+        let mut git = std::process::Command::new("git");
+        git.current_dir(dir.path())
+            .env_clear()
+            .env("HOME", dir.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "user.name=Fixture", "-c", "user.email=fixture"]);
+        git
+    };
+    assert!(git().args(["init", "-q"]).status().unwrap().success());
+    let public = (ac_agents::WORKER_NAME, ac_agents::WORKER_EMAIL);
+    let original = ("Fixture", "fixture");
+    for (record, (name, email)) in [
+        (json!({"repository":"ac"}), public),
+        (json!({"repository":"ac","peer":true}), public),
+        (json!({"repository":"other"}), original),
+        (json!({}), original),
+    ] {
+        let mut command = git();
+        git_identity(&mut command, &record);
+        assert!(
+            command
+                .args(["commit", "-qm", "fixture", "--allow-empty"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let commit = git()
+            .args(["show", "-s", "--format=%an %ae %cn %ce"])
+            .output()
+            .unwrap();
+        assert!(commit.status.success());
+        assert_eq!(
+            commit.stdout,
+            format!("{name} {email} {name} {email}\n").as_bytes()
+        );
+    }
+}
+
+#[test]
 fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let free = "opencode/deepseek-v4.1-flash-free";
     let go = "opencode-go/deepseek-v4.1-flash";

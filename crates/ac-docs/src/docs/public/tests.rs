@@ -8,14 +8,13 @@ struct Repo(tempfile::TempDir);
 
 impl Repo {
     fn git(&self, args: &[&str]) -> String {
-        let output = Command::new("git")
+        self.git_as(args, &[])
+    }
+
+    fn git_as(&self, args: &[&str], overrides: &[(&str, &str)]) -> String {
+        let output = ac_agents::worker_identity(&mut Command::new("git"))
             .current_dir(self.0.path())
-            .args([
-                "-c",
-                "user.name=Test",
-                "-c",
-                concat!("user.email=test@", "example.invalid"),
-            ])
+            .envs(overrides.iter().copied())
             .args(args)
             .output()
             .unwrap();
@@ -59,6 +58,77 @@ impl Repo {
     fn admitted(&self, tip: &str) -> Result<bool> {
         push(self.0.path(), tip)
     }
+
+    fn hook(&self, tip: &str, destination: &str) -> Result<bool> {
+        let record = format!("HEAD {tip} refs/heads/{destination} {}", "0".repeat(40));
+        hook_record(self.0.path(), &record)
+    }
+}
+
+#[test]
+fn public_worker_push_checks_both_raw_identities_without_disclosing_them() {
+    let repo = Repo::new();
+    let other = concat!("other@", "example.invalid");
+    for (key, value, role) in [
+        ("GIT_AUTHOR_NAME", "Other", "author"),
+        ("GIT_AUTHOR_EMAIL", other, "author"),
+        ("GIT_COMMITTER_NAME", "Other", "committer"),
+        ("GIT_COMMITTER_EMAIL", other, "committer"),
+    ] {
+        let tip = repo.git_as(
+            &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "fixture"],
+            &[(key, value)],
+        );
+        let error = repo.admitted(&tip).unwrap_err().to_string();
+        assert!(error.contains(&tip) && error.contains(role));
+        assert!(!error.contains(value));
+    }
+}
+
+#[test]
+fn public_worker_destinations_reject_a_replaced_ancestor_under_a_clean_merge() {
+    let repo = Repo::new();
+    let hidden = repo.git_as(
+        &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "side"],
+        &[("GIT_AUTHOR_NAME", "Other")],
+    );
+    let safe = repo.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "safe"]);
+    let tip = repo.git(&[
+        "commit-tree",
+        "HEAD^{tree}",
+        "-p",
+        &safe,
+        "-p",
+        &hidden,
+        "-m",
+        "merge",
+    ]);
+    repo.git(&["replace", &hidden, &safe]);
+    assert!(repo.admitted(&safe).unwrap());
+    assert!(
+        repo.admitted(&tip)
+            .unwrap_err()
+            .to_string()
+            .contains(&hidden)
+    );
+    for destination in ["worker/sample@task", "ac-report-fixture", "handoff/sample"] {
+        assert!(repo.hook(&safe, destination).unwrap());
+        let error = repo.hook(&tip, destination).unwrap_err().to_string();
+        assert!(error.contains(&hidden));
+        assert!(repo.hook(&"0".repeat(40), destination).unwrap());
+    }
+    assert!(repo.hook(&tip, "feature").unwrap());
+    let mut general = Check::new(repo.0.path(), Scope::General).unwrap();
+    assert!(general.history("HEAD", &tip).unwrap());
+    repo.write(".git/info/grafts", &format!("{tip} {safe}\n"));
+    assert!(
+        repo.admitted(&tip)
+            .unwrap_err()
+            .to_string()
+            .contains(&hidden)
+    );
+    repo.git(&["update-ref", "refs/remotes/origin/main", &hidden]);
+    assert!(repo.admitted(&tip).unwrap());
 }
 
 #[test]
@@ -110,9 +180,15 @@ fn public_check_covers_cleaned_history_and_both_manuscripts() {
         let tip = repo.commit();
         let error = repo.admitted(&tip).unwrap_err();
         assert!(error.to_string().contains(&path));
+        assert!(
+            repo.hook(&tip, "feature")
+                .unwrap_err()
+                .to_string()
+                .contains(&path)
+        );
         repo.git(&["update-ref", "refs/remotes/origin/main", &tip]);
         assert!(
-            Check::new(repo.0.path())
+            Check::new(repo.0.path(), Scope::General)
                 .unwrap()
                 .history(&clean, &tip)
                 .is_err()
@@ -170,7 +246,7 @@ fn public_rollout_checks_history_before_the_inventory_existed() {
     let base = repo.commit();
     repo.write(FILE, "");
     let adopted = repo.commit();
-    let mut check = Check::new(repo.0.path()).unwrap();
+    let mut check = Check::new(repo.0.path(), Scope::General).unwrap();
     check.baseline = Some(check.snapshot(Some(&base)).unwrap().found);
     assert!(check.history(&base, &base).is_err());
 
