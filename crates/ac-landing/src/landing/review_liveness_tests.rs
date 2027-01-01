@@ -360,7 +360,7 @@ fn binding_sequence_follows_bind_and_late_confirmation_keeps_publish_order() {
     crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, None).unwrap();
     assert_eq!(
         selected(&board, "ws-task", "worker-b"),
-        [request_b.clone()],
+        vec![request_b.clone()],
         "a withdrawal or a superseded base cannot advance delivery order"
     );
     crate::landing::checks::confirm(&board.db, &work, &base_a, &head_a, Some(third)).unwrap();
