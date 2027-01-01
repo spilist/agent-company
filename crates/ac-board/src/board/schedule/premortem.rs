@@ -127,7 +127,9 @@ pub(crate) fn sample(
             open[&task.id] = super::observed::observation(task, work, &threads, &facts);
 
             // A rejection can return a new generation to the same revision.
-            let wait = resumable::released(task, &journal.tasks).filter(|_| !work.undecided);
+            let wait = resumable::released(task, &journal.tasks).filter(|_| {
+                !work.undecided || !crate::board::row::live_question(&threads, &questions, &task.id)
+            });
             let ready = task.state.phase == Phase::Ready || wait.is_some();
             let pickup_id;
             let (bucket, event, since, report) = match task.state.phase {

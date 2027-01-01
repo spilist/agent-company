@@ -2,76 +2,29 @@ use super::*;
 use sha2::{Digest, Sha256};
 
 #[test]
+#[rustfmt::skip]
 fn an_earlier_hold_outranks_a_later_prose_or_uncertain_wait_until_it_is_accepted() {
-    let w = Workspace::new();
-    let p = pair(&w);
-    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
-    w.apply(
-        "draft-wait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
-    );
-    w.apply(
-        "prose-rewait",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!(null), false),
-    );
+    let w = Workspace::new(); let p = pair(&w); let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
+    w.apply("draft-wait","worker-a",wait(&w,draft,&p.draft_sortie,json!([composer]),false));
+    w.apply("prose-rewait","worker-a",wait(&w,draft,&p.draft_sortie,json!(null),false));
     let step = "Waits for Repair the observed journey · Running";
-    assert_eq!(standing(&w, draft), step);
-    let row = goal_row(&w, draft);
-    assert_eq!(row["why"], step, "the earlier hold stays the reason: {row}");
-    company(&w, "standing-b", "worker-b");
-    w.apply(
-        "go-on",
-        "commander",
-        json!({"operation":"comment","thread":draft,"body":"Please continue"}),
-    );
+    assert_eq!(standing(&w,draft), step); assert_eq!(goal_row(&w,draft)["why"], step);
+    company(&w,"standing-b","worker-b");
+    w.apply("go-on","commander",json!({"operation":"comment","thread":draft,"body":"Please continue"}));
     let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":w.basis_for(draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-rewait","resume_trigger":"go-on"});
-    refuse(
-        &w,
-        "message-restart",
-        "worker-a",
-        restart,
-        "Waiting report or restart trigger changed",
-    );
-    w.apply(
-        "draft-unsure",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!(null), true),
-    );
-    assert_eq!(
-        standing(&w, draft),
-        format!("{step}; then main decides the uncertain wait")
-    );
+    refuse(&w,"message-restart","worker-a",restart,"Waiting report or restart trigger changed");
+    w.apply("draft-unsure","worker-a",wait(&w,draft,&p.draft_sortie,json!(null),true));
+    assert_eq!(standing(&w,draft), format!("{step}; then main decides the uncertain wait"));
     accept(&w, composer, &p.composer_sortie, "composer-done");
-    assert_eq!(standing(&w, draft), "Uncertain wait · main decides");
-    assert_eq!(
-        blocked(&w, draft)["reason"],
-        "Uncertain wait · main decides"
-    );
-    w.apply(
-        "prose-again",
-        "worker-a",
-        wait(&w, draft, &p.draft_sortie, json!(null), false),
-    );
-    assert_eq!(
-        standing(&w, draft),
-        "Waits are held with no open prerequisite · main decides"
-    );
-    let row = goal_row(&w, draft);
-    assert_eq!(
-        row["why"], "ws-main-1219-composer is accepted",
-        "a released prose wait shows its own reason again: {row}"
-    );
-    w.apply(
-        "go-on-now",
-        "commander",
-        json!({"operation":"comment","thread":draft,"body":"Composer landed; continue"}),
-    );
+    assert_eq!(standing(&w,draft), "Uncertain wait · main decides");
+    assert_eq!(blocked(&w,draft)["reason"], "Uncertain wait · main decides");
+    w.apply("prose-again","worker-a",wait(&w,draft,&p.draft_sortie,json!(null),false));
+    assert_eq!(standing(&w,draft), "Waits are held with no open prerequisite · main decides");
+    assert_eq!(goal_row(&w,draft)["why"], "ws-main-1219-composer is accepted");
+    w.apply("go-on-now","commander",json!({"operation":"comment","thread":draft,"body":"Composer landed; continue"}));
     w.apply("message-restart-now","worker-a",json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":w.basis_for(draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-again","resume_trigger":"go-on-now"}));
-    assert_eq!(thread(&w, draft)["session"], "worker-b");
+    assert_eq!(thread(&w,draft)["session"], "worker-b");
 }
-
 #[test]
 fn a_released_wait_a_slot_still_names_is_held_like_ready_work() {
     let w = Workspace::new();

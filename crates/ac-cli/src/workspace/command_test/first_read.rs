@@ -1,4 +1,3 @@
-// The first read of a phone: the board's own rows, cut to the decisions and the menu.
 use super::*;
 #[path = "worker_view.rs"]
 mod worker_view;
@@ -52,7 +51,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(first["boards"], board["boards"]);
     assert_eq!(first["repositories"], board["repositories"]);
     assert_eq!(first["home"], board["home"]);
-    // The viewer's read pages belong to the board the reader draws from, never to the first read.
     assert_eq!(board["read_publications"], json!([]));
     for absent in [
         "delivery",
@@ -77,7 +75,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
             .unwrap()
             .clone()
     };
-    // An unframed subject is named by its opening message, never a later question.
     assert_eq!(
         first["comments"],
         json!([{"thread":main,"body":row("comments", &json!("intent"))["body"]}])
@@ -109,7 +106,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         "{threads:?}"
     );
     assert_eq!(row("threads", &json!(main))["done"], false);
-    // The board row carries the work made from the conversation; the first view leaves it out.
     assert!(
         !row("threads", &json!(main))["derived"]
             .as_array()
@@ -130,12 +126,10 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         first["journal"]["tasks"][0]["revisions"][0],
         json!({"title":board["journal"]["tasks"][0]["revisions"][0]["title"]})
     );
-    // The board's 304 never answers the first read, and the first read's own tag does.
     assert_eq!(state("commander", "first", &board_tag).0, 200);
     assert_eq!(state("commander", "board", &first_tag).0, 200);
     assert_eq!(state("commander", "first", &first_tag).0, 304);
 
-    // Decisions span sessions, while their rows follow the requested session.
     let (status, selected_tag, selected) =
         read("commander", "first", &first_tag, "?session=worker-b");
     assert_eq!(status, 200);
@@ -160,7 +154,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(theirs["questions"].as_array().unwrap().len(), 1);
     journal.execute_batch("ROLLBACK").unwrap();
 
-    // Exercise a stored record before any ordinary message, including a record-only thread.
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
         "UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE thread=?1",
@@ -195,7 +188,6 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     let make = |key: &str, title: &str| {
         let mut command = work(&w, &main, &mission);
         command["title"] = json!(title);
-        // Keep this worker fixed when main-routed conversations move.
         if key == "w-running" {
             command["session"] = json!("worker-a");
         }
@@ -245,7 +237,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     let waiting = make("w-waiting", "Waiting on a condition");
     let sortie = take("t-waiting", &waiting);
     let resume = "The other service publishes a new reading. ".repeat(8);
-    w.apply("wait", "worker-a", json!({"operation":"wait","task":waiting,"expected":expected(&waiting),"sortie":sortie,"reason":"Needs a reading.","resume_when":resume,"uncertain":false,"commit":null}));
+    w.apply("wait", "worker-a", json!({"operation":"wait","task":waiting,"expected":expected(&waiting),"sortie":sortie,"reason":"Needs a reading.","resume_when":resume,"uncertain":false,"commit":"a".repeat(40)}));
     let running = make("w-running", "Running");
     take("t-running", &running);
     let rejected = make("w-rejected", "Rejected and back for pickup");
@@ -265,7 +257,6 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .unwrap()
         .clone();
     let pulse = &goal["pulse"];
-    // Accepted of all uncancelled work, and the latest accepted result with its judge.
     assert_eq!(
         (pulse["met"].clone(), pulse["total"].clone()),
         (json!(1), json!(6))
@@ -285,7 +276,6 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         pulse["last"]["at"],
         task(&done)["assessments"][0]["recorded_at"]
     );
-    // Five unfinished tasks, the oldest four shown and the rest counted (Lean `pulseShown`).
     let turns = pulse["turns"].as_array().unwrap();
     assert_eq!(turns.len(), 4);
     assert_eq!(pulse["more"], 1);
@@ -316,7 +306,11 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
             held["next"].clone(),
             held["why"].clone()
         ),
-        (json!("worker"), json!("resume"), json!(resume))
+        (
+            json!("worker"),
+            json!("resume"),
+            json!("Waits on saved commit · main checks its result")
+        )
     );
     assert_eq!(held["who"], thread(&w, &waiting)["session"]);
     let worked = at(&running).unwrap();
@@ -326,7 +320,6 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         (json!("work"), json!("sortie"))
     );
     assert_eq!(worked["since"], task(&running)["sorties"][0]["recorded_at"]);
-    // Rejected work went back to pickup at its rejection, which is later than its last revision.
     let back = at(&rejected).unwrap();
     assert_eq!(
         (
@@ -354,10 +347,12 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .clone();
     assert_eq!(
         (wait["why"].clone(), wait["since"].clone()),
-        (json!(resume), held["since"].clone())
+        (
+            json!("Waits on saved commit · main checks its result"),
+            held["since"].clone()
+        )
     );
 
-    // The first read carries the same pulse and nothing of the reports behind it.
     let read_first = || {
         let sent = [("accept-encoding", "identity"), ("ac-view", "first")];
         crate::fixture::current(|| w.get("commander", "state", &sent))
@@ -381,10 +376,8 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     ] {
         assert!(!body.contains(absent), "{absent}");
     }
-    // A goal's pulse is bounded by its shown turns and their fields, even with long titles and conditions.
     let bytes = serde_json::to_string(row).unwrap().len();
     assert!(bytes < 4096, "{bytes}");
-    // Sessions named by the pulse are carried for their labels.
     let sessions: Vec<_> = first["sessions"]
         .as_array()
         .unwrap()

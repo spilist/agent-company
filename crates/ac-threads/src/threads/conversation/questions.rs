@@ -22,6 +22,29 @@ pub fn latest_question(db: &Connection, thread: &str) -> Result<Option<String>> 
         .optional()?)
 }
 
+pub fn open_by(db: &Connection, actor: &str, task: &str) -> Result<Option<String>> {
+    let ids: Vec<String> = db
+        .prepare(
+            "SELECT q.id FROM workspace_questions q
+             LEFT JOIN workspace_threads t ON t.id=q.thread
+             WHERE json_extract(q.document,'$.actor')=?1
+               AND (q.thread=?2
+                 OR (json_extract(t.target,'$.kind')='task' AND json_extract(t.target,'$.id')=?2)
+                 OR EXISTS (
+                   SELECT 1 FROM json_each(q.document,'$.affects') a
+                   WHERE json_extract(a.value,'$.kind')='task' AND json_extract(a.value,'$.id')=?2))
+             ORDER BY q.sequence DESC",
+        )?
+        .query_map([actor, task], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        if question(db, &id, None)?.current {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 pub fn question(db: &Connection, id: &str, viewer: Option<&str>) -> Result<QuestionView> {
     let mut q: Question = journal::store::load(
         db,

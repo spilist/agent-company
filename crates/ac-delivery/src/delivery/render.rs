@@ -37,7 +37,7 @@ pub fn reply(thread: &str, commander: bool, connected: bool) -> String {
         return "\nAnswer here in this terminal. ac copies your answer to the page.\n".into();
     }
     let mut reply = format!(
-        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
+        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage, or work on the task the caller owns)\n"
     );
     if commander {
         reply.push_str("For unfinished work link the task with in_reply_to. For a deferred check use ac workspace reply --promise {thread} SOURCE YYYY-MM-DDTHH:MM:SSZ 'TEXT'.\n");

@@ -73,7 +73,7 @@ fn each_gate_status_is_shown_and_an_unreadable_one_fails_the_show() {
         assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
     }
     let sortie = take(&w, "take-wait");
-    w.apply("wait1", "worker-a", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
+    w.apply("wait1", "worker-a", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":true}));
     let gates = || {
         w.show()["journal"]["tasks"][0]["reports"]
             .as_array()
@@ -183,7 +183,7 @@ fn every_taker_gets_the_whole_rejection_and_each_wording_is_noted_once() {
     let body = verdicts(&w)[0]["body"].as_str().unwrap().to_owned();
     assert!(body.len() <= 65_536 && body.contains("[truncated]"));
     assert!(body.contains("reject from ws-revis-report1"), "{body}");
-    w.apply("revis-wait", "worker-b", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
+    w.apply("revis-wait", "worker-b", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":true}));
     free_task(&w, "revis-free2");
     quote(
         "revis-other-digest",

@@ -20,6 +20,25 @@ pub fn asks<C>(threads: &[Thread<C>], questions: &[QuestionView]) -> Vec<Ask> {
         .collect()
 }
 
+pub fn live_question_id<C>(
+    threads: &[Thread<C>],
+    questions: &[QuestionView],
+    task: &str,
+) -> Option<String> {
+    asks(threads, questions)
+        .into_iter()
+        .zip(questions.iter())
+        .find_map(|((target, affects, state), question)| {
+            (matches!(state, Asking::Waiting | Asking::Yours)
+                && crate::board::threads::generated::undecided(task, &target, &affects, state))
+            .then(|| question.question.id.clone())
+        })
+}
+
+pub fn live_question<C>(threads: &[Thread<C>], questions: &[QuestionView], task: &str) -> bool {
+    live_question_id(threads, questions, task).is_some()
+}
+
 /// One task's row as every reader builds it: the Board's goals and the installed-report notice.
 pub fn work_row<C>(
     task: &crate::journal::types::Task,
@@ -87,6 +106,7 @@ pub fn work_row<C>(
         queued: false,
         held: false,
         undecided,
+        live_undecided: undecided && live,
         accepted: None,
         since: None,
         dated_by: None,

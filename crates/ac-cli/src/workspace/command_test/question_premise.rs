@@ -71,21 +71,10 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     );
     step("worker-note", "worker-b", note("Assigned worker note."));
     step("bound", "worker-b", binding(1, "worker-b"));
-    let sortie = step(
-        "take",
+    w.reject(
+        "open-take",
         "worker-b",
         json!({"operation":"take","task":task,"expected":expected()}),
-    )["key"]
-        .clone();
-    step(
-        "reported",
-        "worker-b",
-        json!({"operation":"report","task":task,"expected":expected(),"sortie":sortie,"summary":"Delivered.","evidence":[{"reference":"fixture","observation":"Done."}]}),
-    );
-    step(
-        "waited",
-        "worker-b",
-        json!({"operation":"wait","task":task,"expected":expected(),"sortie":sortie,"reason":"Waiting for the next step.","resume_when":"Next step observed.","uncertain":false}),
     );
     let now = thread(&w, &task);
     step(
@@ -252,4 +241,14 @@ fn only_the_named_respondent_answers_and_an_agents_answer_is_not_the_commanders_
     let mut fabricated = interpret(&w, &main);
     fabricated["source"] = recorded["source"].clone();
     w.reject("agent-as-human", "worker-a", fabricated);
+}
+#[test]
+#[rustfmt::skip]
+fn a_stale_question_does_not_block_take() {
+    let w = Workspace::new(); w.open(); let task = "ws-request-task";
+    w.apply("ask","commander",json!({"operation":"question","thread":task,"basis":thread(&w,task)["basis"],"body":"Q?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("revise","commander",json!({"operation":"revise","task":task,"expected":w.basis(),"title":"T","requirements":"1. New","consumer":"commander","reason":"Changed"}));
+    assert_eq!(w.show()["questions"][0]["state"], "stale");
+    assert!(!w.show()["next"]["reason"].as_str().unwrap_or("").starts_with("approval_shortage"), "{}", w.show()["next"]);
+    w.apply("take","worker-a",json!({"operation":"take","task":task,"expected":w.basis()}));
 }

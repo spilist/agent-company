@@ -34,6 +34,7 @@ fn work(task: &str, phase: Phase, why: Option<&str>) -> super::super::GoalWork {
         queued: false,
         held: false,
         undecided: false,
+        live_undecided: false,
         conditions: vec![],
         accepted: None,
         since: Some("2026-12-19T00:00:00Z".to_owned()),

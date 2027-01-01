@@ -24,7 +24,7 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 
 ## What only a person can do
 
-When an agent reaches one of these points, it writes the exact command on the task's conversation, sends `wait`, and resumes when the commander says it is done.
+When an agent reaches one of these points, it writes the exact command on the task's conversation and sends `wait`; an open question or another recorded counterpart keeps the wait, while a plain wait without one returns the task to ready.
 For workspace registration, ask main to act under its authority and continue independent work before waiting.
 Never copy a token, key or login from `MAIN` to `NEW`.
 The only exception is a started worker's own new key, which [peer starts](#let-the-machine-start-workers) or the [manual start](#start-the-session-and-register-it) sends.

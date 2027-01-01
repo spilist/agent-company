@@ -4,17 +4,35 @@ use rusqlite::{Connection, params};
 use std::path::Path;
 
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
-    let Some(capability) = generated::action_capability(request.command.action()) else {
-        return Ok((request.actor == "commander").then_some(Authority::Commander));
-    };
-    find(
-        db,
-        &request.actor,
-        target_key(db, request)?.as_deref(),
-        capability,
-    )
+    let target = target_key(db, request)?;
+    if let Some(capability) = generated::action_capability(request.command.action()) {
+        return find(db, &request.actor, target.as_deref(), capability);
+    }
+    if matches!(request.command, Command::Question { .. }) && request.actor != "commander" {
+        for capability in [Capability::Manage, Capability::Work] {
+            if let Some(authority) = find(db, &request.actor, target.as_deref(), capability)? {
+                return Ok(Some(authority));
+            }
+        }
+    }
+    Ok((request.actor == "commander").then_some(Authority::Commander))
 }
 
+pub fn another_respondent(db: &Connection, request: &Request, respondent: &str) -> Result<()> {
+    if request.actor == respondent
+        && request.actor != "commander"
+        && find(
+            db,
+            &request.actor,
+            target_key(db, request)?.as_deref(),
+            Capability::Manage,
+        )?
+        .is_none()
+    {
+        return Err("A member's question must name another respondent".into());
+    }
+    Ok(())
+}
 pub fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
     match &request.command {
         Command::Discuss { target, .. } => Ok(Some(target.key())),

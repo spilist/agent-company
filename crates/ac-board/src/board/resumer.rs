@@ -39,9 +39,14 @@ impl super::GoalWork {
 }
 
 fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
-    prerequisites::current_wait(task)
-        .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
-        && prerequisites::unheld(task, |id| records.get(id).copied())
+    prerequisites::current_wait(task).is_some_and(|w| {
+        w.after.is_empty()
+            && w.question.is_none()
+            && w.commit.is_none()
+            && task.saved_commit().is_none()
+            && !prerequisites::returned_at_revision(task)
+            && w.outcome == Outcome::Waiting
+    }) && prerequisites::unheld(task, |id| records.get(id).copied())
 }
 
 pub(super) fn object(target: &Target) -> Option<String> {

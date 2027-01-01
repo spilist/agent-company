@@ -5,7 +5,6 @@ use super::{
 };
 
 pub const LIMIT: usize = 8;
-
 pub fn current_wait(task: &Task) -> Option<&Report> {
     if task.state.phase != Phase::Waiting {
         return None;
@@ -13,16 +12,13 @@ pub fn current_wait(task: &Task) -> Option<&Report> {
     let id = task.latest_report.as_deref()?;
     task.reports.iter().find(|r| r.id == id)
 }
-
 pub fn among<'a>(tasks: &'a [Task]) -> impl Fn(&str) -> Option<&'a Task> {
     |id| tasks.iter().find(|t| t.id == id)
 }
-
 pub fn decoded(tasks: &[serde_json::Value]) -> Vec<Task> {
     let read = |t: &serde_json::Value| serde_json::from_value(t.clone()).ok();
     tasks.iter().filter_map(read).collect()
 }
-
 pub fn named(db: &rusqlite::Connection, task: &Task) -> Result<Vec<Task>> {
     let ids: Vec<&str> = holds(task)
         .flat_map(|w| &w.after)
@@ -34,7 +30,6 @@ pub fn named(db: &rusqlite::Connection, task: &Task) -> Result<Vec<Task>> {
         [serde_json::to_string(&ids)?],
     )
 }
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
     Met,
@@ -43,7 +38,6 @@ pub enum Standing {
     Cancelled,
     Missing,
 }
-
 pub fn standing(prerequisite: &Prerequisite, current: Option<&Task>) -> Standing {
     let Some(task) = current else {
         return Standing::Missing;
@@ -60,7 +54,6 @@ pub fn standing(prerequisite: &Prerequisite, current: Option<&Task>) -> Standing
         phase => Standing::Open(phase),
     }
 }
-
 fn met<'a>(wait: &Report, lookup: &impl Fn(&str) -> Option<&'a Task>) -> bool {
     generated::prerequisites_met(
         &wait
@@ -70,7 +63,6 @@ fn met<'a>(wait: &Report, lookup: &impl Fn(&str) -> Option<&'a Task>) -> bool {
             .collect::<Vec<_>>(),
     )
 }
-
 pub fn holds(task: &Task) -> impl Iterator<Item = &Report> {
     task.reports.iter().filter(|r| {
         task.state.phase == Phase::Waiting
@@ -78,25 +70,25 @@ pub fn holds(task: &Task) -> impl Iterator<Item = &Report> {
             && !r.after.is_empty()
     })
 }
-
 pub fn unheld<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> bool {
     holds(task).all(|wait| met(wait, &lookup))
 }
-
 pub fn released<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> bool {
     current_wait(task).is_some_and(|wait| {
-        wait.outcome == Outcome::Waiting && met(wait, &lookup) && unheld(task, &lookup)
+        wait.outcome == Outcome::Waiting
+            && !wait.after.is_empty()
+            && wait.question.is_none()
+            && met(wait, &lookup)
+            && unheld(task, &lookup)
     })
 }
-
 pub fn message_continues<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> bool {
-    current_wait(task).is_some_and(|w| w.after.is_empty()) && unheld(task, lookup)
+    current_wait(task).is_some_and(|w| w.after.is_empty() && w.question.is_none())
+        && unheld(task, lookup)
 }
-
 pub fn message_continues_now(db: &rusqlite::Connection, task: &Task) -> Result<bool> {
     Ok(message_continues(task, among(&named(db, task)?)))
 }
-
 pub fn record(
     waiter: &Task,
     named: &[String],
@@ -107,7 +99,7 @@ pub fn record(
         return Ok(Vec::new());
     }
     if uncertain {
-        return Err("An uncertain wait needs a decision, so it cannot name prerequisites in after; send a plain wait or omit after".into());
+        return Err("An uncertain wait needs a decision, so it cannot name prerequisites in after; omit after".into());
     }
     if named.len() > LIMIT {
         return Err(format!("A wait names at most {LIMIT} prerequisite tasks").into());
@@ -138,7 +130,6 @@ pub fn record(
     }
     Ok(recorded)
 }
-
 fn cycle(
     waiter: &str,
     after: &[Prerequisite],
@@ -168,7 +159,6 @@ fn cycle(
     }
     Ok(None)
 }
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", content = "task", rename_all = "snake_case")]
 pub enum By {
@@ -176,27 +166,43 @@ pub enum By {
     Main,
     Task(String),
 }
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Next {
     pub text: String,
     pub by: By,
 }
-
 fn next(text: impl Into<String>, by: By) -> Option<Next> {
     Some(Next {
         text: text.into(),
         by,
     })
 }
-
+#[rustfmt::skip]
+pub fn returned_at_revision(task: &Task) -> bool {
+    task.reports.iter().skip(task.reports.iter().rposition(|r| r.outcome == Outcome::Delivered && r.basis.revision == task.state.revision).map_or(0, |at| at + 1)).any(|r| r.outcome == Outcome::Returned && r.basis.revision == task.state.revision)
+}
 pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> Option<Next> {
     let wait = current_wait(task)?;
     let uncertain = wait.outcome == Outcome::Uncertain;
     if uncertain && unheld(task, &lookup) {
         return next("Uncertain wait · main decides", By::Main);
     }
+    if wait.question.is_some() && unheld(task, &lookup) {
+        return next(
+            "Waits on its own question · the answer resumes it",
+            By::Main,
+        );
+    }
     if holds(task).next().is_none() {
+        if wait.commit.is_some() || task.saved_commit().is_some() {
+            return next("Waits on saved commit · main checks its result", By::Main);
+        }
+        if returned_at_revision(task) {
+            return next(
+                "Returned twice without a recorded counterpart · main decides",
+                By::Main,
+            );
+        }
         return next(
             "Waits on an unrecorded condition · main checks and reassigns",
             By::Main,
@@ -249,12 +255,10 @@ pub fn next_step<'a>(task: &Task, lookup: impl Fn(&str) -> Option<&'a Task>) -> 
     }
     next(step, by.unwrap_or(By::Main))
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::journal::types::{Expected, TaskRevision};
-
     fn task(id: &str, phase: Phase, revision: u64) -> Task {
         let mut task = Task::new(
             id.into(),
@@ -283,7 +287,6 @@ mod tests {
         }
         task
     }
-
     fn waiting(id: &str, after: &[(&str, u64)], outcome: Outcome) -> Task {
         let mut t = task(id, Phase::Waiting, 1);
         t.reports.push(Report {
@@ -308,13 +311,13 @@ mod tests {
                     revision: *revision,
                 })
                 .collect(),
+            question: None,
             recorded_at: "2026-12-21T00:00:00Z".into(),
         });
         t.latest_report = Some(format!("{id}-wait"));
         t.current_sortie = Some("s".into());
         t
     }
-
     #[test]
     fn only_acceptance_at_the_recorded_revision_releases_a_plain_wait() {
         let w = waiting("w", &[("p", 1), ("q", 1)], Outcome::Waiting);
@@ -378,6 +381,13 @@ mod tests {
             step(&waiting("w", &[], Outcome::Waiting), None, None),
             main("Waits on an unrecorded condition · main checks and reassigns")
         );
+        let mut question = waiting("w", &[], Outcome::Waiting);
+        question.reports[0].question = Some("q".into());
+        assert!(!message_continues(&question, among(&at(None, None))));
+        assert!(message_continues(
+            &waiting("w", &[], Outcome::Waiting),
+            among(&at(None, None))
+        ));
         assert_eq!(
             step(&waiting("w", &[], Outcome::Uncertain), None, None),
             main("Uncertain wait · main decides")
@@ -399,7 +409,6 @@ mod tests {
             among(&at(None, None))
         ));
     }
-
     #[test]
     fn a_new_title_releases_but_a_revised_goal_goes_to_main() {
         let w = waiting("w", &[("p", 1)], Outcome::Waiting);
@@ -411,7 +420,6 @@ mod tests {
         assert!(!released(&w, among(&[p.clone()])));
         assert_eq!(next_step(&w, among(&[p])).unwrap().by, By::Main);
     }
-
     #[test]
     fn a_repeated_wait_keeps_every_hold_visible_and_in_the_cycle_check() {
         let mut a = waiting("a", &[("b", 1)], Outcome::Waiting);
@@ -462,8 +470,8 @@ mod tests {
         let error = record(&b, &named, false, load).unwrap_err().to_string();
         assert!(error.contains("b → a → b"), "{error}");
     }
-
     #[test]
+    #[rustfmt::skip]
     fn a_wait_refuses_what_could_never_release() {
         let w = task("w", Phase::Running, 1);
         let tasks = [
@@ -484,15 +492,7 @@ mod tests {
                 revision: 3
             }]
         );
-        for (named, uncertain, says) in [
-            (names(&["p"]), true, "uncertain"),
-            (names(&["w"]), false, "own task"),
-            (names(&["p", "p"]), false, "more than once"),
-            (names(&["missing"]), false, "No task"),
-            (names(&["gone"]), false, "cancelled"),
-            (names(&["b"]), false, "w → b → c → w"),
-            (vec!["p".to_owned(); LIMIT + 1], false, "at most"),
-        ] {
+        for (named, uncertain, says) in [(names(&["p"]), true, "uncertain"), (names(&["w"]), false, "own task"), (names(&["p", "p"]), false, "more than once"), (names(&["missing"]), false, "No task"), (names(&["gone"]), false, "cancelled"), (names(&["b"]), false, "w → b → c → w"), (vec!["p".to_owned(); LIMIT + 1], false, "at most")] {
             let error = record(&w, &named, uncertain, load).unwrap_err().to_string();
             assert!(error.contains(says), "{error}");
         }

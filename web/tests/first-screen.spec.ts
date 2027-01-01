@@ -87,7 +87,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     const takeReported = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: (await f.thread(reported)).basis.task!.expected });
     await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
     const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: 'a'.repeat(40) });
     const takeFifth = await f.apply('fixture-codex', { operation: 'take', task: fifth, expected: (await f.thread(fifth)).basis.task!.expected });
     await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: fifth }, body: 'Discuss the fifth task elsewhere.', session: 'fixture-claude' });
     expect((await f.state()).goals.flatMap(g => g.pulse?.turns.map(t => t.task) ?? [])).not.toContain(fifth);
@@ -101,7 +101,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(turn(fifth)).toContainText(/^TakenFifth repair task.*main\d+m$/);
     await expect(turn(fifth).locator('a')).toHaveAttribute('href', new RegExp(`/${fifth}$`));
     await expect(turn(reported)).toContainText(/^WaitingReported repair task.*Awaiting judgement.*Claude worker\d+m$/);
-    await expect(turn(waiting)).toContainText(/^WaitingWaiting repair task.*The other service needs a new reading.*main\d+m$/);
+    await expect(turn(waiting)).toContainText(/^WaitingWaiting repair task.*Waits on saved commit.*main\d+m$/);
     await expect(waits.locator('[data-kind="work"]')).toHaveCount(0);
     for (const task of [running, reported, waiting]) await expect(page.locator(`main [data-turn="${task}"]`)).toHaveCount(1);
     const lines = f.look();
@@ -470,7 +470,7 @@ async function homeFixture(f: Fixture, page: Page) {
   await f.apply('fixture-codex', { operation: 'hold', thread: tasks[2]!, seconds: 60, reason: 'Wait for the gate' });
   const waiting = tasks[3]!;
   const waitingSortie = await take(waiting);
-  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
+  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: 'a'.repeat(40) });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'Keep the dashboard readable on a phone.', deadline: '2026-12-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread: notes, source: notesSource.event, body: 'Refresh the meeting notes after the next merge.', deadline: '2099-01-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'A withdrawn promise that Home must not show.', deadline: '2099-02-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
@@ -499,7 +499,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     await expect(promises.locator('[data-promise]')).toHaveCount(2);
     await expect(promises.locator('[data-promise]').filter({ hasText: 'Refresh the meeting notes' })).toHaveAttribute('data-overdue', 'false');
     const goals = main.getByRole('region', { name: 'Goals', exact: true });
-    await expect(goals.locator(`[data-turn="${waiting}"]`)).toContainText(/^Waiting.*The other service needs a new reading\./);
+    await expect(goals.locator(`[data-turn="${waiting}"]`)).toContainText(/^Waiting.*Waits on saved commit/);
     await expect(goals.locator('[data-state="waiting"]:visible')).toHaveCount(2);
     await expect(goals.locator('[data-state="waiting"]:visible', { hasText: 'Awaiting judgement' })).toHaveCount(1);
     for (const fold of await goals.locator('button.counts').all()) await expect(fold).toHaveAttribute('aria-expanded', 'false');
@@ -545,7 +545,7 @@ test('phone home shows decisions, promises, blocked work and goals by default an
     expect(look).toContain('promises open 2 overdue 1');
     expect(look).toContain('blocked 2');
     expect(look).toContain('blocked on_hold');
-    expect(look).toContain('The other service needs a new reading.');
+    expect(look).toContain('Waits on saved commit');
     expect(look).not.toContain('Need a reading.');
     expect(look).not.toContain('Accepted does not mean installed');
     await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
@@ -1145,6 +1145,8 @@ test('search finds long messages and reports that arrive after it opened, and an
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha, beta } = await twoGoals(f, browser);
+    const betaQuestion = (await f.state()).questions.findLast(q => q.thread === beta.task)!;
+    await f.apply('commander', { operation: 'withdraw_question', thread: beta.task, question: betaQuestion.id, reason: 'The fixture can proceed.' });
     const page = await context.newPage();
     const all = await recordState(page), reads = () => all.filter(read => read.view === 'board').map(read => read.whole);
     await f.openAuthenticated(page);
@@ -1272,6 +1274,8 @@ test('a goal read alone offers its files, its related goals and the company, nam
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha, beta } = await twoGoals(f, browser);
+    const betaQuestion = (await f.state()).questions.findLast(q => q.thread === beta.task)!;
+    await f.apply('commander', { operation: 'withdraw_question', thread: beta.task, question: betaQuestion.id, reason: 'The fixture can proceed.' });
     const ask = async (thread: string, body: string, about?: string, supersedes: string | null = null) => f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Yes'], respondent: 'commander', affects: [], supersedes, ...about && { about: { kind: 'thread', id: about } } });
     const budget = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Budget talk', session: 'fixture-codex' })).result.thread as string;
     await ask(budget, 'Is the budget fine?');

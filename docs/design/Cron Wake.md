@@ -26,6 +26,7 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
    Return up to five finished conversation routes to main, ready tasks first, then read again after a successful return.
 2. Find stopped running sorties and eligible waits of this session that [no other turn covers](#what-a-live-slot-covers).
    The server supplies unread messages, including corrections, and checks [prerequisites and grants](<../../crates/ac-worker/src/worker/Worker Contract.md#whose-authority>).
+   An ordinary message does not wake a question wait: its recorded answer or closure returns the task to ready and main's route for a member with company `work` authority. A wait without a recorded counterpart returns the task to ready at once as a handback; a second handback at the same revision goes to main.
    Each unread version can start up to three resumed turns. The wake counts it before launch so an interrupted wake counts.
    A failed CLI exit restores the attempt. A completed turn that changes the report exhausts its offered versions.
    Acknowledging a version ends its eligibility. New messages and corrections have their own counts.

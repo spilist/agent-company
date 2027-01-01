@@ -5,11 +5,11 @@ inductive Phase where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Action where
-  | claim | report | wait | accept | reject | cancel | revise | resume
+  | claim | report | wait | handback | accept | reject | cancel | revise | resume
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
-  | mission | owner | consumer | report | evidence | counterexample | released | unheld
+  | mission | owner | consumer | report | evidence | counterexample | released | unheld | other
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 def addressed (observed : List String) (wrong : String) : Bool :=
@@ -41,16 +41,26 @@ structure Rule where
   clearOwner : Bool := false
 
 def Action.rule : Action → Rule
-  | .claim => ⟨.claim, [.ready], .running, [.mission], false, true, false⟩
+  | .claim => ⟨.claim, [.ready], .running, [.mission, .other], false, true, false⟩
   | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .unheld, .evidence], false, false, false⟩
   | .wait => ⟨.wait, [.running, .waiting, .reported], .waiting, [.mission, .owner], false, false, false⟩
+  | .handback => ⟨.handback, [.running, .waiting], .ready, [.mission, .owner], false, false, true⟩
   | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence, .counterexample], false, false, false⟩
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
   | .cancel => ⟨.cancel, [.ready, .running, .waiting, .reported], .cancelled, [.mission], false, false, true⟩
   | .revise => ⟨.revise, [.ready, .running, .waiting, .reported, .accepted, .cancelled], .ready, [.mission], true, false, true⟩
   | .resume => ⟨.resume, [.waiting], .running, [.mission, .released], false, true, false⟩
 
-def actions : List Action := [.claim, .report, .wait, .accept, .reject, .cancel, .revise, .resume]
+def actions : List Action := [.claim, .report, .wait, .handback, .accept, .reject, .cancel, .revise, .resume]
+
+def waitAction (reported recorded uncertain : Bool) (handbacks : Nat) : Action :=
+  if recorded || uncertain || (0 < handbacks && !reported) then .wait else .handback
+
+theorem wait_action_iff (reported recorded uncertain : Bool) (handbacks : Nat) :
+    waitAction reported recorded uncertain handbacks = .handback ↔
+      (!recorded && !uncertain && (reported || handbacks = 0)) := by
+  cases reported <;> cases recorded <;> cases uncertain <;> cases handbacks <;>
+    simp [waitAction]
 def phases : List Phase := [.ready, .running, .waiting, .reported, .accepted, .cancelled]
 def rules := actions.map Action.rule
 
@@ -130,15 +140,20 @@ theorem waiting_cannot_accept (revision generation : Nat) (facts : Guard → Boo
     step ⟨.waiting, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ = none := by simp [step, allowed, Action.rule]
 
 theorem claim_progress (revision generation : Nat) (facts : Guard → Bool)
-    (mission : facts .mission = true) (room : generation < limit) :
+    (mission : facts .mission = true) (other : facts .other = true) (room : generation < limit) :
     step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩ =
-      some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, room]
+      some ⟨.running, revision, generation + 1⟩ := by simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, other, room]
+
+theorem a_returner_cannot_claim (revision generation : Nat) (facts : Guard → Bool)
+    (other : facts .other = false) :
+    step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩ = none := by
+  simp [step, allowed, Action.rule, other]
 
 theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
-    (mission : facts .mission = true) (room : generation < limit) :
+    (mission : facts .mission = true) (other : facts .other = true) (room : generation < limit) :
     (step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩).bind
       (fun s => step s ⟨.claim, revision, generation, facts⟩) = none := by
-  rw [claim_progress _ _ _ mission room]
+  rw [claim_progress _ _ _ mission other room]
   simp [step, allowed, tokensMatch]
 
 theorem a_held_wait_cannot_report (s : State) (facts : Guard → Bool) (held : facts .unheld = false) :

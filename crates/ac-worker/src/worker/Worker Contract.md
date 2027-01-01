@@ -307,7 +307,7 @@ The same starter must repeat that `pass`, because the stored register and grant 
 
 The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
 Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
-A waiting task returns to ready only on a message in its own conversation from the commander or the current main whose [stored request comes after the wait](resume/asked.rs) in the shared request sequence. Times are never compared, the worker's own messages do not count, and a wait or message without a stored request returns nothing.
+A waiting task returns to ready only on a message in its own conversation from the commander or the current main whose [stored request comes after the wait](resume/asked.rs) in the shared request sequence, or on its own recorded question's answer from any respondent or its closure, once any earlier prerequisite hold is released. Times are never compared, the worker's own messages do not count, and a wait or message without a stored request returns nothing. A wait without a recorded `after`, own question, explicit or saved commit (not the auto saved commit of a delivered report when reported), earlier hold or earlier unresolved uncertain wait of the sortie returns the task to ready at once as a handback instead of waiting, unless `uncertain` is true; the returning member cannot take it again before another member takes it or the task is revised, and with no other member it stays ready on its open route until then.
 The [resume tick](resume.rs) opens no window.
 It sends one `assign` without a session naming the exact wait and message.
 The task becomes ready, its conversation goes to main, and its earlier reports with their commits stay.
@@ -331,12 +331,12 @@ The server refuses the `assign` when a newer wait or report replaced the answere
 A held window still needs a person to end it if its worker cannot receive messages.
 A live session outside this controller's slots is not seen.
 
-A waiting task whose owner holds a `Company` work grant stays with that owner: its own [cron wake](<../../../../docs/design/Cron Wake.md>) continues the same sortie, and a turn there keeps the task waiting while it works. Revoke the grant of a machine that is gone, and the tick returns its answered waits. A wake continues a waiting sortie only while that grant lives and a running one only while its owner may work on the task, and it reads both again right before it starts the CLI.
+A waiting task whose owner holds a `Company` work grant stays with that owner: its own [cron wake](<../../../../docs/design/Cron Wake.md>) continues the same sortie, and a turn there keeps the task waiting while it works. A question wait is the exception: its answer or closure returns the task to ready and main's route, so a member with company `work` authority can take it. Revoke the grant of a machine that is gone, and the tick returns its answered waits. A wake continues a waiting sortie only while that grant lives and a running one only while its owner may work on the task, and it reads both again right before it starts the CLI.
 A reported task returns only on the repair instruction recorded for that exact report, never on another message.
 The process fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
 Manual launches have no restart reservation and peer workers use their own reservation protocol.
 A wait that names prerequisite tasks in `after` is never restarted by a message. Resume skips it, and the automatic restart `assign` refuses it. Once the named tasks are accepted, a member takes it with a new generation ([journal rule](<../../../ac-journal/src/journal/Journal Contract.md>)).
-The same holds for a later prose or uncertain wait of that sortie. Resume, the restart `assign` and cron's owner continuation (`prerequisites::message_continues`) allow a message restart only when the latest wait is prose and every earlier hold is accepted with the requirements, consumer and mission revision it recorded. The trigger check `valid_trigger` stays provenance only.
+The same holds for a later wait of that sortie with no `after` or question, including a saved commit, uncertain wait or second handback. Resume, the restart `assign` and cron's owner continuation (`prerequisites::message_continues`) allow a message restart only in that case and when every earlier hold is accepted with the requirements, consumer and mission revision it recorded. A question wait is triggered only by its recorded answer or closure; the trigger check `valid_trigger` validates both forms.
 The reservation must still match the name, report and trigger. The task must be ready, accepted or cancelled in the same work generation with no newer report or claim. Acceptance keeps the original report. The registration and sole work grant must belong to this launch.
 A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a slot commit unreachable from any Git ref, a credential or uncertain pane identity prevents this recovery.
 Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
@@ -425,7 +425,7 @@ Confirm a real provider turn, the session ID and exit behavior on the target hos
 
 ### Idle after taking work
 
-The start prompt tells every worker that after take there is no turn or time limit and that a wait is only for a concrete dependency the worker cannot resolve, naming who can unblock it (including main) and the observable evidence that permits resuming.
+The start prompt tells every worker that after take there is no turn or time limit and that an unrecorded wait returns the task to ready for another member instead of waiting; size, time or a slow check is no reason to wait.
 Codex workers on 2026-12-20 sent wait within minutes for size alone or ended a turn with neither report nor wait, and one resumed once main wrote that no limit applied.
 This alert is the safety net for a session that still stops; it does not replace the prompt.
 

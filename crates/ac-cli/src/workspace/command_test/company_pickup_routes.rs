@@ -168,7 +168,7 @@ fn a_return_read_before_the_same_session_took_the_work_again_is_refused_while_it
     w.reject("live-return", "worker-a", current.clone());
     w.reject("stale-return", "worker-a", give_back.clone());
     assert_eq!(thread(&w, task)["session"], "worker-a");
-    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":expected(),"sortie":again,"reason":"Need reply","resume_when":"Answered","uncertain":false}));
+    w.apply("pause", "worker-a", json!({"operation":"wait","task":task,"expected":expected(),"sortie":again,"reason":"Need reply","resume_when":"Answered","uncertain":true}));
     w.reject("late-return", "worker-a", give_back);
     assert_eq!(thread(&w, task)["session"], "worker-a");
     report("second-report", &again);
@@ -259,7 +259,7 @@ fn an_idle_wake_returns_its_last_routes_before_the_next_wake_can_start_a_member(
         .as_str()
         .unwrap()
         .to_owned();
-    w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":sortie,"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
+    w.apply("again-wait", "worker-b", json!({"operation":"wait","task":last,"expected":member.expected(last),"sortie":sortie,"reason":"Need an answer","resume_when":"Main replies","uncertain":true}));
     assert_eq!(thread(w, last)["session"], "worker-b", "{second}");
 }
 

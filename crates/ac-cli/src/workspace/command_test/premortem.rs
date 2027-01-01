@@ -342,7 +342,7 @@ fn premortem_watches_each_take_from_its_own_baseline_until_it_waits_or_reports()
     );
     w.read_message("worker-a", "release", "Installation");
     w.read_message("worker-a", "go-on", "Installation");
-    w.apply("wait","worker-a",json!({"operation":"wait","task":task,"expected":w.basis_for(task),"sortie":"ws-begin","reason":"Waiting for a response.","resume_when":"Response received.","uncertain":false}));
+    w.apply("wait","worker-a",json!({"operation":"wait","task":task,"expected":w.basis_for(task),"sortie":"ws-begin","reason":"Waiting for a response.","resume_when":"Response received.","uncertain":true}));
     assert_eq!(main_pending(&w) + 1, pending_before_report);
     w.apply(
         "continue",

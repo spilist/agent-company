@@ -35,7 +35,7 @@ fn notification_events_follow_committed_commands_and_survive_immediate_close() {
         json!({"operation":"comment","thread":task,"body":"Commander needs a reply"}),
     );
     assert!(owed());
-    w.apply("wait", "worker-a", json!({"operation":"wait","task":task,"expected":expected(),"sortie":"ws-take","reason":"Blocked","resume_when":"Main answers","uncertain":false}));
+    w.apply("wait", "worker-a", json!({"operation":"wait","task":task,"expected":expected(),"sortie":"ws-take","reason":"Blocked","resume_when":"Main answers","uncertain":true}));
     assert!(owed());
     let q = question(&w, &task, "commander");
     w.apply("agent-question", "worker-a", q.clone());

@@ -73,7 +73,10 @@ pub fn queue_steps(
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }
-        if landing.enabled && !queued.eligible && !row.undecided && (pass || report.gate.is_none())
+        if landing.enabled
+            && !queued.eligible
+            && !row.live_undecided
+            && (pass || report.gate.is_none())
         {
             let missing = if pass {
                 "valid queue request"
@@ -101,7 +104,7 @@ pub fn queue_steps(
             hints[&report.id] = hint;
         }
         if let Some(step) = generated::queue_step(
-            row.undecided,
+            row.live_undecided,
             landing.enabled && queued.eligible,
             queued.ended,
             check["publishing"] == true,

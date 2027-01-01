@@ -63,6 +63,7 @@ def actionSays : Action → String
   | .resume => "A worker takes a waiting task once all recorded prerequisites are accepted with the requirements, consumer and mission revision they had when named. The sortie generation advances."
   | .report => "The owner delivers evidence, asked for each condition."
   | .wait => "The owner records what blocks it and what permits resuming."
+  | .handback => "The owner lays hands off without a recorded counterpart; the task is ready and its route open for another member."
   | .accept => "The consumer accepts, naming a ruled-out counterexample."
   | .reject => "The consumer returns the task to ready and clears the sortie."
   | .cancel => "The task is withdrawn and the sortie cleared."
