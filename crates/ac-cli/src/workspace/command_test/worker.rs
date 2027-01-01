@@ -355,7 +355,9 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     );
     let names = std::fs::read_to_string(format!("{home}/seen.env")).unwrap();
     assert!(
-        names.contains("TMUX_PANE\n") && !names.contains("AC_"),
+        names.contains("TMUX_PANE\n") && !names.contains("AC_")
+            && names.lines().any(|name| name == "GIT_AUTHOR_NAME")
+            && names.lines().any(|name| name == "GIT_COMMITTER_EMAIL"),
         "{names}"
     );
 

@@ -31,6 +31,12 @@ pub(super) fn kept(start: &ac_agents::Start, name: &str) -> bool {
     KEPT.contains(&name) || name.starts_with("LC_") || start.env.contains(&name)
 }
 
+pub(super) fn git_identity(command: &mut std::process::Command, record: &Value) {
+    if record["repository"] == "ac" {
+        ac_agents::worker_identity(command);
+    }
+}
+
 pub(super) fn pi_concurrency() -> Result<Option<String>> {
     std::env::var_os("AC_WORKER_CONCURRENCY_PI")
         .map(|value| {
