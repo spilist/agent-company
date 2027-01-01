@@ -114,6 +114,25 @@ pub(super) fn holds<C>(q: &super::QuestionView, task: &str, threads: &[Thread<C>
     })
 }
 
+pub fn live_question_id<C>(
+    threads: &[Thread<C>],
+    questions: &[super::QuestionView],
+    task: &str,
+) -> Option<String> {
+    questions.iter().find_map(|q| {
+        (matches!(q.state, Asking::Waiting | Asking::Yours) && holds(q, task, threads))
+            .then(|| q.question.id.clone())
+    })
+}
+
+pub fn live_question<C>(
+    threads: &[Thread<C>],
+    questions: &[super::QuestionView],
+    task: &str,
+) -> bool {
+    live_question_id(threads, questions, task).is_some()
+}
+
 pub(super) fn deciding<'a, C>(
     task: &str,
     asked: &'a [super::QuestionView],

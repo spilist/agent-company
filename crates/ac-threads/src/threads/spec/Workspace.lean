@@ -54,12 +54,13 @@ def required : Action → List Guard
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
   facts .authenticated && (required action).all facts
 
-def questionAllowed (manage work owns : Bool) : Bool :=
-  manage || (work && owns)
+def questionAllowed (manage work owns oldAuthor oldScope : Bool) : Bool :=
+  manage || (work && owns && oldAuthor && oldScope)
 
-theorem question_allowed_exactly (manage work owns : Bool) :
-    questionAllowed manage work owns = true ↔ manage = true ∨ (work = true ∧ owns = true) := by
-  simp [questionAllowed]
+theorem question_allowed_exactly (manage work owns oldAuthor oldScope : Bool) :
+    questionAllowed manage work owns oldAuthor oldScope = true ↔
+      manage = true ∨ (work = true ∧ owns = true ∧ oldAuthor = true ∧ oldScope = true) := by
+  simp [questionAllowed, and_assoc]
 
 /-- Names no session may register under: the person, the server's own posts and the key file. -/
 def reserved (name : String) : Bool :=
@@ -270,7 +271,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nA question requires manage on its target or work on a task the asker owns, and a work-only asker may not name other affected targets. The commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity retracts its own named subjects, ending those occurrences and preserving all other readings. For retract, report_sequence guards against a newer report. Omission or null retracts unconditionally.\nA session that manages the whole workspace may end another reporter that stopped: naming the reporter, sequence and time of its last report removes its readings only while that sequence is current and all readings still carry that time, and a later report stands as any report.\n"
+  "\nA question requires manage on its target or work on a task the asker owns, and a work-only asker keeps its new affected targets inside that task and may replace only its own question whose affected targets also stay inside it. The commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity retracts its own named subjects, ending those occurrences and preserving all other readings. For retract, report_sequence guards against a newer report. Omission or null retracts unconditionally.\nA session that manages the whole workspace may end another reporter that stopped: naming the reporter, sequence and time of its last report removes its readings only while that sequence is current and all readings still carry that time, and a later report stands as any report.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :

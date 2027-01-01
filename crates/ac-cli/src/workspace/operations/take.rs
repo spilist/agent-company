@@ -138,16 +138,7 @@ pub(super) fn check_pickup(db: &Connection, task: &str) -> Result<()> {
 fn refuse_undecided(db: &Connection, task: &str) -> Result<()> {
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
-    let undecided =
-        board::row::asks(&threads, &questions)
-            .iter()
-            .any(|(target, affects, state)| {
-                matches!(
-                    state,
-                    threads::generated::Asking::Waiting | threads::generated::Asking::Yours
-                ) && crate::workspace::generated::undecided(task, target, affects, *state)
-            });
-    if undecided {
+    if board::row::live_question_id(&threads, &questions, task).is_some() {
         return Err(format!(
             "A current question about {task} needs its answer before the task can proceed"
         )

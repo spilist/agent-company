@@ -56,7 +56,7 @@ Control characters other than newline and tab and Unicode line separators are re
 
 A text holds the oldest unread messages fitting 12288 bytes and at most fifty.
 A message too large alone is replaced by a line naming its id, size and `ac workspace show`.
-Its final line gives `ac workspace reply THREAD 'TEXT'` and `ac workspace ask THREAD 'TEXT'` (ask needs manage, or work on the task the caller owns), inside the size budget.
+Its final line gives `ac workspace reply THREAD 'TEXT'` and `ac workspace ask THREAD 'TEXT'` (ask needs manage, or work on the task the caller owns with affected targets inside it, replacing only its own question), inside the size budget.
 When only wait notices fit, the [batch](render.rs#batch) reserves space for advice to skip confirmation of an unchanged wait because a reply can wake the worker.
 Mixed deliveries keep the ordinary reply instructions. A connected terminal keeps its inline answer instructions.
 

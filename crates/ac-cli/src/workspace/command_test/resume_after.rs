@@ -385,9 +385,9 @@ fn an_own_question_wait_records_the_question_and_only_its_answer_or_closure_rest
     let row = || w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == task).unwrap().clone();
     let take = |key: &str| w.apply(key, "worker-a", json!({"operation":"take","task":task,"expected":w.basis_for(task)}))["result"]["key"].clone();
     let sortie = take("take-1"); w.apply("other", "commander", json!({"operation":"open","title":"Other","body":"Other","requirements":"1. Check it","session":"worker-b","consumer":"commander"}));
-    let mut foreign = question(&w, task, "commander"); foreign["affects"] = json!([{"kind":"task","id":"ws-other-task"}]);
-    w.reject("foreign-question", "worker-a", foreign);
-    w.apply("other-take", "worker-b", json!({"operation":"take","task":"ws-other-task","expected":w.basis_for("ws-other-task")}));
+    let mut foreign = question(&w, task, "commander"); foreign["affects"] = json!([{"kind":"task","id":"ws-other-task"}]); w.reject("foreign-question", "worker-a", foreign.clone());
+    w.apply("other-take", "worker-b", json!({"operation":"take","task":"ws-other-task","expected":w.basis_for("ws-other-task")})); w.apply("manage-b", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["manage"],"source":w.show()["comments"][0]["source"],"reason":"Manager asking across tasks"})); w.apply("broad", "worker-b", foreign);
+    let mut narrow = question(&w, task, "commander"); narrow["supersedes"] = json!("broad"); w.reject("worker-narrow", "worker-a", narrow.clone()); assert_eq!(w.show()["goals"][0]["work"].as_array().unwrap().iter().find(|t| t["task"] == "ws-other-task").unwrap()["undecided"], true); w.apply("manager-narrow", "worker-b", narrow); w.apply("withdraw-narrow", "commander", json!({"operation":"withdraw_question","thread":task,"question":"manager-narrow","reason":"Proceed"})); assert_eq!(w.show()["goals"][0]["work"].as_array().unwrap().iter().find(|t| t["task"] == "ws-other-task").unwrap()["undecided"], false);
     let asked = w.apply("ask-1", "worker-a", question(&w, task, "commander"))["result"].clone(); let held = w.apply("wait-1", "worker-a", wait(&w, task, &sortie, json!(null), false));
     assert_eq!(held["result"]["state"]["phase"], "waiting");
     assert_eq!(row()["reports"][0]["question"], "ask-1");

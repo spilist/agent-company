@@ -22,6 +22,36 @@ pub fn latest_question(db: &Connection, thread: &str) -> Result<Option<String>> 
         .optional()?)
 }
 
+pub fn replacement_target(
+    db: &Connection,
+    thread: &str,
+    supersedes: Option<&str>,
+) -> Result<Option<Question>> {
+    let Some(id) = latest_question(db, thread)? else {
+        return Ok(None);
+    };
+    let state = question(db, &id, None)?.state;
+    let replaces = match supersedes {
+        Some(named) => {
+            named == id
+                && !matches!(
+                    state,
+                    generated::Asking::Withdrawn | generated::Asking::Superseded
+                )
+        }
+        None => state == generated::Asking::Stale,
+    };
+    if !replaces {
+        return Ok(None);
+    }
+    journal::store::load(
+        db,
+        "SELECT document FROM workspace_questions WHERE id=?1",
+        &id,
+    )
+    .map(Some)
+}
+
 pub fn open_by(db: &Connection, actor: &str, task: &str) -> Result<Option<String>> {
     let ids: Vec<String> = db
         .prepare(

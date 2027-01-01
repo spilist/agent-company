@@ -102,6 +102,23 @@ pub fn ask<'a>(db: &Connection, opening: Opening<'a>) -> Result<Asked<'a>> {
             }
             _ => true,
         };
+    let (replaced_own_author, replaced_own_scope) = match &request.command {
+        Command::Question {
+            thread: asked,
+            supersedes,
+            ..
+        } => match conversation::replacement_target(db, asked, supersedes.as_deref())? {
+            Some(replaced) => (
+                replaced.actor == request.actor,
+                replaced
+                    .affects
+                    .iter()
+                    .all(|item| Some(item.key()) == target),
+            ),
+            None => (true, true),
+        },
+        _ => (true, true),
+    };
     let facts = Facts {
         authenticated: administrator || session,
         commander,
@@ -114,7 +131,13 @@ pub fn ask<'a>(db: &Connection, opening: Opening<'a>) -> Result<Asked<'a>> {
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
         routed,
-        questioner: generated::question_allowed(manage, work, owns),
+        questioner: generated::question_allowed(
+            manage,
+            work,
+            owns,
+            replaced_own_author,
+            replaced_own_scope,
+        ),
         ..Facts::default()
     };
     Ok(Asked {
