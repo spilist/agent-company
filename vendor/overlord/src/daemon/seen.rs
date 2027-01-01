@@ -29,13 +29,16 @@ pub(super) fn mark_seen(seen: &mut HashMap<String, String>, session: &Session, v
 
 pub(super) fn stop_fingerprint(s: &Session) -> Option<String> {
     let (server, pane_pid) = (s.pane.server_pid, s.pane.pid);
+    // The counter belongs to the window. A pane can move to another window without changing PID.
+    let bell =
+        |kind: &str| (s.bell > 0).then(|| format!("{server}|{pane_pid}|bell|{kind}|{}|{}", s.pane.window_id, s.bell));
     if !s.has_agent() {
-        return (s.bell > 0).then(|| format!("{server}|{pane_pid}|bell|shell|{}", s.bell));
+        return bell("shell");
     }
     let state = s.state.as_ref().map(|x| x.kind).unwrap_or("running");
     let stopped = matches!(state, "idle" | "needs_you" | "error") || s.pending_questions > 0;
     if !stopped {
-        return (state == "running" && s.bell > 0).then(|| format!("{server}|{pane_pid}|bell|running|{}", s.bell));
+        return if state == "running" { bell("running") } else { None };
     }
     let source = s.state.as_ref().map_or("", |x| x.source);
     // `codex_title` synthesizes `since` in memory (reset on restart or title resize),

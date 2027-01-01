@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { visibleFraction, cubeTransform, cubeEase, clippedFraction } from './swipe-motion';
+  import { visibleFraction, cubeTransform, cubeEase, revealSlide } from './swipe-motion';
   import { terminalSwipe } from './terminal-swipe';
   import { watchScreen, type ScreenWatch } from './live-screen';
   import { api, errorMessage, headers, isTransientError, parseSnapshot, type Session, type Snapshot, type StreamStatus } from './protocol';
@@ -21,7 +21,7 @@
   import type { CreateView, SnapshotView } from './terminal';
   import { buildPaintFrame, computeLinkMenuPosition, detailNotice, fetchFileText, findGitDiffPath, holdTouchSelection, httpFileError, isViewportSettled, postFileSave, samePaintFrame, shouldWaitForResize, type PaintFrame } from './detail-logic';
   import { attachRightSplitHandle, DEFAULT_RIGHT_PCT, loadRightPct, saveRightPct } from './split-pane';
-  import { hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
+  import { afterVisiblePaint, hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
   export interface VkbHandler { text: (value: string, ime?: boolean) => void; key: (k: string) => void; compose: (text: string) => void; copy: () => void; paste: () => void; files: () => void }
   interface Props { active: boolean; onread: (version: string) => void; rotationOffset?:number|undefined; connectionNotice: string; preview: boolean; parked?: boolean; sliding: boolean; slideOffset: number; slideDragging: boolean; onswipe: (offset:number,width:number,dragging:boolean) => void; onarrived: () => void; entryDirection: -1 | 0 | 1; canPrevious: boolean; canNext: boolean; url: string; host: string; pane: string; session: Session | null; online: boolean; wide: boolean; onback: () => void; onnavigate: (direction: -1 | 1) => void; registerClose: (key: string, close: (keepSize?: boolean) => void) => () => void; vkbOpen?: boolean; vkbControl?: boolean; onvkbcontrol?: (next: boolean) => void; onvkbopen?: () => void; onvkbsuppress?: (suppressed: boolean) => void; onvkbflush?: () => void; registerVkb?: (key: string, handler: VkbHandler) => () => void; termFontSize?: number; termLineHeight?: number; routeFile?: FileRoute | null; routeDrawer?: DrawerRoute | null; onfilechange?: (file: FileRoute | null, replace?: boolean) => void; ondrawerchange?: (drawer: DrawerRoute | null, replace?: boolean) => void }
   let { active: selectedHere, onread, rotationOffset, connectionNotice, preview, parked = false, sliding, slideOffset, slideDragging, onswipe, onarrived, entryDirection, canPrevious, canNext, url, host, pane, session, online, wide, onback, onnavigate, registerClose, vkbOpen = false, vkbControl = false, onvkbcontrol, onvkbopen, onvkbsuppress, onvkbflush, registerVkb, termFontSize = 12, termLineHeight = 1, routeFile = null, routeDrawer = null, onfilechange, ondrawerchange }: Props = $props();
@@ -43,7 +43,7 @@
   const fitToPane = true, wrap = true;
   $effect(() => {
     settled = false; stableKey = ''; clearTimeout(settleTimer);
-    if (wasPreview && !preview && fitToPane) promoting = true;
+    if (wasPreview && !preview && fitToPane) promoting = untrack(() => status !== 'polling');
     wasPreview = preview; resize = fitToPane && !preview;
   });
   let snapshot = $state.raw<Snapshot | null>(null), view = $state.raw<SnapshotView | null>(null);
@@ -169,22 +169,8 @@
   $effect(() => { if (!enabled) settled = true; });
   $effect(() => {
     if (!sliding || !page) return;
-    const node = page;
-    let frame = 0, start: number | null = null;
-    const step = (): void => {
-      const time = performance.now();
-      const rect = node.getBoundingClientRect(), viewport = node.parentElement?.getBoundingClientRect() ?? rect;
-      const fraction = clippedFraction(rect.left,rect.right,viewport.left,viewport.right,node.clientWidth);
-      if (renderReady || !enabled || plain) {
-        start ??= time;
-        const t = motionDuration() === 0 ? 1 : Math.min(1,(time-start)/300);
-        slideReveal = 1 - (1-t)**3;
-      }
-      if (!preview && fraction >= .999 && slideReveal >= 1) { onarrived(); return; }
-      frame = requestAnimationFrame(step);
-    };
-    slideReveal = 0; frame = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(frame); };
+    slideReveal = 0;
+    return revealSlide(page, () => renderReady || !enabled || plain, () => !preview, value => { slideReveal = value; }, () => onarrived());
   });
   $effect(() => {
     if (!preview && sliding) { clearTimeout(contextTimer); showContext = true; contextTimer = setTimeout(() => { showContext = false; }, 1000); }
@@ -196,20 +182,12 @@
     // Wait briefly for the resized TUI's first redraw, not for a pause in agent output.
     revealTimer ??= setTimeout(() => { if (mounted) revealed = true; }, 120);
   }
-  // List updates alone cannot acknowledge a terminal that has not been shown.
   const foreground = $derived(selectedHere && visible && enabled && !parked && !preview && !transforming && !promoting && !exitDirection && (wide || !hasSideContent));
-  $effect(() => {
-    if (foreground && unread && received !== unread && status === 'live') watcher?.refreshLive();
-  });
+  $effect(() => { if (foreground && unread && received !== unread && status === 'live') watcher?.refreshLive(); });
   $effect(() => {
     const version = unread;
     if (!foreground || opening || !version || received !== version || (view && displayed !== version)) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        if (page && !page.inert && box?.clientHeight && !document.hidden && !hasOpenModal()) onread(version);
-      });
-    });
-    return () => cancelAnimationFrame(frame);
+    return afterVisiblePaint(page, box, () => onread(version));
   });
   function applyViewport(): void { if (!parked && visible && view) watcher?.setViewport(resize ? view.viewport() : null); }
   $effect(() => { if (!parked && view && snapshot && visible) paint(); });

@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use tiny_http::{HTTPVersion, Header, Request, TestRequest};
 
 use super::super::http_util::{board_origin, gzip_text, header, new_view_key};
-use super::super::scan::ScanCache;
 use super::super::seen::IdleSettle;
 use super::super::{Config, Http, peer};
 
@@ -22,7 +21,7 @@ fn http() -> Http {
             peers: Vec::new(),
         },
         states: Arc::new(Mutex::new(crate::file_state::Tracker::default())),
-        scan_cache: Mutex::new(ScanCache::default()),
+        scan_cache: Arc::default(),
         scan_flight: Mutex::new(()),
         seen: Mutex::new(HashMap::new()),
         idle_settle: Mutex::new(IdleSettle::default()),

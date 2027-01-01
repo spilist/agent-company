@@ -95,6 +95,7 @@ fn test_pane(id: &str) -> tmux::Pane {
         session: "s".into(),
         session_id: "$1".into(),
         window: "0".into(),
+        window_id: "@8".into(),
         window_name: "w".into(),
         pane: "0".into(),
         top: 0,
@@ -225,7 +226,10 @@ fn a_shell_bell_survives_empty_scan_but_not_pane_recreation() {
     assert!(!sync_seen(&mut seen, &[]));
     let read = session_json(&shell, &seen, &HashSet::new());
     assert!(read["unseen"] == false && read.get("seen_version").is_none());
-    for (server, pid, bell) in [(2, 1, 1), (1, 2, 1), (1, 1, 2)] {
+    shell.pane.window = "7".into();
+    assert_eq!(mark_seen(&mut seen, &shell, version), Some(false));
+    for (server, pid, bell, window) in [(1, 1, 1, "@9"), (2, 1, 1, "@8"), (1, 2, 1, "@8"), (1, 1, 2, "@8")] {
+        shell.pane.window_id = window.into();
         (shell.pane.server_pid, shell.pane.pid, shell.bell) = (server, pid, bell);
         assert_eq!(mark_seen(&mut seen, &shell, version), None);
         let next = session_json(&shell, &seen, &HashSet::new());

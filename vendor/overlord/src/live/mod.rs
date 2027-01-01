@@ -147,7 +147,9 @@ impl Sse {
     }
 }
 
-pub fn serve(req: Request, origin: Option<String>, target: Target, pace: Duration, _slot: Slot) {
+type ReadVersion<'a> = &'a dyn Fn(&Target) -> Option<String>;
+
+pub fn serve(req: Request, origin: Option<String>, target: Target, pace: Duration, _slot: Slot, read: ReadVersion<'_>) {
     let Ok(mut out) = Sse::open(req, origin) else { return };
     let Ok(viewer) = crate::viewport::Viewer::new(&target) else {
         return;
@@ -165,7 +167,7 @@ pub fn serve(req: Request, origin: Option<String>, target: Target, pace: Duratio
     if out.event("viewer", &json!({"viewer": viewer.0})).is_err() {
         return;
     }
-    if let Err(e) = watch(control, &target, pace, &mut out) {
+    if let Err(e) = watch(control, &target, pace, &mut out, read) {
         // Named fault (not EventSource's transport error), so the browser can
         // fall back instead of reconnecting in a hot loop to a missing pane.
         let _ = out.event("fault", &json!({"error": e.to_string()}));
@@ -183,6 +185,8 @@ struct ScreenEvent<'a> {
 
 #[derive(PartialEq, Eq, serde::Serialize)]
 struct FrameSnapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seen_version: Option<String>,
     text: String,
     width: u32,
     height: u32,
@@ -194,6 +198,7 @@ struct FrameSnapshot {
 struct FrameState {
     parser: Parser,
     info: tmux::ScreenInfo,
+    read_version: Option<String>,
     previous: Option<FrameSnapshot>,
     unchanged: bool,
 }
@@ -203,6 +208,7 @@ impl FrameState {
         Self {
             parser: Parser::new(),
             info: tmux::ScreenInfo::default(),
+            read_version: None,
             previous: None,
             unchanged: false,
         }
@@ -233,6 +239,7 @@ impl FrameState {
     fn emit_screen(&mut self, target: &Target, out: &mut Sse, body: String) -> io::Result<()> {
         let i = &self.info;
         let snap = FrameSnapshot {
+            seen_version: self.read_version.take(),
             text: body,
             width: i.width,
             height: i.height,
@@ -335,7 +342,14 @@ impl WatchSchedule {
         }
     }
 
-    fn step(&mut self, c: &mut Control, state: &mut FrameState, target: &Target, out: &mut Sse) -> io::Result<Instant> {
+    fn step(
+        &mut self,
+        c: &mut Control,
+        state: &mut FrameState,
+        target: &Target,
+        out: &mut Sse,
+        read: ReadVersion<'_>,
+    ) -> io::Result<Instant> {
         let now = Instant::now();
         if now >= self.ping {
             if !target.alive() {
@@ -349,6 +363,7 @@ impl WatchSchedule {
             if !target.alive() {
                 return Err(io::Error::other("pane ended"));
             }
+            state.read_version = read(target);
             c.capture(&target.pane)?;
             state.parser.pending.extend([Kind::Size, Kind::Screen]);
             self.dirty_first = None;
@@ -366,11 +381,11 @@ impl WatchSchedule {
     }
 }
 
-fn watch(mut c: Control, target: &Target, pace: Duration, out: &mut Sse) -> io::Result<()> {
+fn watch(mut c: Control, target: &Target, pace: Duration, out: &mut Sse, read: ReadVersion<'_>) -> io::Result<()> {
     let mut state = FrameState::new();
     let mut sched = WatchSchedule::new(Instant::now(), pace);
     loop {
-        let until = sched.step(&mut c, &mut state, target, out)?;
+        let until = sched.step(&mut c, &mut state, target, out, read)?;
         let (lines, invalidated) = c.read_lines(until.saturating_duration_since(Instant::now()))?;
         let changed = state.process_lines(&mut c, target, out, lines)?;
         if std::mem::take(&mut state.unchanged) {
@@ -430,6 +445,9 @@ mod tests {
         out.buf.clear();
         state.emit_screen(&target, &mut out, text.into()).unwrap();
         assert!(out.buf.is_empty());
+        state.read_version = Some("next".into());
+        state.emit_screen(&target, &mut out, text.into()).unwrap();
+        assert_eq!(screen_data(&out.buf)["seen_version"], "next");
     }
 
     #[test]

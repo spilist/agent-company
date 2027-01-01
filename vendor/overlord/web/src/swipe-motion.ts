@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from './dom-guards';
+
 export function visibleFraction(offset: number, width: number): number {
   return width > 0 ? Math.max(0, Math.min(1, 1 - Math.abs(offset) / width)) : 0;
 }
@@ -43,4 +45,35 @@ export function cubeBlur(offset: number, width: number, reducedMotion = false): 
   const angle = (Math.min(1, Math.abs(offset) / width) * Math.PI) / 2;
   const depth = (width / 2) * (1 - Math.cos(angle));
   return Math.min(3, depth / 90);
+}
+
+export function revealSlide(
+  node: HTMLElement,
+  ready: () => boolean,
+  selected: () => boolean,
+  reveal: (value: number) => void,
+  arrived: () => void,
+): () => void {
+  let frame = 0;
+  let start: number | null = null;
+  let progress = 0;
+  const step = (): void => {
+    const time = performance.now();
+    const rect = node.getBoundingClientRect();
+    const viewport = node.parentElement?.getBoundingClientRect() ?? rect;
+    const fraction = clippedFraction(rect.left, rect.right, viewport.left, viewport.right, node.clientWidth);
+    if (ready()) {
+      start ??= time;
+      const t = prefersReducedMotion() ? 1 : Math.min(1, (time - start) / 300);
+      progress = 1 - (1 - t) ** 3;
+      reveal(progress);
+    }
+    if (selected() && fraction >= 0.999 && progress >= 1) {
+      arrived();
+      return;
+    }
+    frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(frame);
 }

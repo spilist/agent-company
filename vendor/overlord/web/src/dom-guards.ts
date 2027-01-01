@@ -21,3 +21,16 @@ export function onEscapeCapture(handler: (e: KeyboardEvent) => void): () => void
     document.removeEventListener('keydown', onKey, true);
   };
 }
+
+export function afterVisiblePaint(
+  page: HTMLElement | undefined,
+  box: HTMLElement | undefined,
+  notify: () => void,
+): () => void {
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      if (page && !page.inert && box?.clientHeight && !document.hidden && !hasOpenModal()) notify();
+    });
+  });
+  return () => cancelAnimationFrame(frame);
+}

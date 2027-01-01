@@ -80,6 +80,21 @@ Open upstream pull requests 16, 24, 33 and 40 cover input refusal, dialog state,
 
 Local pane-identity seen marks: this task takes PR #1439 commit `a69c929a969524419d6c9a4cb032a26ff1cb8cbb` (single parent `a56f04e51`) on current main, which adds server pid and pane pid to every `stop_fingerprint`, together with the empty-list guard first added in `5ad7525`/`a56f04e51` and reverted in `873f81168`. The earlier guard was reverted because a new tmux server reuses pane numbers and bell counts; with the server/pane identity prefix restored, a brief empty list now keeps reads while a restarted server or recreated pane with the same `%0` and bell still shows unseen. No other PR #1439 or `5ad7525` input/keyboard change is imported. Retention is bounded: a non-empty scan keeps only current stopped pane ids, and an empty scan keeps the existing map unchanged without adding entries, so retained entries stay bounded by the last observed stopped pane set. Limits: OS pid reuse, missing `#{pid}` setting `server_pid=0`, partial/non-empty list loss or transient `stop_fingerprint=None` still clears that pane's mark, and old `seen.json` entries without the identity prefix show unseen once after upgrade. `ensure_bell_hook`'s static `HOOKED_PID` also skips reinstalling the hook if a restarted server reuses the old pid.
 
+A terminal read applies to the version the user saw. For shell and running panes
+the bell counter belongs to the tmux window, so its identity includes the stable
+window ID. A late bell on an unchanged stopped answer keeps the same identity.
+An unread session carries an opaque `seen_version` derived from the pane and the
+same fingerprint used for stored reads. Live frames carry the version observed
+before capture. A polling client binds the request to its starting version.
+Only a displayed frame in the selected foreground pane can acknowledge a match.
+An unchanged snapshot after a swipe also counts once the preview is selected.
+
+`POST /api/seen` requires both pane and version. A stale version gets 409 once
+the replacement is observed. A cached match can only mark that older version.
+During a mixed rollout, old clients must reload and older peers must upgrade
+before new reads can be recorded. Existing shell and running marks without a
+window ID may show unread once.
+
 ### Changes since 9dcf8e6
 
 The review covers 13 commits. It was read from upstream's history without building or running it, and nothing was imported with it.

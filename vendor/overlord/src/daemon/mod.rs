@@ -49,7 +49,7 @@ struct Http {
     cfg: Config,
     states: States,
     /// Short-lived shared scan cache so concurrent multi-device polls reuse one scan.
-    scan_cache: Mutex<ScanCache>,
+    scan_cache: Arc<Mutex<ScanCache>>,
     /// Serializes cache-miss scans so concurrent polls share one scan instead of thundering.
     scan_flight: Mutex<()>,
     /// Last acknowledged stop fingerprint per pane so checking on one device clears all devices.
@@ -119,7 +119,7 @@ fn build_http(cfg: Config, states: States, bound: std::net::SocketAddr) -> Arc<H
         access: peer::Access::from_env(bound),
         cfg,
         states,
-        scan_cache: Mutex::new(ScanCache::default()),
+        scan_cache: Arc::default(),
         scan_flight: Mutex::new(()),
         seen: Mutex::new(load_seen()),
         idle_settle: Mutex::new(IdleSettle::default()),

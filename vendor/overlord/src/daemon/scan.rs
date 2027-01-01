@@ -17,6 +17,17 @@ pub(super) struct ScanCache {
     entry: Option<(Instant, Arc<Vec<Session>>)>,
 }
 
+impl ScanCache {
+    /// Bind a live capture to the last observed stop before requesting any bytes from tmux.
+    pub(super) fn read_version(&self, target: &live::Target) -> Option<String> {
+        let (_, sessions) = self.entry.as_ref()?;
+        let s = sessions
+            .iter()
+            .find(|s| s.pane.id == target.pane && s.pane.pid == target.pid)?;
+        Some(seen_version(&target.pane, &stop_fingerprint(s)?))
+    }
+}
+
 fn git_branch(dir: &str) -> Option<String> {
     let mut p = std::path::PathBuf::from(dir);
     loop {

@@ -132,6 +132,11 @@ test('push, fallback, recovery, watchdog and late viewport/pointer cleanup', asy
     await settle();
     assert.equal(versions.at(-1), 'replacement');
     assert.equal(frames.at(-1), 'fallback');
+    delayedStream.refreshLive();
+    latest().emit('screen', { ...screen('newer live output'), seen_version: unread });
+    await settle();
+    assert.equal(versions.at(-1), 'replacement');
+    assert.equal(frames.at(-1), 'newer live output');
     delayedStream.close();
     unread = undefined;
     const silent = create();

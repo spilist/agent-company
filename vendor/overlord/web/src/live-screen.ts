@@ -305,7 +305,8 @@ class ScreenWatcher {
   private handleScreenEvent(current: EventSource, event: MessageEvent<string>, version?: string): void {
     if (this.source !== current || this.stopped) return;
     try {
-      const screen = parseSnapshot(JSON.parse(event.data));
+      const raw = record(JSON.parse(event.data));
+      const screen = parseSnapshot(raw);
       if (screen.pane !== this.pane) throw new Error('invalid snapshot');
       this.live = true;
       this.frameRevision++;
@@ -314,7 +315,8 @@ class ScreenWatcher {
       clearTimeout(this.poll);
       this.request?.abort();
       this.status('live');
-      this.onScreen(screen, version);
+      // Use the version captured before this frame, never the version at delivery.
+      this.onScreen(screen, typeof raw['seen_version'] === 'string' ? raw['seen_version'] : version);
       this.arm(LIVE_TIMEOUT, current);
       this.recheckExternalResize(screen);
     } catch {
@@ -384,7 +386,13 @@ class ScreenWatcher {
   private async refreshFrame(id: string | null, revision: number): Promise<void> {
     const version = this.readVersion();
     const fresh = parseSnapshot(await responseJSON(await fetch(this.screenUrl, { signal: AbortSignal.timeout(2500) })));
-    if (!this.stopped && this.viewer === id && revision === this.frameRevision && version === this.readVersion() && fresh.pane === this.pane)
+    if (
+      !this.stopped &&
+      this.viewer === id &&
+      revision === this.frameRevision &&
+      version === this.readVersion() &&
+      fresh.pane === this.pane
+    )
       this.onScreen(fresh, version);
   }
 

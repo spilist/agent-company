@@ -10,6 +10,7 @@ pub struct Pane {
     pub session: String,
     pub session_id: String,
     pub window: String,
+    pub window_id: String,
     pub pane: String,
     pub top: u32,
     pub left: u32,
@@ -69,7 +70,7 @@ fn ensure_bell_hook(server_pid: u64) {
 }
 
 pub fn list_panes() -> Vec<Pane> {
-    let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
+    let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{window_id}\t#{pane_title}";
     // Polled every two seconds per dashboard: report a failure (e.g. no server
     // running) when it starts or changes, not on every poll into an unrotated log.
     static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
@@ -106,7 +107,7 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
         .lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
-            if f.len() < 13 {
+            if f.len() < 14 {
                 return None;
             }
             if server_pid.is_none() {
@@ -124,7 +125,8 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
                 server_pid: f[11].parse().unwrap_or(0),
                 path: f[5].into(),
                 window_name: f[6].into(),
-                title: f[12..].join("\t"),
+                window_id: f[12].into(),
+                title: f[13..].join("\t"),
                 bell: f[10].parse().unwrap_or(0),
             })
         })
@@ -344,13 +346,13 @@ mod tests {
     use super::*;
     #[test]
     fn panes_parse_titles_with_tabs_and_list_grouped_sessions_once() {
-        let out = "%0\ta\t0\t0\t100\t/x\tzsh\t$0\t0\t0\t3\t4200\tReady | one\ttwo\n\
-                   %1\ta\t0\t1\t101\t/y\tzsh\t$0\t0\t40\t\t4200\t\n\
-                   %0\tb\t0\t0\t100\t/x\tzsh\t$1\t0\t0\t3\t4200\tReady | one\ttwo\n\
+        let out = "%0\ta\t0\t0\t100\t/x\tzsh\t$0\t0\t0\t3\t4200\t@8\tReady | one\ttwo\n\
+                   %1\ta\t0\t1\t101\t/y\tzsh\t$0\t0\t40\t\t4200\t@8\t\n\
+                   %0\tb\t0\t0\t100\t/x\tzsh\t$1\t0\t0\t3\t4200\t@8\tReady | one\ttwo\n\
                    %2\tb\tbad\n\
-                   %3\tb\t1\t0\tnot-a-pid\t/z\tzsh\t$1\t0\t0\t0\t4200\t\n\
-                   %4\tb\t1\t0\t104\t/w\tzsh\t$1\t0\t0\t1\t\t\n\
-                   %5\tb\t2\t0\t105\t/w\tzsh\t$1\t0\t0\t0\tnope\t\n";
+                   %3\tb\t1\t0\tnot-a-pid\t/z\tzsh\t$1\t0\t0\t0\t4200\t@8\t\n\
+                   %4\tb\t1\t0\t104\t/w\tzsh\t$1\t0\t0\t1\t\t@7\t\n\
+                   %5\tb\t2\t0\t105\t/w\tzsh\t$1\t0\t0\t0\tnope\t@10\t\n";
         let (panes, server_pid) = parse_panes(out);
         assert_eq!(server_pid, Some(4200));
         assert_eq!(
@@ -365,6 +367,7 @@ mod tests {
                 ("%5", "b", 0, 0)
             ]
         );
+        assert_eq!(panes[0].window_id, "@8");
         assert_eq!(panes[0].title, "Ready | one\ttwo");
         assert_eq!(
             (panes[0].pid, panes[0].server_pid, panes[0].session_id.as_str()),
