@@ -43,7 +43,7 @@ pub fn panel(root: &Path, snapshot: &Value) -> Value {
     }
     let ledger = crate::storage::read_database(&root.join("usage.sqlite3"))
         .and_then(|db| {
-            db.busy_timeout(std::time::Duration::ZERO)?;
+            db.busy_timeout(std::time::Duration::from_millis(100))?;
             Ok(db)
         })
         .ok();

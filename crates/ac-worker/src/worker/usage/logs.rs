@@ -1,10 +1,13 @@
 use super::{Connection, Path, Result, Value, json, params, rules, storage};
-use ac_agents::usage::{self, Counts, Record, Sessions, Spans, SubagentExpected};
-use serde::{Deserialize, Serialize};
+use ac_agents::usage::{self, Counts, Record, Sessions, Spans};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
 };
+
+#[path = "logs_cursor.rs"]
+mod cursor;
+use cursor::Cursor;
 
 /// Unix milliseconds of a journal or log timestamp, parsed the same way for both.
 fn millis(text: &str) -> Option<u64> {
@@ -57,7 +60,7 @@ fn registered(root: &Path) -> Result<Sessions> {
     Ok(sessions)
 }
 
-type Holders = BTreeMap<String, (usage::Session, bool)>;
+pub(super) type Holders = BTreeMap<String, (usage::Session, bool)>;
 
 fn subagent_source(source: &str) -> String {
     storage::digest(format!("{source}\0subagent").as_bytes())
@@ -71,7 +74,7 @@ fn holds(spans: &Spans, at: u64) -> bool {
 
 /// Classifies every stored event at read time, so a late bind or revocation is
 /// reflected on the next read and no stored role can go stale.
-fn classify(db: &Connection, holders: Holders) -> Result<()> {
+pub(super) fn classify(db: &Connection, holders: Holders) -> Result<()> {
     let holders = std::sync::Arc::new(holders);
     for (name, owner) in [("usage_role", false), ("usage_owner", true)] {
         let holders = holders.clone();
@@ -107,28 +110,17 @@ fn classify(db: &Connection, holders: Holders) -> Result<()> {
     Ok(())
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct Cursor {
-    offset: u64,
-    high: [u64; 4],
-    missing: [bool; 4],
-    model: String,
-    provider: String,
-    gaps: bool,
-    #[serde(default)]
-    open_calls: BTreeSet<String>,
-    #[serde(default)]
-    open_expectations: BTreeMap<String, SubagentExpected>,
-    #[serde(skip)]
-    pending: bool,
-}
-
-impl Cursor {
-    fn skip_record(&mut self) {
-        self.gaps = true;
-        // Only cumulative sources use these baselines. Keep the replay high-water marks.
-        self.missing = [true; 4];
+fn load_sources(db: &Connection) -> Result<BTreeMap<String, (String, Option<String>)>> {
+    let mut stmt = db.prepare("SELECT source, cli, cursor FROM sources")?;
+    let mut rows = stmt.query([])?;
+    let mut saved = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        saved.insert(
+            row.get::<_, String>(0)?,
+            (row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?),
+        );
     }
+    Ok(saved)
 }
 
 pub(super) fn collect(
@@ -137,8 +129,20 @@ pub(super) fn collect(
     home: &Path,
     since: u64,
     refresh: bool,
-) -> Result<Value> {
+) -> Result<(Value, Holders)> {
+    let saved_sources = load_sources(db)?;
     let mut sessions = registered(root)?;
+    for ((cli, id), session) in &mut sessions {
+        if cli != "pi" {
+            continue;
+        }
+        let source = storage::digest(format!("{cli}\0{id}").as_bytes());
+        if let Some((_, Some(raw))) = saved_sources.get(&source)
+            && let Ok(cursor) = serde_json::from_str::<Cursor>(raw)
+        {
+            session.known = cursor.known_file();
+        }
+    }
     let discovery = usage::discover(&mut sessions, home);
     let mut counts = BTreeMap::<String, [usize; 3]>::new();
     let mut holders = Holders::new();
@@ -168,16 +172,30 @@ pub(super) fn collect(
             count[2] += 1;
             continue;
         }
-        let saved: Option<String> = db.query_row(
-            "INSERT INTO sources VALUES(?,?,NULL) ON CONFLICT(source)
-             DO UPDATE SET cli=excluded.cli RETURNING cursor",
-            params![source, cli],
-            |r| r.get(0),
-        )?;
-        let mut cursor: Cursor = saved
-            .map(|v| serde_json::from_str(&v))
+        let existing = saved_sources.get(&source);
+        let saved_cursor = existing.and_then(|(_, c)| c.as_deref());
+        let mut cursor: Cursor = saved_cursor
+            .map(serde_json::from_str)
             .transpose()?
             .unwrap_or_default();
+        let opened = path
+            .as_deref()
+            .map(|p| (p, usage::open_regular_fingerprint(p)));
+        if let Some((p, Ok((_, _, ref fingerprint)))) = opened
+            && existing.is_some_and(|(saved_cli, saved)| saved_cli == &cli && saved.is_some())
+            && cursor.unchanged(p, fingerprint.as_ref())
+        {
+            if cursor.gaps || !cursor.open_calls.is_empty() || !discovery.complete(&cli) {
+                count[2] += 1;
+            }
+            continue;
+        }
+        if existing.is_none_or(|(saved_cli, _)| saved_cli != &cli) {
+            db.prepare_cached(
+                "INSERT INTO sources VALUES(?,?,NULL) ON CONFLICT(source) DO UPDATE SET cli=excluded.cli",
+            )?
+            .execute(params![source, cli])?;
+        }
         let mut reader = Reader {
             db,
             source: &source,
@@ -185,16 +203,16 @@ pub(super) fn collect(
             cursor: &mut cursor,
         };
         db.execute_batch("SAVEPOINT observe")?;
-        let ok = if let Some(p) = path {
-            reader.file(&p, &cli, &id).is_ok()
-        } else if let Some(messages) = discovery.database(&cli) {
-            usage::messages(messages, &id, reader.cursor.offset, |at, event| {
-                reader.observe(at, event)
-            })
-            .map(|offset| reader.cursor.offset = offset)
-            .is_ok()
-        } else {
-            false
+        let ok = match opened {
+            Some((p, Ok((file, meta, _)))) => reader.file_opened(p, file, meta, &cli, &id).is_ok(),
+            Some((_, Err(_))) => false,
+            None => discovery.database(&cli).is_some_and(|messages| {
+                usage::messages(messages, &id, reader.cursor.offset, |at, event| {
+                    reader.observe(at, event)
+                })
+                .map(|offset| reader.cursor.offset = offset)
+                .is_ok()
+            }),
         };
         if !ok {
             db.execute_batch("ROLLBACK TO observe; RELEASE observe")?;
@@ -209,13 +227,10 @@ pub(super) fn collect(
         {
             count[2] += 1
         }
-        db.execute(
-            "UPDATE sources SET cursor=? WHERE source=?",
-            params![serde_json::to_string(&cursor)?, source],
-        )?;
+        db.prepare_cached("UPDATE sources SET cursor=? WHERE source=?")?
+            .execute(params![serde_json::to_string(&cursor)?, source])?;
     }
-    classify(db, holders)?;
-    Ok(json!(counts))
+    Ok((json!(counts), holders))
 }
 
 struct Reader<'a> {
@@ -286,10 +301,23 @@ impl Reader<'_> {
         Ok(())
     }
 
+    #[cfg(test)]
     fn file(&mut self, path: &Path, cli: &str, id: &str) -> Result<()> {
-        let mut file = storage::open_regular(path, false)?;
-        let len = file.metadata()?.len();
-        if len < self.cursor.offset {
+        let (file, meta, _) = usage::open_regular_fingerprint(path)?;
+        self.file_opened(path, file, meta, cli, id)
+    }
+
+    fn file_opened(
+        &mut self,
+        path: &Path,
+        mut file: std::fs::File,
+        meta: std::fs::Metadata,
+        cli: &str,
+        id: &str,
+    ) -> Result<()> {
+        let len = meta.len();
+        self.cursor.pending = false;
+        if len < self.cursor.offset || self.cursor.replaced(&meta) {
             self.cursor.offset = 0;
             self.cursor.skip_record()
         }
@@ -334,6 +362,7 @@ impl Reader<'_> {
             };
             self.observe(at, event)?;
         }
+        self.cursor.record_file(path, &meta);
         Ok(())
     }
 

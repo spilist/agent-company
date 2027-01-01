@@ -61,6 +61,41 @@ pub fn task_repository(db: &Connection, task: &Value) -> Result<String> {
     ))
 }
 
+#[derive(Default)]
+pub struct TaskRepositories {
+    missions: Option<std::collections::HashMap<String, Option<String>>>,
+}
+
+impl TaskRepositories {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn resolve(&mut self, db: &Connection, task: &Value) -> Result<String> {
+        if let Some(slug) = task["repository"].as_str() {
+            return Ok(slug.to_owned());
+        }
+        let mission = task["mission"].as_str().ok_or("Task mission missing")?;
+        if self.missions.is_none() {
+            let mut stmt = db.prepare(
+                "SELECT id, CASE WHEN json_type(document, '$.repository') = 'text' THEN document->>'$.repository' END FROM missions",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut map = std::collections::HashMap::new();
+            while let Some(row) = rows.next()? {
+                map.insert(row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?);
+            }
+            self.missions = Some(map);
+        }
+        let mission_repo = self
+            .missions
+            .as_ref()
+            .and_then(|map| map.get(mission))
+            .ok_or("Mission not found")?;
+        Ok(generated::repository_of(&None, mission_repo))
+    }
+}
+
 /// The file that maps slugs to checkouts on this host: `AC_REPOSITORIES`, else
 /// `~/.config/agent-company/repositories.json`, a JSON object of slug to absolute path.
 pub fn host_file() -> Option<PathBuf> {
@@ -213,4 +248,34 @@ pub(crate) fn register(
         params![slug, document.to_string()],
     )?;
     Ok(document)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_repositories_matches_single_lookup_and_falls_back_to_home() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE missions(id TEXT PRIMARY KEY, document TEXT);
+             INSERT INTO missions VALUES('m1', '{\"id\":\"m1\",\"repository\":\"app\"}');
+             INSERT INTO missions VALUES('m2', '{\"id\":\"m2\"}');",
+        )?;
+        let mut batched = TaskRepositories::new();
+        for (task, expected) in [
+            (json!({"mission": "m1", "repository": "direct"}), "direct"),
+            (json!({"mission": "m1"}), "app"),
+            (json!({"mission": "m2"}), "ac"),
+        ] {
+            assert_eq!(batched.resolve(&db, &task)?, expected);
+            assert_eq!(task_repository(&db, &task)?, expected);
+        }
+        assert!(
+            batched
+                .resolve(&db, &json!({"mission": "missing"}))
+                .is_err()
+        );
+        Ok(())
+    }
 }

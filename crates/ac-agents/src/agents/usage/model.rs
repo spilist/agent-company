@@ -5,6 +5,76 @@ use std::{collections::BTreeMap, path::PathBuf};
 /// Unix-millisecond spans `[start, end)` in which a session held a role; `None` is still open.
 pub type Spans = Vec<(u64, Option<u64>)>;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileFingerprint {
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub identity: Option<(u64, u64)>,
+}
+
+impl FileFingerprint {
+    pub fn from_metadata(meta: &std::fs::Metadata) -> Option<Self> {
+        Some(Self {
+            size: meta.len(),
+            mtime_ns: file_mtime_ns(meta)?,
+            identity: file_identity(meta),
+        })
+    }
+
+    pub fn matches(&self, current: &Self) -> bool {
+        self.size == current.size
+            && self.mtime_ns == current.mtime_ns
+            && (current.identity.is_none() || self.identity == current.identity)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KnownFile {
+    pub path: PathBuf,
+    pub fingerprint: FileFingerprint,
+}
+
+pub fn open_regular_fingerprint(
+    path: &std::path::Path,
+) -> crate::Result<(std::fs::File, std::fs::Metadata, Option<FileFingerprint>)> {
+    let file = crate::storage::open_regular(path, false)?;
+    let meta = file.metadata()?;
+    let fingerprint = FileFingerprint::from_metadata(&meta);
+    Ok((file, meta, fingerprint))
+}
+
+pub fn open_unchanged_regular(
+    path: &std::path::Path,
+    expected: &FileFingerprint,
+) -> crate::Result<(std::fs::File, std::fs::Metadata, bool)> {
+    let (file, meta, current) = open_regular_fingerprint(path)?;
+    let unchanged = current
+        .as_ref()
+        .is_some_and(|current| expected.matches(current));
+    Ok((file, meta, unchanged))
+}
+
+pub fn file_mtime_ns(meta: &std::fs::Metadata) -> Option<i64> {
+    let modified = meta.modified().ok()?;
+    match modified.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_nanos()).ok(),
+        Err(e) => i64::try_from(e.duration().as_nanos()).ok().map(|n| -n),
+    }
+}
+
+pub fn file_identity(meta: &std::fs::Metadata) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
 /// Direct authority stays separate from the root of the provider's spawn chain.
 #[derive(Default)]
 pub struct Session {
@@ -13,6 +83,7 @@ pub struct Session {
     pub child: bool,
     pub starter: Option<String>,
     pub path: Option<PathBuf>,
+    pub known: Option<KnownFile>,
 }
 pub type Sessions = BTreeMap<(String, String), Session>;
 
