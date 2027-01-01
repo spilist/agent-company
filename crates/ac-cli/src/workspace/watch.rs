@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod diagnostic;
-use diagnostic::{approved_terminal_diagnostic, command_with_endpoint};
+use diagnostic::{approved_terminal_diagnostic, command_with_endpoint, has_other_endpoint};
 pub const HELP: &str = "usage: ac workspace watch ENDPOINT CREDENTIAL_FILE CHECKS.json [--once]
 
 watch runs the checks in CHECKS.json and reports their current levels as this credential's
@@ -156,9 +156,14 @@ pub(super) fn summary(output: &[u8]) -> String {
 }
 
 fn reading(check: &Check, endpoint: &str) -> Value {
+    let other_endpoint = has_other_endpoint(&check.command, endpoint);
     let command = command_with_endpoint(&check.command, endpoint);
     let (level, text) = match finish(&command[0], &command[1..], b"") {
         Ok((status, output, _)) => match status.code() {
+            Some(0) if other_endpoint => (
+                "attention",
+                "The check names a different board endpoint than this watch.".to_owned(),
+            ),
             Some(0) => ("ok", summary(&output)),
             Some(1) => ("attention", summary(&output)),
             Some(mcp_check::UNAVAILABLE)

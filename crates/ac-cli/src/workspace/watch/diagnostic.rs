@@ -12,12 +12,20 @@ pub(super) fn is_terminal_check(command: &[String]) -> bool {
 pub(super) fn command_with_endpoint(command: &[String], endpoint: &str) -> Vec<String> {
     let mut command = command.to_vec();
     if is_terminal_check(&command) {
-        let supplied = command.get(3).is_some_and(|arg| !arg.starts_with('-'));
-        if !supplied {
+        if command.get(3).is_some_and(|arg| !arg.starts_with('-')) {
+            command[3] = endpoint.to_owned();
+        } else {
             command.insert(3, endpoint.to_owned());
         }
     }
     command
+}
+
+pub(super) fn has_other_endpoint(command: &[String], endpoint: &str) -> bool {
+    is_terminal_check(command)
+        && command
+            .get(3)
+            .is_some_and(|arg| !arg.starts_with('-') && arg != endpoint)
 }
 
 pub(super) fn summary(output: &[u8]) -> String {

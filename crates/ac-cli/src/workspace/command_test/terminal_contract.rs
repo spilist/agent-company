@@ -338,13 +338,23 @@ fn an_unreachable_local_daemon_is_unknown_not_a_configuration_pass() {
 
 #[test]
 fn watch_keeps_the_failed_host_stage_and_clears_after_recovery() {
+    use std::os::unix::fs::PermissionsExt;
     let world = World::new();
     let w = Workspace::new();
+    let wrapper_dir = w.directory.path().join("ac-wrapper");
+    fs::create_dir(&wrapper_dir).unwrap();
+    let wrapper = wrapper_dir.join("ac");
+    fs::write(
+        &wrapper,
+        ["#!", "/bin/sh\nfirst=$1\nsecond=$2\nshift 3\nexec \"$REAL_AC\" \"$first\" \"$second\" \"$WORLD_ENDPOINT\" \"$@\"\n"].concat(),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     let mut command = vec![
-        env!("CARGO_BIN_EXE_ac").to_owned(),
+        wrapper.display().to_string(),
         "workspace".into(),
         "terminal-check".into(),
-        world.endpoint.clone(),
+        w.endpoint.clone(),
         "--settings".into(),
         world.settings.display().to_string(),
         "--overlord-config".into(),
@@ -380,6 +390,8 @@ fn watch_keeps_the_failed_host_stage_and_clears_after_recovery() {
             .arg(w.credential("worker-a"))
             .arg(&checks)
             .arg("--once")
+            .env("REAL_AC", env!("CARGO_BIN_EXE_ac"))
+            .env("WORLD_ENDPOINT", &world.endpoint)
             .output()
             .unwrap();
         assert!(

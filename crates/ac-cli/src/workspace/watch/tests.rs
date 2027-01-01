@@ -32,6 +32,39 @@ fn a_check_that_cannot_start_or_finish_publishes_no_host_path() {
 }
 
 #[test]
+fn watch_replaces_a_saved_board_endpoint_with_its_current_endpoint() {
+    let check = vec![
+        "ac".into(),
+        "workspace".into(),
+        "terminal-check".into(),
+        "https://old.tail.test/agent-company".into(),
+        "--settings".into(),
+        "/tmp/settings".into(),
+    ];
+    let current = "https://new.tail.test/agent-company";
+    assert_eq!(
+        command_with_endpoint(&check, current),
+        vec![
+            "ac",
+            "workspace",
+            "terminal-check",
+            current,
+            "--settings",
+            "/tmp/settings",
+        ]
+    );
+    assert!(has_other_endpoint(&check, current));
+    assert!(!has_other_endpoint(
+        &check,
+        "https://old.tail.test/agent-company"
+    ));
+    assert!(!has_other_endpoint(
+        &["ac".into(), "workspace".into(), "terminal-check".into()],
+        current
+    ));
+}
+
+#[test]
 fn endpoint_passing_and_abnormal_output_stay_private_by_default() {
     let check = Check {
         subject: "terminal route".into(),
@@ -67,7 +100,7 @@ fn endpoint_passing_and_abnormal_output_stay_private_by_default() {
     };
     assert_eq!(
         command_with_endpoint(&concrete.command, "https://current"),
-        concrete.command
+        vec!["ac", "workspace", "terminal-check", "https://current"]
     );
     let unrelated = Check {
         subject: "search".into(),

@@ -301,11 +301,13 @@ The file example below feeds a real check list.
 ]}
 ```
 
-For a command whose arguments start `workspace terminal-check`, watch inserts
-its own current ENDPOINT after `terminal-check` when no endpoint argument is
-already present, so a stale local settings endpoint cannot certify an old
-board. This needs no new checks-file field, so an older watcher still parses
-the same file. `terminal-check` sends only GET/OPTIONS, checks the board frame, the
+For a command whose arguments start `workspace terminal-check`, watch supplies
+its own current ENDPOINT after `terminal-check`, replacing any saved endpoint
+argument when present. When a saved endpoint differs from watch's current one,
+a healthy route is reported as attention ("The check names a different board
+endpoint than this watch."), so neither a stale local settings endpoint nor a
+saved old board address can certify an old board. This needs no new checks-file
+field, so an older watcher still parses the same file. `terminal-check` sends only GET/OPTIONS, checks the board frame, the
 board Overlord's own roster, every canonical host's CORS and read-only session
 answer, and exits 0/1/2. Watch publishes its fixed one-line host/stage summary
 on exit 2 only when the command is `ac workspace terminal-check` and the line
