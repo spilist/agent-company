@@ -83,6 +83,9 @@ A computed command, a dynamic import and hooks outside the checkout are left to 
 
 [Worker publication](../../../../docs/Landing.md#worker-publication), the pre-push hook and the ac queue use the [same check](public/mod.rs) on full commit IDs.
 Git supplies every commit reachable from those IDs outside local `origin/main`, including side branches and earlier drafts.
+For `ac docs public COMMIT`, queue publication and pushes to `worker/*`, `handoff/*` or `ac-report-*`, each outgoing commit must carry the [worker identity](../../../ac-agents/src/lib.rs) as both author and committer.
+The check reads the original Git objects, ignoring local replacements and grafts. A mismatch identifies the commit and role while withholding the values.
+Other hook destinations and `ac docs sources` retain the content checks for human contributions and hosted merge commits.
 The hook skips deletions and refuses objects other than commits.
 The checkout must have complete history and an up-to-date tracking ref.
 `ac docs sources` runs the check against the event or local Git base and also scans tracked and nonignored worktree files.
@@ -95,7 +98,7 @@ The portable fingerprints cover this installation's machine names and aliases.
 When those change, update the lowercase SHA-256 fingerprints and candidate lengths together.
 An explicit `AC_SETTINGS` adds its machine and main labels locally.
 An unreadable explicit settings file stops the check.
-Binary content, encoded data, Git author metadata, external text and the meaning of prose require human review.
+Binary content, encoded data, other commit headers, external text and the meaning of prose require human review.
 
 Each [exception](../../../../tools/public-exceptions.txt) identifies a path, category, SHA-256 of the full matching line and the role responsible for removal.
 Main removes a row in the same commit as its finding.

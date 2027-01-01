@@ -196,7 +196,9 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     assert!(said.contains("worker-a@ws-second-task"), "{said}");
     let environment = fs::read_to_string(&started).unwrap();
     assert!(
-        environment.lines().any(|name| name == "AC_CRON_OWNER"),
+        ["AC_CRON_OWNER", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME"]
+            .iter()
+            .all(|expected| environment.lines().any(|name| name == *expected)),
         "{environment}"
     );
 

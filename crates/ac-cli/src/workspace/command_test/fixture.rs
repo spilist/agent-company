@@ -407,16 +407,9 @@ pub(crate) fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> St
 }
 
 pub(crate) fn git(directory: &Path, args: &[&str]) -> String {
-    let identity = [
-        "-c",
-        "user.name=F",
-        "-c",
-        concat!("user.email=f@", "example.test"),
-    ];
-    let output = Command::new("git")
+    let output = ac_agents::worker_identity(&mut Command::new("git"))
         .arg("-C")
         .arg(directory)
-        .args(identity)
         .args(args)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
