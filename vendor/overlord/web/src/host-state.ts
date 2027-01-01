@@ -1,5 +1,5 @@
 import { clock, STORE } from './format';
-import { api, number, parsePeers, parseSessions, record, text } from './protocol';
+import { api, number, parsePeers, parseSessions, record } from './protocol';
 import type { Peer, Session, Sessions, TailPeer } from './protocol';
 import { parseQuotas } from './quotas';
 import type { Quotas } from './quotas';
@@ -197,9 +197,9 @@ export async function loadInitialPeers(isStopped: () => boolean): Promise<Peer[]
   // dashboard until the next manual reload: ask a few times before settling for it.
   for (let attempt = 0; attempt < 3 && !isStopped(); attempt++) {
     try {
-      const answer = await api('', '/api/peers');
-      board = text(record(answer)['board']);
-      return parsePeers(answer);
+      const roster = parsePeers(await api('', '/api/peers'));
+      board = roster.board;
+      return roster.peers;
     } catch {
       if (attempt < 2) {
         await new Promise((resolve) => {

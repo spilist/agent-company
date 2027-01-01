@@ -4,6 +4,8 @@ import { clock } from '../web/src/format';
 import {
   backoffMs,
   countUnreadSessions,
+  configuredBoard,
+  loadInitialPeers,
   fetchHostSessions,
   hasShortRunningTask,
   hostConnectionNotice,
@@ -15,6 +17,7 @@ import {
   sortSessionRows,
   STATE_ORDER,
 } from '../web/src/host-state';
+import { parsePeers } from '../web/src/protocol';
 import type { Session } from '../web/src/protocol';
 
 function makeSession(overrides: Partial<Session> = {}): Session {
@@ -193,4 +196,29 @@ test('failures before a sleep do not add up to an outage', () => {
   host.fails = 3;
   forgetFailures(host);
   assert.equal(isHostFailed(host), true, 'a confirmed outage is still shown after a sleep');
+});
+
+test('a standalone roster keeps its peers or its own name and clears the previous board', async (t) => {
+  const self = 'here';
+  const board = 'https://board.test';
+  const local = { name: self, url: '' };
+  const peers = [
+    { name: 'east', url: 'https://one.test' },
+    { name: 'west', url: 'https://two.test' },
+  ];
+  let response: unknown = { self, peers: [local], board };
+  const calls = t.mock.method(globalThis, 'fetch', async () => Response.json(response));
+  assert.deepEqual(await loadInitialPeers(() => false), [local]);
+  assert.equal(configuredBoard(), board);
+  response = { self, peers };
+  assert.deepEqual(await loadInitialPeers(() => false), peers);
+  assert.equal(configuredBoard(), '');
+  response = { self, peers: [] };
+  assert.deepEqual(await loadInitialPeers(() => false), [local]);
+  assert.equal(calls.mock.callCount(), 3);
+});
+
+test('the roster still rejects malformed board and peer addresses', () => {
+  assert.throws(() => parsePeers({ self: 'here', peers: [], board: 42 }), /invalid string/);
+  assert.throws(() => parsePeers({ self: 'here', peers: [{ name: 'east', url: 42 }] }), /invalid string/);
 });

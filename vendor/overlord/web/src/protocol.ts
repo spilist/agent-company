@@ -243,13 +243,13 @@ function parseSession(item: unknown): Session {
 export function parseSessions(v: unknown): Sessions {
   return { sessions: array(record(v)['sessions']).map(parseSession) };
 }
-export function parsePeers(v: unknown): Peer[] {
+export function parsePeers(v: unknown): { board: string; peers: Peer[] } {
   const r = record(v);
   const peers = array(r['peers']).map((p): Peer => {
     const r = record(p);
     return { name: text(r['name']), url: text(r['url']) };
   });
-  return peers.length ? peers : [{ name: text(r['self']), url: '' }];
+  return { board: optionalText(r['board']), peers: peers.length ? peers : [{ name: text(r['self']), url: '' }] };
 }
 export function parseTailnet(v: unknown): Record<string, TailPeer> {
   return Object.fromEntries(
