@@ -287,6 +287,9 @@ fn guidance(attempts: &Value) -> String {
         };
         lines.push(format!("{provider} {hint}"));
     }
+    if lines.is_empty() {
+        return "check receipt".into();
+    }
     lines.join(". ")
 }
 

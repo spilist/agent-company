@@ -122,4 +122,21 @@ fn only_matched_evidence_can_describe_a_defer() {
         ])),
         "agy check quota reading. claude admission refused. opencode wait for capacity"
     );
+    assert_eq!(
+        guidance(&json!([
+            {"provider":"pi","result":"refused","admission":"skipped"},
+            {"provider":"codex","result":"refused","admission":"off"},
+            {"provider":"agy","result":"refused","admission":"settings_unreadable"}
+        ])),
+        "pi disabled by settings. codex disabled by settings. agy check settings"
+    );
+    assert_eq!(guidance(&json!([])), "check receipt");
+    assert_eq!(
+        guidance(&json!([{"provider":"private name","result":"defer"}])),
+        "check receipt"
+    );
+    assert_eq!(
+        guidance(&json!([{"provider":"pi","result":"other"}])),
+        "pi check receipt"
+    );
 }
