@@ -399,11 +399,8 @@ const loading = 'Loading the rest of this conversation…', failed = 'Not all of
 
 /** Alpha with two pieces of work and Beta with one; each other conversation has more messages than a folded one keeps. */
 async function company() {
-  const f = new Fixture();
+  const { f, threads } = await talks(1), thread = threads[0]!;
   f.hurried = 1000;
-  await f.start();
-  const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Make first use work.', session: 'fixture-codex' })).result.thread as string;
-  await f.enroll();
   const codex = (command: Record<string, unknown> & { operation: string }) => f.apply('fixture-codex', command);
   const source = (await f.state()).comments[0].source;
   const goal = async (name: string) => {
@@ -449,15 +446,18 @@ for (const where of ['near', 'far'] as const) for (const kind of ['thread', 'dec
   test.setTimeout(120000);
   const { f, codex, task, asked, at, ...made } = await company(), context = await browser.newContext(handset);
   try {
-    const other = made[where], page = await context.newPage();
-    await codex({ operation: 'comment', thread: task, body: `See ${f.origin}/agent-company/?read=thread&id=${other} please.` });
+    const page = await context.newPage(), other = made[where], href = `/agent-company/?read=${kind}&id=${kind === 'thread' ? other : asked[other]}`;
+    await codex({ operation: 'comment', thread: task, body: `See ${f.origin}${href} please.` });
     await f.openAuthenticated(page, `${at}/${task}`);
-    const link = pane(page).locator('[data-entry] a[data-reader]').last();
-    await expect(link).toBeVisible();
+    const row = pane(page).locator('[data-entry]', { hasText: href });
+    await expect(row).toBeVisible();
     const read = await hold(page, headers => !headers['ac-scope']);
-    // A scoped answer leaves out another goal's settled decision, so the page links to none; its address opens the same reader.
-    if (kind === 'decision') await link.evaluate((a, href) => a.setAttribute('href', href), `/agent-company/?read=decision&id=${asked[other]}`);
-    await link.tap();
+    if (kind === 'decision' && where === 'far') await row.evaluate((row, href) => {
+      const link = row.appendChild(document.createElement('a'));
+      link.href = href; link.dataset.reader = ''; link.textContent = 'Read decision';
+    }, href);
+    await row.locator(`a[data-reader][href="${href}"]`).tap();
+    await expect(page).toHaveURL(f.origin + href);
     await says(page.locator('main.reader-stage'), read, ['No messages.', 'Record not found.'], kind === 'thread' ? ['Which door?', 'Ever.', 'Step 0', 'Step 3'] : ['Decision · answered', 'Except on Sunday.', 'Ever.']);
   } finally { await context.close(); await f.close(); }
 });
