@@ -299,6 +299,7 @@ Preserve every hold across service restarts. Most clear by themselves; act on th
 | Screen comparison failed, or no comparison slot | [A comparison is stuck](#a-comparison-is-stuck) |
 | Publication not listed or needs reconciliation | [A publication is uncertain](#a-publication-is-uncertain) |
 | Integration PR stays open | [Superseded integrations](#superseded-integrations) |
+| Arrival deferred | [Arrival review](../crates/ac-landing/src/landing/Provider.md#arrival-review-for-the-managed-ac-queue) |
 
 The [queue contract](../crates/ac-landing/src/landing/Provider.md#order-and-lanes-of-the-ac-queue) describes order, lanes, reruns and when a waiting report gives way.
 
