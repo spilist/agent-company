@@ -116,32 +116,42 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>, bool) {
     let mut complete = true;
     let panes = out
         .lines()
-        .map(|l| {
+        .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             if f.len() < 13 {
+                complete = false;
                 return None;
             }
+            let parsed_server_pid = f[11].parse::<u64>().ok();
             if server_pid.is_none() {
-                server_pid = f[11].parse::<u64>().ok();
+                server_pid = parsed_server_pid;
             }
+            if parsed_server_pid.is_none() {
+                complete = false;
+            }
+            let (top, left, pid) = match (f[8].parse(), f[9].parse(), f[4].parse()) {
+                (Ok(top), Ok(left), Ok(pid)) => (top, left, pid),
+                _ => {
+                    complete = false;
+                    return None;
+                }
+            };
             Some(Pane {
                 id: f[0].into(),
                 session: f[1].into(),
                 session_id: f[7].into(),
                 window: f[2].into(),
                 pane: f[3].into(),
-                top: f[8].parse().ok()?,
-                left: f[9].parse().ok()?,
-                pid: f[4].parse().ok()?,
-                server_pid: f[11].parse().unwrap_or(0),
+                top,
+                left,
+                pid,
+                server_pid: parsed_server_pid.unwrap_or(0),
                 path: f[5].into(),
                 window_name: f[6].into(),
                 title: f[12..].join("\t"),
                 bell: f[10].parse().unwrap_or(0),
             })
         })
-        .inspect(|row| complete &= row.is_some())
-        .flatten()
         .filter(|pane| seen.insert(pane.id.clone()))
         .collect();
     (panes, server_pid, complete)
@@ -369,6 +379,16 @@ mod tests {
         assert!(!complete);
         assert!(parse_panes(out.split_once("%2").unwrap().0).2);
         assert_eq!(server_pid, Some(4200));
+        let (blank, _, blank_complete) = parse_panes(
+            "%4\tb\t1\t0\t104\t/w\tzsh\t$1\t0\t0\t1\t\t\n",
+        );
+        assert!(!blank_complete);
+        assert_eq!((blank.len(), blank[0].server_pid), (1, 0));
+        let (bad, _, bad_complete) = parse_panes(
+            "%5\tb\t2\t0\t105\t/w\tzsh\t$1\t0\t0\t0\tnope\t\n",
+        );
+        assert!(!bad_complete);
+        assert_eq!((bad.len(), bad[0].server_pid), (1, 0));
         assert_eq!(
             panes
                 .iter()
