@@ -95,3 +95,94 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
         ]
     );
 }
+
+fn bound<'a>(v: &'a Value, id: &str) -> &'a Value {
+    let rows = v["promises"].as_array().unwrap();
+    rows.iter().find(|p| p["id"] == id).unwrap()
+}
+
+#[test]
+fn an_existing_comment_closes_its_promise_on_the_next_write() {
+    let w = Store::new();
+    let main = w.start(&EVERY);
+    let mission = w.goal(&main);
+    let task = w.apply("work", "worker-a", w.work(&main, &mission))["result"]["object"].clone();
+    w.apply("p-task", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Wait for acceptance.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
+    w.apply("p-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"o","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent"}));
+    w.apply("p-miss", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"x","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":"missing","outcome_phase":"accepted"}));
+    w.apply("p-junk", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"j","deadline":"2099-12-20T00:00:00Z","outcome_kind":"job","outcome_reference":"any"}));
+    w.apply("p-ready", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"r","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"intent"}));
+    let view = shown(&w);
+    let notified = bound(&view, "p-other")["notified_at"].clone();
+    assert_eq!(notified.as_str().unwrap().len(), 24);
+    assert_eq!(bound(&view, "p-ready")["status"], "open");
+    for id in ["p-miss", "p-junk"] {
+        assert_eq!(bound(&view, id)["status"], "open");
+        assert_eq!(bound(&view, id)["checkable"], false);
+    }
+    w.reject("no-miss", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"p-miss","evidence":"missing","reason":null}));
+    let next = json!({"operation":"comment","thread":main,"body":"Next."});
+    w.apply("next", "worker-a", next);
+    let view = shown(&w);
+    assert_eq!(bound(&view, "p-ready")["status"], "fulfilled");
+    let pending = bound(&view, "p-task");
+    assert_eq!(pending["status"], "open");
+    assert_eq!(pending["checkable"], true);
+    assert_eq!(pending["outcome_holds"], false);
+    let p = bound(&view, "p-other");
+    assert_eq!(p["status"], "open");
+    assert_eq!(p["checkable"], false);
+    let rebind = json!({"operation":"rebind_promise","thread":main,"promise":"p-other","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null});
+    w.reject("rebind-b", "worker-b", rebind.clone());
+    w.apply("rebind-a", "worker-a", rebind.clone());
+    let p = bound(&shown(&w), "p-other").clone();
+    assert_eq!(p["status"], "open");
+    assert_eq!(p["overdue"], true);
+    assert_eq!(p["alert"], false);
+    assert_eq!(p["notified_at"], notified);
+    assert_eq!(p["outcome_holds"], true);
+    w.apply("resolve-o", "worker-a", json!({"operation":"resolve_promise","thread":main,"promise":"p-other","evidence":"intent","reason":null}));
+    let view = shown(&w);
+    let p = bound(&view, "p-other");
+    assert_eq!(p["status"], "fulfilled");
+    assert_eq!(p["evidence"], "intent");
+    w.reject("rebind-closed", "worker-a", rebind);
+    assert_eq!(bound(&view, "p-ready")["status"], "fulfilled");
+}
+
+#[test]
+fn the_live_main_closes_a_promise_a_former_main_made_as_main() {
+    let w = Store::new();
+    let say = json!({"operation":"discuss","target":{"kind":"main"},"body":"Own.","session":null});
+    let made = w.apply("intent", "commander", say);
+    let main = made["result"]["thread"].as_str().unwrap().to_owned();
+    let p = json!({"operation":"promise","thread":main,"source":"intent","body":"v","deadline":"2099-12-20T00:00:00Z"});
+    w.apply("before", "worker-a", p.clone());
+    w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":EVERY,"source":w.source(),"reason":"f"}));
+    w.apply("bind-a", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"f","evidence":[{"reference":"f","observation":"ok"}]}));
+    w.apply("vow-b", "worker-b", p.clone());
+    w.apply("kept", "worker-a", p.clone());
+    w.apply("dropped", "worker-a", p.clone());
+    let close = |id: &str| json!({"operation":"resolve_promise","thread":main,"promise":id,"evidence":null,"reason":"Dropped."});
+    w.reject("not-main", "worker-b", close("kept"));
+    w.apply("bind-b", "worker-b", json!({"operation":"bind","commission":"commission","generation":1,"session":"worker-b","reason":"f","evidence":[{"reference":"f","observation":"ok"}]}));
+    w.reject("commander", "commander", close("kept"));
+    w.reject("pre-tenure", "worker-b", close("before"));
+    w.apply("after", "worker-a", p);
+    w.reject("post-tenure", "worker-b", close("after"));
+    w.apply("wait", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"Wait for a comment.","deadline":"1900-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
+    w.reject("rebind-after", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"wait","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
+    w.reject("rebind-inh", "worker-b", json!({"operation":"rebind_promise","thread":main,"promise":"kept","outcome_kind":"comment","outcome_reference":"intent","outcome_phase":null}));
+    w.apply("close-kept", "worker-b", json!({"operation":"resolve_promise","thread":main,"promise":"kept","evidence":"0123456789abcdef0123456789abcdef01234567","reason":null}));
+    w.apply("close-drop", "worker-b", close("dropped"));
+    let view = shown(&w);
+    assert_eq!(bound(&view, "kept")["status"], "fulfilled");
+    assert_eq!(bound(&view, "dropped")["status"], "withdrawn");
+    assert_eq!(bound(&view, "wait")["status"], "open");
+    assert_eq!(bound(&view, "wait")["outcome_reference"], "absent-comment");
+    let q = "SELECT actor FROM workspace_comments WHERE id='close-kept'";
+    assert_eq!(w.text(q), "worker-b");
+    w.apply("own-after", "worker-a", close("after"));
+    w.apply("own-before", "worker-a", close("before"));
+    w.reject("other", "worker-a", close("vow-b"));
+}

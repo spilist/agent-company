@@ -1,4 +1,5 @@
 use super::Workspace;
+pub(super) use super::fixture::found;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
@@ -76,10 +77,7 @@ fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
     json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
 }
 fn create_work(w: &Workspace, main: &str) -> (String, String) {
-    let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let mission = create_mission(w, main);
     let task = w.apply("work", "worker-a", work(w, main, &mission))["result"]["object"]
         .as_str()
         .unwrap()
@@ -264,14 +262,6 @@ pub(super) fn inbox(w: &Workspace, session: &str) -> Value {
             .output()
             .unwrap(),
     )
-}
-pub(super) fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
-    view[list]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item[key] == id)
-        .unwrap()
 }
 fn cancel(w: &Workspace, key: &str, task: &str) {
     w.apply(key,"commander",json!({"operation":"cancel","task":task,"expected":thread(w,task)["basis"]["task"]["expected"],"reason":"The work is no longer needed."}));

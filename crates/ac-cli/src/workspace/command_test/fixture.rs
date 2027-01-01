@@ -162,25 +162,15 @@ impl Workspace {
 
     pub(crate) fn read_message(&self, actor: &str, id: &str, body: &str) {
         let view = self.show();
-        let row = view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["id"] == id)
-            .unwrap();
+        let row = found(&view, "comments", "id", id);
         assert_eq!(row["body"], body);
         self.apply(&format!("read-{id}"), actor, json!({"operation":"acknowledge","thread":row["thread"],"comment":id,"digest":row["source"]["snapshot"]}));
     }
 
     pub(crate) fn basis_for(&self, task: &str) -> serde_json::Value {
         let view = self.show();
-        view["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|thread| thread["id"] == task)
-            .unwrap()["basis"]["task"]["expected"]
-            .clone()
+        let thread = found(&view, "threads", "id", task);
+        thread["basis"]["task"]["expected"].clone()
     }
 
     pub(crate) fn accepted(&self) {
@@ -246,6 +236,11 @@ impl Workspace {
         assert_eq!(before["comments"], after["comments"]);
         assert_eq!(before["threads"], after["threads"]);
     }
+}
+
+pub(super) fn found<'a>(view: &'a Value, list: &str, key: &str, id: &str) -> &'a Value {
+    let rows = view[list].as_array().unwrap();
+    rows.iter().find(|item| item[key] == id).unwrap()
 }
 
 pub(crate) fn amend(thread: &str, comment: &str, body: &str) -> Value {
