@@ -28,7 +28,7 @@ pub fn launch(dir: &Path, args: &[&str]) {
         .unwrap();
 }
 
-pub fn arrival(args: &[&str]) {
+pub fn arrival(path: &Path, args: &[&str]) {
     let [prompt, head, provider, model] = args else {
         panic!()
     };
@@ -36,6 +36,20 @@ pub fn arrival(args: &[&str]) {
     assert!(!model.is_empty());
     let text = fs::read_to_string(prompt).unwrap();
     assert!(text.contains("Land the change") && text.contains("diff --git"));
+    if Path::new("deferred-arrival").exists() {
+        writeln!(append(&path.with_file_name("calls")), "{provider}").unwrap();
+        let reason = if *provider == "claude" {
+            "login_required"
+        } else {
+            "capacity"
+        };
+        println!(
+            "{}",
+            json!({"provider":provider,"head":head,"verdict":"defer",
+            "detail":"private-review-sentinel","reason":reason})
+        );
+        return;
+    }
     if Path::new("unusable-arrival").exists() {
         let borrowed =
             json!({"provider":"claude","head":head,"verdict":"pass","detail":"another reviewer"});
