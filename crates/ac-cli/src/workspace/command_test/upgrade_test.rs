@@ -305,7 +305,7 @@ fn terminal_enabled_upgrade_needs_the_current_endpoint_and_canonical_contract_be
     let settings = root.join("workspace.env");
     std::fs::write(
         &settings,
-        "MACHINE=host1\nTAILNET=tail.test\nMAIN=host1\nSTORE=/store\nASSETS=/old\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\nAC_OVERLORD_PAGE=https://host1.tail.test:7377\nAC_BOARD_OVERLORD_PAGE=https://host1.tail.test:7377\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.tail.test/agent-company\n",
+        "MACHINE=host1\nTAILNET=tail.test\nMAIN=host1\nCOMMANDER_LOGIN=a@x\nSTORE=/store\nASSETS=/old\nBIND=127.0.0.1:4817\nOVERLORD=http://127.0.0.1:9\nAC_OVERLORD_PAGE=https://host1.tail.test:7377\nAC_BOARD_OVERLORD_PAGE=https://host1.tail.test:7377\nAC_OVERLORD=http://127.0.0.1:9\nENDPOINT=https://host1.tail.test/agent-company\n",
     )
     .unwrap();
     let assets = root.join("assets");

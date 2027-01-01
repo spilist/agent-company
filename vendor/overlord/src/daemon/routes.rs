@@ -263,6 +263,13 @@ impl Http {
             "/api/git-status" => self.api_git_status(url),
             "/api/git-diff" => self.api_git_diff(url),
             "/api/files" => self.api_files(url),
+            "/api/access" => {
+                let login = query(url).get("login").cloned().filter(|login| !login.is_empty());
+                match login {
+                    Some(login) => json_resp(200, &json!({"allowed": self.access.allows_login(&login)})),
+                    None => err(400, "login required"),
+                }
+            }
             "/api/push/vapid" => json_resp(200, &json!({ "publicKey": crate::push::public_key() })),
             "/api/push/external-origin" => {
                 json_resp(200, &json!({ "origin": super::push_external::external_origin() }))

@@ -336,6 +336,9 @@ ac workspace terminal-smoke "$BOARD_ENDPOINT"
 ```
 
 `terminal-check` is read-only and must report all canonical hosts.
+It also asks every host's Overlord whether its `OVERLORD_ALLOWED_LOGINS`
+allowlist admits `COMMANDER_LOGIN`, so a retained machine login cannot hide the
+commander's changed login receiving 403.
 `terminal-smoke` creates one temporary local window, reads its output, sends a key that writes a temporary file and confirms the pane disappears after exit.
 Neither command sends keys to an existing worker or user pane.
 
