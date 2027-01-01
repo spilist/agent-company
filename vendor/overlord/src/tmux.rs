@@ -14,6 +14,7 @@ pub struct Pane {
     pub top: u32,
     pub left: u32,
     pub pid: i32,
+    pub server_pid: u64,
     pub path: String,
     pub window_name: String,
     pub title: String,
@@ -132,6 +133,7 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>, bool) {
                 top: f[8].parse().ok()?,
                 left: f[9].parse().ok()?,
                 pid: f[4].parse().ok()?,
+                server_pid: f[11].parse().unwrap_or(0),
                 path: f[5].into(),
                 window_name: f[6].into(),
                 title: f[12..].join("\t"),
@@ -360,7 +362,9 @@ mod tests {
                    %1\ta\t0\t1\t101\t/y\tzsh\t$0\t0\t40\t\t4200\t\n\
                    %0\tb\t0\t0\t100\t/x\tzsh\t$1\t0\t0\t3\t4200\tReady | one\ttwo\n\
                    %2\tb\tbad\n\
-                   %3\tb\t1\t0\tnot-a-pid\t/z\tzsh\t$1\t0\t0\t0\t4200\t\n";
+                   %3\tb\t1\t0\tnot-a-pid\t/z\tzsh\t$1\t0\t0\t0\t4200\t\n\
+                   %4\tb\t1\t0\t104\t/w\tzsh\t$1\t0\t0\t1\t\t\n\
+                   %5\tb\t2\t0\t105\t/w\tzsh\t$1\t0\t0\t0\tnope\t\n";
         let (panes, server_pid, complete) = parse_panes(out);
         assert!(!complete);
         assert!(parse_panes(out.split_once("%2").unwrap().0).2);
@@ -370,10 +374,19 @@ mod tests {
                 .iter()
                 .map(|p| (p.id.as_str(), p.session.as_str(), p.left, p.bell))
                 .collect::<Vec<_>>(),
-            vec![("%0", "a", 0, 3), ("%1", "a", 40, 0)]
+            vec![
+                ("%0", "a", 0, 3),
+                ("%1", "a", 40, 0),
+                ("%4", "b", 0, 1),
+                ("%5", "b", 0, 0)
+            ]
         );
         assert_eq!(panes[0].title, "Ready | one\ttwo");
-        assert_eq!((panes[0].pid, panes[0].session_id.as_str()), (100, "$0"));
+        assert_eq!(
+            (panes[0].pid, panes[0].server_pid, panes[0].session_id.as_str()),
+            (100, 4200, "$0")
+        );
+        assert_eq!((panes[2].server_pid, panes[3].server_pid), (0, 0));
     }
 
     #[test]
