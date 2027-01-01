@@ -326,7 +326,7 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     let picked = prepare(&w, &root, &project, "Resume");
     let saved = saved_draft(&root);
     let branch = format!("worker/old-worker@{TASK}");
-    git(&project, &["push", "--quiet", "origin", &format!("{saved}:refs/heads/saved"), &format!("HEAD:refs/heads/{branch}")]);
+    git(&project, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{branch}")]);
     resume_ticks(&mut w);
     crate::seat_loop::enable(&w);
     let wait = |key: &str, commit: Option<&str>| w.apply(key, "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":commit}));
@@ -340,16 +340,38 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     let (tree, _) = owner.member(&w);
     let prompt = std::fs::read_to_string(tree.join("seen")).unwrap();
     let holds = format!("git merge-base --is-ancestor {saved} origin/{branch}");
-    assert!(prompt.contains(&format!("only if `{holds}` succeeds, else check out {saved}; if origin lacks it, wait and say so")), "{prompt}");
+    assert!(prompt.contains(&format!("Continue from {saved}:")) && prompt.contains(&format!("only if that successful prune left `origin/{branch}` and `{holds}` succeeds")) && prompt.contains("even if absent on origin") && prompt.contains("refs/heads") && prompt.contains("stale remote-tracking"), "{prompt}");
     git(&tree, &["fetch", "--quiet"]);
     let held = Command::new("git").current_dir(&tree).args(holds.split(' ').skip(1)).status();
     assert_eq!(held.unwrap().code(), Some(1), "the branch moved on without the saved commit");
+    git(&tree, &["checkout", "--quiet", "--detach", &saved]);
+    assert_eq!(head(&tree), saved);
+    assert_eq!(std::fs::read_to_string(tree.join("draft")).unwrap(), "half done");
 
     let end = |grant: &str| w.apply(&format!("end-{grant}"), "commander", json!({"operation":"revoke","grant":grant,"reason":"The session ended"}));
     end("old-grant");
     settle();
     assert_eq!(phase(&w), "waiting", "its turn is still on the task");
     git(&root, &["clone", "--quiet", "origin.git", "far/project"]);
+    for repo in ["origin.git", "far/project"] {
+        let absent = Command::new("git").current_dir(root.join(repo))
+            .args(["rev-parse", "--verify", "--quiet", &format!("{saved}^{{commit}}")]).status().unwrap();
+        assert_eq!(absent.code(), Some(1));
+    }
+    let stale_origin = root.join("stale-origin.git");
+    git(&root, &["init", "--quiet", "--bare", stale_origin.to_str().unwrap()]);
+    git(&project, &["push", "--quiet", &format!("file://{}", stale_origin.display()), &format!("{saved}:refs/heads/{branch}")]);
+    std::fs::create_dir_all(root.join("stale")).unwrap();
+    let stale_project = root.join("stale/project");
+    git(&root, &["clone", "--quiet", stale_origin.to_str().unwrap(), stale_project.to_str().unwrap()]);
+    git(&stale_origin, &["branch", "-D", &branch]);
+    let status = |args: &[&str]| Command::new("git").current_dir(&stale_project).args(args).status().unwrap().code();
+    assert_eq!(status(&["merge-base", "--is-ancestor", &saved, &format!("origin/{branch}")]), Some(0), "stale tracking ref satisfies naive ancestry check");
+    assert_eq!(status(&["cat-file", "-t", &saved]), Some(0), "stale object remains in object store");
+    let local_refs = Command::new("git").current_dir(&stale_project).args(["for-each-ref", "--contains", &saved, "refs/heads"]).output().unwrap();
+    assert!(local_refs.status.success() && local_refs.stdout.is_empty(), "stale clone has no local branch for the checkpoint");
+    assert_eq!(status(&["fetch", "--prune", "--quiet", "origin"]), Some(0));
+    assert_ne!(status(&["merge-base", "--is-ancestor", &saved, &format!("origin/{branch}")]), Some(0), "prune removes stale tracking ref");
     let second = answered(Machine { name: "old-worker", root: root.join("far") }.wake(&w, &stand, &root));
     assert_eq!(second["act"], "idle", "no authority, no second turn: {second}");
     w.apply("late-grant", "commander", json!({"operation":"grant","session":"old-worker","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member"}));
@@ -363,6 +385,65 @@ fn a_live_cron_turn_keeps_its_task_after_its_grant_ends_and_an_old_answer_never_
     until("the task to become ready", || (phase(&w) == "ready").then_some(()));
     assert_eq!(w.show()["journal"]["tasks"][0]["continues"], *saved);
     assert_eq!(answered(owner.wake(&w, &stand, &root))["act"], "idle");
+}
+
+#[test]
+fn stale_remote_tracking_does_not_provide_a_local_checkpoint() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = project(root, "First");
+    let saved = saved_draft(root);
+    let branch = "stale@ws-request-task";
+    let stale_origin = root.join("stale-origin.git");
+    git(root, &["init", "--quiet", "--bare", stale_origin.to_str().unwrap()]);
+    git(&project, &["push", "--quiet", &format!("file://{}", stale_origin.display()), &format!("{saved}:refs/heads/{branch}")]);
+    std::fs::create_dir_all(root.join("stale")).unwrap();
+    let stale_project = root.join("stale/project");
+    git(root, &["clone", "--quiet", stale_origin.to_str().unwrap(), stale_project.to_str().unwrap()]);
+    git(&stale_origin, &["branch", "-D", branch]);
+    let output = |args: &[&str]| Command::new("git").current_dir(&stale_project).args(args).output().unwrap();
+    assert_eq!(output(&["merge-base", "--is-ancestor", &saved, &format!("origin/{branch}")]).status.code(), Some(0), "stale tracking ref satisfies naive ancestry check");
+    assert_eq!(output(&["cat-file", "-t", &saved]).status.code(), Some(0), "stale object remains in object store");
+    let local_refs = output(&["for-each-ref", "--contains", &saved, "refs/heads"]);
+    assert!(local_refs.status.success() && local_refs.stdout.is_empty(), "stale clone has no local branch for the checkpoint");
+    assert_eq!(output(&["fetch", "--prune", "--quiet", "origin"]).status.code(), Some(0));
+    assert_ne!(output(&["rev-parse", "--verify", "--quiet", &format!("origin/{branch}")]).status.code(), Some(0), "prune removes stale tracking ref");
+    assert_ne!(output(&["merge-base", "--is-ancestor", &saved, &format!("origin/{branch}")]).status.code(), Some(0), "pruned stale tracking ref no longer satisfies ancestry");
+}
+
+#[test]
+fn a_clone_without_the_saved_commit_keeps_the_missing_checkpoint_prompt_with_live_authority() {
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "First");
+    let picked = prepare(&w, &root, &project, "Resume");
+    let saved = saved_draft(&root);
+    let branch = format!("worker/old-worker@{TASK}");
+    git(&project, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{branch}")]);
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":saved}));
+    answer(&w, "resume-answer", "Go on");
+    resume_ticks(&mut w);
+    crate::seat_loop::enable(&w);
+    std::fs::create_dir_all(root.join("far")).unwrap();
+    git(&root, &["clone", "--quiet", "origin.git", "far/project"]);
+    for repo in ["origin.git", "far/project"] {
+        let absent = Command::new("git").current_dir(root.join(repo))
+            .args(["rev-parse", "--verify", "--quiet", &format!("{saved}^{{commit}}")]).status().unwrap();
+        assert_eq!(absent.code(), Some(1));
+    }
+    let far = Machine { name: "old-worker", root: root.join("far") };
+    let wake = far.wake(&w, &stand, &root);
+    if !cfg!(target_os = "linux") {
+        assert_eq!(answered(wake)["act"], "unobservable");
+        return;
+    }
+    let (tree, _) = far.member(&w);
+    let prompt = std::fs::read_to_string(tree.join("seen")).unwrap();
+    assert!(prompt.contains(&format!("Continue from {saved}:")) && prompt.contains("authorized repository") && prompt.contains("stale remote-tracking") && prompt.contains("keep one wait naming the repository"), "{prompt}");
+    let absent = Command::new("git").current_dir(root.join("far/project"))
+        .args(["rev-parse", "--verify", "--quiet", &format!("{saved}^{{commit}}")]).status().unwrap();
+    assert_eq!(absent.code(), Some(1));
+    std::fs::write(tree.join("go"), "").unwrap();
+    let _ = answered(wake);
 }
 
 #[test]

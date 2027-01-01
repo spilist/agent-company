@@ -374,7 +374,7 @@ fn only_current_sorties_and_uncertain_new_arrivals_are_covered() {
 fn stopped(task: &str, sortie: &str) -> Stopped {
     Stopped {
         unread: Vec::new(),
-        report: Value::Null,
+        report: Some(Value::Null),
         continues: None,
         task: task.to_owned(),
         sortie: sortie.to_owned(),

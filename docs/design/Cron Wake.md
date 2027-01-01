@@ -27,8 +27,10 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
 2. Find stopped running sorties and eligible waits of this session that [no other turn covers](#what-a-live-slot-covers).
    The server supplies unread messages, including corrections, and checks [prerequisites and grants](<../../crates/ac-worker/src/worker/Worker Contract.md#whose-authority>).
    Each unread version can start up to three resumed turns. The wake counts it before launch so an interrupted wake counts.
-   A failed CLI exit restores the attempt. A completed turn that changes the report exhausts its offered versions.
+   A new report observed on the same sortie exhausts the offered versions even if the CLI then exits with an error.
+   A failed CLI exit without that evidence restores the attempt.
    Acknowledging a version ends its eligibility. New messages and corrections have their own counts.
+   A confirmation can start another turn even when it adds no evidence.
    The local cursor rotates among eligible sorties and reserves one place in each rotation for ready work when available.
    A released prerequisite wait goes through selection for a new take.
 3. With no work to continue or take and no withheld work, an admitted wake can open one `uncovered` goal condition.
@@ -46,7 +48,10 @@ Also read: `tools/isolated.rs`, whose lesson (output to a file and a bound on wa
 5. Record the handed task, sortie, session and launch snapshot in the [slot marker](<Worker Records.md#inventory>).
    The bootstrap registers its process group before starting the CLI.
    The wake waits for registration or a ten-second deadline before releasing its lock.
-   The CLI uses a fresh context, reads and acknowledges this task's conversation, and reports or waits on that sortie without taking again.
+   The CLI uses a fresh context and reads this task's conversation before fetching the handoff.
+   The saved commit must be reachable from a local branch or checkpoint in the authorized repository or from a freshly pruned origin handoff; another repository, new clone, or stale remote-tracking value is not a checkpoint.
+   On an unchanged wait with no further work possible, it acknowledges the versions it read, keeps the existing wait and ends the turn.
+   Otherwise it works on that sortie and reports the result or a changed blocker without taking again.
 6. Bound the turn by four hours and apply the stall rule below.
    Output stays in STATE outside the slot root.
    At exit, check the slot again and return finished routes to main.

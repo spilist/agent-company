@@ -118,13 +118,30 @@ fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let exit = root.join("exit");
-    member(root, &format!("exit $(cat {})\n", exit.display()));
+    let receipt = root.join("report");
+    let prompt = root.join("prompt");
+    member(
+        root,
+        &format!(
+            "echo \"$@\" > {}\ncode=$(cat {})\ncase $code in\n7) echo new > {};;\n8) echo > {};;\nesac\nexit \"$code\"\n",
+            prompt.display(),
+            exit.display(),
+            receipt.display(),
+            receipt.display()
+        ),
+    );
     let unread = Arc::new(std::sync::Mutex::new(json!(["m1"])));
     let shown = unread.clone();
+    let updated = AtomicUsize::new(0);
     let port = serve_with(move |_| {
-        waiting("w", "s", &shown.lock().unwrap(), false)
-            .to_string()
-            .into_bytes()
+        let mut task = waiting("w", "s", &shown.lock().unwrap(), false);
+        let row = &mut task["journal"]["tasks"][0];
+        let report = fs::read_to_string(&receipt).unwrap_or_else(|_| "old".into());
+        row["latest_report"] = json!(report.trim());
+        if report.trim() == "new" && updated.fetch_add(1, Ordering::SeqCst) == 0 {
+            row["unread"] = json!(["edit-2"]);
+        }
+        task.to_string().into_bytes()
     });
     for (code, ids, act) in [
         ("1", json!(["m1"]), "ran"),
@@ -135,14 +152,24 @@ fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
         ("0", json!(["m1", "m2"]), "ran"),
         ("0", json!(["m1"]), "idle"),
         ("0", json!(["edit-1"]), "ran"),
+        ("7", json!(["edit-1"]), "ran"),
+        ("0", json!(["edit-1"]), "idle"),
+        ("0", json!(["edit-2"]), "ran"),
+        ("8", json!(["edit-2"]), "ran"),
+        ("0", json!(["edit-2"]), "ran"),
+        ("0", json!(["edit-2"]), "ran"),
+        ("0", json!(["edit-2"]), "idle"),
     ] {
         fs::write(&exit, code).unwrap();
         *unread.lock().unwrap() = ids.clone();
         let result = answer(wake(root, port));
         assert_eq!(result["act"], act, "{code} {ids}: {result}");
-        let spent = result["offers_spent"] == json!(["w: m1"]);
+        let spent = result["offers_spent"] == json!([format!("w: {}", ids[0].as_str().unwrap())]);
         assert_eq!(spent, act == "idle", "{result}");
     }
+    let message = fs::read_to_string(prompt).unwrap();
+    assert!(message.contains("keep the existing wait") && message.contains("without another wait"));
+    assert!(message.contains("fetch from origin and check again before deciding"));
 }
 #[test]
 fn a_killed_wake_uses_up_its_offer() {
