@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, expect, type Locator } from '@playwright/test';
-import { Fixture, recordState } from './workspace-fixture.ts';
+import { Fixture, recordState, wake } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
@@ -182,38 +182,46 @@ test('Recent of a conversation opened by its address says what is missing, and a
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'Show me.'), token = { Authorization: `Bearer ${f.token}` };
     await page.close();
-    const phone = await context.newPage(); let blocked = (view?: string): boolean => view === 'none';
+    const phone = await context.newPage(); let refresh = false, fallback = false;
     const say = async (more = {}) => (await f.apply('fixture-codex', { operation: 'comment', thread, body: '', ...more })).key as string;
     const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
     const image = await (await phone.request.post(`${f.origin}/agent-company/api/images`, { data: picture, headers: token })).json();
     await say({ images: [image.id] });
-    await phone.route('**/api/state', route => blocked(route.request().headers()['ac-view']) ? route.abort('connectionrefused') : route.continue());
+    const reads = await recordState(phone);
+    await phone.route('**/api/state', route => {
+      const headers = route.request().headers();
+      const allowed = headers['ac-view'] === 'first' ? fallback : refresh || headers['ac-base'] === 'none';
+      return allowed ? route.continue() : route.abort('connectionrefused');
+    });
     const recent = phone.getByRole('region', { name: 'Recent conversations' }), pane = phone.getByRole('complementary', { name: 'Selected conversation' }), tab = phone.getByRole('button', { name: 'Recent', exact: true });
     const unseen = async () => (await f.said(thread)).answer!.unseen;
     await f.openAuthenticated(phone, `/agent-company/other/${thread}`);
     await expect(pane.locator('article img')).toBeVisible();
-    blocked = () => true;
+    await wake(phone);
+    await expect.poll(() => reads.some(r => r.view === 'board' && r.failed)).toBe(true);
     await tab.tap();
     await expect(recent).toContainText('Your messages could not be loaded. Trying again…');
-    blocked = () => false;
+    await expect.poll(() => reads.some(r => r.view === 'first' && r.failed)).toBe(true);
+    refresh = true; fallback = true;
     await expect(recent.locator('[data-recent]')).toHaveCount(1, { timeout: 20000 });
     await recent.locator('[data-recent]').tap();
     await expect(pane.locator('article img')).toBeVisible(); await phone.waitForTimeout(4000);
     expect(await unseen()).toBe(true);
 
     const reply = await say({ body: 'The old words.', in_reply_to: (await f.said(thread)).id });
+    const words = pane.locator(`[data-entry="message:${reply}"] > .prose`);
     await phone.goto('about:blank');
+    refresh = false;
     await f.openAuthenticated(phone, `/agent-company/other/${thread}`);
-    await expect(pane).toContainText('The old words.');
-    blocked = view => view === 'board';
+    await expect(words).toHaveText('The old words.');
     await f.apply('fixture-codex', { operation: 'amend', thread, comment: reply, body: 'The new words.', expected_digest: (await f.state()).comments.find(c => c.id === reply)!.source.snapshot });
     await tab.tap();
     await expect(recent.locator('[data-recent]')).toContainText('The new words.');
     await recent.locator('[data-recent]').tap();
-    await expect(pane).toContainText('The old words.'); await phone.waitForTimeout(1000);
+    await expect(words).toHaveText('The old words.'); await phone.waitForTimeout(1000);
     expect(await unseen()).toBe(true);
-    blocked = () => false;
-    await expect(pane).toContainText('The new words.', { timeout: 20000 });
+    refresh = true;
+    await expect(words).toHaveText('The new words.', { timeout: 20000 });
     await expect.poll(unseen).toBe(false);
   } finally { await context.close(); await f.close(); }
 });
