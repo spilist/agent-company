@@ -67,7 +67,7 @@ class ScreenWatcher {
     // Every physical row, or the cell grid no longer matches the pane. Current daemons
     // send them all for ansi=1; `lines` keeps an older peer from truncating to 60.
     this.screenUrl = `${opts.url}/api/screen?pane=${encodeURIComponent(opts.pane)}&lines=500&ansi=1`;
-    this.onScreen = opts.onScreen;
+    this.onScreen = (screen, version) => opts.onScreen(screen, screen.mode === 'copy-mode' ? undefined : version);
     this.readVersion = opts.readVersion ?? (() => undefined);
     this.onStatus = opts.onStatus;
     this.onViewportError = opts.onViewportError ?? (() => {});

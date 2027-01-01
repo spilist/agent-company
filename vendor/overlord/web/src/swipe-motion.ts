@@ -47,13 +47,14 @@ export function cubeBlur(offset: number, width: number, reducedMotion = false): 
   return Math.min(3, depth / 90);
 }
 
-export function revealSlide(
-  node: HTMLElement,
-  ready: () => boolean,
-  selected: () => boolean,
-  reveal: (value: number) => void,
-  arrived: () => void,
-): () => void {
+interface SlideReveal {
+  ready: () => boolean;
+  selected: () => boolean;
+  reveal: (value: number) => void;
+  arrived: () => void;
+}
+
+export function revealSlide(node: HTMLElement, { ready, selected, reveal, arrived }: SlideReveal): () => void {
   let frame = 0;
   let start: number | null = null;
   let progress = 0;

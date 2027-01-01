@@ -89,7 +89,8 @@ before capture. A polling client binds the request to its starting version.
 Only a displayed frame in the selected foreground pane can acknowledge a match.
 An unchanged snapshot after a swipe also counts once the preview is selected.
 Plain text and polling have no resizable viewport to wait for. Browsing tmux
-history leaves the bell unread until the pane returns to live output. A parked
+history gives that frame no read version. After Follow, the live frame must
+be displayed even if a viewport resize delays the redraw. A parked
 pane drops its old swipe offset before it can be selected again.
 
 `POST /api/seen` requires both pane and version. A stale version gets 409 once

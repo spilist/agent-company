@@ -170,7 +170,7 @@
   $effect(() => {
     if (!sliding || !page) return;
     slideReveal = 0;
-    return revealSlide(page, () => renderReady || !enabled || plain, () => !preview, value => { slideReveal = value; }, () => onarrived());
+    return revealSlide(page, { ready: () => renderReady || !enabled || plain, selected: () => !preview, reveal: value => { slideReveal = value; }, arrived: () => onarrived() });
   });
   $effect(() => {
     if (!preview && sliding) { clearTimeout(contextTimer); showContext = true; contextTimer = setTimeout(() => { showContext = false; }, 1000); }
@@ -184,7 +184,7 @@
   }
   const copyMode = $derived(snapshot?.mode === 'copy-mode');
   const foreground = $derived(selectedHere && visible && enabled && !parked && !preview && !transforming && !promoting && !exitDirection && (wide || !hasSideContent));
-  $effect(() => { if (foreground && unread && received !== unread && status === 'live') watcher?.refreshLive(); });
+  $effect(() => { if (foreground && !copyMode && unread && received !== unread && status === 'live') watcher?.refreshLive(); });
   $effect(() => {
     const version = unread;
     if (!foreground || copyMode || opening || !version || received !== version || (view && displayed !== version)) return;

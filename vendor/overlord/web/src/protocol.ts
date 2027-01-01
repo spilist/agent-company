@@ -211,10 +211,14 @@ function parseRecentLinks(raw: unknown): RecentLink[] {
   }
   return out;
 }
+function parseReadMark(r: Record<string, unknown>): Pick<Session, 'unseen' | 'seenVersion'> {
+  const version = field(r, 'seen_version', 'seenVersion');
+  const unseen = r['unseen'] === true;
+  return version == null ? { unseen } : { unseen, seenVersion: text(version) };
+}
 function parseSession(item: unknown): Session {
   const r = record(item);
   const target = text(r['target']);
-  const seenVersion = field(r, 'seen_version', 'seenVersion');
   const paneIndex = optionalText(field(r, 'pane_index', 'paneIndex')) || (target.split('.').at(-1) ?? '');
   return {
     position: parsePanePosition(r['position'], paneIndex),
@@ -234,8 +238,7 @@ function parseSession(item: unknown): Session {
     state: text(r['state']),
     state_at: r['state_at'] == null ? 0 : number(r['state_at']),
     state_approx: r['state_approx'] === true,
-    unseen: r['unseen'] === true,
-    ...(seenVersion == null ? {} : { seenVersion: text(seenVersion) }),
+    ...parseReadMark(r),
     latestRequest: requestPreview(field(r, 'latest_request', 'latestRequest')),
     latestResponse: optionalText(field(r, 'latest_response', 'latestResponse')),
     activity: optionalText(r['activity']),
