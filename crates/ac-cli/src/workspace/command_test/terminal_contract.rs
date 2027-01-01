@@ -346,7 +346,7 @@ fn watch_keeps_the_failed_host_stage_and_clears_after_recovery() {
     let wrapper = wrapper_dir.join("ac");
     fs::write(
         &wrapper,
-        ["#!", "/bin/sh\nfirst=$1\nsecond=$2\nshift 3\nexec \"$REAL_AC\" \"$first\" \"$second\" \"$WORLD_ENDPOINT\" \"$@\"\n"].concat(),
+        ["#!", "/bin/sh\n[ \"$3\" = \"$WATCH_ENDPOINT\" ] || exit 1\nfirst=$1\nsecond=$2\nshift 3\nexec \"$REAL_AC\" \"$first\" \"$second\" \"$WORLD_ENDPOINT\" \"$@\"\n"].concat(),
     )
     .unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
@@ -392,6 +392,7 @@ fn watch_keeps_the_failed_host_stage_and_clears_after_recovery() {
             .arg("--once")
             .env("REAL_AC", env!("CARGO_BIN_EXE_ac"))
             .env("WORLD_ENDPOINT", &world.endpoint)
+            .env("WATCH_ENDPOINT", &w.endpoint)
             .output()
             .unwrap();
         assert!(
