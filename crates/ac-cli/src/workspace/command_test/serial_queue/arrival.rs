@@ -223,6 +223,23 @@ fn a_hold_for_unusable_reviews_survives_lost_service_settings() {
     let mut w = pending("unusable-arrival");
     held(&mut w, "", "Arrival deferred.");
     held(&mut w, "none", "Arrival deferred.");
+
+    let mut w = pending("deferred-arrival");
+    for mode in ["", "", "none"] {
+        held(&mut w, mode, "claude check reviewer sign-in");
+        let root = w.directory.path();
+        let log = fs::read_to_string(root.join("server.stderr")).unwrap();
+        let line = log
+            .lines()
+            .find(|s| s.contains("claude check reviewer sign-in"))
+            .unwrap();
+        assert!(line.contains("opencode wait for capacity") && line.contains("Inspect arrival-"));
+        assert!(!line.contains("private-review-sentinel") && !line.contains("builtin-bin"));
+        let calls = fs::read_to_string(root.join("builtin-bin/calls")).unwrap();
+        let mut providers: Vec<_> = calls.lines().collect();
+        providers.sort_unstable();
+        assert_eq!(providers, ["claude", "opencode"]);
+    }
 }
 
 #[test]
