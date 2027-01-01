@@ -119,9 +119,9 @@ pub(super) fn stage(
                 return Ok(result);
             }
             return Err(format!(
-                "Arrival deferred. Inspect {} before retry: {}",
-                file.display(),
-                row["attempts"]
+                "Arrival deferred. Inspect {} before retry. {}",
+                file.file_name().unwrap().to_string_lossy(),
+                guidance(&row["attempts"])
             )
             .into());
         }
@@ -220,7 +220,7 @@ fn prepare(root: &Path, repo: &Path, work: &Work, author: &str, request: &Value)
     Ok(())
 }
 
-fn valid(row: &Value, head: &str, author: &str) -> bool {
+fn evidence(row: &Value, head: &str, author: &str) -> bool {
     ac_agents::worker::worker(author).is_some()
         && row["head"] == head
         && row["provider"]
@@ -229,7 +229,68 @@ fn valid(row: &Value, head: &str, author: &str) -> bool {
         && row["detail"]
             .as_str()
             .is_some_and(|s| !s.trim().is_empty() && s.len() <= 2000)
-        && matches!(row["verdict"].as_str(), Some("pass" | "block"))
+}
+
+fn valid(row: &Value, head: &str, author: &str) -> bool {
+    evidence(row, head, author) && matches!(row["verdict"].as_str(), Some("pass" | "block"))
+}
+
+const SPLIT: &str = "Input exceeds 512 KiB. Split the report.";
+
+fn advice(cause: &str) -> Option<&'static str> {
+    match cause {
+        "login_required" => Some("check reviewer sign-in"),
+        "capacity" => Some("wait for capacity"),
+        "incomplete" => Some("review incomplete"),
+        _ => None,
+    }
+}
+
+fn defer(row: &Value, head: &str, author: &str, provider: &str) -> Value {
+    if row["provider"] == provider && row["verdict"] == "defer" && evidence(row, head, author) {
+        let cause = row["reason"].as_str().filter(|code| advice(code).is_some());
+        json!({"result":"defer","cause":cause})
+    } else {
+        json!({"result":"invalid"})
+    }
+}
+
+fn guidance(attempts: &Value) -> String {
+    let mut lines = Vec::new();
+    for entry in attempts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(PROVIDERS.len())
+    {
+        if entry == SPLIT {
+            return SPLIT.into();
+        }
+        let Some(provider) = entry["provider"].as_str().filter(|p| PROVIDERS.contains(p)) else {
+            continue;
+        };
+        let hint = match entry["result"].as_str() {
+            Some("refused") => match entry["admission"].as_str() {
+                Some("off" | "skipped") => "disabled by settings",
+                Some("settings_unreadable") => "check settings",
+                Some("quota_unreadable") => "check quota reading",
+                Some("exhausted") => "wait for capacity",
+                _ => "admission refused",
+            },
+            Some("defer") => entry["cause"]
+                .as_str()
+                .and_then(advice)
+                .unwrap_or("review deferred"),
+            Some("unavailable") => "adapter unavailable",
+            Some("invalid") => "invalid response",
+            _ => "check receipt",
+        };
+        lines.push(format!("{provider} {hint}"));
+    }
+    if lines.is_empty() {
+        return "check receipt".into();
+    }
+    lines.join(". ")
 }
 
 fn routes(author: &str, seed: u8) -> impl Iterator<Item = &'static str> {
@@ -294,9 +355,7 @@ fn review(
         &["diff", "--no-ext-diff", "--no-textconv", base, head, "--"],
     )?;
     if diff.len() + request.to_string().len() > 512 * 1024 {
-        return Ok(
-            json!({"verdict":"defer","attempts":["Input exceeds 512 KiB. Split the report."]}),
-        );
+        return Ok(json!({"verdict":"defer","attempts":[SPLIT]}));
     }
     let prompt = dir.path().join("request");
     let mut attempts = Vec::new();
@@ -320,7 +379,7 @@ fn review(
         let admitted = match facts.admit(provider, None) {
             Ok(admitted) => admitted,
             Err(refusal) => {
-                attempts.push(json!({"provider":provider,"route":cmd,"result":"refused","reason":refusal.reason}));
+                attempts.push(json!({"provider":provider,"route":cmd,"result":"refused","admission":refusal.verdict,"reason":refusal.reason}));
                 continue;
             }
         };
@@ -337,8 +396,18 @@ Merged diff:
             .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
             .unwrap_or_default();
         let accepted = row["provider"] == provider && valid(&row, head, author);
-        attempts.push(json!({"provider":provider,"route":cmd,"model":admitted.model(),"elapsed_ms":start.elapsed().as_millis(),
-            "result":if accepted {row["verdict"].as_str().unwrap()} else if result.is_err() {"unavailable"} else {"defer or invalid"}}));
+        let mut record = if accepted {
+            json!({"result":row["verdict"]})
+        } else if result.is_err() {
+            json!({"result":"unavailable"})
+        } else {
+            defer(&row, head, author, provider)
+        };
+        record["provider"] = json!(provider);
+        record["route"] = json!(cmd);
+        record["model"] = json!(admitted.model());
+        record["elapsed_ms"] = json!(start.elapsed().as_millis());
+        attempts.push(record);
         if accepted {
             row["model"] = json!(admitted.model());
             row["attempts"] = json!(attempts);
@@ -349,75 +418,5 @@ Merged diff:
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preparation_excludes_a_publication_fetch_until_git_is_done() {
-        let dir = tempfile::tempdir().unwrap();
-        let lock = checkout_lock(dir.path()).unwrap();
-        assert!(super::super::lock(dir.path()).is_err());
-        drop(lock);
-        assert!(super::super::lock(dir.path()).is_ok());
-    }
-
-    #[test]
-    fn failed_preparations_yield_both_slots_to_other_reports() {
-        let dir = tempfile::tempdir().unwrap();
-        let reserve = |name: &str| Permit::reserve(dir.path().join(name));
-        let one = reserve("one").unwrap();
-        let two = reserve("two").unwrap();
-        assert!(reserve("three").is_err());
-        one.failed();
-        two.failed();
-        drop((one, two));
-        assert!(reserve("one").is_err() && reserve("two").is_err());
-        let _next = reserve("three").unwrap();
-        assert!(reserve("four").is_ok());
-    }
-
-    #[test]
-    fn every_route_can_lead_but_never_for_its_own_author() {
-        for (seed, name) in PROVIDERS.iter().enumerate() {
-            assert_eq!(routes("muse", seed as u8).next(), Some(*name));
-            assert_eq!(routes(name, seed as u8).count(), 4);
-            assert!(!routes(name, seed as u8).any(|p| p == *name));
-        }
-    }
-
-    #[test]
-    fn only_the_independent_pass_for_this_integration_releases_publication() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let mut work = Work {
-            task: "task".into(),
-            report: "first".into(),
-            commit: "a".repeat(40),
-        };
-        let base = "b".repeat(40);
-        let head = "c".repeat(40);
-        let path = receipt(root, &work, &base);
-        let row = json!({"author":PROVIDERS[0],"provider":PROVIDERS[1],"verdict":"pass","detail":"caller checked",
-            "report":work.report,"commit":work.commit,"head":head,"base":base});
-        for (field, value) in [
-            ("head", "stale"),
-            ("verdict", "defer"),
-            ("provider", PROVIDERS[0]),
-            ("detail", " "),
-        ] {
-            let mut wrong = row.clone();
-            wrong[field] = json!(value);
-            assert!(!valid(&wrong, &head, PROVIDERS[0]));
-            fs::write(&path, wrong.to_string()).unwrap();
-            assert_eq!(
-                guard(root, &work, &base, &head).unwrap().unwrap()["terminal_hold"],
-                true
-            );
-        }
-        fs::write(&path, row.to_string()).unwrap();
-        assert!(guard(root, &work, &base, &head).unwrap().is_none());
-        assert!(guard(root, &work, "new-main", &head).unwrap().is_some());
-        work.report = "replacement".into();
-        assert!(guard(root, &work, &base, &head).unwrap().is_some());
-    }
-}
+#[path = "arrival_tests.rs"]
+mod tests;
