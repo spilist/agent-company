@@ -159,6 +159,7 @@ To opt in, set absolute paths to trusted, noninteractive review executables in a
 - Enforce read-only tools, disable project configuration, keep credentials outside the checkout and never run candidate code.
 - Take four arguments: a private prompt file, the integration commit, the provider name and the chosen model, which is empty when Settings lists none for that CLI. The working directory is a temporary checkout of that integration, and only HOME, PATH and LANG are passed on.
 - Print one JSON object with `head`, `provider`, `verdict` (`pass`, `block` or `defer`) and `detail`, concrete evidence of at most 2000 bytes. Return `defer` for unread scope that can change the verdict.
+- On `defer`, the adapter may add a `reason` of `login_required`, `capacity` or `incomplete` when it can establish the cause. Keep model text out of this field. The hint grants no retry or approval.
 
 ### When a review does not pass
 
@@ -166,6 +167,6 @@ To opt in, set absolute paths to trusted, noninteractive review executables in a
 Each route is admitted on a quota reading taken after the earlier routes end.
 
 - A block takes the ordinary repair path before any branch or PR exists.
-- When every route fails or defers, the report is held on that base without another call. Read the attempts in the store's `arrival-*.json`, correct the cause and approve another attempt. Then stop the supervisor, move only that defer receipt to a private archive and resume it.
+- When every route fails or defers, the report is held on that base without another call. The supervisor shows the receipt name and fixed hints for known providers. An unreadable allowance does not establish exhaustion or a missing login. Older or unrecognized results keep a generic hold. Read the attempts in the store's `arrival-*.json`, correct the cause and approve another attempt. Then stop the supervisor, move only that defer receipt to a private archive and resume it.
 - More than 512 KiB of diff and task data defers before any call. Split the change.
 - Moving main invalidates the review.

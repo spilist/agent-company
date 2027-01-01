@@ -47,7 +47,9 @@ OpenCode cannot report a clear composer, so guarded tmux typing is refused for i
 During active work the worker follows its prompt (in ac, the member skill) and reads corrections at explicit checkpoints using `ac workspace task`, then acknowledges each text with its session credential.
 A cron wake reads `GET /api/state?wake=true` before selection, after returning routes or opening a task, after claiming a slot and after the turn.
 The server supplies task phases, sorties, conversation routes, the uncovered condition this session may open and unread messages for eligible waits.
-The wake offers an eligible unread version at most three times. Acknowledgement or a new report after a completed turn ends these offers. A failed CLI exit restores the attempt.
+The [wake](<../../../../docs/design/Cron Wake.md#from-selection-to-release>) offers an eligible unread version at most three times.
+Acknowledgement ends offers for that version. A new report on the same sortie ends offers for the versions handed to the turn even if the CLI exits with an error.
+Without that evidence a failed CLI exit restores the attempt.
 A candidate that [a live or unknown slot](<../../../../docs/design/Cron Wake.md#what-a-live-slot-covers>) may still cover is `start_held` in `not_now`.
 
 Each wake hands finished work back to main, one command for each conversation. It sends [at most five](cron_work.rs) before it claims a slot, ready work first because nobody else is started for it while it names this session, and the rest after the turn, or at once when no work waits for it, so a session that holds hundreds still starts. A wake that found work but no slot, no usable CLI or no way to observe its worker (`no_slot`, `no_cli`, `unobservable`) sends only those five. The controller refuses a session's own return of work it is running: the wake may have read the board before the session took that work again.
@@ -321,8 +323,11 @@ The task view shows it as `continues`.
 A [company take](../../../ac-cli/src/workspace/operations/take.rs) advances the conversation generation even for the same session, so an older return cannot detach a later wait.
 After receiving the sortie ID the wake rereads current ownership, authority and the saved commit for the [prompt](cron_work.rs#prompt).
 A replayed reservation carries no checkout instruction.
-The member fetches the saved commit and waits with an explanation if origin lacks it.
-A wake may use the handoff branch tip only when it contains the saved commit.
+The [take and wake instructions](prompt.rs) require the exact saved commit in the authorized task repository from a local branch or checkpoint, not another repository, a new clone, or an object left only by a stale remote-tracking ref.
+A local checkpoint is usable even if it is absent from origin. If missing locally, fetch and check again before treating the wait as unchanged.
+A remote-tracking value is usable only after a successful `git fetch --prune origin` in that repository proves the saved commit is still contained.
+A wake may prefer a freshly fetched handoff tip only after that successful prune proves it contains the saved commit.
+If neither is available, keep one wait with the repository, commit, observation and recovery owner. A separate public handoff must exclude private ancestry.
 A later sortie may discard a draft, so a report or wait that names a commit without that ancestor remains valid and [ends with one line](../../../ac-cli/src/workspace/report_commit.rs) disclosing the change.
 
 The tick checks reservations, slot holds and the owner's grant under the launch lock.

@@ -81,6 +81,13 @@ fn every_way_to_take_a_task_again_names_its_saved_commit_until_acceptance() {
         let says = taken["result"]["continues"].as_str().unwrap_or_default();
         let wanted = if saved.is_empty() { String::new() } else { format!("Continue from {}:", commit(saved)) };
         assert!(says.starts_with(&wanted) && says.is_empty() == saved.is_empty(), "{steps}: {taken}");
+        assert_eq!(says.contains("even if absent on origin"), !saved.is_empty(), "{steps}");
+        assert_eq!(
+            says.contains("refs/heads") && says.contains("stale remote-tracking") && says.contains("git fetch --prune origin"),
+            !saved.is_empty(),
+            "{steps}"
+        );
+        assert!(!says.contains("merge-base"), "manual take must use the exact commit");
     }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let stored = "SELECT count(*) FROM tasks WHERE json_type(document,'$.continues') IS NOT NULL";
