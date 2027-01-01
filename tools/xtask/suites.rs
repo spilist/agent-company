@@ -1,3 +1,4 @@
+use super::generated;
 use super::heard::{self, Heard, Running};
 use super::lanes::machine_dir;
 use super::process::{Result, command, stopped};
@@ -10,6 +11,19 @@ use std::{
 };
 
 pub const SHARES: usize = 2;
+
+pub fn cpus() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
+pub(super) fn plan_suites(cpus: usize, set: Option<&str>) -> (bool, usize) {
+    let capacity = cpus * SHARES;
+    if generated::overlap_suites(set.is_some(), cpus as u64) {
+        return (true, capacity);
+    }
+    let requested = set.and_then(|n| n.parse().ok()).unwrap_or(6);
+    (false, requested.clamp(1, capacity))
+}
 
 pub struct Check {
     pub name: String,
