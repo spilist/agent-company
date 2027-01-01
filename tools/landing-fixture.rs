@@ -302,7 +302,7 @@ fn main() {
             }
             println!("fixture-token");
         }
-        "arrival" => landing_cases::arrival(&args),
+        "arrival" => landing_cases::arrival(path, &args),
         "claude" => {}
         "store-user" => landing_screen::store_user(&args),
         program @ ("cargo" | "node")
