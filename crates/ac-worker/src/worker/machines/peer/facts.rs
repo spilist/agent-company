@@ -4,7 +4,7 @@ use crate::worker::ledger;
 use crate::worker::reclaim;
 use crate::worker::rotation_generated as rules;
 use crate::{
-    board, generated,
+    board,
     journal::{generated::Phase, types::Task},
     threads,
     worker::selection::recovery_basis,
@@ -42,9 +42,7 @@ fn eligible(
         return Ok(false);
     }
     let questions = threads::conversation::questions(db, &threads, None)?;
-    Ok(!board::row::asks(&threads, &questions)
-        .iter()
-        .any(|(target, affects, state)| generated::undecided(&task.id, target, affects, *state)))
+    Ok(!board::row::live_question(&threads, &questions, &task.id))
 }
 
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session

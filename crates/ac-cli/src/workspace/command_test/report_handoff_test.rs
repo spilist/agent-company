@@ -75,6 +75,9 @@ fn concurrent_members_sharing_a_session_name_each_record_a_report_without_moving
     .unwrap();
     std::fs::remove_file(w.store.join("report-commit-fixture")).unwrap();
 
+    let bogus = "a".repeat(40);
+    w.reject("bad-wait", "worker-a", json!({"operation":"wait","task":tasks[0],"expected":w.basis_for(tasks[0]),"sortie":"ws-take-0","reason":"Saved","resume_when":"Another member resumes","uncertain":false,"commit":bogus}));
+    assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "running");
     let report = |task: &str, n: usize, commit: &str| json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":format!("ws-take-{n}"),"summary":"Delivered.","evidence":[{"reference":"test","observation":"Result observed."}],"commit":commit});
     w.reject("crossed", "worker-a", report(tasks[0], 0, &commits[1]));
     w.reject("shared-ref", "worker-a", report(tasks[0], 0, &held));

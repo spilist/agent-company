@@ -76,7 +76,7 @@ fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_route
         json!({"operation":"take","task":task,"expected":expected}),
     );
     let current = thread(&w, &task)["basis"]["task"]["expected"].clone();
-    w.apply("standing-wait", "worker-b", json!({"operation":"wait","task":task,"expected":current,"sortie":taken["result"]["key"],"reason":"Fixture waits for an observation","resume_when":"The observation exists","uncertain":false}));
+    w.apply("standing-wait", "worker-b", json!({"operation":"wait","task":task,"expected":current,"sortie":taken["result"]["key"],"reason":"Fixture waits for an observation","resume_when":"The observation exists","uncertain":true}));
     let held = thread(&w, &task);
     let give_back = |session: &str| json!({"operation":"return_thread","thread":task,"generation":held["generation"],"session":session});
     w.reject("not-its-own-route", "worker-b", give_back("worker-a"));

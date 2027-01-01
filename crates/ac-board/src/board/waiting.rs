@@ -48,6 +48,25 @@ pub(super) fn own_threads<C>(threads: &[Thread<C>]) -> HashMap<&str, &Thread<C>>
     threads.iter().filter_map(own).collect()
 }
 
+fn live_question<C>(threads: &[Thread<C>], questions: &[super::QuestionView], task: &str) -> bool {
+    let object = |target: &Target| match target {
+        Target::Task { id } | Target::Mission { id } => Some(id.clone()),
+        _ => None,
+    };
+    questions.iter().any(|q| {
+        let target = threads
+            .iter()
+            .find(|t| t.id == q.question.thread)
+            .and_then(|t| object(&t.target));
+        let affects: Vec<String> = q.question.affects.iter().filter_map(object).collect();
+        matches!(
+            q.state,
+            crate::board::threads::generated::Asking::Waiting
+                | crate::board::threads::generated::Asking::Yours
+        ) && crate::board::threads::generated::undecided(task, &target, &affects, q.state)
+    })
+}
+
 pub fn waiting(
     goals: &[Goal],
     every: &[Thread],
@@ -111,9 +130,11 @@ impl super::GoalWork {
         task: &Task,
         journal: &Journal,
         threads: &[Thread<C>],
+        questions: &[super::QuestionView],
     ) -> Self {
-        if !self.undecided
-            && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
+        let live = live_question(threads, questions, &task.id);
+        if let Some(step) =
+            prerequisites::next_step(task, prerequisites::among(&journal.tasks)).filter(|_| !live)
         {
             if step.by == By::Member && super::threads::task_held(threads, &task.id) {
                 self.apply_hold(true);

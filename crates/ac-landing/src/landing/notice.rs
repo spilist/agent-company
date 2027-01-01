@@ -166,7 +166,7 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
             let main = lifecycle::main_session(db)?;
             view = Some(
                 json!({"questions":conversation::questions(db, threads, main.as_deref())?,
-                "comments":board::comments::read_comments(db, threads)?}),
+                "comments":board::comments::read_comments(db, threads)?, "threads":threads.iter().map(|t| json!({"id":t.id,"target":t.target})).collect::<Vec<_>>()}),
             );
         }
         let view = view.as_ref().unwrap();

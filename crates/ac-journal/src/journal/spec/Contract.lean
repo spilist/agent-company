@@ -5,7 +5,7 @@ inductive Phase where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Action where
-  | claim | report | wait | accept | reject | cancel | revise | resume
+  | claim | report | wait | handback | accept | reject | cancel | revise | resume
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
@@ -44,13 +44,23 @@ def Action.rule : Action → Rule
   | .claim => ⟨.claim, [.ready], .running, [.mission], false, true, false⟩
   | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .unheld, .evidence], false, false, false⟩
   | .wait => ⟨.wait, [.running, .waiting, .reported], .waiting, [.mission, .owner], false, false, false⟩
+  | .handback => ⟨.handback, [.running, .waiting], .ready, [.mission, .owner], false, false, true⟩
   | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence, .counterexample], false, false, false⟩
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
   | .cancel => ⟨.cancel, [.ready, .running, .waiting, .reported], .cancelled, [.mission], false, false, true⟩
   | .revise => ⟨.revise, [.ready, .running, .waiting, .reported, .accepted, .cancelled], .ready, [.mission], true, false, true⟩
   | .resume => ⟨.resume, [.waiting], .running, [.mission, .released], false, true, false⟩
 
-def actions : List Action := [.claim, .report, .wait, .accept, .reject, .cancel, .revise, .resume]
+def actions : List Action := [.claim, .report, .wait, .handback, .accept, .reject, .cancel, .revise, .resume]
+
+def waitAction (reported recorded uncertain : Bool) (handbacks : Nat) : Action :=
+  if recorded || uncertain || (0 < handbacks && !reported) then .wait else .handback
+
+theorem wait_action_iff (reported recorded uncertain : Bool) (handbacks : Nat) :
+    waitAction reported recorded uncertain handbacks = .handback ↔
+      (!recorded && !uncertain && (reported || handbacks = 0)) := by
+  cases reported <;> cases recorded <;> cases uncertain <;> cases handbacks <;>
+    simp [waitAction]
 def phases : List Phase := [.ready, .running, .waiting, .reported, .accepted, .cancelled]
 def rules := actions.map Action.rule
 

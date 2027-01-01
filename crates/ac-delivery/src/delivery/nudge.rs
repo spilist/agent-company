@@ -61,7 +61,7 @@ pub(super) fn tick(
         let mut line = String::new();
         for item in group {
             if item.actor == "commander" {
-                line.push_str(&format!("- Commander: ac workspace reply '{thread}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' (ask needs manage)\n"));
+                line.push_str(&format!("- Commander: ac workspace reply '{thread}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' (ask needs manage, or work on the task the caller owns)\n"));
             } else {
                 line.push_str(&format!(
                     "- Peer request from {}: ac workspace reply --to '{thread}' '{}' '{}' 'TEXT'\n",

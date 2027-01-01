@@ -260,7 +260,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
                 let body = item["body"].as_str().unwrap_or("");
                 match item["actor"].as_str().filter(|actor| *actor != "commander") {
                     Some(actor) => format!("Peer request from {actor}: {body} — ac workspace reply --to {thread} {comment} {digest} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON)"),
-                    None => format!("{thread}: {body} — ac workspace reply {thread} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON); to ask a decision use ac workspace ask {thread} TEXT (ask needs manage)"),
+                    None => format!("{thread}: {body} — ac workspace reply {thread} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON); to ask a decision use ac workspace ask {thread} TEXT (ask needs manage, or work on the task the caller owns)"),
                 }
             })
             .collect::<Vec<_>>()

@@ -3,13 +3,13 @@ use crate::journal::{
     self, Expected, Journal,
     generated::Phase,
     prerequisites,
-    types::{Mission, Task, Verdict},
+    types::{Mission, Outcome, Task, Verdict},
 };
 use crate::{
     Result,
     board::{Goal, GoalWork, generated::Square},
     task_time,
-    types::{Capability, Comment, GrantView, QuestionView, Scope, Session, Target, Thread},
+    types::{Capability, Comment, GrantView, QuestionView, Scope, Session, Thread},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -104,7 +104,13 @@ pub fn recovery_basis(
                 )
         }
         Phase::Ready => {
-            task.current_sortie.is_none() && task.reports.last().is_some_and(|r| r.id == report)
+            task.current_sortie.is_none()
+                && task
+                    .reports
+                    .iter()
+                    .rev()
+                    .find(|r| r.outcome != Outcome::Returned)
+                    .is_some_and(|r| r.id == report)
         }
         _ => false,
     };
@@ -155,7 +161,13 @@ fn last_rejection(task: &Task) -> Option<&crate::journal::types::Assessment> {
         .find(|a| a.verdict == Verdict::Reject)
 }
 
-fn phase_blocks(work: Option<&GoalWork>, task: &Task, ready: bool, blocked: &mut Vec<Value>) {
+fn phase_blocks(
+    work: Option<&GoalWork>,
+    task: &Task,
+    ready: bool,
+    questioned: bool,
+    blocked: &mut Vec<Value>,
+) {
     if !ready {
         let detail = work.map_or_else(
             || format!("{:?}", task.state.phase),
@@ -175,7 +187,7 @@ fn phase_blocks(work: Option<&GoalWork>, task: &Task, ready: bool, blocked: &mut
     if work.held {
         blocked.push(block("held", work.standing.clone()));
     }
-    if work.undecided {
+    if work.undecided && questioned {
         blocked.push(block("question", work.standing.clone()));
     }
 }
@@ -235,16 +247,15 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
         let sortie = task.current_sortie.as_deref().filter(|_| !released);
         let allowed = route.is_some_and(|r| routed(r, facts.taker, released));
         let held = thread.is_some_and(|t| t.hold_seconds > 0);
-        let predecessor = thread.and_then(|thread| {
-            let target = Target::Task { id: id.to_owned() };
-            facts.questions.iter().find(|q| {
-                q.current
-                    && q.answer.is_none()
-                    && (q.question.thread == thread.id || q.question.affects.contains(&target))
-            })
-        });
+        let predecessor = crate::board::row::live_question_id(facts.threads, facts.questions, id);
         let mut blocked = Vec::new();
-        phase_blocks(work, task, ready, &mut blocked);
+        phase_blocks(
+            work,
+            task,
+            ready,
+            predecessor.is_some() || facts.questions.is_empty(),
+            &mut blocked,
+        );
         if ready {
             if let Some(sortie) = sortie {
                 blocked.push(block("taken", sortie));
@@ -266,7 +277,7 @@ pub fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                         )),
                     }
                     if let Some(q) = predecessor {
-                        blocked.push(block("predecessor", q.question.id.clone()));
+                        blocked.push(block("predecessor", q));
                     }
                 }
                 _ => blocked.push(block("no_conversation", "no task conversation")),

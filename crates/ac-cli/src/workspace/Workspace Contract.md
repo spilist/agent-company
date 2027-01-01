@@ -329,7 +329,7 @@ Images are authenticated, content-addressed stored bytes linked to their message
 Optional `image_releases` stores one full Git revision or null per image as client-reported [attachment context](../../../../web/Workspace.md#page-updates), missing revisions staying unknown.
 
 `frame`, `interpret` and `work` record interpretation, links and journal work against the exact basis without erasing history or manufacturing acceptance.
-`question` appends a proposal with respondent and alternatives; `answer` binds exact subject and premise and otherwise only records the response.
+`question` appends a proposal with respondent and alternatives; a member with `work` on a task it owns may ask on that task conversation and may not name other affected targets, and a respondent other than the asker is required unless the asker holds `manage` there; others need `manage`. `answer` binds exact subject and premise and otherwise only records the response.
 A question still awaiting an answer is replaced only by a request naming it in `supersedes`; a different question without it is refused, while a stale one is replaced without naming it.
 
 Main sees `main_brief.possible_answers`.
@@ -379,18 +379,19 @@ The comment holds only the first 2,000 characters of the reject's summary, and t
 A `wait` may carry `worker_limit` or `worker_idle` with the same work grant, assigned session, provider identity, sortie, basis and episode key.
 It may also carry `uncertain: true`, empty reason and resume and no commit.
 The controller commits the typed notice without changing the journal.
-A plain `wait` may name prerequisites in `after`.
+
+A plain `wait` stays waiting only with a recorded counterpart or `uncertain: true`: tasks in `after`, the actor's own current open question about the task, `commit`, the task's latest unaccepted saved commit (not the auto saved commit of a delivered report when the task is reported), an earlier hold of the sortie, or an earlier unresolved uncertain wait of the sortie. Without one it is a handback: the task becomes ready, its route opens, its reason is kept as a `returned` report, and no wait notice is sent. A second handback at the same requirements revision waits for main. A wait from reported without a recorded counterpart or `uncertain: true` is refused so its delivered report stays for assessment; with one it replaces the latest report. An explicit wait commit must resolve to the member’s handoff branch tip, as for a report.
 Once accepted, the route holder or a session with company `work` grant may take it, moving the route.
 An automatic seat can assign the conversation for that exact released wait or the latest report on a ready repair.
 This keeps the task revision and any prerequisites intact.
 While that assignment is current only its named worker can take the task, with the same report, task basis, effective work grant and route.
-A hold or open question prevents pickup.
+A hold or open question prevents pickup. An unanswered commander question about a report, even a stale one, still withholds installation approval until it is settled or re-asked.
 
 A task-only grant without the route is refused.
 An open question about the wait blocks automatic assignment, pickup and selection by cron.
 The board names the next step and actor.
 Released waits belong to any member, and open prerequisites to their own task row (reviewer while reported, nobody while ready, worker while running).
-Revised, cancelled or missing prerequisites, uncertain waits and waits without `after` belong to main.
+A question wait resumes when its answer is recorded or the question closes and any earlier prerequisite hold is released; a saved-commit or second-handback wait resumes on a newer main or commander message; revised, cancelled or missing prerequisites and uncertain waits belong to main.
 
 A released wait counts as ready, leaves blocked rows, and a premortem raises one nobody takes, counted from release.
 While a question about it is open, the old owner's report is refused like a take, and the premortem raises no pickup notice.
@@ -462,7 +463,7 @@ Display words may change while `state`, `mark` and `note` stay stable.
 Each conversation has `interpretation` (latest frame and currency) and `derived`.
 An interpretation stops being current when the basis changes or a concerned journal entry lands at or after it.
 
-Goals carry `met` and `dropped` work and numbered conditions with `square`: met accepted, dropped cancelled, undecided with an open question, else unmet.
+Goals carry `met` and `dropped` work and numbered conditions with `square`: met accepted, dropped cancelled, undecided while any unsettled question, including a stale one, concerns the task, else unmet.
 A goal closes only when an `achieved`, `stopped` or `legacy` outcome matches current task ids, revisions and phases.
 A revision or new task makes it stale, and `awaiting_outcome` marks open goals whose every item is accepted or cancelled.
 
@@ -474,7 +475,7 @@ An open-prerequisite wait blocks as `waits`; otherwise the first blocked stop re
 Otherwise `uncovered` gives `create`, an empty open goal `open_without_work`, a fresh state-build regression `degradation`, all-finished open goals `awaiting_outcome`, and closed goals `achieved`/`stopped` when unanimous else `closed`.
 
 `uncovered` is the first uncovered condition in mission order the viewer may open.
-Its goal has work all accepted or cancelled, no outcome, no undecided work, no unsettled question and no later amendment of the cited message.
+Its goal has work all accepted or cancelled, no outcome, no live undecided work, no live unsettled question and no later amendment of the cited message.
 [Coverage](../../../ac-worker/src/worker/next_create.rs#coverage) compares whole numbered conditions after whitespace folding and ignoring numbering.
 Titles, substrings and adoption prove nothing.
 Wake keys recheck coverage, exhaustion and outcome at commit.
@@ -494,7 +495,7 @@ Listings cap at 2,000 entries.
 Previews need UTF-8 up to 1 MiB, search filters names, documents list from 4096 bytes without following symlinks, and the browser never writes.
 `answer` images are preserved with the message.
 
-Each goal's `work` lists tasks with `judge`, `phase` and `label`, `standing`, and `undecided` when an unanswered, unsuperseded question concerns the task.
+Each goal's `work` lists tasks with `judge`, `phase` and `label`, `standing`, and `undecided` when an unsettled question, including a stale one, concerns the task. Only a live question (`waiting` or `yours`) blocks take, selection, next work, uncovered conditions, seat candidates, peer recovery, landing queue and premortem; a stale question is displayed undecided without blocking those. The idle-goal offer withholds any displayed undecided work, including a stale question.
 Requirement lines within one task share its judge and state.
 A commander-only condition is a `question` on the task, accepted citing the answer.
 `standing` is `Your decision`, else `Awaiting judgement` for reported work after `Undecided` when applicable.

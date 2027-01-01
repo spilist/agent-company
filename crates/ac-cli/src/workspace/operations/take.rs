@@ -121,7 +121,7 @@ pub(super) fn hold_report(db: &Connection, task: &str) -> Result<()> {
     let found: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [task])?;
     match found.first() {
-        Some(work) if crate::journal::prerequisites::holds(work).next().is_some() => {
+        Some(work) if work.state.phase == crate::journal::generated::Phase::Waiting => {
             refuse_undecided(db, task)
         }
         _ => Ok(()),
@@ -142,11 +142,14 @@ fn refuse_undecided(db: &Connection, task: &str) -> Result<()> {
         board::row::asks(&threads, &questions)
             .iter()
             .any(|(target, affects, state)| {
-                crate::workspace::generated::undecided(task, target, affects, *state)
+                matches!(
+                    state,
+                    threads::generated::Asking::Waiting | threads::generated::Asking::Yours
+                ) && crate::workspace::generated::undecided(task, target, affects, *state)
             });
     if undecided {
         return Err(format!(
-            "A current question about {task} needs its answer before the wait resumes"
+            "A current question about {task} needs its answer before the task can proceed"
         )
         .into());
     }
@@ -170,9 +173,7 @@ pub(super) fn take(
         return Err("A take is required".into());
     };
     crate::workspace::worker::machines::retire::check_take(db, root, &request.actor)?;
-    if route.resume {
-        check_pickup(db, task)?;
-    }
+    check_pickup(db, task)?;
     let claim = JournalCommand::Claim {
         task: task.clone(),
         expected: *expected,

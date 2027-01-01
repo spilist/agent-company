@@ -93,7 +93,10 @@ pub(super) fn uncovered_conditions<'a, C>(
     let mut found = Vec::new();
     for goal in ordered {
         if !(goal.awaiting_outcome || goal.outcome == Some(GoalOutcome::Legacy))
-            || goal.work.iter().any(|work| work.undecided)
+            || goal
+                .work
+                .iter()
+                .any(|work| work.undecided && (questions.is_empty() || work.live_undecided))
             || goal_question(&goal.mission, threads, questions)
         {
             continue;
@@ -166,11 +169,13 @@ fn goal_question<C>(mission: &str, threads: &[Thread<C>], questions: &[QuestionV
         id: mission.to_owned(),
     };
     questions.iter().any(|q| {
-        crate::generated::unsettled(q.state)
-            && (q.question.affects.contains(&goal)
-                || threads
-                    .iter()
-                    .any(|t| t.id == q.question.thread && t.target == goal))
+        matches!(
+            q.state,
+            crate::generated::Asking::Waiting | crate::generated::Asking::Yours
+        ) && (q.question.affects.contains(&goal)
+            || threads
+                .iter()
+                .any(|t| t.id == q.question.thread && t.target == goal))
     })
 }
 

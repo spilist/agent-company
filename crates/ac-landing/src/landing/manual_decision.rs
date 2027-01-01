@@ -45,6 +45,13 @@ pub(in crate::landing) fn installation(
     head: &str,
 ) -> Result<Installation> {
     let target = json!({"kind":"task","id":task});
+    let targets: std::collections::HashSet<String> = view["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["target"] == target)
+        .filter_map(|t| t["id"].as_str().map(str::to_owned))
+        .collect();
     let comments: Vec<_> = rows(view, "comments")?
         .iter()
         .filter(|c| c["thread"] == task)
@@ -63,7 +70,9 @@ pub(in crate::landing) fn installation(
     let expected = format!("Install {head}");
     for q in questions {
         let direct = q["thread"] == task;
-        let related = direct || rows(q, "affects")?.contains(&target);
+        let related = direct
+            || q["thread"].as_str().is_some_and(|th| targets.contains(th))
+            || rows(q, "affects")?.contains(&target);
         if !related {
             continue;
         }
@@ -198,10 +207,15 @@ pub(in crate::landing) fn report_wait(
     report: &str,
 ) -> Result<Option<Value>> {
     use crate::types::Target;
+    let targets: std::collections::HashSet<String> = db
+        .prepare("SELECT id FROM workspace_threads WHERE json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?1")?
+        .query_map([task], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     let relevant: Vec<_> = questions
         .iter()
         .filter(|v| {
             v.question.thread == task
+                || targets.contains(&v.question.thread)
                 || v.question
                     .affects
                     .iter()
@@ -211,16 +225,22 @@ pub(in crate::landing) fn report_wait(
     if relevant.is_empty() {
         return Ok(None);
     }
-    if let Some(open) = relevant
-        .iter()
-        .find(|v| crate::generated::unsettled(v.state))
-    {
+    if let Some(open) = relevant.iter().find(|v| {
+        matches!(
+            v.state,
+            crate::generated::Asking::Waiting | crate::generated::Asking::Yours
+        )
+    }) {
         return Ok(Some(
             json!({"question":open.question.id, "respondent":open.question.respondent, "answer":null,"state":open.state}),
         ));
     }
     let said = crate::board::comments::said_about_wait(db, questions, task)?;
-    let snapshot = json!({"questions":relevant, "comments":said});
+    let threads: Vec<_> = std::iter::once(task.to_owned())
+        .chain(targets.iter().cloned())
+        .map(|id| json!({"id": id, "target": {"kind": "task", "id": task}}))
+        .collect();
+    let snapshot = json!({"questions":relevant, "comments":said, "threads":threads});
     let view = &snapshot;
     let mut head = "";
     for q in rows(view, "questions")?.iter().rev() {

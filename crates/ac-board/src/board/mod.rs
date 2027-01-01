@@ -438,7 +438,7 @@ pub fn goals<C>(
                         starts.remove(&task.id),
                         mains,
                     )
-                    .with_wait_step(task, journal, threads)
+                    .with_wait_step(task, journal, threads, questions)
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();

@@ -5,7 +5,7 @@ description: Carry out one task as a member, from reading what was asked to a re
 
 The start text gives you `AC`, `ENDPOINT`, `KEY` and either an existing sortie or the tasks you may take.
 [AGENTS.md](../../../AGENTS.md) says how to work here. [Standing decisions](<../../../docs/Standing Decisions.md>) answers questions that were already settled.
-`AC workspace describe take comment acknowledge wait report` shows the fields of each request.
+`AC workspace describe take comment question acknowledge wait report` shows the fields of each request.
 
 ## Understand
 
@@ -44,8 +44,7 @@ First read in [Landing](../../../docs/Landing.md) where this task's result goes.
 ## Say it on the task
 
 Nobody reads your terminal. A `comment` stays in the conversation and wakes nobody.
-A `wait` reaches main, ends your turn and cannot be taken back. Use it only when someone else must act first: name who, what you will see when it is done, and the commit that holds your work.
-Size, time and a slow check are no reason to wait.
+A `wait` ends your turn. Name a recorded counterpart: a prerequisite in `after` or an earlier hold, your open question on the task, or your saved `commit`; `uncertain: true` stays with main. Without one the task returns to ready for another member; the second return goes to main. Size, time and a slow check are no reason to wait.
 
 ## Finish
 
@@ -54,4 +53,4 @@ Size, time and a slow check are no reason to wait.
 3. Publish and deliver by the route that [Landing](../../../docs/Landing.md) gives for this task. Push only where that route says so, and only that branch.
 4. `report` the commit, what you observed for each requirement, the gate as it really ended, and anything unmet.
 
-When you produced nothing, do not report. Say in a `wait`, or in a `comment` if you never took the task, what you tried and why it failed.
+When you produced nothing, do not report. Send a plain `wait` saying what you tried and why it failed; without a recorded counterpart it returns the task to ready for another member, and a second return goes to main.

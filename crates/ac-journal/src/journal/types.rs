@@ -284,6 +284,8 @@ pub struct Report {
     pub gate: Option<Gate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<Prerequisite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
     pub recorded_at: String,
 }
 
@@ -300,6 +302,7 @@ pub enum Outcome {
     Delivered,
     Waiting,
     Uncertain,
+    Returned,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

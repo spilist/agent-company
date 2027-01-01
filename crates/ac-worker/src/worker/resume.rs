@@ -81,7 +81,14 @@ pub(super) fn tick(
         };
         let owner = sortie_owner(task).unwrap_or_default();
         let standing = super::selection::company_work(&authority::held_by(&db, owner)?, owner);
-        if standing && task["state"]["phase"] == "waiting" {
+        let question = decoded
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(prerequisites::current_wait)
+            .is_some_and(|w| {
+                w.outcome == crate::journal::types::Outcome::Waiting && w.question.is_some()
+            });
+        if standing && task["state"]["phase"] == "waiting" && !question {
             continue;
         }
         rest = TICK;

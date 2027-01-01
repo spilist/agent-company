@@ -7,7 +7,7 @@ def Phase.name : Phase → String
   | .reported => "Reported" | .accepted => "Accepted" | .cancelled => "Cancelled"
 
 def Action.name : Action → String
-  | .claim => "Claim" | .report => "Report" | .wait => "Wait" | .accept => "Accept"
+  | .claim => "Claim" | .report => "Report" | .wait => "Wait" | .handback => "Handback" | .accept => "Accept"
   | .reject => "Reject" | .cancel => "Cancel" | .revise => "Revise" | .resume => "Resume"
 
 def Guard.name : Guard → String
@@ -22,7 +22,7 @@ def Guard.meaning : Guard → String
   | .report => "The assessment must name the latest delivered report for this sortie and both current revisions."
   | .evidence => "Evidence must contain at least one nonblank reference and observation."
   | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."
-  | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it."
+  | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it; a wait without a recorded counterpart is a handback to ready."
   | .unheld => "A wait that names prerequisite tasks in after holds its sortie until each is accepted with the requirements, consumer and mission revision it had when named; until then its owner may wait again but not report."
 
 def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample, .released, .unheld]
@@ -41,7 +41,7 @@ def readable : String :=
 
 /-- The word a refusal names an action by. -/
 def Action.word : Action → String
-  | .claim => "claim" | .report => "report" | .wait => "wait" | .accept => "accept"
+  | .claim => "claim" | .report => "report" | .wait => "wait" | .handback => "handback" | .accept => "accept"
   | .reject => "reject" | .cancel => "cancel" | .revise => "revise" | .resume => "resume"
 
 #guard actions.all fun action => action.word == action.name.toLower
@@ -65,6 +65,7 @@ rust_module translated where
   emit_fn prerequisitesMet
   emit_type Rule
   emit_fn Action.rule
+  emit_fn waitAction
   emit_type State "#[derive(Copy, serde::Serialize, serde::Deserialize)]\n#[serde(deny_unknown_fields)]"
   emit_fn limit
   emit_fn bump

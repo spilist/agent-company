@@ -48,20 +48,39 @@ pub(super) fn candidates(view: &Value, main: &str) -> Vec<String> {
         if !generated::seat_candidate(ready, taken, held, false, true, true) {
             continue;
         }
-        let predecessor = questions.iter().any(|q| {
-            q["current"] == true
+        let about = |q: &Value| {
+            q["thread"].as_str().is_some_and(|th| {
+                threads
+                    .iter()
+                    .find(|t| t["id"].as_str() == Some(th))
+                    .is_some_and(|t| t["target"] == target)
+            }) || q["affects"].as_array().is_some_and(|a| a.contains(&target))
+        };
+        let live = |q: &Value| {
+            about(q)
                 && q["answer"].is_null()
-                && (q["thread"]
-                    .as_str()
-                    .is_some_and(|th| th == thread["id"].as_str().unwrap_or(""))
-                    || q["affects"].as_array().is_some_and(|a| a.contains(&target)))
-        });
+                && match q["state"].as_str() {
+                    Some(state) => matches!(state, "waiting" | "yours"),
+                    None => q["current"] == true,
+                }
+        };
+        let stale = |q: &Value| {
+            about(q)
+                && q["answer"].is_null()
+                && match q["state"].as_str() {
+                    Some(state) => state == "stale",
+                    None => q["current"] == false,
+                }
+        };
+        let predecessor = questions.iter().any(live);
+        let stale_here = questions.iter().any(stale);
         let mission = task["mission"].as_str().unwrap_or("");
         let goal_ok = goals.iter().any(|g| {
             g["mission"] == mission
-                && g["work"]
-                    .as_array()
-                    .is_some_and(|w| w.iter().any(|x| x["task"] == id && x["undecided"] == false))
+                && g["work"].as_array().is_some_and(|w| {
+                    w.iter()
+                        .any(|x| x["task"] == id && (x["undecided"] == false || stale_here))
+                })
         });
         let routed = match thread["session"].as_str() {
             None => true,
@@ -102,10 +121,11 @@ pub(super) fn attempt_basis(task: &Value) -> &str {
         .filter(|a| a["verdict"] == "reject")
         .and_then(|a| a["report"].as_str());
     let latest = task["latest_report"].as_str();
-    latest
-        .or_else(|| task["reports"].as_array()?.last()?["id"].as_str())
-        .or(rejected)
-        .unwrap_or_default()
+    let prior = task["reports"]
+        .as_array()
+        .and_then(|r| r.iter().rev().find(|r| r["outcome"] != "returned"))
+        .and_then(|r| r["id"].as_str());
+    latest.or(prior).or(rejected).unwrap_or_default()
 }
 
 #[cfg(test)]

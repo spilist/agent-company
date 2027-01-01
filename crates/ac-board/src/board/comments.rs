@@ -100,7 +100,18 @@ pub fn said_about_wait(
         .prepare_cached(said)?
         .query_map([task], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    for asked in asked.iter().filter(|q| q.question.thread == task) {
+    let targets: std::collections::HashSet<String> = db
+        .prepare("SELECT id FROM workspace_threads WHERE json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?1")?
+        .query_map([task], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for asked in asked.iter().filter(|q| {
+        q.question.thread == task
+            || targets.contains(&q.question.thread)
+            || q.question
+                .affects
+                .iter()
+                .any(|t| matches!(t, crate::board::types::Target::Task { id } if id == task))
+    }) {
         ids.push(asked.question.id.clone());
         ids.extend(asked.answer.clone());
     }
