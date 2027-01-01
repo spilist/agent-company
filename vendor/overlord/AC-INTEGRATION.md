@@ -88,7 +88,9 @@ same fingerprint used for stored reads. Live frames carry the version observed
 before capture. A polling client binds the request to its starting version.
 Only a displayed frame in the selected foreground pane can acknowledge a match.
 An unchanged snapshot after a swipe also counts once the preview is selected.
-Plain text and polling have no resizable viewport to wait for.
+Plain text and polling have no resizable viewport to wait for. Browsing tmux
+history leaves the bell unread until the pane returns to live output. A parked
+pane drops its old swipe offset before it can be selected again.
 
 `POST /api/seen` requires both pane and version. A stale version gets 409 once
 the replacement is observed. A cached match can only mark that older version.

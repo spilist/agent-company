@@ -34,7 +34,7 @@
   let contextTimer: ReturnType<typeof setTimeout> | undefined;
   const pageWidth = (): number => page?.clientWidth ?? window.innerWidth;
   const motionDuration = (): number => (prefersReducedMotion() ? 0 : 220);
-  $effect(() => { if (preview) { dragX = 0; exitDirection = 0; swiping = false; } });
+  $effect(() => { if (preview || parked) { dragX = 0; exitDirection = 0; swiping = false; } });
   let settled = $state(false), slideReveal = $state(0);
   // `plain`: the terminal module failed to load, so the text fallback is all there will be.
   let renderReady = $state(false), promoting = $state(false), plain = $state(false), wasPreview = false;
@@ -182,11 +182,12 @@
     // Wait briefly for the resized TUI's first redraw, not for a pause in agent output.
     revealTimer ??= setTimeout(() => { if (mounted) revealed = true; }, 120);
   }
+  const copyMode = $derived(snapshot?.mode === 'copy-mode');
   const foreground = $derived(selectedHere && visible && enabled && !parked && !preview && !transforming && !promoting && !exitDirection && (wide || !hasSideContent));
   $effect(() => { if (foreground && unread && received !== unread && status === 'live') watcher?.refreshLive(); });
   $effect(() => {
     const version = unread;
-    if (!foreground || opening || !version || received !== version || (view && displayed !== version)) return;
+    if (!foreground || copyMode || opening || !version || received !== version || (view && displayed !== version)) return;
     return afterVisiblePaint(page, box, () => onread(version));
   });
   function applyViewport(): void { if (!parked && visible && view) watcher?.setViewport(resize ? view.viewport() : null); }
@@ -492,7 +493,7 @@
     if (!present) return false;
     if (!online) return 'retry';
     try {
-      if (snapshot?.mode === 'copy-mode' && watcher) {
+      if (copyMode && snapshot && watcher) {
         await watcher.pointer({ action:'follow', x:0, y:0, delta:0, width:snapshot.width, height:snapshot.height });
       }
       // A long paste may take a phone longer to upload than a key ever needs.
@@ -584,7 +585,7 @@
     <RecentLinksRail links={session.recentLinks} aboveVkb={vkbOpen} onopenfile={openRecentFile} />
   {/if}
   {#if !virtualKeyboard}
-    <DetailToolbar {enabled} {preview} copyMode={snapshot?.mode === 'copy-mode'} live={status === 'live'} {control} {textarea} shifted={() => keyboard?.shifted() ?? false} {onback} onfollow={() => { controller?.follow(); }} ontext={showScreenText} onpaste={() => { void pasteClipboard(); }} ontogglecontrol={() => { control = !control; }} onkey={(k) => keyboard?.key(k) ?? Promise.resolve(false)} {onvkbflush} />
+    <DetailToolbar {enabled} {preview} {copyMode} live={status === 'live'} {control} {textarea} shifted={() => keyboard?.shifted() ?? false} {onback} onfollow={() => { controller?.follow(); }} ontext={showScreenText} onpaste={() => { void pasteClipboard(); }} ontogglecontrol={() => { control = !control; }} onkey={(k) => keyboard?.key(k) ?? Promise.resolve(false)} {onvkbflush} />
   {/if}
   <DetailOverlays {linkMenu} {pasteSheet} showActions={remote && (wide || (!filePreview && !fileDrawerOpen))} oncloselinkmenu={closeLinkMenu} onclosepaste={() => { pasteSheet = false; }} onpastetext={(value) => { keyboard?.pasteText(value); }} onshowtext={showScreenText} onfiles={() => { if (filePreview && !filePreview.path) closeFilePreview(false); ondrawerchange?.({ tab: 'changes', dir: '', diff: '' }); }} />
   </div>
