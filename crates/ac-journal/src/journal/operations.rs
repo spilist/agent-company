@@ -178,6 +178,12 @@ pub fn change(
         evidence: has_evidence,
         released: related.released,
         unheld: related.unheld,
+        other: task.state.phase != generated::Phase::Ready
+            || !task.reports.last().is_some_and(|r| {
+                r.outcome == Outcome::Returned
+                    && r.basis.revision == task.state.revision
+                    && r.actor == request.actor
+            }),
         counterexample: match &request.command {
             Command::Assess {
                 verdict: Verdict::Accept,

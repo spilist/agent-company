@@ -13,7 +13,7 @@ def Action.name : Action → String
 def Guard.name : Guard → String
   | .mission => "mission" | .owner => "owner" | .consumer => "consumer"
   | .report => "report" | .evidence => "evidence" | .counterexample => "counterexample"
-  | .released => "released" | .unheld => "unheld"
+  | .released => "released" | .unheld => "unheld" | .other => "other"
 
 def Guard.meaning : Guard → String
   | .mission => "The expected mission revision must match the current mission."
@@ -24,8 +24,9 @@ def Guard.meaning : Guard → String
   | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."
   | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it; a wait without a recorded counterpart is a handback to ready."
   | .unheld => "A wait that names prerequisite tasks in after holds its sortie until each is accepted with the requirements, consumer and mission revision it had when named; until then its owner may wait again but not report."
+  | .other => "The claimant is not the member whose unrecorded handback returned this task at the current revision; another member takes it, or a task revision reopens it."
 
-def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample, .released, .unheld]
+def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample, .released, .unheld, .other]
 
 def readable : String :=
   "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n" ++

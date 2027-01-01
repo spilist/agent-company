@@ -44,7 +44,7 @@ First read in [Landing](../../../docs/Landing.md) where this task's result goes.
 ## Say it on the task
 
 Nobody reads your terminal. A `comment` stays in the conversation and wakes nobody.
-A `wait` ends your turn. Name a recorded counterpart: a prerequisite in `after` or an earlier hold, your open question on the task, or your saved `commit`; `uncertain: true` stays with main. Without one the task returns to ready for another member; the second return goes to main. Size, time and a slow check are no reason to wait.
+A `wait` ends your turn. Name a recorded counterpart: a prerequisite in `after` or an earlier hold, your open question on the task, or your saved `commit`; `uncertain: true` stays with main. Without one the task returns to ready for another member; you cannot retake it until another member takes it or the task is revised (it waits ready on its open route if no other member is available), and the second return goes to main. Size, time and a slow check are no reason to wait.
 
 ## Finish
 
