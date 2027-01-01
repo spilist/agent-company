@@ -63,3 +63,8 @@ fn terminals_list_every_overlord_host_and_a_silent_one_holds_back_no_other() {
 
 #[path = "one_thread_test.rs"]
 mod one_thread_test;
+
+#[path = "terminal_contract.rs"]
+mod terminal_contract;
+#[path = "terminal/watch_privacy.rs"]
+mod watch_privacy;

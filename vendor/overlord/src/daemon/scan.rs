@@ -151,8 +151,8 @@ fn complete_from_screens(states: &States, sessions: &mut [Session]) {
     }
 }
 
-pub(super) fn scan(states: &States) -> Vec<Session> {
-    let mut sessions: Vec<Session> = tmux::list_panes().into_iter().map(build_session).collect();
+fn scan_panes(panes: Vec<tmux::Pane>, states: &States, read_only: bool) -> Vec<Session> {
+    let mut sessions: Vec<Session> = panes.into_iter().map(build_session).collect();
     assign_bells(&mut sessions);
     populate_branches(&mut sessions);
     let agents: Vec<_> = sessions
@@ -170,9 +170,25 @@ pub(super) fn scan(states: &States) -> Vec<Session> {
         s.pending_questions = observed.pending_questions;
         s.recent_links = crate::file_state::sanitize_links(&s.cwd, &observed.recent_links);
     }
-    complete_from_screens(states, &mut sessions);
-    apply_external_agents(&mut sessions);
+    if !read_only {
+        complete_from_screens(states, &mut sessions);
+        apply_external_agents(&mut sessions);
+    }
     sessions
+}
+
+pub(super) fn scan(states: &States) -> Vec<Session> {
+    scan_panes(tmux::list_panes(), states, false)
+}
+
+pub(super) fn read_only(seen: &std::sync::Mutex<std::collections::HashMap<String, String>>) -> Vec<Value> {
+    let states: States = std::sync::Arc::new(std::sync::Mutex::new(crate::file_state::Tracker::default()));
+    let sessions = scan_panes(tmux::list_panes_read_only(), &states, true);
+    let seen = lock(seen).clone();
+    sessions
+        .iter()
+        .map(|session| session_json(session, &seen, &HashSet::new()))
+        .collect()
 }
 
 /// A pane ID is authorized by membership in this host's tmux server, regardless

@@ -69,6 +69,14 @@ fn ensure_bell_hook(server_pid: u64) {
 }
 
 pub fn list_panes() -> Vec<Pane> {
+    list_panes_with_hooks(true)
+}
+
+pub(crate) fn list_panes_read_only() -> Vec<Pane> {
+    list_panes_with_hooks(false)
+}
+
+fn list_panes_with_hooks(install_hook: bool) -> Vec<Pane> {
     let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
     // Polled every two seconds per dashboard: report a failure (e.g. no server
     // running) when it starts or changes, not on every poll into an unrotated log.
@@ -91,7 +99,7 @@ pub fn list_panes() -> Vec<Pane> {
         }
     };
     let (panes, server_pid) = parse_panes(&raw);
-    if let Some(pid) = server_pid {
+    if install_hook && let Some(pid) = server_pid {
         ensure_bell_hook(pid);
     }
     panes
