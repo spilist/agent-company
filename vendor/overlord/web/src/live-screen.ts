@@ -5,7 +5,8 @@ interface Options {
   pane: string;
   /** The least time in milliseconds between screens of a pane that changes by itself. */
   pace?: number | undefined;
-  onScreen: (screen: Snapshot) => void;
+  onScreen: (screen: Snapshot, version?: string) => void;
+  readVersion?: () => string | undefined;
   onStatus: (status: StreamStatus) => void;
   onViewportError?: (error: string) => void;
   onViewer?: () => void;
@@ -14,6 +15,7 @@ export interface ScreenWatch {
   close: (keepSize?: boolean) => void;
   setViewport: (size: Size | null) => void;
   refresh: () => void;
+  refreshLive: () => void;
   pointer: (gesture: Gesture) => Promise<void>;
 }
 export function releaseStickyViewports(url: string): void {
@@ -34,7 +36,7 @@ class ScreenWatcher {
   private readonly pane: string;
   private readonly target: string;
   private readonly screenUrl: string;
-  private readonly onScreen: (screen: Snapshot) => void;
+  private readonly onScreen: (screen: Snapshot, version?: string) => void;
   private readonly onStatus: (status: StreamStatus) => void;
   private readonly onViewportError: (error: string) => void;
   private readonly onViewer: () => void;
@@ -47,6 +49,7 @@ class ScreenWatcher {
   private request: AbortController | null = null;
   private live = false;
   private frameRevision = 0;
+  private readonly readVersion: () => string | undefined;
   private failures = 0;
   private reconnects = 0;
   private lastStatus: StreamStatus = '';
@@ -65,6 +68,7 @@ class ScreenWatcher {
     // send them all for ansi=1; `lines` keeps an older peer from truncating to 60.
     this.screenUrl = `${opts.url}/api/screen?pane=${encodeURIComponent(opts.pane)}&lines=500&ansi=1`;
     this.onScreen = opts.onScreen;
+    this.readVersion = opts.readVersion ?? (() => undefined);
     this.onStatus = opts.onStatus;
     this.onViewportError = opts.onViewportError ?? (() => {});
     this.onViewer = opts.onViewer ?? (() => {});
@@ -228,6 +232,7 @@ class ScreenWatcher {
     if (this.stopped || this.live || this.request) return;
     const ctl = new AbortController();
     this.request = ctl;
+    const version = this.readVersion();
     const timeout = setTimeout(() => {
       ctl.abort();
     }, 2500);
@@ -237,7 +242,7 @@ class ScreenWatcher {
       if (screen.pane !== this.pane) throw new Error('wrong pane');
       if (!this.stopped && !this.live) {
         this.failures = 0;
-        this.onScreen(screen);
+        this.onScreen(screen, version);
       }
     } catch {
       if (!this.stopped && !this.live) this.failures++;
@@ -297,7 +302,7 @@ class ScreenWatcher {
     }
   }
 
-  private handleScreenEvent(current: EventSource, event: MessageEvent<string>): void {
+  private handleScreenEvent(current: EventSource, event: MessageEvent<string>, version?: string): void {
     if (this.source !== current || this.stopped) return;
     try {
       const screen = parseSnapshot(JSON.parse(event.data));
@@ -309,7 +314,7 @@ class ScreenWatcher {
       clearTimeout(this.poll);
       this.request?.abort();
       this.status('live');
-      this.onScreen(screen);
+      this.onScreen(screen, version);
       this.arm(LIVE_TIMEOUT, current);
       this.recheckExternalResize(screen);
     } catch {
@@ -318,14 +323,18 @@ class ScreenWatcher {
   }
 
   private attachSource(current: EventSource): void {
+    // Frames already in transit cannot prove that a more recent bell was seen.
+    const version = this.readVersion();
     current.addEventListener('viewer', (event: MessageEvent<string>) => {
       this.handleViewerEvent(current, event);
     });
     current.addEventListener('screen', (event: MessageEvent<string>) => {
-      this.handleScreenEvent(current, event);
+      this.handleScreenEvent(current, event, version);
     });
     current.addEventListener('ping', () => {
-      if (this.source === current) this.arm(LIVE_TIMEOUT, current);
+      if (this.source !== current) return;
+      this.arm(LIVE_TIMEOUT, current);
+      if (this.readVersion() && this.readVersion() !== version) this.refreshLive();
     });
     current.addEventListener('fault', () => {
       if (this.source === current) this.failed();
@@ -363,11 +372,20 @@ class ScreenWatcher {
     // Never replay a click at guessed coordinates. Release held input and refresh.
     await this.resetPointer(id);
     if (this.stopped || this.viewer !== id) return true;
-    const revision = ++this.frameRevision;
-    const fresh = parseSnapshot(await responseJSON(await fetch(this.screenUrl, { signal: AbortSignal.timeout(2500) })));
-    if (!this.stopped && this.viewer === id && revision === this.frameRevision && fresh.pane === this.pane)
-      this.onScreen(fresh);
+    await this.refreshFrame(id, ++this.frameRevision);
     return true;
+  }
+
+  // A new bell can coincide with an otherwise unchanged live screen.
+  readonly refreshLive = (): void => {
+    if (this.live && !this.stopped) void this.refreshFrame(this.viewer, ++this.frameRevision).catch(() => {});
+  };
+
+  private async refreshFrame(id: string | null, revision: number): Promise<void> {
+    const version = this.readVersion();
+    const fresh = parseSnapshot(await responseJSON(await fetch(this.screenUrl, { signal: AbortSignal.timeout(2500) })));
+    if (!this.stopped && this.viewer === id && revision === this.frameRevision && version === this.readVersion() && fresh.pane === this.pane)
+      this.onScreen(fresh, version);
   }
 
   private readonly onOnline = (): void => {
@@ -426,6 +444,7 @@ export function watchScreen(options: Options): ScreenWatch {
     close: watcher.close,
     setViewport: watcher.setViewport,
     refresh: watcher.refresh,
+    refreshLive: watcher.refreshLive,
     pointer: watcher.pointer,
   };
 }

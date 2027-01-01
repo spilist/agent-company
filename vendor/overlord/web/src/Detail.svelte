@@ -23,8 +23,8 @@
   import { attachRightSplitHandle, DEFAULT_RIGHT_PCT, loadRightPct, saveRightPct } from './split-pane';
   import { hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
   export interface VkbHandler { text: (value: string, ime?: boolean) => void; key: (k: string) => void; compose: (text: string) => void; copy: () => void; paste: () => void; files: () => void }
-  interface Props { rotationOffset?:number|undefined; connectionNotice: string; preview: boolean; parked?: boolean; sliding: boolean; slideOffset: number; slideDragging: boolean; onswipe: (offset:number,width:number,dragging:boolean) => void; onarrived: () => void; entryDirection: -1 | 0 | 1; canPrevious: boolean; canNext: boolean; url: string; host: string; pane: string; session: Session | null; online: boolean; wide: boolean; onback: () => void; onnavigate: (direction: -1 | 1) => void; registerClose: (key: string, close: (keepSize?: boolean) => void) => () => void; vkbOpen?: boolean; vkbControl?: boolean; onvkbcontrol?: (next: boolean) => void; onvkbopen?: () => void; onvkbsuppress?: (suppressed: boolean) => void; onvkbflush?: () => void; registerVkb?: (key: string, handler: VkbHandler) => () => void; termFontSize?: number; termLineHeight?: number; routeFile?: FileRoute | null; routeDrawer?: DrawerRoute | null; onfilechange?: (file: FileRoute | null, replace?: boolean) => void; ondrawerchange?: (drawer: DrawerRoute | null, replace?: boolean) => void }
-  let { rotationOffset, connectionNotice, preview, parked = false, sliding, slideOffset, slideDragging, onswipe, onarrived, entryDirection, canPrevious, canNext, url, host, pane, session, online, wide, onback, onnavigate, registerClose, vkbOpen = false, vkbControl = false, onvkbcontrol, onvkbopen, onvkbsuppress, onvkbflush, registerVkb, termFontSize = 12, termLineHeight = 1, routeFile = null, routeDrawer = null, onfilechange, ondrawerchange }: Props = $props();
+  interface Props { active: boolean; onread: (version: string) => void; rotationOffset?:number|undefined; connectionNotice: string; preview: boolean; parked?: boolean; sliding: boolean; slideOffset: number; slideDragging: boolean; onswipe: (offset:number,width:number,dragging:boolean) => void; onarrived: () => void; entryDirection: -1 | 0 | 1; canPrevious: boolean; canNext: boolean; url: string; host: string; pane: string; session: Session | null; online: boolean; wide: boolean; onback: () => void; onnavigate: (direction: -1 | 1) => void; registerClose: (key: string, close: (keepSize?: boolean) => void) => () => void; vkbOpen?: boolean; vkbControl?: boolean; onvkbcontrol?: (next: boolean) => void; onvkbopen?: () => void; onvkbsuppress?: (suppressed: boolean) => void; onvkbflush?: () => void; registerVkb?: (key: string, handler: VkbHandler) => () => void; termFontSize?: number; termLineHeight?: number; routeFile?: FileRoute | null; routeDrawer?: DrawerRoute | null; onfilechange?: (file: FileRoute | null, replace?: boolean) => void; ondrawerchange?: (drawer: DrawerRoute | null, replace?: boolean) => void }
+  let { active: selectedHere, onread, rotationOffset, connectionNotice, preview, parked = false, sliding, slideOffset, slideDragging, onswipe, onarrived, entryDirection, canPrevious, canNext, url, host, pane, session, online, wide, onback, onnavigate, registerClose, vkbOpen = false, vkbControl = false, onvkbcontrol, onvkbopen, onvkbsuppress, onvkbflush, registerVkb, termFontSize = 12, termLineHeight = 1, routeFile = null, routeDrawer = null, onfilechange, ondrawerchange }: Props = $props();
   // Fit the active real PTY to the available surface using native font metrics and adaptive columns.
   let showContext = $state(true), dragX = $state(0), swiping = $state(false);
   const faceOffset=$derived(rotationOffset??(sliding?slideOffset:dragX));
@@ -91,8 +91,10 @@
   function setMessage(text: string): void { message = text; }
   function stop(keepSize = false, keepPreview = false): void {
     onvkbflush?.();
-    controller?.cancel(); clearTimeout(settleTimer); stableKey = ''; settled = false; clearTimeout(sizeTimer); clearTimeout(echoTimer); unechoed = ''; pasteSheet = false; closeLinkMenu(); if (!keepPreview) closeFilePreview(false); clearTimeout(askTimer); askingAbout = ''; clearTimeout(revealTimer); clearTimeout(revealLimit); revealTimer = undefined; watcher?.close(keepSize); watcher = null; keyboard?.cancel(); textarea?.blur(); status = ''; generation++;
+    controller?.cancel(); clearTimeout(settleTimer); stableKey = ''; settled = false; clearTimeout(sizeTimer); clearTimeout(echoTimer); unechoed = ''; pasteSheet = false; closeLinkMenu(); if (!keepPreview) closeFilePreview(false); clearTimeout(askTimer); askingAbout = ''; clearTimeout(revealTimer); clearTimeout(revealLimit); revealTimer = undefined; watcher?.close(keepSize); watcher = null; keyboard?.cancel(); textarea?.blur(); status = ''; received = displayed = undefined; generation++;
   }
+  const unread = $derived(session?.unseen ? session.seenVersion : undefined);
+  let received = $state<string>(), displayed = $state<string>();
   function start(): void {
     stop(false, true);
     if (!mounted || !present || document.hidden) return;
@@ -102,7 +104,8 @@
     const active = (): boolean => mounted && version === generation && !document.hidden;
     // A phone need not draw every step of an agent's spinner. After input the daemon is as quick as ever.
     watcher = watchScreen({ url, pane, pace: touch ? 150 : undefined,
-      onScreen(r) { if (active()) { unechoed = awaitingEcho(unechoed, snapshot?.cursor, r.cursor); snapshot = r; } },
+      readVersion: () => foreground ? unread : undefined,
+      onScreen(r, version) { if (active()) { received = version; unechoed = awaitingEcho(unechoed, snapshot?.cursor, r.cursor); snapshot = r; } },
       // A recovered stream supersedes the errors left by the outage, except the
       // notice that explains why only plain text is shown.
       onStatus(s) { if (active()) { status = s; if (s === 'polling') promoting = false; else if (s === 'live') { if (!plain) setMessage(''); keyboard?.flush(); } } },
@@ -144,9 +147,9 @@
     const frame = buildPaintFrame(snapshot, { wrap, fit, fontSize: termFontSize, lineHeight: termLineHeight, cw: box.clientWidth, ch: box.clientHeight, dpr: devicePixelRatio });
     // The canvas already shows this frame. A frame at another size may have
     // cleared `aligned` in between (a resize that was undone, a reconnect).
-    if (samePaintFrame(lastPaint, frame)) { aligned = view.isPhysical(); updateStability(); return; }
+    if (samePaintFrame(lastPaint, frame)) { displayed = received; aligned = view.isPhysical(); updateStability(); return; }
     try {
-      view.render(snapshot, wrap, fit); lastPaint = frame; renderReady = true; promoting = false; painted = ++paints;
+      view.render(snapshot, wrap, fit); lastPaint = frame; displayed = received; renderReady = true; promoting = false; painted = ++paints;
       if (preview) revealed = true;
       // Ghostty physical grid only; never guess coordinates on locally wrapped text.
       aligned = view.isPhysical();
@@ -193,6 +196,21 @@
     // Wait briefly for the resized TUI's first redraw, not for a pause in agent output.
     revealTimer ??= setTimeout(() => { if (mounted) revealed = true; }, 120);
   }
+  // List updates alone cannot acknowledge a terminal that has not been shown.
+  const foreground = $derived(selectedHere && visible && enabled && !parked && !preview && !transforming && !promoting && !exitDirection && (wide || !hasSideContent));
+  $effect(() => {
+    if (foreground && unread && received !== unread && status === 'live') watcher?.refreshLive();
+  });
+  $effect(() => {
+    const version = unread;
+    if (!foreground || opening || !version || received !== version || (view && displayed !== version)) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (page && !page.inert && box?.clientHeight && !document.hidden && !hasOpenModal()) onread(version);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   function applyViewport(): void { if (!parked && visible && view) watcher?.setViewport(resize ? view.viewport() : null); }
   $effect(() => { if (!parked && view && snapshot && visible) paint(); });
   $effect(() => { if (!parked && view && visible && status === 'live') applyViewport(); });

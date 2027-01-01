@@ -110,7 +110,8 @@ test('full daemon /api/sessions payload preserves every contract field across ca
     state: 'working',
     state_at: 1_700_000_000_000,
     state_approx: false,
-    unseen: false,
+    unseen: true,
+    seen_version: 'bell1',
     task: { started_at: 1_700_000_000_000, finished_at: null },
     pending_questions: 1,
     latest_request: 'fix bug',
@@ -118,6 +119,7 @@ test('full daemon /api/sessions payload preserves every contract field across ca
     activity: 'Edit main.rs',
   };
   const parsed = parseSessions({ sessions: [daemonRow] });
+  assert.equal(parsed.sessions[0]!.seenVersion, 'bell1');
   assert.equal(parsed.sessions[0]!.windowName, 'editor');
   assert.equal(parsed.sessions[0]!.tmuxSession, 'work');
   assert.equal(parsed.sessions[0]!.windowIndex, '1');

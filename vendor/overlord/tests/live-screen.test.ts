@@ -73,11 +73,15 @@ test('push, fallback, recovery, watchdog and late viewport/pointer cleanup', asy
   };
   const frames: string[] = [],
     statuses: string[] = [];
+  const versions: (string | undefined)[] = [];
+  let unread: string | undefined;
   const create = (): ReturnType<typeof watchScreen> =>
     watchScreen({
       url: 'https://host',
       pane: '%1',
-      onScreen: (s) => {
+      readVersion: () => unread,
+      onScreen: (s, version) => {
+        versions.push(version);
         frames.push(s.text);
       },
       onStatus: (s) => {
@@ -119,6 +123,17 @@ test('push, fallback, recovery, watchdog and late viewport/pointer cleanup', asy
     await tick(60000);
     assert.equal(frames.length, count);
     assert.equal(timers.size, 0);
+    unread = 'first';
+    const delayedStream = create();
+    unread = 'replacement';
+    latest().emit('screen', screen('in flight'));
+    assert.equal(versions.at(-1), 'first');
+    latest().emit('ping');
+    await settle();
+    assert.equal(versions.at(-1), 'replacement');
+    assert.equal(frames.at(-1), 'fallback');
+    delayedStream.close();
+    unread = undefined;
     const silent = create();
     await tick(10000);
     assert(latest().closed);

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use super::http_util::percent_decode;
 use super::input::{check_idle, expected_session_refusal, idle_refusal, input_refusal, reported_input, runs_session};
 use super::scan::{Session, session_json};
-use super::seen::{IdleSettle, stop_fingerprint, sync_seen};
+use super::seen::{IdleSettle, mark_seen, stop_fingerprint, sync_seen};
 use super::subproc::output_within;
 use crate::{procs, tmux};
 
@@ -217,14 +217,26 @@ fn bell_bypasses_idle_settle_and_marks_solo_shells_unseen() {
 fn a_shell_bell_survives_empty_scan_but_not_pane_recreation() {
     let mut shell = test_session("%0", None, None, 0);
     shell.bell = 1;
-    let mut seen = HashMap::from([("%0".into(), stop_fingerprint(&shell).unwrap())]);
+    let mut seen = HashMap::new();
+    let first = session_json(&shell, &seen, &HashSet::new());
+    let version = first["seen_version"].as_str().unwrap();
+    assert_eq!(mark_seen(&mut seen, &shell, version), Some(true));
+    assert_eq!(mark_seen(&mut seen, &shell, version), Some(false));
     assert!(!sync_seen(&mut seen, &[]));
-    assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], false);
-    shell.pane.server_pid = 2;
-    assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], true);
-    shell.pane.server_pid = 1;
-    shell.pane.pid = 2;
-    assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], true);
+    let read = session_json(&shell, &seen, &HashSet::new());
+    assert!(read["unseen"] == false && read.get("seen_version").is_none());
+    for (server, pid, bell) in [(2, 1, 1), (1, 2, 1), (1, 1, 2)] {
+        (shell.pane.server_pid, shell.pane.pid, shell.bell) = (server, pid, bell);
+        assert_eq!(mark_seen(&mut seen, &shell, version), None);
+        let next = session_json(&shell, &seen, &HashSet::new());
+        assert_eq!(next["unseen"], true);
+        assert_eq!(
+            mark_seen(&mut seen, &shell, next["seen_version"].as_str().unwrap()),
+            Some(true)
+        );
+        assert_eq!(mark_seen(&mut seen, &shell, version), None);
+        assert_eq!(session_json(&shell, &seen, &HashSet::new())["unseen"], false);
+    }
 }
 
 #[test]
@@ -237,14 +249,13 @@ fn seen_identity_distinguishes_deletion_upgrade_incomplete_and_late_bells() {
         s.bell = bell;
         s
     };
+    let unread =
+        |s: &Session, marks: &HashMap<String, String>| session_json(s, marks, &HashSet::new())["unseen"].clone();
     let read = shell(4200, 100, 1);
     let fp = stop_fingerprint(&read).expect("belled shell fingerprint");
     let mut seen = HashMap::from([("%0".into(), fp.clone())]);
-    assert_eq!(session_json(&read, &seen, &HashSet::new())["unseen"], false);
-    assert_eq!(
-        session_json(&shell(4200, 100, 2), &seen, &HashSet::new())["unseen"],
-        true
-    );
+    assert_eq!(unread(&read, &seen), false);
+    assert_eq!(unread(&shell(4200, 100, 2), &seen), true);
     let other = test_session("%1", None, None, 0);
     let mut pruned = seen.clone();
     assert!(sync_seen(&mut pruned, std::slice::from_ref(&other)));
@@ -253,17 +264,11 @@ fn seen_identity_distinguishes_deletion_upgrade_incomplete_and_late_bells() {
     assert_eq!(seen.get("%0"), Some(&fp));
     for old in ["bell|shell|1", "test|idle|20|0|0|0|done"] {
         let old_seen = HashMap::from([("%0".into(), old.to_owned())]);
-        assert_eq!(session_json(&read, &old_seen, &HashSet::new())["unseen"], true, "{old}");
+        assert_eq!(unread(&read, &old_seen), true, "{old}");
     }
     let mut incomplete_seen = HashMap::from([("%0".into(), stop_fingerprint(&shell(0, 200, 1)).unwrap())]);
-    assert_eq!(
-        session_json(&shell(0, 200, 1), &incomplete_seen, &HashSet::new())["unseen"],
-        false
-    );
-    assert_eq!(
-        session_json(&shell(0, 201, 1), &incomplete_seen, &HashSet::new())["unseen"],
-        true
-    );
+    assert_eq!(unread(&shell(0, 200, 1), &incomplete_seen), false);
+    assert_eq!(unread(&shell(0, 201, 1), &incomplete_seen), true);
     assert!(!sync_seen(&mut incomplete_seen, &[]));
     let stopped = || {
         let mut s = test_session("%2", Some(procs::Agent::Codex), Some("idle"), 20);
@@ -277,15 +282,15 @@ fn seen_identity_distinguishes_deletion_upgrade_incomplete_and_late_bells() {
     let mut late = stopped();
     late.bell = 7;
     assert_eq!(stop_fingerprint(&late), Some(stopped_fp.clone()));
-    assert_eq!(session_json(&late, &stopped_seen, &HashSet::new())["unseen"], false);
+    assert_eq!(unread(&late, &stopped_seen), false);
     let mut restarted = stopped();
     restarted.pane.server_pid = 4300;
-    assert_eq!(session_json(&restarted, &stopped_seen, &HashSet::new())["unseen"], true);
+    assert_eq!(unread(&restarted, &stopped_seen), true);
     let mut recreated = stopped();
     recreated.pane.pid = 101;
-    assert_eq!(session_json(&recreated, &stopped_seen, &HashSet::new())["unseen"], true);
+    assert_eq!(unread(&recreated, &stopped_seen), true);
     let old_stopped = HashMap::from([("%2".into(), "test|idle|20|0|0|0|done".into())]);
-    assert_eq!(session_json(&stopped(), &old_stopped, &HashSet::new())["unseen"], true);
+    assert_eq!(unread(&stopped(), &old_stopped), true);
     let running = |server, bell| {
         let mut s = test_session("%3", Some(procs::Agent::Claude), Some("running"), 50);
         s.pane.server_pid = server;
@@ -296,18 +301,9 @@ fn seen_identity_distinguishes_deletion_upgrade_incomplete_and_late_bells() {
     };
     let first = stop_fingerprint(&running(4200, 1)).unwrap();
     let running_seen = HashMap::from([("%3".into(), first)]);
-    assert_eq!(
-        session_json(&running(4200, 1), &running_seen, &HashSet::new())["unseen"],
-        false
-    );
-    assert_eq!(
-        session_json(&running(4200, 2), &running_seen, &HashSet::new())["unseen"],
-        true
-    );
-    assert_eq!(
-        session_json(&running(4300, 1), &running_seen, &HashSet::new())["unseen"],
-        true
-    );
+    assert_eq!(unread(&running(4200, 1), &running_seen), false);
+    assert_eq!(unread(&running(4200, 2), &running_seen), true);
+    assert_eq!(unread(&running(4300, 1), &running_seen), true);
 }
 
 #[test]

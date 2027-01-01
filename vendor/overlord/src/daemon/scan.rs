@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-use super::seen::stop_fingerprint;
+use super::seen::{seen_version, stop_fingerprint};
 use super::{Http, States};
 use crate::fs_util::lock;
 use crate::{live, procs, tmux};
@@ -220,6 +220,19 @@ impl Http {
         Err(cache.version)
     }
 
+    pub(super) fn scan_for_read(&self, pane: &str) -> Arc<Vec<Session>> {
+        let sessions = self.cached_scan();
+        if sessions
+            .iter()
+            .find(|s| s.pane.id == pane)
+            .is_some_and(|s| stop_fingerprint(s).is_some())
+        {
+            return sessions;
+        }
+        self.invalidate_scan();
+        self.cached_scan()
+    }
+
     pub(super) fn cached_scan(&self) -> Arc<Vec<Session>> {
         const TTL: Duration = Duration::from_millis(800);
         if let Ok(cached) = self.fresh_cached_scan(TTL) {
@@ -248,8 +261,7 @@ fn insert_state_fields(
 ) {
     let st = s.state.as_ref();
     let approx = st.is_some_and(|x| x.approx);
-    let unseen =
-        !settling.contains(&s.pane.id) && stop_fingerprint(s).is_some_and(|fp| seen.get(&s.pane.id) != Some(&fp));
+    let unread = stop_fingerprint(s).filter(|fp| !settling.contains(&s.pane.id) && seen.get(&s.pane.id) != Some(fp));
     let mut extras = json!({
         "state": st.map(|x| x.kind).unwrap_or("running"),
         "state_at": st.map(|x| x.since),
@@ -262,12 +274,15 @@ fn insert_state_fields(
         "pending_questions": s.pending_questions,
         "recent_links": s.recent_links,
         "bell": s.bell,
-        "unseen": unseen,
+        "unseen": unread.is_some(),
         "event": null,
         "tool": null,
         "message": null,
         "session_id": st.and_then(|x| x.session_id.clone()),
     });
+    if let Some(fp) = unread {
+        extras["seen_version"] = Value::String(seen_version(&s.pane.id, &fp));
+    }
     if let Some(terminal) = &s.terminal
         && extras["task"].is_object()
     {

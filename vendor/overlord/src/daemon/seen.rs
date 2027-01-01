@@ -7,6 +7,26 @@ use std::time::{Duration, Instant};
 use super::scan::Session;
 use crate::fs_util::{lock, write_atomic};
 
+pub(super) fn seen_version(pane: &str, fingerprint: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let version = Sha256::new()
+        .chain_update(pane)
+        .chain_update([0])
+        .chain_update(fingerprint)
+        .finalize();
+    format!("{version:x}")
+}
+
+pub(super) fn mark_seen(seen: &mut HashMap<String, String>, session: &Session, version: &str) -> Option<bool> {
+    let pane = &session.pane.id;
+    let fp = stop_fingerprint(session).filter(|fp| seen_version(pane, fp) == version)?;
+    if seen.get(pane) == Some(&fp) {
+        return Some(false);
+    }
+    seen.insert(pane.clone(), fp);
+    Some(true)
+}
+
 pub(super) fn stop_fingerprint(s: &Session) -> Option<String> {
     let (server, pane_pid) = (s.pane.server_pid, s.pane.pid);
     if !s.has_agent() {

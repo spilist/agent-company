@@ -12,8 +12,8 @@ use super::http_util::{
     Resp, Sandboxed, add_cors_headers, add_header, add_security_headers, err, gzip_text, header, is_embed, json_resp,
     query, sandboxed, with_headers, with_mutation,
 };
-use super::scan::{Session, requested_panes, session_json};
-use super::seen::{save_seen, stop_fingerprint, sync_seen};
+use super::scan::{requested_panes, session_json};
+use super::seen::{mark_seen, save_seen, sync_seen};
 use crate::fs_util::lock;
 use crate::{live, procs, tmux};
 
@@ -27,6 +27,7 @@ struct UnsubReq {
 #[serde(deny_unknown_fields)]
 struct SeenReq {
     pane: String,
+    seen_version: String,
 }
 
 #[derive(Deserialize)]
@@ -380,10 +381,10 @@ impl Http {
     }
 
     pub(super) fn local_session_values(&self) -> Vec<Value> {
-        let sessions = self.cached_scan();
-        let settling = lock(&self.idle_settle).update(&sessions, Instant::now());
         let (list, changed) = {
             let mut seen = lock(&self.seen);
+            let sessions = self.cached_scan();
+            let settling = lock(&self.idle_settle).update(&sessions, Instant::now());
             let changed = sync_seen(&mut seen, &sessions);
             let list: Vec<Value> = sessions.iter().map(|s| session_json(s, &seen, &settling)).collect();
             (list, changed)
@@ -436,36 +437,24 @@ impl Http {
         )
     }
 
-    fn mark_seen(&self, pane: String, session: &Session, sessions: &[Session]) -> bool {
-        let mut seen = lock(&self.seen);
-        let mut changed = sync_seen(&mut seen, sessions);
-        if let Some(fp) = stop_fingerprint(session)
-            && seen.get(&pane) != Some(&fp)
-        {
-            seen.insert(pane, fp);
-            changed = true;
-        }
-        changed
-    }
-
     fn api_seen(&self, req: &mut Request) -> Resp {
-        with_mutation(req, 1024, |req_body: SeenReq| {
-            if !live::valid_id(&req_body.pane, '%') {
+        with_mutation(req, 1024, |body: SeenReq| {
+            let pane = body.pane;
+            if !live::valid_id(&pane, '%') {
                 return err(400, "invalid pane");
             }
-            let mut sessions = self.cached_scan();
-            let stale = sessions
-                .iter()
-                .find(|s| s.pane.id == req_body.pane)
-                .is_none_or(|s| stop_fingerprint(s).is_none());
-            if stale {
-                self.invalidate_scan();
-                sessions = self.cached_scan();
-            }
-            let Some(session) = sessions.iter().find(|s| s.pane.id == req_body.pane) else {
-                return err(404, "unknown pane");
+            let changed = {
+                let mut seen = lock(&self.seen);
+                let sessions = self.scan_for_read(&pane);
+                let Some(session) = sessions.iter().find(|s| s.pane.id == pane) else {
+                    return err(404, "unknown pane");
+                };
+                let Some(changed) = mark_seen(&mut seen, session, &body.seen_version) else {
+                    return err(409, "read target changed");
+                };
+                sync_seen(&mut seen, &sessions) || changed
             };
-            if self.mark_seen(req_body.pane, session, &sessions) {
+            if changed {
                 save_seen(&self.seen);
             }
             json_resp(200, &json!({ "ok": true }))

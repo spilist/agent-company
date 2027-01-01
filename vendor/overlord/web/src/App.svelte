@@ -185,9 +185,6 @@
       setHostData(h.name, data);
       saveCachedSessions(h.name, data, okAt);
     }
-    if (selected?.host.name !== h.name || document.hidden || (!touch && !focused)) return;
-    const openSession = data.sessions.find((s) => s.pane === selected?.pane);
-    if (openSession?.unseen) markSeen(h, openSession.pane);
   }
   const pollInterval = (h: Host): number => h.error ? backoffMs(h.fails) : sessionPollInterval({ listVisible, focused, hasActive: selected?.host.name === h.name, anyBusy: hasActiveSessions(hostData[h.name]?.sessions) });
   function applyPollResult(h: Host, res: { data: Sessions | null; etag: string }): void { h.etag = res.etag; if (res.data) applyPollData(h, res.data); else markHostOk(h); }
@@ -288,16 +285,16 @@
   }
   const activeVkb = (): VkbHandler | undefined => (selected ? vkbHandlers.get(selected.host.url + '|' + selected.pane) : undefined);
   const flushVkb = (): void => { vkb?.flush(); };
-  function markSeen(host: Host, pane: string): void {
+  function markSeen({ host, pane }: Selection, version: string): void {
+    if (selected?.host.url !== host.url || selected.pane !== pane || document.hidden || (!touch && !focused)) return;
     const target = hostData[host.name]?.sessions.find((s) => s.pane === pane);
-    if (target && target.unseen) {
-      host.mutation++;
-      // An optimistic read changes the local list even if /api/seen fails.
-      host.lastRaw = ''; host.etag = '';
-      setHostData(host.name, { sessions: hostData[host.name]!.sessions.map((s) => (s.pane === pane ? { ...s, unseen: false } : s)) });
-    }
-    if (!isHostOnline(host)) return;
-    void api(host.url, '/api/seen', { method: 'POST', headers, body: JSON.stringify({ pane }) }).catch(() => { /* best-effort */ });
+    if (!target?.unseen || target.seenVersion !== version || !isHostOnline(host)) return;
+    const body = JSON.stringify({ pane, seen_version: target.seenVersion });
+    host.mutation++;
+    // An optimistic read changes the local list even if /api/seen fails.
+    host.lastRaw = ''; host.etag = '';
+    setHostData(host.name, { sessions: hostData[host.name]!.sessions.map((s) => (s.pane === pane ? { ...s, unseen: false } : s)) });
+    void api(host.url, '/api/seen', { method: 'POST', headers, body }).catch(() => { /* best-effort */ });
   }
   function select(next: Selection | null, direction: -1 | 0 | 1 = 0): void {
     if (selected?.host.url === next?.host.url && selected?.pane === next?.pane) return;
@@ -310,7 +307,7 @@
     if (!switching) releaseAllSticky();
     if (!direction || (swipe && !same(swipe.target, next))) swipe = null;
     entryDirection = direction; selected = next;
-    if (next) { warmPanes = touchWarmPanes(warmPanes, next); markSeen(next.host, next.pane); }
+    if (next) warmPanes = touchWarmPanes(warmPanes, next);
     else if (!document.hidden) {
       now = Date.now();
       hosts.forEach((h) => { void poll(h); void metrics.poll(h); });
@@ -554,7 +551,7 @@
   {@const isTurning = turn !== null && (same(target, turn.from) || same(target, turn.target))}
   {@const isSliding = turn ? same(target, turn.target) : swipe !== null && same(target, swipe.target)}
   <Detail url={target.host.url} host={target.host.name} pane={target.pane} session={hostData[target.host.name]?.sessions.find((s) => s.pane === target.pane) ?? null} online={isHostOnline(target.host)} connectionNotice={connectionNotice(target.host)} {wide}
-    onback={back} onnavigate={navigate} entryDirection={isSliding ? turn?.direction??swipe?.direction ?? 0 : entryDirection}
+    onread={(version) => markSeen(target, version)} active={isCurrent && !settingsOpen && !creation && !voiceOpen && (touch || focused)} onback={back} onnavigate={navigate} entryDirection={isSliding ? turn?.direction??swipe?.direction ?? 0 : entryDirection}
     rotationOffset={isTurning && turn ? (same(target, turn.from) ? turn.offset : turn.direction * turn.width + turn.offset) : undefined}
     preview={!isCurrent && (isTurning || isSliding)} parked={!isCurrent && !isTurning && !isSliding} sliding={isSliding} slideOffset={isSliding && swipe && !swipe.committed ? swipe.direction * swipe.width + swipe.offset : 0} slideDragging={turn!==null||isSliding && swipe?.dragging === true}
     onswipe={(offset,width,dragging) => { previewSwipe(target,offset,width,dragging); }} onarrived={() => { arrived(target); }}
