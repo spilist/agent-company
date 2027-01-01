@@ -36,8 +36,6 @@ fn fixture(root: &Path, input: &Value) {
             vec!["?"; columns.len()].join(",")
         );
         for row in content["rows"].as_array().unwrap() {
-            // The fixture rows are written in the final table shape; columns a
-            // later migration adds are not present when the old table is made.
             let values = row
                 .as_array()
                 .unwrap()
@@ -185,7 +183,7 @@ fn prerequisites_that_a_newer_build_stored_with_a_wait_are_read_and_kept() {
     w.open();
     let take = json!({"operation":"take","task":"ws-request-task","expected":w.basis()});
     let sortie = w.apply("take", "worker-a", take)["result"]["key"].clone();
-    let wait = json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"It needs the other task","resume_when":"The other task is accepted","uncertain":false});
+    let wait = json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"It needs the other task","resume_when":"The other task is accepted","uncertain":true});
     w.apply("wait", "worker-a", wait.clone());
     let named = json!([{"task":"ws-other-task","revision":2}]);
     let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();

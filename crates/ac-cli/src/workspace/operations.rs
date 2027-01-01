@@ -31,8 +31,15 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
             actor: request.actor.clone(),
             command,
         };
+        let wait_question = match &request.command {
+            JournalCommand::Wait { task, .. } => conversation::open_by(db, &request.actor, task)?,
+            _ => None,
+        };
         Ok(serde_json::to_value(super::lifecycle::record(
-            db, root, &request,
+            db,
+            root,
+            &request,
+            wait_question,
         )?)?)
     };
     let above = || match &request.command {
@@ -203,19 +210,25 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
             commit,
             after,
             ..
-        } => run(
-            "",
-            JournalCommand::Wait {
-                task: task.clone(),
-                expected: *expected,
-                sortie: sortie.clone(),
-                reason: reason.clone(),
-                resume_when: resume_when.clone(),
-                uncertain: *uncertain,
-                commit: commit.clone(),
-                after: after.clone(),
-            },
-        ),
+        } => {
+            let result = run(
+                "",
+                JournalCommand::Wait {
+                    task: task.clone(),
+                    expected: *expected,
+                    sortie: sortie.clone(),
+                    reason: reason.clone(),
+                    resume_when: resume_when.clone(),
+                    uncertain: *uncertain,
+                    commit: commit.clone(),
+                    after: after.clone(),
+                },
+            )?;
+            if result["state"]["phase"] == "ready" {
+                threads::route(db, task, None)?;
+            }
+            Ok(result)
+        }
         Command::Assess {
             task,
             expected,
@@ -319,8 +332,21 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
                                 .reports
                                 .iter()
                                 .any(|r| r.id == *report && r.commit.is_some());
+                        let unheld = {
+                            let named = journal::prerequisites::named(db, &task)?;
+                            journal::prerequisites::unheld(
+                                &task,
+                                journal::prerequisites::among(&named),
+                            )
+                        };
+                        let question =
+                            journal::prerequisites::current_wait(&task).is_some_and(|w| {
+                                w.outcome == journal::types::Outcome::Waiting
+                                    && w.question.is_some()
+                            }) && unheld;
                         let waiting = task.state.phase == journal::generated::Phase::Waiting
-                            && journal::prerequisites::message_continues_now(db, &task)?;
+                            && (journal::prerequisites::message_continues_now(db, &task)?
+                                || question);
                         if !(waiting || repair)
                             || task.latest_report.as_deref() != Some(report)
                             || !super::worker::resume::valid_trigger(db, &task.id, report, trigger)?

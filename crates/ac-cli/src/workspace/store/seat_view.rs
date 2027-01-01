@@ -78,7 +78,7 @@ pub(in crate::workspace) fn seat_view_in(
         .map(|q| {
             json!({
                 "thread":q.question.thread, "affects":q.question.affects,
-                "answer":q.answer, "current":q.current
+                "answer":q.answer, "current":q.current, "state":q.state
             })
         })
         .collect();
@@ -104,7 +104,7 @@ fn task_view(task: &journal::types::Task) -> Value {
     let reports: Vec<_> = task
         .reports
         .iter()
-        .map(|r| json!({"id":r.id, "actor":r.actor}))
+        .map(|r| json!({"id":r.id, "actor":r.actor, "outcome":r.outcome}))
         .collect();
     let revision = task.requirements();
     let mut row = json!({

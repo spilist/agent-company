@@ -87,6 +87,8 @@ pub struct GoalWork {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     pub undecided: bool,
+    #[serde(skip)]
+    pub live_undecided: bool,
     /// The task's numbered completion conditions, each drawn as one square.
     pub conditions: Vec<GoalCondition>,
     /// The consumer's dated acceptance of the report the task stands on (Lean `datesAcceptance`).

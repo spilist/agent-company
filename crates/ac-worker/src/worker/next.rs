@@ -49,8 +49,10 @@ fn pending_question<'a, C>(
             .find(|t| t.id == q.question.thread)
             .and_then(|t| object(&t.target));
         let affects: Vec<String> = q.question.affects.iter().filter_map(object).collect();
-        crate::generated::undecided(task, &target, &affects, q.state)
-            && q.state != crate::generated::Asking::Answered
+        matches!(
+            q.state,
+            crate::generated::Asking::Waiting | crate::generated::Asking::Yours
+        ) && crate::generated::undecided(task, &target, &affects, q.state)
     })
 }
 
@@ -130,12 +132,16 @@ pub fn project<C>(
             .iter()
             .find(|t| matches!(&t.target, Target::Task { id: task } if task == id && t.id == id))
     };
+    let live_undecided = |work: &GoalWork| {
+        work.undecided
+            && (questions.is_empty() || pending_question(&work.task, threads, questions).is_some())
+    };
     let actor_of = |goal: &Goal, work: &GoalWork| {
         if let Some(resumer) = &work.resumer {
             return resumer.clone();
         }
         board_generated::turn_who(
-            board_generated::pulse_turn(goal.closed, work.undecided, work.phase),
+            board_generated::pulse_turn(goal.closed, live_undecided(work), work.phase),
             &work.judge,
             thread_of(&work.task).map_or(&None, |t| &t.session),
         )
@@ -182,7 +188,7 @@ pub fn project<C>(
             .collect();
         work_rows.sort_by(|a, b| a.task.cmp(&b.task));
         for work in work_rows {
-            if work.undecided {
+            if live_undecided(work) {
                 let question = pending_question(&work.task, threads, questions);
                 let reason = question.map_or_else(
                     || format!("approval_shortage:{}@unknown", work.task),
@@ -207,7 +213,7 @@ pub fn project<C>(
                 ));
                 continue;
             }
-            let turn = board_generated::pulse_turn(goal.closed, work.undecided, work.phase);
+            let turn = board_generated::pulse_turn(goal.closed, live_undecided(work), work.phase);
             let next = board_generated::turn_next(
                 work.held || work.start.is_some(),
                 work.queued,

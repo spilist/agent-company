@@ -94,7 +94,7 @@ impl Fixture<'_> {
             f.take(worker, task);
         }
         credentials::key(root, Some("main-a")).unwrap();
-        f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false}));
+        f.apply("wait", "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"commit":"a".repeat(40)}));
         f.apply("report", "reporter", json!({"operation":"report","task":REPORTED,"expected":f.expected(REPORTED),"sortie":f.sortie(REPORTED),"summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Seen"}]}));
         f
     }
@@ -251,7 +251,7 @@ fn an_answered_wait_starts_again_only_when_the_accepted_work_it_named_is_read() 
     in_a_child(|root| {
         let f = Fixture::new(root);
         for (key, after) in [("named", json!([RUNNING])), ("plain", json!([]))] {
-            f.apply(key, "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"after":after}));
+            f.apply(key, "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"after":after,"commit":"a".repeat(40)}));
         }
         f.answer();
         let (endpoint, asked) = serve(root, |_| ());

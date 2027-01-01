@@ -1,5 +1,6 @@
 use super::*;
 use crate::board::{GoalCondition, generated::Square};
+use crate::types::Target;
 use crate::worker::next;
 
 const OLD: &str = "2026-06-01T00:00:00Z";
@@ -38,6 +39,7 @@ pub(in crate::worker) fn work(task: &str) -> GoalWork {
         queued: false,
         held: false,
         undecided: false,
+        live_undecided: false,
         conditions: vec![GoalCondition {
             text: "one".into(),
             square: Square::Unmet,

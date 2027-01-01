@@ -1,8 +1,21 @@
 use super::{
     Result,
     generated::{self, Action, Facts, State},
+    prerequisites,
     types::*,
 };
+
+fn returned_count(task: &Task, revision: u64) -> u64 {
+    let after = task
+        .reports
+        .iter()
+        .rposition(|r| r.outcome == Outcome::Delivered && r.basis.revision == revision)
+        .map_or(0, |at| at + 1);
+    task.reports[after..]
+        .iter()
+        .filter(|r| r.outcome == Outcome::Returned && r.basis.revision == revision)
+        .count() as u64
+}
 
 pub fn text(value: &str, field: &str) -> Result<()> {
     if value.trim().is_empty() {
@@ -69,6 +82,7 @@ pub struct Related {
     pub released: bool,
     pub unheld: bool,
     pub after: Vec<Prerequisite>,
+    pub question: Option<String>,
 }
 
 pub fn change(
@@ -85,7 +99,35 @@ pub fn change(
         }
         Command::Claim { expected, .. } => (Action::Claim, expected),
         Command::Report { expected, .. } => (Action::Report, expected),
-        Command::Wait { expected, .. } => (Action::Wait, expected),
+        Command::Wait {
+            expected,
+            uncertain,
+            commit,
+            ..
+        } => {
+            let reported = task.state.phase == generated::Phase::Reported;
+            let recorded = !related.after.is_empty()
+                || commit.is_some()
+                || (!reported && task.saved_commit().is_some())
+                || related.question.is_some()
+                || prerequisites::holds(task).next().is_some()
+                || {
+                    let after = task
+                        .reports
+                        .iter()
+                        .rposition(|r| r.outcome == Outcome::Delivered && r.basis == *expected)
+                        .map_or(0, |at| at + 1);
+                    task.reports[after..]
+                        .iter()
+                        .any(|r| r.outcome == Outcome::Uncertain && r.basis == *expected)
+                };
+            let handbacks = returned_count(task, expected.revision);
+            let action = generated::wait_action(reported, recorded, *uncertain, handbacks);
+            if reported && action == Action::Handback {
+                return Err("A reported task needs a recorded counterpart or uncertain wait; its delivered report stays".into());
+            }
+            (action, expected)
+        }
         Command::Assess {
             expected, verdict, ..
         } => (
@@ -136,6 +178,12 @@ pub fn change(
         evidence: has_evidence,
         released: related.released,
         unheld: related.unheld,
+        other: task.state.phase != generated::Phase::Ready
+            || !task.reports.last().is_some_and(|r| {
+                r.outcome == Outcome::Returned
+                    && r.basis.revision == task.state.revision
+                    && r.actor == request.actor
+            }),
         counterexample: match &request.command {
             Command::Assess {
                 verdict: Verdict::Accept,
@@ -189,6 +237,7 @@ pub fn change(
                 commit: commit.clone(),
                 gate: None,
                 after: Vec::new(),
+                question: None,
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -204,12 +253,15 @@ pub fn change(
             text(reason, "Waiting reason")?;
             text(resume_when, "Observable resumption condition")?;
             checkpoint(commit)?;
+            let handback = action == Action::Handback;
             task.reports.push(Report {
                 id: request.key.clone(),
                 sortie: sortie.clone(),
                 basis: *expected,
                 actor: request.actor.clone(),
-                outcome: if *uncertain {
+                outcome: if handback {
+                    Outcome::Returned
+                } else if *uncertain {
                     Outcome::Uncertain
                 } else {
                     Outcome::Waiting
@@ -219,7 +271,12 @@ pub fn change(
                 evidence: vec![],
                 commit: commit.clone(),
                 gate: None,
-                after: related.after,
+                after: if handback { Vec::new() } else { related.after },
+                question: if handback || *uncertain {
+                    None
+                } else {
+                    related.question
+                },
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());

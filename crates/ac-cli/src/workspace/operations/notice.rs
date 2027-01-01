@@ -179,7 +179,7 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     |r| r.get(0),
                 )
                 .unwrap_or(false);
-            if !ex {
+            if !ex || result["state"]["phase"] != "waiting" {
                 return;
             }
             let body = format!(

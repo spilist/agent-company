@@ -371,7 +371,7 @@ fn resume_tick_follows_a_new_main_without_a_restart() {
     resume_ticks(&mut w);
     let project = project(&root, "First");
     let picked = prepare(&w, &root, &project, "Resume");
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false,"commit":"a".repeat(40)}));
     join(&w, "next-main");
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("revoke-main", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Rotate main"}));

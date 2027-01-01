@@ -69,7 +69,7 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
     w.apply(
         "wait-held",
         "worker-a",
-        json!({"operation":"wait","task":waiting,"expected":w.basis_for(&waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
+        json!({"operation":"wait","task":waiting,"expected":w.basis_for(&waiting),"sortie":"ws-take-held","reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false,"commit":"a".repeat(40)}),
     );
     let asked = add_work(&w, &main, &mission, "Revised candidate");
     let view = w.show();
@@ -271,7 +271,12 @@ fn only_free_work_is_offered_and_every_reader_names_what_holds_the_rest() {
             line.starts_with(&format!("candidate {free} Independent work{note} idle ")),
             "{text}"
         );
-        assert!(offered.next().is_none());
+        let revised = offered.next().unwrap_or_else(|| panic!("{text}"));
+        assert!(
+            revised.starts_with(&format!("candidate {asked} New scope{note} idle ")),
+            "{text}"
+        );
+        assert!(offered.next().is_none(), "{text}");
         assert!(text.contains(&waiting), "{text}");
     }
     assert_eq!(work(&view, &free)["standing"], "Ready for pickup");

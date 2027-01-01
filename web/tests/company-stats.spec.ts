@@ -98,7 +98,7 @@ test('Links names who took the work, not who must answer or who is main now', as
 		await expect(holder('Task force')).toHaveText('None recorded the board keeps no record of one');
 		await expect(holder('Commander')).toHaveText('You no decision on Home and no report to judge');
 		await expect(holder('Member')).toHaveText('main on first-host');
-		await f.apply('fixture-codex', { operation: 'question', thread, basis: await basisOf(thread), body: 'Which map?', options: ['Short'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
+		const firstQuestion = await f.apply('fixture-codex', { operation: 'question', thread, basis: await basisOf(thread), body: 'Which map?', options: ['Short'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
 		await expect(holder('Commander')).toHaveText('You 1 decision on Home');
 		await expect(holder('Member')).toHaveText('main on first-host');
 		await expect(member.getByRole('link', { name: 'Map the first use' })).toHaveAttribute('href', new RegExp('/' + task + '$'));
@@ -108,7 +108,9 @@ test('Links names who took the work, not who must answer or who is main now', as
 		await expect(holder('Operations officer')).toHaveText('main no report waits for its judgement');
 		await f.apply('commander', { operation: 'revise', task, expected: await expected(), title: 'Map the first use', requirements: 'One map.', consumer: 'commander', reason: 'Hand it over.' });
 		await f.apply('fixture-claude', { operation: 'assign', thread: task, generation: (await f.thread(task)).generation, expected: await expected(), session: 'fixture-claude', reason: 'Hand it over.' });
+		await f.apply('commander', { operation: 'withdraw_question', thread, question: firstQuestion.key, reason: 'The successor can take the work.' });
 		const turn = (await take('fixture-claude')).result.key as string;
+		await f.apply('fixture-claude', { operation: 'question', thread, basis: await basisOf(thread), body: 'Which map?', options: ['Short'], respondent: 'commander', affects: [{ kind: 'task', id: task }], supersedes: null });
 		machines = [reading('first-host', 'fixture-claude'), reading('old-host', 'fixture-claude', false, task, turn), reading('second-host', 'fixture-claude', true, task, turn)];
 		await expect(holder('Member')).toHaveText('main on second-host');
 		machines = machines.slice(0, 2);
@@ -133,7 +135,7 @@ test('Links names who took the work, not who must answer or who is main now', as
 		await expect(holder('Commander')).toHaveText('You 1 decision on Home · 1 report to judge');
 		const paused = (await f.apply('fixture-claude', { operation: 'open', title: 'Colour the map', body: 'Start.', requirements: 'One colour.', session: 'fixture-claude', consumer: 'commander' })).result.object as string, now = async () => (await f.thread(paused)).basis.task!.expected;
 		const begun = (await f.apply('fixture-claude', { operation: 'take', task: paused, expected: await now() })).result.key;
-		await f.apply('fixture-claude', { operation: 'wait', task: paused, expected: await now(), sortie: begun, reason: 'No paint.', resume_when: 'Paint arrives.', uncertain: false, commit: null });
+		await f.apply('fixture-claude', { operation: 'wait', task: paused, expected: await now(), sortie: begun, reason: 'No paint.', resume_when: 'Paint arrives.', uncertain: false, commit: 'a'.repeat(40) });
 		expect((await f.state()).waiting).toContainEqual(expect.objectContaining({ task: paused, phase: 'waiting', session: 'fixture-claude' }));
 		await role('Commander').getByRole('link', { name: 'Judge the map' }).press('Enter');
 		await expect(page).toHaveURL(new RegExp('/' + judged + '$'));

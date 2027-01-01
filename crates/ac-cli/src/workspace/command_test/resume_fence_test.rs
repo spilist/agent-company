@@ -7,7 +7,7 @@ fn restart_assignment_fences_the_exact_wait_and_newer_authorized_comment() {
     let (_, task) = create_work(&w, &main);
     let taken = w.apply("resume-take", "worker-a", json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
     let expected = thread(&w, &task)["basis"]["task"]["expected"].clone();
-    w.apply("resume-wait-1", "worker-a", json!({"operation":"wait","task":task,"expected":expected,"sortie":taken["result"]["key"],"reason":"Need an answer","resume_when":"Main responds","uncertain":false}));
+    w.apply("resume-wait-1", "worker-a", json!({"operation":"wait","task":task,"expected":expected,"sortie":taken["result"]["key"],"reason":"Need an answer","resume_when":"Main responds","uncertain":true}));
     w.apply(
         "resume-answer",
         "commander",
@@ -19,7 +19,7 @@ fn restart_assignment_fences_the_exact_wait_and_newer_authorized_comment() {
         "worker-a",
         assignment("ws-resume-wait-1", "missing"),
     );
-    w.apply("resume-wait-2", "worker-a", json!({"operation":"wait","task":task,"expected":expected,"sortie":taken["result"]["key"],"reason":"Still waiting","resume_when":"Main responds again","uncertain":false}));
+    w.apply("resume-wait-2", "worker-a", json!({"operation":"wait","task":task,"expected":expected,"sortie":taken["result"]["key"],"reason":"Still waiting","resume_when":"Main responds again","uncertain":true}));
     w.reject(
         "resume-stale-wait",
         "worker-a",

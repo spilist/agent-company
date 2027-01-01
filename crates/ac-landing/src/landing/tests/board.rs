@@ -18,7 +18,7 @@ impl Board {
         let record = |key: &str, command| {
             let request = json!({"key":key,"actor":"commander","command":command});
             let request = serde_json::from_value(request).unwrap();
-            lifecycle::record(&db, dir.path(), &request).unwrap();
+            lifecycle::record(&db, dir.path(), &request, None).unwrap();
         };
         db.execute_batch(r#"INSERT INTO workspace_threads(id,target_key,target,revision,generation) VALUES('discussion','main','{"kind":"main"}',1,1);"#)
             .unwrap();

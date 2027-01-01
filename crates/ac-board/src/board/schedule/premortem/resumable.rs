@@ -93,11 +93,7 @@ pub(crate) fn live<C>(
         *questions = Some(conversation::questions(db, threads, None)?);
     }
     let asked = questions.as_deref().unwrap_or_default();
-    let undecided = board::row::asks(threads, asked)
-        .iter()
-        .any(|(target, affects, state)| {
-            crate::board::threads::generated::undecided(task, target, affects, *state)
-        });
+    let undecided = board::row::live_question(threads, asked, task);
     Ok(Some(
         !undecided && pause(db, threads, (asked, wait), task, "", true)?.is_none(),
     ))
@@ -173,6 +169,7 @@ mod tests {
                 task: after.into(),
                 revision: 1,
             }],
+            question: None,
             recorded_at: at.into(),
         }
     }

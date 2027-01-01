@@ -310,7 +310,7 @@ async function skewed(f: Fixture) {
   const kit = [await work('Kit colours', 'terminal-kit'), await work('Kit fonts', 'terminal-kit')];
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
   // A goal closed with its question still open stays in the overview.
-  await ask(board, 'Keep the old board address?'); await accept(board);
+  await accept(board); await ask(board, 'Keep the old board address?');
   const boardMission = (await f.state()).journal.tasks.find(t => t.id === board)!.mission;
   const boardGoal = (await f.state()).goals.find(g => g.mission === boardMission)!;
   await f.apply('commander', { operation: 'conclude_goal', mission: boardMission, mission_revision: 1, work_key: boardGoal.work_key!, outcome: 'achieved', reason: 'The board is readable.', evidence: [{ reference: 'browser fixture', observation: 'Checked the board.' }] });

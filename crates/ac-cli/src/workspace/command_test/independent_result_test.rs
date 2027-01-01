@@ -116,7 +116,7 @@ fn a_designated_reviewer_rejects_and_accepts_the_same_task_while_no_main_is_boun
     );
     grant(&w, "worker-b-work", "worker-b", &stalled, json!(["work"]));
     let held = take(&w, "stalled-take", "worker-b", &stalled);
-    w.apply("stalled-wait","worker-b",json!({"operation":"wait","task":stalled,"expected":basis(&w,&stalled),"sortie":held["key"],"reason":"Waiting for the commander.","resume_when":"The commander answers.","uncertain":false}));
+    w.apply("stalled-wait","worker-b",json!({"operation":"wait","task":stalled,"expected":basis(&w,&stalled),"sortie":held["key"],"reason":"Waiting for the commander.","resume_when":"The commander answers.","uncertain":false,"commit":"a".repeat(40)}));
     let setup = entries(&w).len();
     let stalled_before = task(&w, &stalled);
 

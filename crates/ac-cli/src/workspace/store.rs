@@ -260,9 +260,7 @@ pub(super) fn apply_from(
         let commit = commit.as_deref();
         let known = "SELECT 1 FROM workspace_requests WHERE key=?1";
         if !db.prepare(known)?.exists([&request.key])? {
-            if kind == "report" {
-                super::report_commit::validate(root, &db, &request.actor, task, commit)?;
-            }
+            super::report_commit::validate(root, &db, &request.actor, task, commit)?;
             left_out = super::report_commit::left_out(&db, task, kind, commit)?;
         }
     }
