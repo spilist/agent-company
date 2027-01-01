@@ -19,7 +19,7 @@
   import type { EditorHandle } from './cm-editor';
   import type { DrawerRoute, FileRoute } from './route';
   import type { CreateView, SnapshotView } from './terminal';
-  import { buildPaintFrame, computeLinkMenuPosition, detailNotice, fetchFileText, findGitDiffPath, holdTouchSelection, httpFileError, isViewportSettled, postFileSave, samePaintFrame, shouldWaitForResize, type PaintFrame } from './detail-logic';
+  import { buildPaintFrame, computeLinkMenuPosition, detailNotice, fetchFileText, findGitDiffPath, holdTouchSelection, httpFileError, isViewportSettled, postFileSave, samePaintFrame, shouldWaitForResize, usesViewport, type PaintFrame } from './detail-logic';
   import { attachRightSplitHandle, DEFAULT_RIGHT_PCT, loadRightPct, saveRightPct } from './split-pane';
   import { afterVisiblePaint, hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
   export interface VkbHandler { text: (value: string, ime?: boolean) => void; key: (k: string) => void; compose: (text: string) => void; copy: () => void; paste: () => void; files: () => void }
@@ -43,7 +43,7 @@
   const fitToPane = true, wrap = true;
   $effect(() => {
     settled = false; stableKey = ''; clearTimeout(settleTimer);
-    if (wasPreview && !preview && fitToPane) promoting = untrack(() => status !== 'polling');
+    if (wasPreview && !preview && fitToPane) promoting = untrack(() => usesViewport(view !== null, status));
     wasPreview = preview; resize = fitToPane && !preview;
   });
   let snapshot = $state.raw<Snapshot | null>(null), view = $state.raw<SnapshotView | null>(null);
@@ -136,7 +136,7 @@
       if (!revealed || promoting) applyViewport();
       return true;
     }
-    if (resize && status !== 'polling' && !(preview && revealed && !promoting)) promoting = false;
+    if (usesViewport(resize, status) && !(preview && revealed && !promoting)) promoting = false;
     return false;
   }
   function paint(): void {

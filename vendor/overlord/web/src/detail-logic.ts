@@ -84,6 +84,10 @@ export function httpFileError(statusCode: number): string {
   return `HTTP ${statusCode}`;
 }
 
+export function usesViewport(resize: boolean, status: StreamStatus): boolean {
+  return resize && status !== 'polling';
+}
+
 export function isViewportSettled(opts: {
   resize: boolean;
   status: StreamStatus;
@@ -92,7 +96,7 @@ export function isViewportSettled(opts: {
   cols: number;
   rows: number;
 }): boolean {
-  return !opts.resize || opts.status === 'polling' || (opts.snapW === opts.cols && opts.snapH === opts.rows);
+  return !usesViewport(opts.resize, opts.status) || (opts.snapW === opts.cols && opts.snapH === opts.rows);
 }
 
 export function shouldWaitForResize(opts: {
@@ -111,7 +115,7 @@ export function shouldWaitForResize(opts: {
   // Polling has no viewer token, so the pane cannot be given this view's size:
   // waiting for it would drop every polled frame. Show those at the pane's own
   // size (wrapped locally).
-  if (!opts.resize || opts.status === 'polling' || (opts.preview && opts.revealed && !opts.promoting)) return false;
+  if (!usesViewport(opts.resize, opts.status) || (opts.preview && opts.revealed && !opts.promoting)) return false;
   return opts.snapW !== opts.cols || opts.snapH !== opts.rows;
 }
 

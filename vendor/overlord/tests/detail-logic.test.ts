@@ -8,6 +8,7 @@ import {
   isViewportSettled,
   samePaintFrame,
   shouldWaitForResize,
+  usesViewport,
 } from '../web/src/detail-logic';
 import type { Snapshot } from '../web/src/protocol';
 
@@ -79,6 +80,9 @@ test('isViewportSettled checks resize mode, polling status, and snapshot dimensi
 });
 
 test('shouldWaitForResize and detailNotice cover resize gating and notice priority', () => {
+  assert.equal(usesViewport(false, 'live'), false, 'a plain-text preview has no terminal viewport');
+  assert.equal(usesViewport(true, 'polling'), false, 'a polling preview has no live viewer');
+  assert.equal(usesViewport(true, 'live'), true);
   assert.equal(
     shouldWaitForResize({
       resize: true,

@@ -88,12 +88,14 @@ same fingerprint used for stored reads. Live frames carry the version observed
 before capture. A polling client binds the request to its starting version.
 Only a displayed frame in the selected foreground pane can acknowledge a match.
 An unchanged snapshot after a swipe also counts once the preview is selected.
+Plain text and polling have no resizable viewport to wait for.
 
 `POST /api/seen` requires both pane and version. A stale version gets 409 once
 the replacement is observed. A cached match can only mark that older version.
 During a mixed rollout, old clients must reload and older peers must upgrade
 before new reads can be recorded. Existing shell and running marks without a
-window ID may show unread once.
+window ID may show unread once. Two title-only stops without distinct task,
+response or log data still share the same stopped-answer identity.
 
 ### Changes since 9dcf8e6
 
