@@ -258,7 +258,9 @@ pub(crate) fn sample(
             let response: Option<String> = db
                 .query_row(
                     "SELECT id FROM workspace_comments WHERE thread=?1 AND recorded_at>=?2
-                 AND json_extract(source,'$.record.main')=1 ORDER BY sequence DESC LIMIT 1",
+                 AND (json_extract(source,'$.record.main')=1
+                      OR json_extract(source,'$.record.stand_in')=1)
+                 ORDER BY sequence DESC LIMIT 1",
                     params![task.id, since],
                     |r| r.get(0),
                 )

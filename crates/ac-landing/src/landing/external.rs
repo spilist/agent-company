@@ -207,7 +207,8 @@ fn latest<'a>(view: &'a Value, task: &str, report: &str) -> Option<&'a Value> {
         generated::review_slot(
             c["thread"] == task,
             c["report"] == report,
-            c["landing_review"] == true && c["main_at_write"] == true,
+            c["landing_review"] == true
+                && (c["main_at_write"] == true || c["stand_in_at_write"] == true),
         )
     })
 }

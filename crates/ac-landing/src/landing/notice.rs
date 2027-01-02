@@ -127,6 +127,8 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
     if !queue::enabled() || !db.table_exists(None, "landing_checks")? {
         return Ok(());
     }
+    let officer = lifecycle::officer_session(db)?;
+    let officer = officer.as_deref().unwrap_or("");
     let mut pending = db.prepare(
         "SELECT c.id,t.document,l.snapshot FROM workspace_comments c
         JOIN landing_progress p ON p.task=c.thread AND p.status='active'
@@ -135,9 +137,11 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
         WHERE c.actor='controller' AND c.id GLOB 'install-needed-*'
         AND json_extract(t.document,'$.state.phase')='reported'
         AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
-            JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
+            JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)
+        AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
+            WHERE a.comment=c.id AND a.session=?1)",
     )?;
-    let mut rows = pending.query([])?;
+    let mut rows = pending.query([officer])?;
     let mut view = None;
     let base = OnceCell::new();
     while let Some(row) = rows.next()? {
@@ -163,7 +167,7 @@ fn live_installs<C>(db: &Connection, threads: &[Thread<C>], live: &mut Vec<Strin
             continue;
         }
         if view.is_none() {
-            let main = lifecycle::main_session(db)?;
+            let main = lifecycle::officer_session(db)?;
             view = Some(
                 json!({"questions":conversation::questions(db, threads, main.as_deref())?,
                 "comments":board::comments::read_comments(db, threads)?}),
@@ -231,6 +235,8 @@ fn live_assessments<C>(
         return Ok(());
     }
     let mains = lifecycle::Mains::read(db)?;
+    let officer = lifecycle::officer_session(db)?;
+    let officer = officer.as_deref().unwrap_or("");
     let mut pending = db.prepare(
         "SELECT c.id,p.task,p.report,t.document FROM workspace_comments c
         JOIN landing_progress p ON p.task=c.thread AND p.status='done'
@@ -238,9 +244,11 @@ fn live_assessments<C>(
         AND json_extract(t.document,'$.state.phase')='reported'
         WHERE c.actor='controller' AND c.id GLOB 'assess-due-*'
         AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
-            JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
+            JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)
+        AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
+            WHERE a.comment=c.id AND a.session=?1)",
     )?;
-    let mut rows = pending.query([])?;
+    let mut rows = pending.query([officer])?;
     let mut read = None;
     while let Some(row) = rows.next()? {
         let (id, task, report): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
@@ -256,7 +264,7 @@ fn live_assessments<C>(
         if read.is_none() {
             let asked = conversation::questions(db, threads, None)?;
             let asks = board::asks(threads, &asked);
-            read = Some((lifecycle::main_session(db)?, asked, asks));
+            read = Some((lifecycle::officer_session(db)?, asked, asks));
         }
         let (main, asked, asks) = read.as_ref().unwrap();
         // The goal's repository names where a worker starts; it plays no part in the assessment.

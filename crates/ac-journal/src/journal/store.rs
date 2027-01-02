@@ -14,7 +14,7 @@ pub use super::documents::{load, now, query};
 
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
-pub const MIGRATIONS: [&str; 30] = [
+pub const MIGRATIONS: [&str; 31] = [
     include_str!("schema/journal.sql"),
     include_str!("schema/workspace.sql"),
     include_str!("schema/wiki.sql"),
@@ -48,6 +48,23 @@ pub const MIGRATIONS: [&str; 30] = [
     "PRAGMA user_version = 28;",
     super::outcomes::SCHEMA,
     "CREATE INDEX IF NOT EXISTS workspace_grants_session ON workspace_grants(session); PRAGMA user_version = 30;",
+    r#"CREATE TABLE IF NOT EXISTS workspace_stand_in_wakes (
+    thread TEXT NOT NULL REFERENCES workspace_threads(id),
+    comment TEXT NOT NULL REFERENCES workspace_comments(id),
+    digest TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK(origin IN ('commander','unverified_quote','goal_proposal','routine')),
+    actor TEXT NOT NULL REFERENCES workspace_sessions(id),
+    grant_id TEXT NOT NULL REFERENCES workspace_grants(id),
+    unlock_after INTEGER NOT NULL,
+    request_key TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL CHECK(state IN ('claimed','opened','handed_over')),
+    effect TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(thread, comment, digest)
+) STRICT;
+UPDATE workspace_settings SET value=0 WHERE key GLOB 'stand_in_unlocked:*';
+DELETE FROM workspace_settings WHERE key GLOB 'stand_in_unlocked_at:*';
+PRAGMA user_version = 31;"#,
 ];
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {

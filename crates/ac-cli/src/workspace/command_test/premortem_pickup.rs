@@ -76,6 +76,81 @@ fn premortem_checks_unclaimed_work_once_and_retires_it_on_take() {
 }
 
 #[test]
+fn a_member_take_retires_the_premortem_for_wakes_but_keeps_open_work_deliverable() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    registered(&db);
+    let tasks = ["unclaimed", "claimed", "opened"].map(|key| {
+        let made = w.apply(key, "worker-a", work(&w, &main, &mission));
+        let task = made["result"]["object"].as_str().unwrap();
+        age_revision(&db, task);
+        task.to_owned()
+    });
+    sample(&mut w, 1);
+    let sampled = sample(&mut w, 2);
+    let source = &w.show()["comments"][0]["source"];
+    w.apply("vacate", "commander", json!({"operation":"revoke_commission","commission":"commission","reason":"Leave main vacant"}));
+    for (key, session, capabilities) in [
+        ("member", "worker-a", json!(["work"])),
+        ("officer", "worker-b", json!(["stand_in", "create"])),
+    ] {
+        w.apply(
+            key,
+            "commander",
+            json!({"operation":"grant","session":session,"scope":{"kind":"company"},
+            "capabilities":capabilities,"source":source,"reason":"Cover the vacancy"}),
+        );
+    }
+    w.apply("unlock", "commander", json!({"operation":"seat_loop","enabled":false,"skip":[],"expected":0,
+        "stand_in_quiet_minutes":0,"stand_in_unlock":"officer","reason":"Follow up on current notices"}));
+    let view = w.show();
+    let officer = &view["main_brief"]["officer"];
+    let [unclaimed, claimed, opened] = tasks.each_ref().map(|task| {
+        let check = sampled["checks"]
+            .as_object()
+            .unwrap()
+            .values()
+            .find(|row| row["task"] == *task)
+            .unwrap();
+        found(
+            officer,
+            "left",
+            "comment",
+            check["notice"].as_str().unwrap(),
+        )
+    });
+    let wake = |row: &Value| json!({"operation":"wake","thread":row["thread"],"comment":row["comment"],"digest":row["digest"]});
+    let follow_up = |row: &Value, key: &str| {
+        let mut command = work(&w, row["thread"].as_str().unwrap(), &mission);
+        command["in_reply_to"] = row["comment"].clone();
+        command["wake_key"] = json!(key);
+        command
+    };
+    let deliver = |row: &Value, key: &str| {
+        json!({"operation":"comment","thread":row["thread"],
+        "in_reply_to":row["comment"],"reply_digest":row["digest"],"wake_key":key,
+        "outcome":"handed_over","body":"The member picked up the task."})
+    };
+    w.apply("wake-claim", "worker-b", wake(claimed));
+    w.apply("wake-open", "worker-b", wake(opened));
+    w.apply("follow-up", "worker-b", follow_up(opened, "wake-open"));
+    for (i, task) in tasks.iter().enumerate() {
+        w.apply(
+            &format!("take-{i}"),
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
+        );
+    }
+    w.reject("late-wake", "worker-b", wake(unclaimed));
+    w.reject("late-task", "worker-b", follow_up(claimed, "wake-claim"));
+    w.reject("late-reply", "worker-b", deliver(claimed, "wake-claim"));
+    let sent = w.apply("deliver", "worker-b", deliver(opened, "wake-open"));
+    assert_eq!(sent["result"]["origin"], "routine");
+}
+
+#[test]
 fn premortem_pickup_restarts_at_each_rejection_and_revision() {
     let (mut w, db, _, task) = unclaimed();
     age_revision(&db, &task);

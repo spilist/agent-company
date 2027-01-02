@@ -144,8 +144,8 @@ pub(in crate::landing) fn installation(
             });
         let choice = generated::main_choice(
             !for_commander && q["actor"] == q["respondent"],
-            asked.is_some_and(|c| c["main_at_write"] == true),
-            answer.is_some_and(|c| c["main_at_write"] == true),
+            asked.is_some_and(|c| c["main_at_write"] == true || c["stand_in_at_write"] == true),
+            answer.is_some_and(|c| c["main_at_write"] == true || c["stand_in_at_write"] == true),
             q["grounds"].as_str().is_some_and(|g| !g.trim().is_empty()),
             quiet,
             q["current"] == true && q["answer"].is_null(),

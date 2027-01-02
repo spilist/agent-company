@@ -105,7 +105,7 @@ fn barred_uses_workspace_grants_session_index_without_full_table_scan() {
 }
 
 #[test]
-fn barred_matches_active_and_revoked_stand_in_grants_and_commissions() {
+fn barred_follows_active_grant_locks_and_keeps_commission_stand_in_locked() {
     let db = setup();
     insert_grant(&db, "g-plain", "plain", &["work", "create"], false);
     insert_grant(
@@ -127,21 +127,43 @@ fn barred_matches_active_and_revoked_stand_in_grants_and_commissions() {
 
     let all_grants = grants(&db).unwrap();
     let all_commissions = crate::threads::lifecycle::all(&db).unwrap();
-    for (actor, expected) in [
-        ("commander", false),
-        ("plain", false),
-        ("active-grant", true),
-        ("revoked-grant", true),
-        ("active-comm", true),
-        ("revoked-comm", true),
+    for (actor, barred_expected, ever_held_stand_in) in [
+        ("commander", false, false),
+        ("plain", false, false),
+        ("active-grant", true, true),
+        ("revoked-grant", false, true),
+        ("active-comm", true, true),
+        ("revoked-comm", true, true),
     ] {
-        assert_eq!(barred(&db, actor).unwrap(), expected, "actor={actor}");
+        assert_eq!(
+            barred(&db, actor).unwrap(),
+            barred_expected,
+            "actor={actor}"
+        );
         assert_eq!(
             stands_in(&all_grants, &all_commissions, actor),
-            expected,
+            ever_held_stand_in,
             "stands_in actor={actor}"
         );
     }
+}
+
+#[test]
+fn stand_in_seat_history_uses_only_valid_grants_not_forbidden_commissions() {
+    let db = setup();
+    insert_commission(
+        &db,
+        "c-stand-in",
+        &["active-comm"],
+        &["stand_in", "work"],
+        false,
+    );
+    let mains = crate::threads::lifecycle::Mains::read(&db).unwrap();
+    assert!(!mains.held_stand_in("active-comm"));
+
+    insert_grant(&db, "g-stand-in", "active-grant", &["stand_in"], false);
+    let mains = crate::threads::lifecycle::Mains::read(&db).unwrap();
+    assert!(mains.held_stand_in("active-grant"));
 }
 
 #[test]

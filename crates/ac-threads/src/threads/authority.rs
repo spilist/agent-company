@@ -1,6 +1,6 @@
 use super::{Result, generated, types::*};
 use crate::journal;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
@@ -73,6 +73,8 @@ fn matches(grant: &GrantView, actor: &str, target: Option<&str>, capability: Cap
     )
 }
 
+const STAND_IN_GRANTS: &str = "WHERE session=?1 AND document LIKE '%\"stand_in\"%'";
+
 fn stands_in(granted: &[GrantView], bound: &[CommissionView], actor: &str) -> bool {
     let named = |capabilities: &[Capability]| capabilities.contains(&Capability::StandIn);
     actor != "commander"
@@ -85,17 +87,34 @@ fn stands_in(granted: &[GrantView], bound: &[CommissionView], actor: &str) -> bo
             }))
 }
 
-const STAND_IN_GRANTS: &str = "WHERE session=?1 AND document LIKE '%\"stand_in\"%'";
-
 pub(crate) fn barred(db: &Connection, actor: &str) -> Result<bool> {
-    if actor == "commander" {
+    if matches!(actor, "commander" | "administration")
+        || super::lifecycle::main_session(db)?.as_deref() == Some(actor)
+    {
         return Ok(false);
     }
-    let granted = views(db, STAND_IN_GRANTS, [actor])?;
-    Ok(stands_in(&granted, &super::lifecycle::all(db)?, actor))
+    let grants = views(db, STAND_IN_GRANTS, [actor])?;
+    let mut active = false;
+    let mut unlocked = false;
+    for grant in grants {
+        if grant.revoked_at.is_some() || !grant.grant.capabilities.contains(&Capability::StandIn) {
+            continue;
+        }
+        active = true;
+        let key = format!("stand_in_unlocked:{}", grant.grant.id);
+        let value: Option<i64> = db
+            .query_row(
+                "SELECT value FROM workspace_settings WHERE key=?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        unlocked |= value == Some(1);
+    }
+    Ok(active && !unlocked || stands_in(&[], &super::lifecycle::all(db)?, actor))
 }
 
-pub const SHUT: &str = "This session was given `stand_in` by a newer build. This build cannot keep that lock, so it serves the session nothing";
+pub const SHUT: &str = "This session holds a `stand_in` grant that is locked, revoked, or unavailable while main is seated; this build serves the session nothing";
 
 pub fn shut(root: &Path, actor: &str) -> Result<bool> {
     if matches!(actor, "commander" | "administration") {
@@ -183,11 +202,10 @@ pub fn may(
     let commissioned =
         |c: &CommissionView| super::lifecycle::matches(c, actor, target, capability, c.generation);
     actor == "commander"
-        || !stands_in(granted, bound, actor)
-            && (bound.iter().any(commissioned)
-                || granted
-                    .iter()
-                    .any(|g| matches(g, actor, target, capability)))
+        || bound.iter().any(commissioned)
+        || granted
+            .iter()
+            .any(|g| matches(g, actor, target, capability))
 }
 
 pub fn find(
@@ -201,6 +219,23 @@ pub fn find(
     }
     if barred(db, actor)? {
         return Ok(None);
+    }
+    if capability == Capability::StandIn {
+        let Some(active) = super::lifecycle::stand_in_session(db)? else {
+            return Ok(None);
+        };
+        if active.session != actor {
+            return Ok(None);
+        }
+        let grant: Grant = journal::store::load(
+            db,
+            "SELECT document FROM workspace_grants WHERE id=?1",
+            &active.grant,
+        )?;
+        return Ok(grant
+            .scope
+            .covers(target)
+            .then_some(Authority::Grant { id: active.grant }));
     }
     if let Some(c) = super::lifecycle::all(db)?
         .iter()
@@ -228,6 +263,23 @@ pub(crate) fn valid(
 ) -> Result<bool> {
     if barred(db, actor)? {
         return Ok(false);
+    }
+    if capability == Capability::StandIn {
+        let Some(active) = super::lifecycle::stand_in_session(db)? else {
+            return Ok(false);
+        };
+        if active.session != actor {
+            return Ok(false);
+        }
+        let grant: Grant = journal::store::load(
+            db,
+            "SELECT document FROM workspace_grants WHERE id=?1",
+            &active.grant,
+        )?;
+        return Ok(
+            matches!(authority, Authority::Grant { id } if *id == active.grant)
+                && grant.scope.covers(Some(target)),
+        );
     }
     match authority {
         Authority::Commander => Ok(actor == "commander"),
@@ -262,7 +314,9 @@ pub fn execute(
             if capabilities.is_empty() {
                 return Err("A grant must name its capabilities".into());
             }
-            super::lifecycle::refuse_stand_in(capabilities)?;
+            if capabilities.contains(&Capability::StandIn) && !matches!(scope, Scope::Company) {
+                return Err("A stand_in grant must use company scope".into());
+            }
             super::lifecycle::validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let grant = Grant {
@@ -292,6 +346,14 @@ pub fn execute(
                 "SELECT session FROM workspace_grants WHERE id=?1",
                 [grant],
                 |row| row.get(0),
+            )?;
+            db.execute(
+                "UPDATE workspace_settings SET value=0 WHERE key=?1",
+                [format!("stand_in_unlocked:{grant}")],
+            )?;
+            db.execute(
+                "DELETE FROM workspace_settings WHERE key=?1",
+                [format!("stand_in_unlocked_at:{grant}")],
             )?;
             super::lifecycle::retire_if_ended(db, &session)?;
             Ok(serde_json::json!({"grant":grant,"revoked_at":at,"reason":reason}))

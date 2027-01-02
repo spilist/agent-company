@@ -87,6 +87,49 @@ fn a_question_retry_replays_only_when_what_it_read_changed() {
     }
 }
 
+#[test]
+fn a_stand_in_open_work_retry_rereads_only_the_basis() {
+    let request: Request = serde_json::from_value(json!({"key":"k","actor":"grok","command":{
+        "operation":"work","thread":"t",
+        "basis":{"context_revision":1,"coverage":{"last_message":"m","count":1,"digest":"d"},
+            "previous":null,"task":null,"mission_revision":null},
+        "mission":"m","mission_revision":1,"title":"Work","requirements":"1. Counterexample: x",
+        "consumer":"worker-b","session":null,"repository":null,
+        "in_reply_to":"words","wake_key":"wake-1"}}))
+    .unwrap();
+    let stored: Value = serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
+    let mut moved = stored.clone();
+    moved["command"]["basis"]["coverage"]["count"] = json!(2);
+    moved["command"]["basis"]["coverage"]["digest"] = json!("later");
+    assert!(replays(&stored, &moved));
+    for field in [
+        "title",
+        "requirements",
+        "mission",
+        "mission_revision",
+        "consumer",
+        "in_reply_to",
+        "wake_key",
+    ] {
+        let mut changed = stored.clone();
+        changed["command"][field] = match &stored["command"][field] {
+            Value::String(text) => json!(format!("{text}!")),
+            _ => json!("changed"),
+        };
+        assert!(!replays(&stored, &changed), "changing {field}");
+    }
+    let mut ordinary = stored.clone();
+    ordinary["command"]
+        .as_object_mut()
+        .unwrap()
+        .remove("wake_key");
+    ordinary["command"]
+        .as_object_mut()
+        .unwrap()
+        .remove("in_reply_to");
+    assert!(!replays(&ordinary, &moved));
+}
+
 /// Any other operation replays only its identical bytes, as before, and an unreadable stored
 /// row is a different request.
 #[test]

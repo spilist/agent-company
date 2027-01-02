@@ -117,6 +117,7 @@ pub fn possible_answers(
     questions: &[QuestionView],
 ) -> Result<Vec<PossibleAnswer>> {
     let main = lifecycle::main_session(db)?;
+    let stand_in = lifecycle::stand_in_session(db)?.map(|s| s.session);
     let mut offers = Vec::new();
     for q in questions {
         let task = match threads
@@ -129,6 +130,7 @@ pub fn possible_answers(
         };
         if !generated::review_answers(
             viewer.is_some() && viewer == main.as_deref(),
+            viewer.is_some() && viewer == stand_in.as_deref(),
             q.question.respondent == "commander",
             q.state,
             task.map(|t| t.state.phase),

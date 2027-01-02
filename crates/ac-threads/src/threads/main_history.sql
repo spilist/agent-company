@@ -49,9 +49,21 @@ SELECT c.*, t.session AS receiver, t.route_role, t.generation AS route_generatio
            SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=c.id
            WHERE b.session=c.actor AND b.sequence<r.sequence AND r.sequence<b.until
        )) AS main_author,
+       COALESCE(json_extract(c.source,'$.record.stand_in'),0) AS stand_in_author,
        COALESCE(m.sequence,0) AS latest, COALESCE(m.digest,c.digest) AS latest_digest,
        COALESCE(m.body,c.body) AS latest_body, m.recorded_at AS latest_at
 FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
 LEFT JOIN workspace_amendments m ON m.sequence=(
     SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id
 );
+
+CREATE TEMP VIEW IF NOT EXISTS direct_replies AS
+SELECT o.id, o.thread, o.source,
+       (o.kind='handed_over' AND json_extract(r.request,'$.command.outcome')='handed_over'
+           AND json_type(r.request,'$.command.reply_digest')='text') AS handover,
+       COALESCE(json_extract(r.request,'$.command.reply_digest'),s.digest)=s.latest_digest AS current
+FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+JOIN delivery_posts s ON s.id=o.source AND s.thread=o.thread
+WHERE o.id=o.reference AND o.kind IN ('answered','declined','handed_over')
+  AND json_extract(r.request,'$.command.operation')='comment'
+  AND json_extract(r.request,'$.command.in_reply_to')=o.source;

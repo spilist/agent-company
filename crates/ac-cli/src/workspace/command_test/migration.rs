@@ -1,3 +1,12 @@
+#[path = "grokbot_mcp.rs"]
+pub(crate) mod grokbot_mcp;
+
+#[path = "grokbot_assess.rs"]
+pub(crate) mod grokbot_assess;
+
+#[path = "grokbot_stand_in.rs"]
+mod grokbot_stand_in;
+
 #[path = "newer_build.rs"]
 mod newer_build;
 
@@ -102,8 +111,9 @@ fn schema3_migration_and_restore_preserve_original_bytes_and_reconcile_pending_l
         assert_eq!(
             db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            30
+            i64::from(ac_journal::journal::store::SCHEMA_VERSION)
         );
+        assert_eq!(rows(&db, "workspace_stand_in_wakes"), json!([]));
         for table in [
             "missions",
             "tasks",

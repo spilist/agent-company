@@ -75,12 +75,7 @@ pub(super) fn step(
     let reserved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status='active')", params![work.task, work.report], |r| r.get(0))?;
     let authenticated = credentials::authenticate(root, token)?.as_deref() == Some(actor);
     let authority = queue::manages(&tx, actor, &work.task)?;
-    if !valid
-        || !authority
-        || !reserved
-        || !authenticated
-        || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
-    {
+    if !valid || !authority || !reserved || !authenticated || !lifecycle::officer_is(&tx, actor)? {
         checks::yield_if_unstarted(&tx, work)?;
         tx.commit()?;
         return Ok(());

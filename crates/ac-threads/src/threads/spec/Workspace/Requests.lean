@@ -3,22 +3,30 @@
 otherwise, and this rule decides. -/
 namespace AcWorkspace
 
-/-- A key whose stored bytes differ from the new request replays only a question, when both are
-questions, from the same request-level fields such as the actor the credential proved, and when
-the only command fields that differ (`command`) are what the ask read: the basis and the stale
-question it chose to replace, which a retry after an answer or a new message reads again. The
-text, alternatives, respondent, evidence, subject and conversation are the decision itself. -/
-def replays (question : Bool) (request command : List String) : Bool :=
-  question && request.isEmpty && command.all fun field => field == "basis" || field == "supersedes"
+/-- A key whose stored bytes differ from the new request replays only what the caller read again.
+The request-level fields, such as the actor the credential proved, must be unchanged. A question
+may re-read its basis and the stale question it chose to replace after an answer or a new message.
+A stand-in `open_work` may re-read only its basis: its caller-provided attempt key and wake claim
+already fix the decision, while a new comment can advance the conversation basis between the
+committed request and a retry whose response was lost. The text, mission, requirements,
+consumer, source, wake key and conversation are the decision itself. -/
+def replays (reread_basis reread_supersedes : Bool) (request command : List String) : Bool :=
+  request.isEmpty && !command.isEmpty && command.all fun field =>
+    (reread_basis && field == "basis") || (reread_supersedes && field == "supersedes")
 
-theorem a_key_replays_exactly_a_question_that_only_read_again
-    (question : Bool) (request command : List String) :
-    replays question request command = true ↔
-      question = true ∧ request = [] ∧ ∀ field ∈ command, field = "basis" ∨ field = "supersedes" := by simp [replays, and_assoc]
+theorem a_key_replays_exactly_what_the_caller_read_again
+    (reread_basis reread_supersedes : Bool) (request command : List String) :
+    replays reread_basis reread_supersedes request command = true ↔
+      request = [] ∧ command ≠ [] ∧ ∀ field ∈ command,
+        (reread_basis = true ∧ field = "basis") ∨ (reread_supersedes = true ∧ field = "supersedes") := by
+  simp [replays, and_assoc]
 
-theorem a_changed_decision_never_replays (question : Bool) (request command : List String)
-    (field : String) (changed : field ∈ command) (decided : field ≠ "basis" ∧ field ≠ "supersedes") :
-    replays question request command = false := by grind [AcWorkspace.replays]
+theorem a_changed_decision_never_replays
+    (reread_basis reread_supersedes : Bool) (request command : List String)
+    (field : String) (changed : field ∈ command)
+    (decided : (reread_basis = false ∨ field ≠ "basis") ∧ (reread_supersedes = false ∨ field ≠ "supersedes")) :
+    replays reread_basis reread_supersedes request command = false := by
+  grind [AcWorkspace.replays]
 
 /-- A partial removal does not advance the report. Only removal of this subject
     invalidates a single-subject edit. Other subjects come from the writer's transaction. -/

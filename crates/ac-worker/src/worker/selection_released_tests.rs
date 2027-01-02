@@ -147,6 +147,7 @@ fn a_new_word_from_anyone_else_continues_an_unheld_prose_wait() {
             }),
             mark: crate::generated::Mark::Covered,
             main_at_write: false,
+            stand_in_at_write: false,
         }
     };
     let continues = |task: &Task, p: Task, comments: &[Comment]| {

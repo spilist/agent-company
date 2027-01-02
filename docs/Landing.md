@@ -17,6 +17,15 @@ Local queue settings cannot establish the controller's choice.
 
 ## Automatic queue handoff
 
+While no main is bound, the queue uses the single commander-unlocked `stand_in` grant session as its officer.
+The officer needs management authority over the task.
+A main bind or commission revocation clears the unlock.
+A [wake](../crates/ac-threads/src/threads/wake.rs) and its later action both require the conversation to follow main. After reassignment, the new recipient owns the request.
+An answer without a version refers to the original request. A correction needs an answer for that version. Each task opened through a wake keeps the version that prompted it.
+During installation the fence preserves the main commission, the stand-in grant and its unlock settings.
+The commander can replace a separate management grant by granting its replacement for the task before revoking the old one.
+Installing this code leaves live activation to the commander.
+
 For a worker with verified public ac work that may be published.
 The queue owns the PR, external review, merge and installation, so skip the manual publication steps and the worker receipt.
 

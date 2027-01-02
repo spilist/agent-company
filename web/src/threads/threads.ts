@@ -4,9 +4,10 @@ import { safeLink, type ImageRef } from '../shared/basics.ts';
 import { oneLine } from '../shared/messageText.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; name?: string; registered_at: string }
-export type OutcomeLabel = 'Answered' | 'Work' | 'Declined' | 'Resolved' | 'No outcome yet';
+const outcomeLabels = { answered: 'Answered', work: 'Work', declined: 'Declined', resolved: 'Resolved', handed_over: 'Handed over' } as const;
+export type OutcomeLabel = typeof outcomeLabels[MessageOutcome['kind']] | 'No outcome yet';
 export function outcomeLabel(kind: string): OutcomeLabel {
-  return kind === 'answered' ? 'Answered' : kind === 'work' ? 'Work' : kind === 'declined' ? 'Declined' : kind === 'resolved' ? 'Resolved' : 'No outcome yet';
+  return Object.hasOwn(outcomeLabels, kind) ? outcomeLabels[kind as MessageOutcome['kind']] : 'No outcome yet';
 }
 export function messageOutcomes(data: Pick<ThreadsState, 'message_outcomes'>, id: string) {
   return (data.message_outcomes ?? []).filter(o => o.source === id);
@@ -45,7 +46,7 @@ export interface Repository { slug: string; remote: string | null; actor: string
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; resolution: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
 export interface Answered { id: string; version: number; digest: string; text: string; unseen: boolean }
-export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
+export interface MessageOutcome { digest?: string; thread: string; source: string; kind: keyof typeof outcomeLabels; reference: string; reason: string | null }
 /** The rows that a list of decisions and the menu of boards read. The full board carries them,
 and so does the first read of a phone, which carries nothing else. */
 export interface Labels { threads: { id: string; title: string; board?: string; task?: string }[]; tasks: { id: string; mission: string; title: string; open?: true }[] }
