@@ -77,7 +77,7 @@ pub(super) fn progress(
             let prefix = format!("보고 {}의 독립 검토 (", work.report);
             let review: Option<String> = db.query_row(
                 "SELECT id FROM workspace_comments WHERE thread=?1 AND id GLOB 'landing-review-*'
-                 AND json_type(source,'$.record.main') IS 'true' AND instr(body,?2)=1
+                 AND (json_type(source,'$.record.main') IS 'true' OR json_type(source,'$.record.stand_in') IS 'true') AND instr(body,?2)=1
                  ORDER BY sequence DESC LIMIT 1",
                 params![work.task, prefix], |r| r.get(0),
             ).optional()?;
@@ -154,7 +154,7 @@ pub(super) fn review_comment(
     // Match the persisted original. Amendments are separate and stay in place.
     let original: Option<(String, bool)> = db
         .query_row(
-            "SELECT actor, json_type(source,'$.record.main') IS 'true'
+            "SELECT actor, (json_type(source,'$.record.main') IS 'true' OR json_type(source,'$.record.stand_in') IS 'true')
              FROM workspace_comments WHERE id=?1 AND thread=?2 AND body=?3",
             params![key, work.task, body],
             |row| Ok((row.get(0)?, row.get(1)?)),

@@ -79,8 +79,9 @@ theorem explicit_correction_ignores_content (matchesLast same : Bool) (s : Askin
     replacement true matchesLast same s =
       if matchesLast ∧ s ≠ .withdrawn ∧ s ≠ .superseded then .replace else .refuse := by grind [AcWorkspace.replacement, AcWorkspace.unsettled]
 
-def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
-  main && commander && state == .waiting && !(work == some .cancelled)
+def reviewAnswers (main standIn commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
+  (main || standIn) && commander && state == .waiting && !(work == some .cancelled)
+
 
 def possibleAnswer (commander comment sameThread later : Bool) : Bool :=
   commander && comment && sameThread && later

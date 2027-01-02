@@ -213,6 +213,34 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
             list.contains("record_statement") && list.contains("first screen"),
             "{list}"
         );
+        let listed: Value = serde_json::from_str(&list).unwrap();
+        let tools = listed["result"]["tools"].as_array().unwrap();
+        let names: Vec<_> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"assess"), "{names:?}");
+        assert!(names.contains(&"landing_review"), "{names:?}");
+        for commander_only in [
+            "grant",
+            "revoke",
+            "commission",
+            "revoke_commission",
+            "seat_loop",
+            "wip",
+            "retro",
+        ] {
+            assert!(!names.contains(&commander_only), "{commander_only} exposed");
+        }
+        let assess = tools.iter().find(|t| t["name"] == "assess").unwrap();
+        let schema = &assess["inputSchema"];
+        assert_eq!(schema["properties"]["evidence"]["type"], "array");
+        assert_eq!(
+            schema["properties"]["evidence"]["items"]["required"],
+            json!(["reference", "observation"])
+        );
+        assert!(schema["properties"].get("expected").is_none());
+        assert_eq!(
+            schema["required"],
+            json!(["task", "report", "verdict", "summary", "evidence"])
+        );
     }
     let malformed: Value = serde_json::from_str(&post("not json").1).unwrap();
     assert_eq!(malformed["error"]["code"], -32700);
@@ -397,6 +425,15 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
         list.contains("evidence") && !list.contains("record_statement"),
         "{list}"
     );
+    let listed: Value = serde_json::from_str(&list).unwrap();
+    let names: Vec<_> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(!names.contains(&"assess"), "{names:?}");
+    assert!(!names.contains(&"landing_review"), "{names:?}");
     let mut unread = quote;
     unread["event"] = json!("u2");
     assert_eq!(

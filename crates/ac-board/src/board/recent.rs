@@ -19,7 +19,8 @@ const ABOUT: &str = "coalesce(
          (SELECT latest_body FROM delivery_posts c WHERE thread=said.thread AND actor<>'controller'";
 const ANSWER: &str = "WITH links AS (SELECT o.source,o.reference,r.sequence AS made,p.id IS NOT NULL AS vow
              FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id LEFT JOIN workspace_promises p ON p.id=o.reference
-             WHERE o.kind IN ('answered','declined')
+             WHERE o.kind IN ('answered','declined','handed_over')
+               AND NOT EXISTS(SELECT 1 FROM direct_replies d WHERE d.id=o.id AND NOT d.current)
          UNION ALL SELECT p.source,p.resolution,r.sequence,0 FROM workspace_promises p CROSS JOIN workspace_requests r ON r.key=p.resolution
              CROSS JOIN workspace_requests v ON v.key=p.id WHERE p.evidence IS NULL AND v.sequence>?4)
      SELECT c.id,c.latest_body,coalesce(e.sequence,r.sequence) AS version,
@@ -157,7 +158,8 @@ fn answer(
         "{ANSWER},iif(l.vow IS NULL,1,l.vow*2),iif(l.vow=0,-l.made,r.sequence) {POSTS} LEFT JOIN links l ON l.reference=c.id AND l.source=?3 AND l.made>?4
          WHERE {MESSAGE} AND NOT {RELAY} AND c.actor NOT IN (?1,'controller') AND c.thread=?2
              AND c.id NOT IN (SELECT id FROM workspace_questions) AND c.id NOT IN (SELECT id FROM workspace_answers)
-             AND (l.made IS NOT NULL OR (r.sequence>?4 AND r.sequence<?5 AND c.id NOT IN (SELECT reference FROM workspace_message_outcomes WHERE kind IN ('answered','declined'))
+             AND (l.made IS NOT NULL OR (NOT c.stand_in_author AND r.sequence>?4 AND r.sequence<?5
+                 AND c.id NOT IN (SELECT reference FROM workspace_message_outcomes WHERE kind IN ('answered','declined','handed_over'))
                  AND c.id NOT IN (SELECT resolution FROM workspace_promises WHERE resolution IS NOT NULL)
                  AND json_extract(r.request,'$.command.request_reply') IS NOT 1))
          UNION ALL SELECT o.source,'Closed: '||o.reason,r.sequence,

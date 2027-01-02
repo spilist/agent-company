@@ -26,6 +26,7 @@ pub mod terminal;
 pub mod types;
 pub mod uncertain;
 pub mod verdict_delivery;
+pub mod wake;
 pub mod wiki;
 pub mod wip;
 pub mod work_sources;

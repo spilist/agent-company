@@ -19,8 +19,8 @@ pub(super) fn decision_view(root: &Path, actor: &str) -> Result<Value> {
 
 fn main_state(db: &Connection) -> Result<(u64, Value)> {
     let (age, decisions): (i64, String) = db.query_row(
-        "SELECT (SELECT unixepoch('now')-COALESCE(unixepoch((SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests r WHERE ((json_extract(r.request,'$.actor')=?1 AND json_extract(r.receipt,'$.origin') IS NULL) OR (json_extract(r.request,'$.acting')=?1 AND json_extract(r.receipt,'$.origin') IS NULL) OR (json_extract(r.request,'$.command.operation')='bind' AND json_extract(r.request,'$.command.session')=?1)) ORDER BY r.sequence DESC LIMIT 1)),unixepoch('now'))), COALESCE((SELECT json_group_array(json_array(c.thread,c.report)) FROM workspace_comments c WHERE json_extract(c.source,'$.kind')='landing_review' AND json_extract(c.source,'$.record.main')=1 AND NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.receipt,'$.origin')='landing')),'[]')",
-        [&lifecycle::main_session(db)?],
+        "SELECT (SELECT unixepoch('now')-COALESCE(unixepoch((SELECT json_extract(receipt,'$.recorded_at') FROM workspace_requests r WHERE ((json_extract(r.request,'$.actor')=?1 AND json_extract(r.receipt,'$.origin') IS NULL) OR (json_extract(r.request,'$.acting')=?1 AND json_extract(r.receipt,'$.origin') IS NULL) OR (json_extract(r.request,'$.command.operation')='bind' AND json_extract(r.request,'$.command.session')=?1)) ORDER BY r.sequence DESC LIMIT 1)),unixepoch('now'))), COALESCE((SELECT json_group_array(json_array(c.thread,c.report)) FROM workspace_comments c WHERE json_extract(c.source,'$.kind')='landing_review' AND (json_extract(c.source,'$.record.main')=1 OR json_extract(c.source,'$.record.stand_in')=1) AND NOT EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.receipt,'$.origin')='landing')),'[]')",
+        [&lifecycle::officer_session(db)?],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let quiet = u64::try_from(age.max(0))?.saturating_mul(1000);
@@ -48,7 +48,7 @@ pub(super) fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Resul
         .collect();
     Ok(serde_json::json!({
         "actor": actor,
-        "main_brief": {"main_session": lifecycle::main_session(db)?},
+        "main_brief": {"main_session": lifecycle::officer_session(db)?},
         "journal": {"tasks": journal.tasks, "missions": journal.missions},
         "threads": threads, "questions": questions,
         "comments": comments::read_comments(db, &reported)?,

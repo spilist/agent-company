@@ -161,6 +161,16 @@ pub(crate) fn event(
     Ok((encoded, digest))
 }
 
+pub(super) fn record_roles(db: &Connection, request: &Request, record: &mut Value) {
+    let main = super::lifecycle::main_session(db).ok().flatten();
+    let stand_in = super::lifecycle::stand_in_session(db)
+        .ok()
+        .flatten()
+        .map(|row| row.session);
+    record["main"] = json!(main.as_deref() == Some(&request.actor));
+    record["stand_in"] = json!(stand_in.as_deref() == Some(&request.actor));
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn event_with_kind(
     db: &Connection,
@@ -188,8 +198,7 @@ pub(crate) fn event_with_kind(
     {
         record["relay"] = json!(true);
     }
-    let main = super::lifecycle::main_session(db).ok().flatten();
-    record["main"] = json!(main.as_deref() == Some(&request.actor));
+    record_roles(db, request, &mut record);
     let route: Option<String> = db
         .query_row(
             "SELECT COALESCE(route_role,'') FROM workspace_threads WHERE id=?1",

@@ -44,9 +44,10 @@ pub fn fenced_job(store: &Path, checkout: &Path, commit: &str) -> Result<()> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let task: Option<String> = rusqlite::OptionalExtension::optional(db.query_row("SELECT f.task FROM landing_install_fence f JOIN landing_progress p ON p.task=f.task AND p.report=f.report AND p.status='active' JOIN tasks t ON t.id=f.task WHERE f.merged_commit=?1 AND json_extract(t.document,'$.state.phase')='reported' AND json_extract(t.document,'$.latest_report')=f.report", [commit], |row| row.get(0)))?;
     let task = task.ok_or("Installer has no current fenced report")?;
-    let main = crate::lifecycle::main_session(&db)?.ok_or("Installer has no current main")?;
-    if !super::queue::manages(&db, &main, &task)? {
-        return Err("Installer main lacks current authority".into());
+    let officer =
+        crate::lifecycle::officer_session(&db)?.ok_or("Installer has no current officer")?;
+    if !super::queue::manages(&db, &officer, &task)? {
+        return Err("Installer officer lacks current authority".into());
     }
     job(checkout, commit)
 }

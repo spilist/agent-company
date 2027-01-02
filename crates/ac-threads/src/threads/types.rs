@@ -43,6 +43,7 @@ impl Request {
                 in_reply_to: None,
                 request_reply: None,
                 reply_digest: None,
+                wake_key: None,
                 opinion_only: None,
                 landing_review: None,
                 handover: None,
@@ -301,4 +302,6 @@ pub struct Comment {
     /// Absence means not main or unknown (older records); amendments never change it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main_at_write: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stand_in_at_write: bool,
 }

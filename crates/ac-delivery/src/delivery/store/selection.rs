@@ -156,7 +156,8 @@ pub(super) fn rules(
         "CREATE TEMP VIEW IF NOT EXISTS main_reviews AS
          SELECT sequence,id,thread,report,body FROM workspace_comments
          WHERE report IS NOT NULL AND json_extract(source,'$.kind')='landing_review'
-         AND json_type(source,'$.record.main')='true'",
+         AND (json_type(source,'$.record.main')='true'
+              OR json_type(source,'$.record.stand_in')='true')",
     )?;
     // Use the same occurrence key and author as duty accounting. This view stays live
     // even when a clock tick ends an occurrence without appending a request.

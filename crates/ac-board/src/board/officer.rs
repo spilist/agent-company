@@ -119,7 +119,8 @@ pub fn project(db: &Connection, journal: &journal::Journal, main: Option<&str>) 
             CROSS JOIN delivery_posts s ON s.id=o.source AND s.thread=o.thread
             CROSS JOIN delivery_posts c ON c.id=o.reference AND c.thread=o.thread
             JOIN workspace_requests r ON r.key=c.id
-            WHERE o.kind IN ('answered','declined') AND c.main_author AND c.actor<>s.actor
+            WHERE o.kind IN ('answered','declined','handed_over') AND (c.main_author OR c.stand_in_author
+              OR EXISTS(SELECT 1 FROM direct_replies d WHERE d.id=o.id AND d.handover)) AND (c.actor<>s.actor OR substr(s.latest_body,1,length(?1))=?1 OR (s.id GLOB 'mcp-*' AND substr(s.latest_body,1,length(?2))=?2))
               AND c.sequence>s.sequence AND {message}
               AND (o.id=c.id OR EXISTS (
                   SELECT 1 FROM workspace_requests link JOIN main_binds b

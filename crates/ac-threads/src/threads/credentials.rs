@@ -123,6 +123,42 @@ pub fn main_key(root: &Path) -> Result<Option<(String, PathBuf)>> {
     }
     Ok(Some((session, path)))
 }
+pub fn officer_key(root: &Path) -> Result<Option<(String, PathBuf)>> {
+    if let Some(main) = main_key(root)? {
+        return Ok(Some(main));
+    }
+    let db = rusqlite::Connection::open_with_flags(
+        root.join("journal.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let Some(stand_in) = super::lifecycle::stand_in_session(&db)? else {
+        return Ok(None);
+    };
+    let session = stand_in.session;
+    let path = path(root, Some(&session))?;
+    let create = format!("ac workspace key {} {session}", root.display());
+    let value = match fs::read_to_string(&path) {
+        Ok(value) => value,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!(
+                "The current officer's credential {} does not exist; run `{create}`",
+                path.display()
+            )
+            .into());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let secret = value.strip_prefix(&format!("{session}:"));
+    if !secret.is_some_and(valid) {
+        return Err(format!(
+            "The current officer's credential {path} is not {session}'s key; move it aside, then run `{create}`",
+            path = path.display()
+        )
+        .into());
+    }
+    Ok(Some((session, path)))
+}
+
 pub fn authenticate(root: &Path, token: &str) -> Result<Option<String>> {
     let (session, secret) = token
         .split_once(':')

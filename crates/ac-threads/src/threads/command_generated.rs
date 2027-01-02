@@ -60,6 +60,8 @@ pub enum Command {
         request_reply: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reply_digest: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wake_key: Option<String>,
         body: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         images: Option<Vec<String>>,
@@ -268,6 +270,8 @@ pub enum Command {
         repository: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         in_reply_to: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wake_key: Option<String>,
     },
     Reconcile {
         thread: String,
@@ -382,6 +386,19 @@ pub enum Command {
         models: Option<std::collections::BTreeMap<String, Vec<String>>>,
         reason: String,
         expected: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stand_in_wakes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stand_in_quiet_minutes: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stand_in_unlock: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stand_in_lock: Option<String>,
+    },
+    Wake {
+        thread: String,
+        comment: String,
+        digest: String,
     },
     ConcludeGoal {
         mission: String,
@@ -442,6 +459,7 @@ impl Command {
             Self::Wip { .. } => Action::Wip,
             Self::Retro { .. } => Action::Retro,
             Self::SeatLoop { .. } => Action::SeatLoop,
+            Self::Wake { .. } => Action::Wake,
             Self::ConcludeGoal { .. } => Action::ConcludeGoal,
         }
     }
@@ -493,6 +511,7 @@ impl Command {
             Self::Wip { .. } => None,
             Self::Retro { .. } => None,
             Self::SeatLoop { .. } => None,
+            Self::Wake { thread, .. } => Some(thread),
             Self::ConcludeGoal { .. } => None,
         }
     }

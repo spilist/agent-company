@@ -1,8 +1,9 @@
+pub use super::promise_outcomes::reasoned;
 use super::{
     self as threads, Result,
     generated::{Facts, judges, report_bound},
     messages, promise_generated,
-    promise_outcomes::outcome_read,
+    promise_outcomes::{OutcomeSource, link_outcome, outcome_read},
     types::*,
 };
 use crate::journal::{store, types::Task};
@@ -54,8 +55,9 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    facts.author = owner
-        .is_some_and(|(wrote, as_main)| wrote || resolves && judges(false, as_main, live, false));
+    facts.author = owner.is_some_and(|(wrote, as_main)| {
+        wrote || resolves && judges(false, as_main, live, false, false)
+    });
     Ok(())
 }
 
@@ -107,6 +109,7 @@ pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<Va
                 return Err("Deadline must be UTC in YYYY-MM-DDTHH:MM:SSZ format".into());
             }
             let source_digest: String = db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE id=?1", [source], |r| r.get(0))?;
+            super::wake::check_message_outcome(db, request, thread, "answered")?;
             messages::append_comment(db, request, thread, body, at)?;
             db.execute(
                 "INSERT INTO workspace_promises(id,source,source_digest,deadline,outcome_kind,outcome_reference,outcome_phase) VALUES (?1,?2,?3,?4,?5,?6,?7)",
@@ -116,7 +119,7 @@ pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<Va
                 db,
                 &request.key,
                 thread,
-                source,
+                OutcomeSource::Commander(source),
                 "answered",
                 &request.key,
                 None,
@@ -208,11 +211,12 @@ pub(crate) fn execute(db: &Connection, request: &Request, at: &str) -> Result<Va
             reference,
             reason,
         } => {
+            super::wake::check_message_outcome(db, request, thread, kind)?;
             link_outcome(
                 db,
                 &request.key,
                 thread,
-                source,
+                OutcomeSource::Commander(source),
                 kind,
                 reference,
                 reason.as_deref(),
@@ -307,8 +311,10 @@ pub struct MessageOutcome {
 pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
     let mut stmt = db.prepare(
         "SELECT o.thread,o.source,o.kind,o.reference,o.reason,
-                COALESCE(json_extract(r.request,'$.command.reply_digest'),json_extract(r.request,'$.command.digest'))
+                COALESCE(json_extract(r.request,'$.command.reply_digest'),json_extract(r.request,'$.command.digest'),w.digest)
          FROM workspace_message_outcomes o LEFT JOIN workspace_requests r ON r.key=o.id
+         LEFT JOIN workspace_stand_in_wakes w ON o.kind='work' AND w.request_key=json_extract(r.request,'$.command.wake_key')
+           AND w.thread=o.thread AND w.comment=o.source AND w.effect=o.reference
          ORDER BY o.rowid",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -326,44 +332,6 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
         threads,
         |p| &p.thread,
     ))
-}
-
-/// Link an explicit human source to a response already appended in this transaction.
-pub(crate) fn link_outcome(
-    db: &Connection,
-    id: &str,
-    thread: &str,
-    source: &str,
-    kind: &str,
-    reference: &str,
-    reason: Option<&str>,
-) -> Result<()> {
-    let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
-    if !promise_generated::promise_allowed(source_valid, true, true)
-        || !promise_generated::outcome_kind(kind)
-    {
-        return Err(
-            "An outcome needs a commander message in this conversation and a valid outcome kind"
-                .into(),
-        );
-    }
-    if !promise_generated::outcome_reason(kind == "declined", reasoned(reason)) {
-        return Err("A declined outcome requires a nonblank reason".into());
-    }
-    let reference_valid: bool = if kind == "work" {
-        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_interpretations WHERE json_extract(document,'$.object')=?1 AND thread=?2 AND json_extract(document,'$.kind')='work')",params![reference,thread],|r|r.get(0))?
-    } else {
-        db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor!='commander' AND length(trim(body))>0)",params![reference,thread],|r|r.get(0))?
-    };
-    if !reference_valid {
-        return Err("Outcome must reference an existing agent response or task created in this conversation".into());
-    }
-    db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,source,kind,reference,reason])?;
-    Ok(())
-}
-
-pub fn reasoned(reason: Option<&str>) -> bool {
-    reason.is_some_and(|s| !s.trim().is_empty())
 }
 
 /// Bound outcomes are checked on writes. The schedule owns unbound deadlines.
@@ -435,7 +403,6 @@ pub(crate) fn comment(db: &Connection, request: &Request, at: &str) -> Result<Va
         images,
         in_reply_to,
         reply_digest,
-        outcome,
         reason,
         report,
         ..
@@ -443,12 +410,7 @@ pub(crate) fn comment(db: &Connection, request: &Request, at: &str) -> Result<Va
     else {
         return Err("A comment is required".into());
     };
-    if outcome.is_some() && in_reply_to.is_none() {
-        return Err("A response outcome needs its commander message".into());
-    }
-    if !promise_generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
-        return Err("A reply outcome must be answered or declined".into());
-    }
+    let chosen = super::wake::reply_outcome(db, request)?;
     let anchor = report_anchor(db, thread, report)?;
     messages::append_anchored(
         db,
@@ -461,7 +423,10 @@ pub(crate) fn comment(db: &Connection, request: &Request, at: &str) -> Result<Va
             .map(|(report, commit)| messages::Anchor::Report(report, commit.as_deref())),
         at,
     )?;
-    if let Some(digest) = reply_digest {
+    let mut origin = None;
+    if chosen == "handed_over" {
+        origin = Some(super::wake::hand_over_reply(db, request)?);
+    } else if let Some(digest) = reply_digest {
         let source = in_reply_to
             .as_deref()
             .ok_or("A peer reply needs the request comment")?;
@@ -471,13 +436,13 @@ pub(crate) fn comment(db: &Connection, request: &Request, at: &str) -> Result<Va
             db,
             &request.key,
             thread,
-            source,
-            outcome.as_deref().unwrap_or("answered"),
+            OutcomeSource::Commander(source),
+            chosen,
             &request.key,
             reason.as_deref(),
         )?;
     }
-    Ok(json!({"thread":thread,"comment":request.key}))
+    Ok(json!({"thread":thread,"comment":request.key,"origin":origin}))
 }
 
 #[cfg(test)]

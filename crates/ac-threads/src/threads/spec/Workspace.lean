@@ -10,13 +10,13 @@ open AcJournal (Phase)
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
-  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | retro | seatLoop
+  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | retro | seatLoop | wake
   | concludeGoal
   deriving Repr, DecidableEq
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed | decisions
-  | lifecycle | enrolled | respondent | author | disposer
+  | lifecycle | enrolled | respondent | author | disposer | standIn
   deriving Repr, DecidableEq
 
 inductive Capability where
@@ -25,7 +25,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .retro, .seatLoop,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .retro, .seatLoop, .wake,
   .concludeGoal]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
@@ -49,6 +49,7 @@ def required : Action → List Guard
   | .propose => [.participant, .basis, .covered, .previous]
   | .publish => [.publish, .basis, .covered, .proposal, .previous, .reviewed, .decisions]
   | .take | .report | .wait => [.session, .work, .routed]
+  | .wake => [.session, .standIn]
 
 def allowed (action : Action) (facts : Guard → Bool) : Bool :=
   facts .authenticated && (required action).all facts
@@ -122,6 +123,9 @@ theorem an_author_amends_without_any_delegated_capability :
 theorem assessment_requires_authority (facts : Guard → Bool) (h : allowed .assess facts = true) :
     facts .assess = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
+theorem wake_requires_session_and_stand_in (facts : Guard → Bool) (h : allowed .wake facts = true) :
+    facts .session = true ∧ facts .standIn = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
+
 theorem grant_changes_require_administrator (facts : Guard → Bool)
     (h : allowed .grant facts = true ∨ allowed .revoke facts = true) : facts .administrator = true := by grind [AcWorkspace.allowed, AcWorkspace.required]
 
@@ -146,6 +150,7 @@ def Action.name : Action → String
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract" | .endReporter => "EndReporter"
+  | .wake => "Wake"
   | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
 def Guard.name : Guard → String
@@ -154,7 +159,7 @@ def Guard.name : Guard → String
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed" | .decisions => "decisions"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
-  | .author => "author" | .disposer => "disposer"
+  | .author => "author" | .disposer => "disposer" | .standIn => "stand_in"
 
 def peerRequest (session mainRoute currentMain : Bool) : Bool :=
   session && mainRoute && !currentMain
@@ -176,7 +181,7 @@ def fresh (age valid : Nat) : Bool := age ≤ valid
 
 def Guard.capability : Guard → Option Capability
   | .create => some .create | .work => some .work | .manage => some .manage
-  | .assess => some .assess | .publish => some .publish | _ => none
+  | .assess => some .assess | .publish => some .publish | .standIn => some .standIn | _ => none
 
 /-- The delegated capability an action's decision rests on, if its rule names one. -/
 def Action.capability (a : Action) : Option Capability := (required a).findSome? Guard.capability
@@ -195,7 +200,7 @@ def Action.fields : Action → List (String × String)
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String"), ("repository", "Option<String>")]
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("follow_up", "Option<String>"), ("session", "Option<String>"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
-  | .comment => [("thread", "String"), ("opinion_only", "Option<bool>"), ("landing_review", "Option<bool>"), ("handover", "Option<bool>"), ("request_reply", "Option<bool>"), ("reply_digest", "Option<String>"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
+  | .comment => [("thread", "String"), ("opinion_only", "Option<bool>"), ("landing_review", "Option<bool>"), ("handover", "Option<bool>"), ("request_reply", "Option<bool>"), ("reply_digest", "Option<String>"), ("wake_key", "Option<String>"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .rebindPromise => [("thread", "String"), ("promise", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
@@ -223,7 +228,7 @@ def Action.fields : Action → List (String × String)
   | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .withdrawQuestion => [("thread", "String"), ("question", "String"), ("reason", "String")]
   | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String"), ("repository", "Option<String>")]
-  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>"), ("repository", "Option<String>"), ("in_reply_to", "Option<String>")]
+  | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>"), ("repository", "Option<String>"), ("in_reply_to", "Option<String>"), ("wake_key", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]
   | .hold => [("thread", "String"), ("seconds", "u64"), ("reason", "String")]
   | .placeGoal => [("mission", "String"), ("area", "String"), ("previous", "Option<String>"), ("reason", "String"), ("mission_revision", "Option<u64>"), ("display_title", "Option<String>")]
@@ -234,7 +239,8 @@ def Action.fields : Action → List (String × String)
   | .concludeGoal => [("mission", "String"), ("mission_revision", "u64"), ("work_key", "String"), ("outcome", "crate::journal::GoalOutcome"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .wip => [("limit", "u64"), ("reason", "String")]
   | .retro => [("hour", "u64"), ("minute", "u64"), ("period_hours", "u64"), ("reason", "String")]
-  | .seatLoop => [("enabled", "bool"), ("skip", "Vec<String>"), ("models", "Option<std::collections::BTreeMap<String, Vec<String>>>"), ("reason", "String"), ("expected", "u64")]
+  | .seatLoop => [("enabled", "bool"), ("skip", "Vec<String>"), ("models", "Option<std::collections::BTreeMap<String, Vec<String>>>"), ("reason", "String"), ("expected", "u64"), ("stand_in_wakes", "Option<u64>"), ("stand_in_quiet_minutes", "Option<u64>"), ("stand_in_unlock", "Option<String>"), ("stand_in_lock", "Option<String>")]
+  | .wake => [("thread", "String"), ("comment", "String"), ("digest", "String")]
 
 def commandDescriptions : Lean.Json := Lean.Json.arr (actions.map fun a => Lean.Json.mkObj [
   ("operation", Lean.toJson a.operation),
@@ -246,7 +252,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "edit_reading" || name == "expected_digest" || a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .wait && name == "after") || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "handover" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "tailscale" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || (name == "outcome" && a == .comment) || (name == "models" && a == .seatLoop) || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "edit_reading" || name == "expected_digest" || a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .wait && name == "after") || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "handover" || name == "request_reply" || name == "reply_digest" || name == "wake_key" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "tailscale" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || (name == "outcome" && a == .comment) || (name == "models" && a == .seatLoop) || (a == .seatLoop && (name == "stand_in_wakes" || name == "stand_in_quiet_minutes" || name == "stand_in_unlock" || name == "stand_in_lock")) || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++

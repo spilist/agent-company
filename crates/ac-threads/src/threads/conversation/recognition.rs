@@ -56,6 +56,7 @@ pub(crate) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
     if q.thread != *thread
         || !generated::review_answers(
             crate::threads::lifecycle::main_session(db)?.as_ref() == Some(&request.actor),
+            crate::threads::lifecycle::stand_in_grant_for(db, &request.actor)?.is_some(),
             q.respondent == "commander",
             view.state,
             phase,

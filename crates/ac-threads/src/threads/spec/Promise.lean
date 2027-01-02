@@ -8,7 +8,7 @@ def promiseAllowed (sourceIsCommander sameThread isSession : Bool) : Bool :=
 
 /-- An outcome uses an existing response, task or reasoned refusal. -/
 def outcomeKind (kind : String) : Bool :=
-  kind == "answered" || kind == "work" || kind == "declined"
+  kind == "answered" || kind == "work" || kind == "declined" || kind == "handed_over"
 
 inductive PromiseStatus where
   | open_ | fulfilled | withdrawn
@@ -26,7 +26,10 @@ def outcomeReason (declined hasReason : Bool) : Bool :=
   !declined || hasReason
 
 def replyKind (kind : String) : Bool :=
-  kind == "answered" || kind == "declined"
+  kind == "answered" || kind == "declined" || kind == "handed_over"
+
+theorem handed_over_is_a_reply_and_outcome :
+    replyKind "handed_over" = true ∧ outcomeKind "handed_over" = true := by decide
 
 /-- One open promise can end once, either with evidence or with a reason, never both. -/
 def promiseResolution (isOpen owner evidence reason : Bool) : Bool :=

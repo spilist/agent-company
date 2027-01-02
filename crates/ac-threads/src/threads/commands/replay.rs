@@ -35,8 +35,15 @@ fn same(old: &str, encoded: &str) -> bool {
         return false;
     };
     let question = |request: &Value| request["command"]["operation"] == "question";
+    let stand_in_work = |request: &Value| {
+        request["command"]["operation"] == "work"
+            && request["command"]["wake_key"].is_string()
+            && request["command"]["in_reply_to"].is_string()
+    };
+    let question = question(&old) && question(&new);
+    let stand_in_work = stand_in_work(&old) && stand_in_work(&new);
     changed(&old, &new).is_some_and(|(request, command)| {
-        replays(question(&old) && question(&new), &request, &command)
+        replays(question || stand_in_work, question, &request, &command)
     })
 }
 

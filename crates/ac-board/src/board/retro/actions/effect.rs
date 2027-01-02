@@ -24,6 +24,7 @@ pub(crate) struct Record {
     pub(super) sequence: Option<i64>,
     pub actor: String,
     pub(super) main: bool,
+    pub(super) stand_in: bool,
 }
 
 impl Record {
@@ -40,7 +41,9 @@ pub(super) fn effects(db: &Connection) -> Result<HashMap<String, Vec<Record>>> {
         "SELECT COALESCE(a.body,c.body), COALESCE(a.recorded_at,c.recorded_at),
                 CASE WHEN a.sequence IS NULL THEN c.sequence END, c.actor, c.thread,
                 c.thread IN (SELECT thread FROM workspace_retros),
-                COALESCE(json_extract(c.source,'$.record.main'),0)
+                COALESCE(json_extract(CASE WHEN json_type(a.source,'$.record.stand_in') IS NULL
+                          THEN c.source ELSE a.source END,'$.record.main'),0),
+                COALESCE(json_extract(COALESCE(a.source,c.source),'$.record.stand_in'),0)
          FROM workspace_comments c
          LEFT JOIN workspace_amendments a ON a.comment=c.id AND a.sequence=
               (SELECT max(sequence) FROM workspace_amendments WHERE comment=c.id)
@@ -82,6 +85,7 @@ pub(super) fn effects(db: &Connection) -> Result<HashMap<String, Vec<Record>>> {
             sequence: row.get(2)?,
             actor: row.get(3)?,
             main: row.get(6)?,
+            stand_in: row.get(7)?,
         });
     }
     Ok(found)
@@ -95,6 +99,7 @@ fn seated(claim: &Record, task: &Task, mains: &Mains) -> bool {
             claim.actor == *named,
             mains.held(named),
             claim.main && !reporter,
+            claim.stand_in && !reporter,
         )
 }
 

@@ -51,11 +51,13 @@ pub(crate) fn check_request(db: &Connection, request: &Request, session: bool) -
         return Ok(());
     }
     nonblank(body, "Peer message")?;
+    let handed_over = outcome.as_deref() == Some("handed_over");
     if opinion_only == &Some(true)
-        || outcome.is_some()
+        || (outcome.is_some() && !handed_over)
         || reason.is_some()
         || report.is_some()
         || (asking && (in_reply_to.is_some() || reply_digest.is_some()))
+        || (handed_over && (asking || in_reply_to.is_none() || reply_digest.is_none()))
     {
         return Err("A peer request or reply must stand alone".into());
     }
@@ -111,12 +113,16 @@ fn check_edit(db: &Connection, thread: &str, comment: &str, key: &str, body: &st
     Ok(true)
 }
 
-fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
-    let routed: bool = db.query_row(
+pub(super) fn routed_to_main(db: &Connection, thread: &str) -> Result<bool> {
+    Ok(db.query_row(
         "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
         [thread],
         |row| row.get(0),
-    )?;
+    )?)
+}
+
+fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
+    let routed = routed_to_main(db, thread)?;
     let main = super::lifecycle::main_session(db)?;
     if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
         return Err(
@@ -186,8 +192,12 @@ fn owed(
     let mut messages = db.prepare(MESSAGES)?;
     let mut replies = db.prepare(&format!(
         "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
-         WHERE c.thread=?1 AND (responder(?3,c.main_author,c.actor=?2) OR c.id GLOB 'terminal-reply-*' OR ?4 AND c.main_author)
-         AND json_extract(r.request,'$.command.reply_digest') IS NULL
+         LEFT JOIN direct_replies d ON d.id=c.id
+         WHERE c.thread=?1 AND (responder(?3,c.main_author OR c.stand_in_author OR COALESCE(d.handover,0),c.actor=?2)
+              OR c.id GLOB 'terminal-reply-*' OR ?4 AND (c.main_author OR c.stand_in_author OR d.handover))
+         AND (d.id IS NULL OR (d.source=?5 AND d.current))
+         AND ((NOT c.stand_in_author AND json_extract(r.request,'$.command.reply_digest') IS NULL) OR
+              ((NOT c.stand_in_author OR d.handover) AND d.source=?5 AND json_extract(r.request,'$.command.reply_digest')=?6))
          AND json_extract(r.request,'$.command.request_reply') IS NOT 1
          AND {}",
         threads::MESSAGE
@@ -217,13 +227,14 @@ fn owed(
         let digest: String = row.get(3)?;
         let reply_order: i64 = if !peer {
             let connected = connections.contains_key(&thread);
-            replies.query_row(params![thread, session, follows_main, connected], |r| {
-                r.get(0)
-            })?
+            replies.query_row(
+                params![thread, session, follows_main, connected, comment, digest],
+                |r| r.get(0),
+            )?
         } else {
             db.prepare_cached(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o CROSS JOIN workspace_requests r ON r.key=o.id
-                     WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered' AND json_extract(r.request,'$.command.reply_digest')=?3")?
+                     WHERE o.thread=?1 AND o.source=?2 AND o.kind IN ('answered','handed_over') AND json_extract(r.request,'$.command.reply_digest')=?3")?
                 .query_row(params![thread, comment, digest], |r| r.get(0))?
         };
         let reply = u64::try_from(reply_order)?;
@@ -277,9 +288,7 @@ pub(crate) fn answer(
     source: &str,
     digest: &str,
 ) -> Result<()> {
-    if current(db, request, thread, source, digest)?.actor == "commander" {
-        return Err("Use reply --to only for a peer request".into());
-    }
+    current(db, request, thread, source, digest)?;
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES (?1,?2,?3,'answered',?1)", params![request.key,thread,source])?;
     Ok(())
 }

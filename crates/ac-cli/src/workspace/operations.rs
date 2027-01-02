@@ -15,6 +15,44 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+fn check_wake_notice(db: &Connection, command: &Command) -> Result<()> {
+    let (thread, comment, handover) = match command {
+        Command::Wake {
+            thread, comment, ..
+        }
+        | Command::Work {
+            thread,
+            in_reply_to: Some(comment),
+            wake_key: Some(_),
+            ..
+        } => (thread, comment, None),
+        Command::Comment {
+            thread,
+            in_reply_to: Some(comment),
+            wake_key: Some(key),
+            ..
+        } => (thread, comment, Some(key)),
+        _ => return Ok(()),
+    };
+    if comment.starts_with("retro-")
+        || !db.prepare(
+            "SELECT 1 FROM workspace_comments c
+             WHERE c.id=?1 AND c.thread=?2 AND c.actor='controller'
+             AND NOT EXISTS(SELECT 1 FROM workspace_stand_in_wakes w
+                 WHERE w.request_key=?3 AND w.thread=c.thread AND w.comment=c.id AND w.state='opened')",
+        )?.exists(params![comment, thread, handover])?
+    {
+        return Ok(());
+    }
+    if comment.starts_with("premortem-") || comment.starts_with("assess-due-") {
+        let every = threads::read(db, |_, _| Ok(()))?;
+        if (super::landing::notice::notices().live)(db, &every)?.contains(comment) {
+            return Ok(());
+        }
+    }
+    Err("That controller notice is no longer active. Read the outstanding inputs again".into())
+}
+
 pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result<Settled<'a>> {
     let (request, at) = (opening.request, &opening.at.clone());
     let mut asked = commands::ask(db, opening)?;
@@ -24,6 +62,7 @@ pub fn execute<'a>(db: &Connection, root: &Path, opening: Opening<'a>) -> Result
     let route_return = take::company_route_return(db, request, assigned.as_deref())?;
     asked.pickup(main_pickup, resume_pickup, route_return);
     let admitted = asked.admit(db)?;
+    check_wake_notice(db, &request.command)?;
     let key = format!("ws-{}", request.key);
     let run = |suffix: &str, command: JournalCommand| -> Result<Value> {
         let request = JournalRequest {

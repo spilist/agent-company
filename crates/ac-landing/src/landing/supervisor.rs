@@ -78,10 +78,10 @@ fn tick(
     };
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
-    if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
-        || checked.is_some_and(|check| check.actor != actor)
-    {
-        return Err("Landing supervisor credential must be the current main".into());
+    if !lifecycle::officer_is(&tx, &actor)? || checked.is_some_and(|check| check.actor != actor) {
+        return Err(
+            "Landing supervisor credential must be the current main or unlocked stand-in".into(),
+        );
     }
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;")?;
     // Receipts carried through shipping persist here past the pass that observed them.
@@ -97,8 +97,36 @@ fn tick(
         CREATE TRIGGER IF NOT EXISTS landing_fence_main_update_v2 BEFORE UPDATE ON workspace_commissions WHEN (OLD.role='main' OR OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL)) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_main_delete_v2 BEFORE DELETE ON workspace_commissions WHEN (OLD.role='main' OR OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL)) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_grant_update BEFORE UPDATE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
-        CREATE TRIGGER IF NOT EXISTS landing_fence_grant_delete BEFORE DELETE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;")?;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_grant_delete BEFORE DELETE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_stand_in_grant_update BEFORE UPDATE ON workspace_grants WHEN (EXISTS(SELECT 1 FROM json_each(OLD.document,'$.capabilities') WHERE value='stand_in') OR EXISTS(SELECT 1 FROM json_each(NEW.document,'$.capabilities') WHERE value='stand_in')) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Officer authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_stand_in_grant_delete BEFORE DELETE ON workspace_grants WHEN EXISTS(SELECT 1 FROM json_each(OLD.document,'$.capabilities') WHERE value='stand_in') AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Officer authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_stand_in_grant_insert BEFORE INSERT ON workspace_grants WHEN EXISTS(SELECT 1 FROM json_each(NEW.document,'$.capabilities') WHERE value='stand_in') AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Officer authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_stand_in_setting_update BEFORE UPDATE ON workspace_settings WHEN (OLD.key GLOB 'stand_in_unlocked:*' OR NEW.key GLOB 'stand_in_unlocked:*' OR OLD.key GLOB 'stand_in_unlocked_at:*' OR NEW.key GLOB 'stand_in_unlocked_at:*') AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Officer authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_stand_in_setting_delete BEFORE DELETE ON workspace_settings WHEN (OLD.key GLOB 'stand_in_unlocked:*' OR OLD.key GLOB 'stand_in_unlocked_at:*') AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Officer authority is held while landing is in flight'); END;
+        CREATE TRIGGER IF NOT EXISTS landing_fence_stand_in_setting_insert BEFORE INSERT ON workspace_settings WHEN (NEW.key GLOB 'stand_in_unlocked:*' OR NEW.key GLOB 'stand_in_unlocked_at:*') AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Officer authority is held while landing is in flight'); END;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
+    tx.execute_batch(
+        "CREATE VIEW IF NOT EXISTS landing_last_manager AS
+           SELECT MIN(m.id) AS grant_id FROM landing_install_fence f
+           JOIN workspace_grants g ON g.revoked_at IS NULL
+           JOIN workspace_settings s ON s.key='stand_in_unlocked:'||g.id AND s.value=1
+           JOIN workspace_grants m ON m.session=g.session AND m.revoked_at IS NULL
+           WHERE NOT EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main'
+                            AND revoked_at IS NULL AND session IS NOT NULL)
+             AND json_extract(g.document,'$.scope.kind')='company'
+             AND EXISTS(SELECT 1 FROM json_each(g.document,'$.capabilities') WHERE value='stand_in')
+             AND EXISTS(SELECT 1 FROM json_each(m.document,'$.capabilities') WHERE value='manage')
+             AND (json_extract(m.document,'$.scope.kind')='company' OR
+                  (json_extract(m.document,'$.scope.kind')='target' AND
+                   json_extract(m.document,'$.scope.key')='task:'||f.task))
+           GROUP BY f.task HAVING COUNT(*)=1;
+         CREATE TRIGGER IF NOT EXISTS landing_last_manager_update BEFORE UPDATE ON workspace_grants
+           WHEN OLD.id IN (SELECT grant_id FROM landing_last_manager)
+           BEGIN SELECT RAISE(ABORT,'Task management is held while landing is in flight'); END;
+         CREATE TRIGGER IF NOT EXISTS landing_last_manager_delete BEFORE DELETE ON workspace_grants
+           WHEN OLD.id IN (SELECT grant_id FROM landing_last_manager)
+           BEGIN SELECT RAISE(ABORT,'Task management is held while landing is in flight'); END;",
+    )?;
     let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN run TEXT;");
     let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN asked INTEGER;");
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;
@@ -352,7 +380,7 @@ pub fn configured(app: Application, last_hold: &mut Option<String>) -> Result<Op
     if !queue::enabled() {
         return Err("Landing serves only the ac queue: set AC_LANDING_PROVIDER, AC_LANDING_GITHUB_REPO, AC_LANDING_GITHUB_SLUG and AC_LANDING_MANAGED_INSTALL as Provider.md lists them".into());
     }
-    let Some((_, key)) = crate::credentials::main_key(root)? else {
+    let Some((_, key)) = crate::credentials::officer_key(root)? else {
         return Ok(Some(Duration::MAX));
     };
     let token = fs::read_to_string(key)?;

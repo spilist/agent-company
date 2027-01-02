@@ -84,6 +84,7 @@ pub fn ask<'a>(db: &Connection, opening: Opening<'a>) -> Result<Asked<'a>> {
         manage: has(Capability::Manage)?,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
+        stand_in: has(Capability::StandIn)? && !commander,
         routed: assigned.as_deref().is_none_or(|id| id == request.actor),
         ..Facts::default()
     };
@@ -198,6 +199,7 @@ fn execute(
         Command::EndReporter { .. } => readings::end_reporter(db, request, at),
         Command::Amend { .. } => amendments::execute(db, request, at),
         Command::Comment { .. } => promises::comment(db, request, at),
+        Command::Wake { .. } => super::wake::execute(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::RebindPromise { .. }
