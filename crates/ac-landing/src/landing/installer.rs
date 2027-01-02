@@ -85,6 +85,15 @@ pub(super) fn launch_reviewed(
     let settings = settings
         .to_str()
         .ok_or("Installer settings path is not UTF-8")?;
+    let endpoint = std::env::var("AC_UPGRADE_ENDPOINT")
+        .ok()
+        .filter(|endpoint| !endpoint.is_empty())
+        .or_else(|| {
+            std::env::var("AC_ORIGIN")
+                .ok()
+                .filter(|origin| !origin.is_empty())
+                .map(|origin| format!("{}/agent-company", origin.trim_end_matches('/')))
+        });
     let mut reservation = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -102,7 +111,11 @@ pub(super) fn launch_reviewed(
             store.canonicalize()?.display()
         ))
         .arg(format!("--setenv=AC_SETTINGS={settings}"))
-        .arg(format!("--setenv=PATH={path}"))
+        .arg(format!("--setenv=PATH={path}"));
+    if let Some(endpoint) = endpoint {
+        command.arg(format!("--setenv=AC_UPGRADE_ENDPOINT={endpoint}"));
+    }
+    command
         .arg(ac)
         .args(["workspace", "landing-install-job"])
         .arg(store)

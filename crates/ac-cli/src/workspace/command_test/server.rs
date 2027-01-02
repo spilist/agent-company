@@ -111,6 +111,9 @@ impl Workspace {
         let overlord = std::fs::read_to_string(root.join("overlord"));
         server.env("AC_OVERLORD", overlord.unwrap_or_default());
         server.env("AC_OVERLORD_PAGE", "https://overlord.test");
+        if let Ok(page) = std::fs::read_to_string(root.join("board-overlord-page")) {
+            server.env("AC_BOARD_OVERLORD_PAGE", page.trim());
+        }
         let hosted = root.join("repositories.json");
         if !hosted.exists() {
             let home = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));

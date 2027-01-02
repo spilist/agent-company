@@ -18,6 +18,7 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 | `TAILNET` | The `MagicDNSSuffix` that `tailscale status --json` prints. |
 | `STORE` | The workspace's data folder, outside every repository, such as `~/.local/share/agent-company`. |
 | `ENDPOINT` | `http://127.0.0.1:4817/agent-company` on `MAIN`; `https://MAIN.TAILNET/agent-company` from `NEW`. |
+| `BOARD_ENDPOINT` | `https://MAIN.TAILNET/agent-company`, the canonical commander-facing board address used by `terminal-check` and `terminal-smoke`, including when run on `MAIN`. |
 | `MAIN_KEY` | The credential file of main's session, `STORE/credentials/` and its name with `.key`. |
 | `TARGET` | A live tmux pane ID, such as `%0`. |
 | `SESSION` | A new session name for the coding CLI on `NEW`. |
@@ -91,21 +92,33 @@ With Tailscale, install the user service.
 Check the tailnet first:
 
 ```sh
-tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Peer[] | {HostName, Online}]}'
+tailscale status --json | jq '{MagicDNSSuffix, Self: {HostName: .Self.HostName, DNSName: .Self.DNSName}, Peers: [.Peer[] | {HostName, DNSName, Online}]}'
 ```
 
-- Tailscale must show `NEW` and `MAIN` and a MagicDNS suffix; HTTPS certificates must be enabled for the tailnet.
+- Tailscale must show `NEW` and `MAIN` and a MagicDNS suffix; HTTPS certificates must be enabled for the tailnet. `NEW` and `MAIN` are the first label of `Self.DNSName`, which Overlord uses as its name; `Self.HostName` can differ. Use the DNS label for `--machine` and the terminal roster.
 
 1. On a Mac, run `launchctl print "gui/$(id -u)" >/dev/null` as the worker. If it fails, stop: the service needs that account's desktop session, which SSH does not provide. Repeat the check from the worker shell.
 2. Use a shell whose `PATH` finds the coding CLIs and their runtimes, such as `codex` and `node`. The service keeps its absolute directories across restarts, so the directories must be trusted.
-3. Run the [installer](../vendor/overlord/scripts/install.sh). `OVERLORD_HOSTS` lists the MagicDNS short names of every peer, including this machine. `COMMANDER_LOGIN` is the commander's Tailscale login, the one `tailscale status` prints beside `NEW`.
+3. Write the one canonical terminal contract, then run the [installer](../vendor/overlord/scripts/install.sh). `OVERLORD_HOSTS` in `hosts.env` lists the MagicDNS short names of every peer, including this machine; the installer and `ac workspace terminal-check` use that same list. `OVERLORD_BOARD_OVERLORD_ORIGIN` carries the board Overlord page's browser origin so every peer accepts its CORS. `COMMANDER_LOGIN` is the commander's Tailscale login, the one `tailscale status` prints beside `NEW`.
 
    ```sh
+   ac workspace init "$HOME/.config/agent-company/workspace.env" \
+     --machine NEW --tailnet TAILNET --login COMMANDER_LOGIN --main MAIN \
+     --store "$HOME/.local/share/agent-company" \
+     --assets "$HOME/.local/share/agent-company/runtime/current" \
+     --bind 127.0.0.1:4817 --overlord http://127.0.0.1:7378 \
+     --terminal-hosts "NEW MAIN" \
+     --overlord-config "$HOME/.config/overlord/hosts.env"
    cargo xtask overlord-build
-   OVERLORD_SKIP_BUILD=1 OVERLORD_HOSTS="NEW MAIN" OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN \
+   OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN \
      vendor/overlord/scripts/install.sh --no-statusline
    ```
 
+   For a custom Overlord port or a board Overlord page other than
+   `https://MAIN.TAILNET:7377`, add `--overlord-port PORT` or
+   `--board-overlord-page ORIGIN` to the same `init` invocation. Replacing a
+   different existing `OVERLORD_HOSTS` requires the explicit
+   `--replace-terminal-hosts`; there is no tailnet discovery or fallback.
    If Tailscale refuses to serve, the installer stops there. After the commander's one-time command, finish with `~/.local/bin/overlord install-pi-link`. After the lasting permission, run the installer again.
 
 4. Check the service. On Linux it must be active and `Linger` must be `yes`; otherwise run `loginctl enable-linger`.
@@ -123,7 +136,15 @@ tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Pe
 
    Use the actual service label throughout if the installation overrides the default.
 
-5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling automatic starts, and repeat this when a CLI or its runtime moves.
+5. For a terminal-enabled install, finish preparing the machine, then [make the Overlords peers](#make-the-overlords-peers) and [verify the terminal route](#verify-the-terminal-route).
+   Both checks require the running board and the complete roster on every peer, including `MAIN`.
+
+   A loopback-only install uses `ac workspace init --no-terminals` and skips the terminal checks.
+   If that machine still runs an Overlord service, give the same init invocation `--overlord-config "$HOME/.config/overlord/hosts.env"` to write the local board and host for the daemon.
+   Converting a remote roster to loopback-only also requires `--replace-terminal-hosts`.
+   To re-enable terminals, use `--terminal-hosts ... --overlord-config ... --replace-terminal-hosts` to clear `AC_NO_TERMINALS` and replace the loopback-only roster.
+
+6. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling automatic starts, and repeat this when a CLI or its runtime moves.
 
 If a shell lacks `XDG_RUNTIME_DIR`, export `/run/user/$(id -u)` before using `systemctl --user`.
 The first HTTPS request can wait a minute for its certificate.
@@ -154,6 +175,7 @@ Overlord accepts Claude Code's session file only when it starts within ten secon
 ### Check what a worker will find
 
 Run these checks in the worker's tmux shell with the installed CLIs and their runtimes on PATH.
+On a fresh host without a default tmux server, run `tmux` as the worker to open that shell and keep it open through setup.
 An SSH shell may have a different PATH.
 
 ```sh
@@ -265,17 +287,65 @@ Reading and accepting the report is in the [operations guide](../web/Workspace.m
 
 ### Make the overlords peers
 
-The installer gave `NEW` its peers.
-On a Linux `NEW`, inspect the effective `ExecStart` using `systemctl --user cat dev.overlord.daemon`.
-If the MAIN peer is missing, write a new drop-in which resets `ExecStart`, repeats that effective line with every existing flag and peer intact, and adds `--peer MAIN=https://MAIN.TAILNET:7377`.
-Ensure it sorts after other drop-ins that set `ExecStart`, then run `systemctl --user daemon-reload` and `systemctl --user restart dev.overlord.daemon`.
+Write the same complete canonical roster on both machines; do not add a one-off
+`--peer` drop-in that disagrees with it. On `NEW` and on `MAIN`, run:
 
-Add `NEW` to the existing service on a Linux `MAIN`:
+```sh
+ac workspace init "$HOME/.config/agent-company/workspace.env" \
+  --terminal-hosts "NEW MAIN" \
+  --overlord-config "$HOME/.config/overlord/hosts.env" \
+  --replace-terminal-hosts
+```
 
-1. Read the effective command with `systemctl --user cat dev.overlord.daemon`. Stop here if the peer is already listed.
-2. Write a new drop-in that sorts after the others. Reset `ExecStart=`, then repeat the whole effective line with every flag and add `--peer NEW=https://NEW.TAILNET:7377`.
-3. Run `systemctl --user daemon-reload` and `systemctl --user restart dev.overlord.daemon`. tmux keeps running.
-4. Run the `api/peers` check on both machines; each must list both names.
+Use every terminal host in the roster, not only the new pair. `--replace-terminal-hosts`
+is required on `MAIN` when this changes its existing list; it is the explicit
+permission to replace the canonical roster. Apply that same `hosts.env` to each
+existing Overlord service; never add a one-off `--peer` that disagrees with it.
+The installer rewrites the unit or LaunchAgent, so first record its existing
+settings on that machine: on Linux `systemctl --user cat dev.overlord.daemon`,
+on macOS `launchctl print "gui/$(id -u)/dev.overlord.daemon"`. Then rerun the
+installer with those exact values and the canonical `hosts.env`:
+
+```sh
+OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN OVERLORD_PROXY_UID=EXISTING_VALUE OVERLORD_FILE_ROOTS=EXISTING_VALUE OVERLORD_PORT=EXISTING_VALUE OVERLORD_LOCAL_PORT=EXISTING_VALUE OVERLORD_LABEL=EXISTING_VALUE   vendor/overlord/scripts/install.sh --no-statusline
+```
+
+Omit `OVERLORD_SKIP_BUILD=1` when the binary must be rebuilt, and omit any
+setting the existing service does not have. If the service has custom flags the
+installer cannot express, stop and use the
+[handoff][native-handoff] procedure instead. tmux keeps running. On `MAIN` this
+step is required too: otherwise its board Overlord roster and CORS allowlist
+stay stale and the gate below fails.
+
+Repeat the [Overlord](#overlord) `api/peers` check on `NEW` and `MAIN`.
+Each must list the complete roster, including both names.
+
+### Verify the terminal route
+
+Every listed host needs a running default tmux server under the account that runs Overlord.
+Both terminal checks read the pane list before the smoke test can create a window.
+An unavailable server or unreadable pane list leaves the result unknown (exit 2).
+
+On both `NEW` and `MAIN`, set `BOARD_ENDPOINT` to the [current board address](#names-used-below) the commander opens.
+Use the same HTTPS address on `MAIN` even when its control `ENDPOINT` is loopback.
+Run both checks on each machine, as required for upgrade and handoff.
+
+```sh
+ac workspace terminal-check "$BOARD_ENDPOINT"
+ac workspace terminal-smoke "$BOARD_ENDPOINT"
+```
+
+`terminal-check` is read-only and must report all canonical hosts.
+It also asks every host's Overlord whether its `OVERLORD_ALLOWED_LOGINS`
+allowlist admits `COMMANDER_LOGIN`, so a retained machine login cannot hide the
+commander's changed login receiving 403.
+`terminal-smoke` creates one temporary local window, reads its output, sends a key that writes a temporary file and confirms the pane disappears after exit.
+Neither command sends keys to an existing worker or user pane.
+
+Both checks must pass before declaring the install or handoff complete.
+For a mismatch (exit 1), correct the configuration or the reported response and restart any affected service.
+For an unknown result, restore access to the reported host or check the indicated stage.
+Rerun both checks after correcting the cause.
 
 ### Let the machine start workers
 
@@ -388,7 +458,7 @@ First list what this installation created, and remove nothing else.
 1. After the session finishes, close its tmux session, release its slot, have main revoke its grant and delete its key on `NEW`.
 2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable. On Linux, reload systemd.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
-4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
+4. On `MAIN`, restore the previous canonical `AC_TERMINAL_HOSTS` with `ac workspace init --terminal-hosts ... --overlord-config ... --replace-terminal-hosts`, apply the previous `hosts.env` by rerunning the installer with the same preserved service settings (or the [handoff][native-handoff] procedure for custom flags), and restart Overlord. Leave the workspace running.
 5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`. It leaves trust given by hand: remove only the corresponding checkout's entry from the CLI's configuration after confirming it is the one this installation added.
 6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and pnpm store may be shared and should stay unless their owner confirms they are unused.
 
@@ -397,3 +467,5 @@ For an upgrade, restore the previous binary and any changed plist from the saved
 Reload a restored plist with `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.overlord.daemon.plist"` after unloading its changed version.
 For a binary-only rollback, use `launchctl kickstart -k "gui/$(id -u)/dev.overlord.daemon"`.
 Repeat the service and peer checks above and confirm the other machine still sees the intended peers.
+
+[native-handoff]: <design/reviews/Native Worker Observations.md#installed-source-and-upgrade>

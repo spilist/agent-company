@@ -321,6 +321,20 @@ impl Access {
         }
     }
 
+    pub(super) fn allows_login(&self, login: &str) -> bool {
+        self.logins.is_empty() || self.logins.iter().any(|allowed| allowed == &login.to_ascii_lowercase())
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_logins(logins: &str) -> Self {
+        Self {
+            bound: "127.0.0.1:7377".parse().unwrap(),
+            own_uid: 0,
+            proxy_uid: None,
+            logins: parse_logins(logins),
+        }
+    }
+
     /// The proxy is believed only for another node of the tailnet. A request that began
     /// on this machine comes from some local user the proxy cannot tell apart, and
     /// carries the machine owner's login whoever sent it. One without `X-Forwarded-For`
@@ -392,6 +406,12 @@ mod tests {
             Err("login not allowed")
         );
         assert_eq!(limited.admits(&Peer::Unknown, None), Ok(()));
+        let plain = access("Alice, bob");
+        assert!(plain.allows_login("ALICE"));
+        assert!(plain.allows_login("bob"));
+        assert!(!plain.allows_login("eve"));
+        let open = access("");
+        assert!(open.allows_login("eve"));
         assert_eq!(
             limited.admits(&Peer::Other, Some("alice@example.com")),
             Err("local user not allowed")

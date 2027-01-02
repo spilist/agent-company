@@ -220,6 +220,11 @@ fn systemctl(dir: &Path, args: &[&str]) {
                 exit(3);
             }
         }
+        ["--user", "start", units @ ..]
+            if units == expected && dir.join("disable-on-restart").exists() =>
+        {
+            writeln!(append(&dir.join("workspace.env")), "AC_NO_TERMINALS=1").unwrap();
+        }
         ["--user", "stop" | "start", units @ ..] if units == expected => (),
         _ => panic!("unexpected systemctl arguments {args:?}"),
     }
@@ -244,6 +249,13 @@ fn main() {
             "github" => github_cases::run(&kind, dir, &args),
             "unit" => unit_cases::run(&kind, dir, &args),
             "argv" => record_argc_then_nul_terminated_argv(&args),
+            "tailscale" => {
+                let tailnet = env::var("FIXTURE_TAILNET").unwrap_or_else(|_| "tail.test".into());
+                let host = env::var("FIXTURE_HOST").unwrap_or_else(|_| "alpha".into());
+                println!(
+                    "{{\"MagicDNSSuffix\":\"{tailnet}\",\"Self\":{{\"HostName\":\"{host}\"}}}}"
+                );
+            }
             _ => panic!("unknown fixture {kind}"),
         };
     }

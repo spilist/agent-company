@@ -123,6 +123,7 @@ fn prepared(overlap: bool) -> Result<(String, Vec<rust_parts::Built>)> {
 }
 
 fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Built>) -> Result {
+    phase("Native daemon", || overlord::prepare(false))?;
     let tests = || {
         if cfg!(target_os = "linux") {
             return rust_parts::local(budget, built, &[]);
@@ -130,10 +131,7 @@ fn tested(overlap: bool, budget: usize, binary: &str, built: Vec<rust_parts::Bui
         phase("Rust tests", || rust_tests(&[]))?;
         web::playwright(None)
     };
-    let daemon = || {
-        phase("Native daemon", || overlord::prepare(false))?;
-        phase("Native worker observers", overlord::observers)
-    };
+    let daemon = || phase("Native worker observers", overlord::observers);
     let checks = || {
         phase("CI plan self-test", ci::local_cases)?;
         main_receiver::cases()?;

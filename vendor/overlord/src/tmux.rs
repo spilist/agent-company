@@ -69,6 +69,14 @@ fn ensure_bell_hook(server_pid: u64) {
 }
 
 pub fn list_panes() -> Vec<Pane> {
+    list_panes_with_hooks(true).unwrap_or_default()
+}
+
+pub(crate) fn list_panes_read_only() -> Option<Vec<Pane>> {
+    list_panes_with_hooks(false)
+}
+
+fn list_panes_with_hooks(install_hook: bool) -> Option<Vec<Pane>> {
     let fmt = "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_current_path}\t#{window_name}\t#{session_id}\t#{pane_top}\t#{pane_left}\t#{@overlord_bell}\t#{pid}\t#{pane_title}";
     // Polled every two seconds per dashboard: report a failure (e.g. no server
     // running) when it starts or changes, not on every poll into an unrotated log.
@@ -86,42 +94,58 @@ pub fn list_panes() -> Vec<Pane> {
                     eprintln!("overlord: tmux list-panes: {e}");
                     *last = e;
                 }
-                return Vec::new();
+                return None;
             }
         }
     };
-    let (panes, server_pid) = parse_panes(&raw);
-    if let Some(pid) = server_pid {
+    let (panes, server_pid, complete) = parse_panes(&raw);
+    if !install_hook && !complete {
+        return None;
+    }
+    if install_hook && let Some(pid) = server_pid {
         ensure_bell_hook(pid);
     }
-    panes
+    Some(panes)
 }
 
-fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
+fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>, bool) {
     // Sessions in one group share their windows, so `-a` repeats those panes once
     // per session. A pane id names one PTY: keep its first listing.
     let mut seen = std::collections::HashSet::new();
     let mut server_pid = None;
+    let mut complete = true;
     let panes = out
         .lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             if f.len() < 13 {
+                complete = false;
                 return None;
             }
+            let parsed_server_pid = f[11].parse::<u64>().ok();
             if server_pid.is_none() {
-                server_pid = f[11].parse::<u64>().ok();
+                server_pid = parsed_server_pid;
             }
+            if parsed_server_pid.is_none() {
+                complete = false;
+            }
+            let (top, left, pid) = match (f[8].parse(), f[9].parse(), f[4].parse()) {
+                (Ok(top), Ok(left), Ok(pid)) => (top, left, pid),
+                _ => {
+                    complete = false;
+                    return None;
+                }
+            };
             Some(Pane {
                 id: f[0].into(),
                 session: f[1].into(),
                 session_id: f[7].into(),
                 window: f[2].into(),
                 pane: f[3].into(),
-                top: f[8].parse().ok()?,
-                left: f[9].parse().ok()?,
-                pid: f[4].parse().ok()?,
-                server_pid: f[11].parse().unwrap_or(0),
+                top,
+                left,
+                pid,
+                server_pid: parsed_server_pid.unwrap_or(0),
                 path: f[5].into(),
                 window_name: f[6].into(),
                 title: f[12..].join("\t"),
@@ -130,7 +154,7 @@ fn parse_panes(out: &str) -> (Vec<Pane>, Option<u64>) {
         })
         .filter(|pane| seen.insert(pane.id.clone()))
         .collect();
-    (panes, server_pid)
+    (panes, server_pid, complete)
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
@@ -351,8 +375,20 @@ mod tests {
                    %3\tb\t1\t0\tnot-a-pid\t/z\tzsh\t$1\t0\t0\t0\t4200\t\n\
                    %4\tb\t1\t0\t104\t/w\tzsh\t$1\t0\t0\t1\t\t\n\
                    %5\tb\t2\t0\t105\t/w\tzsh\t$1\t0\t0\t0\tnope\t\n";
-        let (panes, server_pid) = parse_panes(out);
+        let (panes, server_pid, complete) = parse_panes(out);
+        assert!(!complete);
+        assert!(parse_panes(out.split_once("%2").unwrap().0).2);
         assert_eq!(server_pid, Some(4200));
+        let (blank, _, blank_complete) = parse_panes(
+            "%4\tb\t1\t0\t104\t/w\tzsh\t$1\t0\t0\t1\t\t\n",
+        );
+        assert!(!blank_complete);
+        assert_eq!((blank.len(), blank[0].server_pid), (1, 0));
+        let (bad, _, bad_complete) = parse_panes(
+            "%5\tb\t2\t0\t105\t/w\tzsh\t$1\t0\t0\t0\tnope\t\n",
+        );
+        assert!(!bad_complete);
+        assert_eq!((bad.len(), bad[0].server_pid), (1, 0));
         assert_eq!(
             panes
                 .iter()

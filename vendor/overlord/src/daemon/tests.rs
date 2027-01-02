@@ -48,6 +48,40 @@ fn the_configured_board_reaches_the_page_in_the_peer_list() {
 }
 
 #[test]
+fn the_board_overlord_page_origin_is_allowed_to_embed_from_peers() {
+    let cfg = super::Config {
+        listen: "127.0.0.1:7378".into(),
+        name: "mac".into(),
+        peers: Vec::new(),
+    };
+    let (hosts, origins) = super::build_allowed_sets_with(&cfg, Some("https://terminals.tail.test:8443"));
+    assert!(origins.contains("https://terminals.tail.test:8443"));
+    assert!(hosts.contains("terminals.tail.test:8443"));
+    let (hosts, origins) = super::build_allowed_sets_with(&cfg, Some("https://Terminals.Tail.test:443"));
+    assert!(origins.contains("https://terminals.tail.test"));
+    assert!(hosts.contains("terminals.tail.test"));
+    for refused in [
+        "http://terminals.tail.test:7377",
+        "https://terminals.tail.test:7377/path",
+        "https://user@localhost:7377",
+        "https://terminals.tail.test:7377 ",
+        "javascript:alert(1)",
+        "https://[not-an-ipv6]:7377",
+        "https://[::1]:7377",
+        "https://localhost:7377",
+        "https://127.0.0.1:7377",
+        "https://[::ffff:7f00:1]:7377",
+        "https://foo.localhost:7377",
+        "https://127.1:7377",
+        "https://2130706433:7377",
+    ] {
+        let (hosts, origins) = super::build_allowed_sets_with(&cfg, Some(refused));
+        assert_eq!(origins.len(), 3, "{refused}");
+        assert_eq!(hosts.len(), 3, "{refused}");
+    }
+}
+
+#[test]
 fn decode() {
     assert_eq!(percent_decode("%2562"), "%62");
     assert_eq!(percent_decode("a+b%"), "a b%");

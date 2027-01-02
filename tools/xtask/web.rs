@@ -241,6 +241,14 @@ pub(super) fn spec_checks(
     } else {
         named
     };
+    if chosen
+        .iter()
+        .any(|spec| spec.ends_with("terminal-command.spec.ts"))
+    {
+        phase("Real Overlord for terminal browser test", || {
+            super::overlord::ensure_debug()
+        })?;
+    }
     if let Some(spec) = chosen.difference(&specs).next() {
         return Err(format!("Playwright lists no tests for {spec}").into());
     }
@@ -302,6 +310,16 @@ pub fn playwright(shard: Option<&str>) -> Result {
     }
     if !matches!(scope.as_str(), "all" | "") {
         eprintln!("Playwright scope: {scope}");
+    }
+    if scope == "all"
+        || scope.is_empty()
+        || scope.split(' ').any(|spec| {
+            spec.ends_with("workspace.spec.ts") || spec.ends_with("terminal-command.spec.ts")
+        })
+    {
+        phase("Real Overlord for terminal browser test", || {
+            super::overlord::ensure_debug()
+        })?;
     }
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web");

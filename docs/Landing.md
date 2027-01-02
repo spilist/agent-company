@@ -551,7 +551,11 @@ Never infer installation from a moved release link or a passed PR alone.
 Install only from the clean primary checkout and only after the push Verify run for that exact merge succeeded. An older success never authorizes installation.
 Use `./install.sh`, not Cargo directly, so that a failed compile also leaves the upgrade visible.
 After the build it checks for a clean checkout at the same revision, but it cannot distinguish a checkout that moved away and back.
-Start in a fresh Bash session with [Start or resume](#start-or-resume). The same block serves a retry.
+Start in a fresh Bash session with [Start or resume](#start-or-resume).
+For terminal installations, confirm the [public board address and terminal hosts](../web/Workspace.md#run-behind-tailscale) before continuing.
+If the launcher did not supply `AC_UPGRADE_ENDPOINT`, set it to the current public board URL.
+Keep the loopback `ENDPOINT` for local workspace commands.
+The same block serves a retry.
 
 ```sh
 set -euo pipefail
@@ -562,7 +566,7 @@ git fetch origin main
 test "$(git rev-parse FETCH_HEAD)" = "$merged"
 git merge --ff-only "$merged"
 test "$(git rev-parse HEAD)" = "$merged"
-AC_UPGRADE_REVISION="$merged" ./install.sh
+AC_UPGRADE_ENDPOINT="${AC_UPGRADE_ENDPOINT:-}" AC_UPGRADE_REVISION="$merged" ./install.sh
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 "$AC" workspace look "$ENDPOINT" "$KEY"
 ```

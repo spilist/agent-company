@@ -60,12 +60,18 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !address.ip().is_loopback() {
         return Err("Bind to a loopback address and use a tailnet-only reverse proxy".into());
     }
-    let terminals = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
-    for (name, origin) in [("Origin", origin), ("AC_OVERLORD_PAGE", &terminals)] {
-        if !(identity::exact(origin) || (name != "Origin" && origin.is_empty())) {
-            return Err(format!("{name} must be an exact HTTPS origin or loopback HTTP origin, without a trailing slash or path").into());
-        }
-    }
+    let local_overlord_page = std::env::var("AC_OVERLORD_PAGE").unwrap_or_default();
+    let board_overlord_page = std::env::var("AC_BOARD_OVERLORD_PAGE").unwrap_or_default();
+    let terminals = if board_overlord_page.is_empty() {
+        local_overlord_page.clone()
+    } else {
+        board_overlord_page.clone()
+    };
+    super::terminal_contract::types::server_origins(
+        Some(origin),
+        &local_overlord_page,
+        &board_overlord_page,
+    )?;
     let assets = assets.canonicalize()?;
     if !assets.join("index.html").is_file() {
         return Err("Build the SvelteKit workspace assets before serving".into());
