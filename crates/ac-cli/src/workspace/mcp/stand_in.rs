@@ -135,6 +135,9 @@ pub(super) fn request(
     };
     let identity = match &expected {
         Some(expected) => json!({"arguments":args,"expected":expected}),
+        None if tool == "landing_review" => {
+            json!({"report":args["report"],"attempt":args["attempt"]})
+        }
         None => args.clone(),
     };
     let key = if tool == "wake" {

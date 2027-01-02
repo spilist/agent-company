@@ -155,6 +155,15 @@ fn a_stand_in_without_main_drives_a_routine_task_through_the_queue_and_installs_
         serde_json::from_str(blocker["arguments"]["decision"].as_str().unwrap()).unwrap();
     decision["verdict"] = json!("blocker");
     blocker["arguments"]["decision"] = json!(decision.to_string());
+    let mut changed_same_attempt = blocker.clone();
+    changed_same_attempt["arguments"]["attempt"] = json!("1");
+    let refused = mcp_http_run(
+        &q.w,
+        &task,
+        GROK,
+        &[review_call.clone(), changed_same_attempt],
+    );
+    assert_eq!(refused[1]["isError"], true, "{}", refused[1]);
     let mut corrected = review_call.clone();
     corrected["arguments"]["attempt"] = json!("3");
     let reviewed = mcp_http_run(
