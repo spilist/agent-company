@@ -8,6 +8,7 @@ fn entry(body: &str) -> Entry<'_> {
         actor: "worker-b",
         at: "2026-12-09T00:00:00.000Z",
         automated: false,
+        wait_notice: false,
         images: 0,
         body,
         corrected: None,
@@ -72,8 +73,8 @@ fn a_body_can_neither_write_a_header_nor_end_the_paste() {
 
 #[test]
 fn a_message_too_long_to_type_becomes_one_line_naming_it() {
-    let head = heading("delivery-1", "task", "thread", 0).len();
-    let room = usize::try_from(generated::budget(head as u64)).unwrap();
+    let head = heading("delivery-1", "task", "thread", 0).len() as u64;
+    let room = usize::try_from(generated::budget(head)).unwrap();
     let fitting = "x".repeat(room - 200);
     assert!(block(head, &entry(&fitting)).contains(&fitting));
     let long = "y".repeat(room);
@@ -88,7 +89,7 @@ fn a_message_too_long_to_type_becomes_one_line_naming_it() {
             .as_str()
         )
     );
-    assert!(!generated::oversize(head as u64, text.len() as u64));
+    assert!(!generated::oversize(head, text.len() as u64));
     let lines = "\n".repeat(room / 2);
     assert!(block(head, &entry(&lines)).ends_with("with ac workspace show]\n"));
 }
@@ -98,6 +99,18 @@ fn a_text_counts_utf8_bytes_and_reserves_space_for_instructions() {
     let blocks = ["한", "글", "!"].map(String::from);
     let reserve = generated::limit() - 9;
     assert_eq!(text("말".into(), &blocks, reserve), (2, "말한글".into()));
+    let entries = [
+        Entry {
+            wait_notice: true,
+            ..entry("waiting")
+        },
+        entry("question"),
+    ];
+    let (count, mixed) = super::batch("", "t", false, false, 0, &entries);
+    assert_eq!(count, 2);
+    assert!(mixed.contains("Reply on the page:") && !mixed.contains("skip confirmation"));
+    let (_, inline) = super::batch("", "t", false, true, 0, &entries[..1]);
+    assert!(inline.contains("Answer here") && !inline.contains("skip confirmation"));
 }
 
 #[test]

@@ -390,7 +390,8 @@ Main alone merges and installs.
 ### Before every push
 
 - Review the branch name, author identity, outgoing commits, attachments and PR text for private names, addresses, internal paths, quotations and screenshots. The [public check](<../crates/ac-docs/src/docs/Document Contract.md#public-repository>) cannot recognize arbitrary quotations or personal names, inspect images, or review PR text.
-- Use a public-safe Git identity, and check that origin has one fetch and push URL for this repository.
+- Check that origin has one fetch and push URL for this repository. Managed ac workers and the queue use the [same Git identity](../crates/ac-agents/src/lib.rs) for author and committer. Check both roles on every outgoing commit, including inherited commits and side branches of merges.
+- When a saved draft includes private metadata, keep its branch private. Carry the reviewed edits onto current main with a fresh message and the worker identity. Compare the trees, record why the new checkpoint replaces the old one and verify the new tip before publication.
 - Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 - If the hook refuses, preserve workspace content privately, start a clean branch from current main and carry over only public edits. Deleting the draft in a later commit leaves it in history.
 - Leave already published history intact and tell main privately about any incident.

@@ -12,7 +12,7 @@ use std::{
     process::Command,
 };
 
-use ac_agents::Result;
+use ac_agents::{Result, WORKER_EMAIL, WORKER_NAME};
 type Inventory = BTreeMap<String, u64>;
 const FILE: &str = "tools/public-exceptions.txt";
 const BEFORE: &str = "83037150745d0e089ae7937f3c271f3eb621fc06";
@@ -23,8 +23,14 @@ pub(super) const DISPATCH: &str = concat!(
     "/usr/bin/env -S cargo run --quiet --locked -- docs pre-push\n"
 );
 
+enum Scope {
+    General,
+    Worker,
+}
+
 struct Check<'a> {
     root: &'a Path,
+    scope: Scope,
     scanner: Scanner,
     cache: HashMap<String, Hits>,
     baseline: Option<Inventory>,
@@ -91,10 +97,42 @@ fn inventory(bytes: &[u8]) -> Result<Inventory> {
     Ok(rows)
 }
 
+fn check_worker_identity(rev: &str, commit: &[u8]) -> Result<()> {
+    let end = commit
+        .windows(2)
+        .position(|pair| pair == b"\n\n")
+        .ok_or("missing Git commit headers")?;
+    let headers = commit[..end].split(|b| *b == b'\n');
+    let expected = format!("{WORKER_NAME} <{WORKER_EMAIL}> ");
+    for role in ["author", "committer"] {
+        let key = format!("{role} ");
+        let mut values = headers
+            .clone()
+            .filter_map(|line| line.strip_prefix(key.as_bytes()));
+        let valid = values
+            .next()
+            .and_then(|value| value.strip_prefix(expected.as_bytes()))
+            .is_some_and(|stamp| {
+                let mut fields = stamp.split(|b| *b == b' ');
+                matches!(
+                    (fields.next(), fields.next(), fields.next()),
+                    (Some(time), Some([b'+' | b'-', zone @ ..]), None)
+                        if !time.is_empty() && time.iter().all(u8::is_ascii_digit)
+                            && zone.len() == 4 && zone.iter().all(u8::is_ascii_digit)
+                )
+            });
+        if !valid || values.next().is_some() {
+            return Err(format!("{rev}: expected worker {role} identity (redacted)").into());
+        }
+    }
+    Ok(())
+}
+
 impl<'a> Check<'a> {
-    fn new(root: &'a Path) -> Result<Self> {
+    fn new(root: &'a Path, scope: Scope) -> Result<Self> {
         Ok(Self {
             root,
+            scope,
             scanner: Scanner::new()?,
             cache: HashMap::new(),
             baseline: None,
@@ -104,6 +142,8 @@ impl<'a> Check<'a> {
     fn git(&self, args: &[&str]) -> Result<Vec<u8>> {
         let output = Command::new("git")
             .current_dir(self.root)
+            .arg("--no-replace-objects")
+            .env("GIT_GRAFT_FILE", "/dev/null")
             .args(args)
             .output()?;
         if !output.status.success() {
@@ -245,6 +285,9 @@ impl<'a> Check<'a> {
             if ids.clone().next().is_none() {
                 return Err("public check requires complete shared history".into());
             }
+            if matches!(self.scope, Scope::Worker) {
+                check_worker_identity(rev, &self.git(&["cat-file", "commit", rev])?)?;
+            }
             let message = self.git(&["show", "-s", "--format=%B", rev])?;
             if let Some((n, kind, _)) = self.scanner.inspect(&message).first() {
                 eprintln!("{rev}: commit message:{n}: private {kind}");
@@ -266,7 +309,7 @@ impl<'a> Check<'a> {
 }
 
 pub(super) fn verify(base: &str) -> Result<bool> {
-    let mut check = Check::new(Path::new("."))?;
+    let mut check = Check::new(Path::new("."), Scope::General)?;
     if !check.history(base, "HEAD")? {
         return Ok(false);
     }
@@ -276,7 +319,11 @@ pub(super) fn verify(base: &str) -> Result<bool> {
 }
 
 pub fn push(root: &Path, tip: &str) -> Result<bool> {
-    let mut check = Check::new(root)?;
+    check_push(root, tip, Scope::Worker)
+}
+
+fn check_push(root: &Path, tip: &str, scope: Scope) -> Result<bool> {
+    let mut check = Check::new(root, scope)?;
     if !matches!(tip.len(), 40 | 64)
         || !tip.bytes().all(|b| b.is_ascii_hexdigit())
         || check.git(&["cat-file", "-t", tip])? != b"commit\n"
@@ -286,14 +333,27 @@ pub fn push(root: &Path, tip: &str) -> Result<bool> {
     check.history("refs/remotes/origin/main", tip)
 }
 
+fn hook_record(root: &Path, line: &str) -> Result<bool> {
+    let fields: Vec<_> = line.split_ascii_whitespace().collect();
+    let [_, tip, destination, _] = fields.as_slice() else {
+        return Err("bad push record".into());
+    };
+    if matches!(tip.len(), 40 | 64) && tip.bytes().all(|b| b == b'0') {
+        return Ok(true);
+    }
+    if destination.starts_with("refs/heads/worker/")
+        || destination.starts_with("refs/heads/ac-report-")
+        || destination.starts_with("refs/heads/handoff/")
+    {
+        push(root, tip)
+    } else {
+        check_push(root, tip, Scope::General)
+    }
+}
+
 pub(super) fn hook() -> Result<bool> {
     for line in io::stdin().lines() {
-        let line = line?;
-        let fields: Vec<_> = line.split_whitespace().collect();
-        let [_, tip, _, _] = fields.as_slice() else {
-            return Err("bad push record".into());
-        };
-        if !tip.bytes().all(|b| b == b'0') && !push(Path::new("."), tip)? {
+        if !hook_record(Path::new("."), &line?)? {
             return Ok(false);
         }
     }
@@ -308,7 +368,7 @@ pub(super) fn read_objects(root: &Path, pending: &[(&str, &str)]) -> Result<Vec<
     requests.rewind()?;
     let output = Command::new("git")
         .current_dir(root)
-        .args(["cat-file", "--batch"])
+        .args(["--no-replace-objects", "cat-file", "--batch"])
         .stdin(requests)
         .output()?;
     if !output.status.success() {
