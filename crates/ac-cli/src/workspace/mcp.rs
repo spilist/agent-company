@@ -82,6 +82,16 @@ const TOOLS: &[Tool] = &[
         description: "Stand-in response: reply to a commander or relayed input with body and the exact comment, digest and attempt from wake. Records handed_over. Reuse the same arguments after uncertainty.",
         fields: &["comment", "digest", "body", "attempt"],
     },
+    Tool {
+        name: "landing_review",
+        description: "Record the officer's independent review decision on a report of this connected task. Supply the report ID and decision as a JSON object string containing review evidence, verdict (pass, blocker or unknown), and, when required, internal_passes with two distinct review references. The queue checks the evidence and officer authority and ignores non-officer records. Reuse attempt on retry; use a new attempt for each correction.",
+        fields: &["report", "decision", "attempt"],
+    },
+    Tool {
+        name: "assess",
+        description: "Stand-in assessment: record the judging seat's verdict on a task made from this connected thread while the stand_in grant is unlocked and main is vacant. Supply task, report (the latest report ID from status.derived), verdict accept or reject, summary, and evidence rows with reference and observation. For accept, each numbered Counterexample requirement needs a row whose observation starts 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'; reject still needs nonblank evidence. The bridge supplies the task's current expected basis. Reuse the same arguments after uncertainty.",
+        fields: &["task", "report", "verdict", "summary", "evidence"],
+    },
 ];
 
 const RELAY: Tool = Tool {
@@ -116,6 +126,7 @@ impl Tool {
         if !board.is_empty() {
             properties.insert("board".into(), json!({"type":"string","const":"full"}));
         }
+        stand_in::schema(self.name, &mut properties);
         if self.fields.contains(&"role") {
             properties.insert("role".into(), json!({"type":"string","const":"user"}));
             properties.insert(
@@ -249,10 +260,14 @@ impl Bridge<'_> {
         let args = params.get("arguments").unwrap_or(&empty);
         let dedicated = self.conversation.filter(|_| tool.name == RELAY.name);
         let full = self.board && tool.name == "status" && args == &json!({"board":"full"});
-        if (!full && !relay::valid(tool.fields, args))
+        if (!full && !stand_in::valid(tool.name, tool.fields, args))
             || dedicated.is_some_and(|id| args["conversation"] != id || args["role"] != "user")
         {
-            return Err("Expected exactly the declared nonblank string arguments".into());
+            return Err(if tool.name == "assess" {
+                "Expected assess arguments: task, report, verdict accept or reject, summary and non-empty evidence rows of reference and observation".into()
+            } else {
+                "Expected exactly the declared nonblank string arguments".into()
+            });
         }
         if self.board && tool.name == "status" {
             return self.http_status(full);
@@ -275,6 +290,18 @@ impl Bridge<'_> {
             state
         } else {
             self.state()?
+        };
+        let target_state = if tool.name == "assess" {
+            let task = args["task"].as_str().ok_or("Task is required")?;
+            crate::journal::store::validate_key(task)?;
+            let route = format!("state?task={task}");
+            let target = client::session_call(self.endpoint, self.credential, &route, None)?;
+            if target["task"] != task {
+                return Err("Task snapshot unavailable; upgrade the workspace controller".into());
+            }
+            Some(target)
+        } else {
+            None
         };
         let thread = state["threads"]
             .as_array()
@@ -343,8 +370,15 @@ impl Bridge<'_> {
                 }
                 (args["key"].clone(), "Session answer suggestion")
             }
-            "wake" | "open_work" | "hand_over" => {
-                let request = stand_in::request(self.thread, thread, tool.name, args)?;
+            "wake" | "open_work" | "hand_over" | "assess" | "landing_review" => {
+                let request = stand_in::request(
+                    self.thread,
+                    thread,
+                    &state,
+                    target_state.as_ref(),
+                    tool.name,
+                    args,
+                )?;
                 return client::session_call(
                     self.endpoint,
                     self.credential,

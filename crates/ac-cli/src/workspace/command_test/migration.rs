@@ -1,5 +1,8 @@
 #[path = "grokbot_mcp.rs"]
-mod grokbot_mcp;
+pub(crate) mod grokbot_mcp;
+
+#[path = "grokbot_assess.rs"]
+pub(crate) mod grokbot_assess;
 
 #[path = "grokbot_stand_in.rs"]
 mod grokbot_stand_in;

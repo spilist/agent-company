@@ -1,4 +1,6 @@
 use super::*;
+use crate::migration::grokbot_assess::mcp_http_run;
+use crate::migration::grokbot_mcp::{mcp_data, mcp_run};
 
 const GROK: &str = "grok-bot-remote";
 
@@ -94,21 +96,25 @@ fn a_stand_in_without_main_drives_a_routine_task_through_the_queue_and_installs_
         .as_str()
         .unwrap()
         .to_owned();
-    q.w.apply(
-        "wake",
+    let woke = mcp_run(
+        &q.w,
+        &thread,
         GROK,
-        json!({"operation":"wake","thread":thread,"comment":"words","digest":digest}),
+        &[json!({"name":"wake","arguments":{"comment":"words","digest":digest,"attempt":"1"}})],
     );
-    let basis = crate::conversation::thread(&q.w, &thread)["basis"].clone();
-    let made = q.w.apply(
-        "open-work",
+    assert_eq!(mcp_data(&woke[0])["result"]["state"], "claimed");
+    let made = mcp_run(
+        &q.w,
+        &thread,
         GROK,
-        json!({"operation":"work","thread":thread,"basis":basis,
-            "mission":"ws-request-mission","mission_revision":1,
+        &[json!({"name":"open_work","arguments":{
+            "mission":"ws-request-mission","mission_revision":"1",
             "title":"Stand-in queued routine change",
             "requirements":"1. Counterexample: Nothing changes.\n2. The disposable file changes.",
-            "consumer":"worker-b","session":"worker-a","repository":"ac","in_reply_to":"words","wake_key":"wake"}),
+            "consumer":"worker-b","comment":"words","digest":digest,"attempt":"1"}})],
     );
+    let made = mcp_data(&made[0]);
+    assert_eq!(made["result"]["kind"], "work");
     let task = made["result"]["object"].as_str().unwrap().to_owned();
     let expected = q.w.basis_for(&task);
     let taken = q.w.apply(
@@ -125,12 +131,14 @@ fn a_stand_in_without_main_drives_a_routine_task_through_the_queue_and_installs_
             "gate":{"status":"pass","observation":"Verified locally"},
             "evidence":[{"reference":"ac:queue","observation":"routine"}]}),
     );
-    let report = q.w.show()["journal"]["tasks"]
+    let status = mcp_run(&q.w, &thread, GROK, &[json!({"name":"status"})]);
+    let status = mcp_data(&status[0]);
+    let report = status["thread"]["derived"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["latest_report"]
+        .find(|row| row["task"] == task)
+        .unwrap()["result"]["report"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -139,12 +147,33 @@ fn a_stand_in_without_main_drives_a_routine_task_through_the_queue_and_installs_
     q.expose(&lane, &json!([lane.ready()]));
     q.ci(&lane, "in_progress", Value::Null);
     let review = helpers::review(&q.w, &task, &lane.head, None);
-    q.w.apply(
-        "standin-pass",
+    let review_call = json!({"name":"landing_review","arguments":{
+        "report":report,"attempt":"1","decision":json!({"review":review,"verdict":"pass","internal_passes":["review-one","review-two"]}).to_string()}});
+    let mut blocker = review_call.clone();
+    blocker["arguments"]["attempt"] = json!("2");
+    let mut decision: Value =
+        serde_json::from_str(blocker["arguments"]["decision"].as_str().unwrap()).unwrap();
+    decision["verdict"] = json!("blocker");
+    blocker["arguments"]["decision"] = json!(decision.to_string());
+    let mut corrected = review_call.clone();
+    corrected["arguments"]["attempt"] = json!("3");
+    let reviewed = mcp_http_run(
+        &q.w,
+        &task,
         GROK,
-        json!({"operation":"comment","landing_review":true,"thread":task,"report":report,
-            "body":json!({"review":review,"verdict":"pass"}).to_string()}),
+        &[
+            review_call.clone(),
+            review_call,
+            blocker,
+            corrected.clone(),
+            corrected,
+        ],
     );
+    assert_eq!(reviewed[0], reviewed[1]);
+    assert_eq!(reviewed[3], reviewed[4]);
+    for response in &reviewed {
+        assert_ne!(response["isError"], true, "{response}");
+    }
     q.verify(&lane);
     q.wait("merge request", || q.sent().is_some());
     assert_eq!(q.sent().as_deref(), Some(lane.head.as_str()));
@@ -183,13 +212,25 @@ fn a_stand_in_without_main_drives_a_routine_task_through_the_queue_and_installs_
     );
     q.merged(&lane);
     q.installed();
-    q.w.apply(
-        "standin-assess",
+    let assess = json!({"name":"assess","arguments":{
+        "task":task,"report":report,"verdict":"accept",
+        "summary":"The stand-in verified the installed result against the commander's words.",
+        "evidence":[{"reference":"installed result","observation":"Counterexample: Nothing changes.\nRuled out by the installed disposable file and the merged revision."}]}});
+    let hand = json!({"name":"hand_over","arguments":{
+        "comment":"words","digest":digest,"body":"Installed and verified; the result is ready.","attempt":"1"}});
+    let out = mcp_http_run(
+        &q.w,
+        &thread,
         GROK,
-        json!({"operation":"assess","task":task,"expected":q.w.basis_for(&task),"report":report,"verdict":"accept",
-            "summary":"The stand-in verified the installed result against the commander's words.",
-            "evidence":[{"reference":"installed result","observation":"Counterexample: Nothing changes.\nRuled out by the installed disposable file and the merged revision."}]}),
+        &[assess.clone(), assess, hand.clone(), hand],
     );
+    let assessed = mcp_data(&out[0]);
+    assert_eq!(assessed["result"]["state"]["phase"], "accepted");
+    assert_eq!(mcp_data(&out[1]), assessed);
+    let handed = mcp_data(&out[2]);
+    assert!(handed["result"]["comment"].is_string());
+    assert_eq!(handed["result"]["origin"], "commander");
+    assert_eq!(mcp_data(&out[3]), handed);
     let view = q.w.show();
     let row = view["journal"]["tasks"]
         .as_array()
@@ -202,13 +243,7 @@ fn a_stand_in_without_main_drives_a_routine_task_through_the_queue_and_installs_
         row["assessments"].as_array().unwrap().last().unwrap()["consumer"],
         GROK
     );
-    q.w.apply(
-        "handover",
-        GROK,
-        json!({"operation":"comment","thread":thread,"body":"Installed and verified; the result is ready.",
-            "in_reply_to":"words","reply_digest":digest,"wake_key":"wake","outcome":"handed_over"}),
-    );
-    let view = q.w.show();
+    assert_eq!(row["assessments"].as_array().unwrap().len(), 1);
     let latest = &view["main_brief"]["officer"]["latest"];
     assert_eq!(latest["settled"], true);
     assert_eq!(latest["reply"]["actor"], GROK);
