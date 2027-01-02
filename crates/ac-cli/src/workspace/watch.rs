@@ -12,7 +12,8 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-
+mod diagnostic;
+use diagnostic::{approved_terminal_diagnostic, command_with_endpoint, has_other_endpoint};
 pub const HELP: &str = "usage: ac workspace watch ENDPOINT CREDENTIAL_FILE CHECKS.json [--once]
 
 watch runs the checks in CHECKS.json and reports their current levels as this credential's
@@ -47,8 +48,7 @@ main_conversation is the operational conversation on main that the commander did
 counts the last seven days.
 --once runs the checks once, reports, posts what is owed and exits.
 Keep credential contents private. ENDPOINT is the existing /agent-company HTTP endpoint.";
-
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Check {
     subject: String,
@@ -58,7 +58,6 @@ struct Check {
     #[serde(default)]
     notify_main_if_unowned: bool,
 }
-
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Checks {
@@ -152,28 +151,19 @@ fn post(
     };
     Some(json!({"key":key,"command":{"operation":"comment","thread":thread?,"body":body}}))
 }
-
 pub(super) fn summary(output: &[u8]) -> String {
-    String::from_utf8_lossy(output)
-        .lines()
-        .map(|line| {
-            line.replace(char::is_control, " ")
-                .replace(duty::hidden, "")
-                .trim()
-                .to_string()
-        })
-        .find(|line| !line.is_empty())
-        .unwrap_or_default()
-        .chars()
-        .take(300)
-        .collect::<String>()
-        .trim()
-        .to_string()
+    diagnostic::summary(output)
 }
 
-fn reading(check: &Check) -> Value {
-    let (level, text) = match finish(&check.command[0], &check.command[1..], b"") {
+fn reading(check: &Check, endpoint: &str) -> Value {
+    let other_endpoint = has_other_endpoint(&check.command, endpoint);
+    let command = command_with_endpoint(&check.command, endpoint);
+    let (level, text) = match finish(&command[0], &command[1..], b"") {
         Ok((status, output, _)) => match status.code() {
+            Some(0) if other_endpoint => (
+                "attention",
+                "The check names a different board endpoint than this watch.".to_owned(),
+            ),
             Some(0) => ("ok", summary(&output)),
             Some(1) => ("attention", summary(&output)),
             Some(mcp_check::UNAVAILABLE)
@@ -181,6 +171,11 @@ fn reading(check: &Check) -> Value {
             {
                 ("unknown", mcp_check::NO_LISTENER.to_owned())
             }
+            Some(2) => (
+                "unknown",
+                approved_terminal_diagnostic(&command, &output, endpoint)
+                    .unwrap_or_else(|| format!("The check could not tell ({status}).")),
+            ),
             _ => ("unknown", format!("The check could not tell ({status}).")),
         },
         Err(error) => ("unknown", summary(error.to_string().as_bytes())),
@@ -227,7 +222,11 @@ pub fn run(args: &[&str]) -> Result<()> {
     let mut refused: HashSet<String> = HashSet::new();
     super::client::patrol();
     loop {
-        let readings: Vec<Value> = checks.checks.iter().map(reading).collect();
+        let readings: Vec<Value> = checks
+            .checks
+            .iter()
+            .map(|check| reading(check, endpoint))
+            .collect();
         let renew =
             at.elapsed() + Duration::from_secs(round) >= Duration::from_secs(checks.valid_seconds);
         for (check, reading) in checks.checks.iter().zip(&readings) {
@@ -397,27 +396,4 @@ fn finish(
 }
 
 #[cfg(test)]
-#[test]
-fn a_check_that_cannot_start_or_finish_publishes_no_host_path() {
-    let token = "ghp_WatchPathSecret0123456789abcdefABCDEF";
-    let check = |command: Vec<String>| Check {
-        subject: "probe".into(),
-        command,
-        owner: None,
-        notify_main_if_unowned: false,
-    };
-    let missing = reading(&check(vec![format!("/nonexistent/{token}/check")]));
-    assert_eq!(missing["level"], "unknown");
-    assert_eq!(
-        missing["summary"],
-        "The check could not start (entity not found)."
-    );
-    let dir = tempfile::Builder::new().prefix(token).tempdir().unwrap();
-    let slow = dir.path().join("sleep");
-    std::os::unix::fs::symlink("/bin/sleep", &slow).unwrap();
-    let late = reading(&check(vec![slow.display().to_string(), "20".into()]));
-    assert_eq!(
-        late["summary"],
-        "The check did not finish within 10 seconds."
-    );
-}
+mod tests;

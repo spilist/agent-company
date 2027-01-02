@@ -1,9 +1,8 @@
 //! HTTP request dispatch, CORS/origin checks, live stream handoff, and core API handlers.
 
-use std::time::Instant;
-
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::time::Instant;
 use tiny_http::{Method, Request, Response};
 
 use super::Http;
@@ -264,6 +263,13 @@ impl Http {
             "/api/git-status" => self.api_git_status(url),
             "/api/git-diff" => self.api_git_diff(url),
             "/api/files" => self.api_files(url),
+            "/api/access" => {
+                let login = query(url).get("login").cloned().filter(|login| !login.is_empty());
+                match login {
+                    Some(login) => json_resp(200, &json!({"allowed": self.access.allows_login(&login)})),
+                    None => err(400, "login required"),
+                }
+            }
             "/api/push/vapid" => json_resp(200, &json!({ "publicKey": crate::push::public_key() })),
             "/api/push/external-origin" => {
                 json_resp(200, &json!({ "origin": super::push_external::external_origin() }))
@@ -336,19 +342,6 @@ impl Http {
         json_resp(200, &crate::metrics::since(since))
     }
 
-    fn api_sessions_get(&self, req: &Request, url: &str) -> Resp {
-        let q = query(url);
-        if q.contains_key("active") {
-            crate::push::note_client_active();
-        }
-        let is_watcher = q.get("watcher").is_some_and(|v| v == "1");
-        let client_tag = q
-            .get("etag")
-            .map(String::as_str)
-            .or_else(|| header(req, "If-None-Match"));
-        self.api_sessions(!is_watcher, client_tag)
-    }
-
     fn api_push_subscribe(&self, req: &mut Request) -> Resp {
         with_mutation(
             req,
@@ -411,7 +404,7 @@ impl Http {
         })
     }
 
-    fn api_sessions(&self, touch_quota: bool, client_tag: Option<&str>) -> Resp {
+    pub(super) fn api_sessions(&self, touch_quota: bool, client_tag: Option<&str>) -> Resp {
         if touch_quota {
             crate::quota::touch();
         }

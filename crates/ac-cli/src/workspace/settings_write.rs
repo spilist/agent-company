@@ -9,6 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(super) fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 /// Full file name plus `.bak` (never extension replacement).
 pub(super) fn backup_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();

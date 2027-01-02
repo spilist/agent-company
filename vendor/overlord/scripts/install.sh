@@ -8,6 +8,7 @@
 #   scripts/install.sh --uninstall
 #
 # Env: OVERLORD_HOSTS (Tailscale names; default: this host, or from ~/.config/overlord/hosts.env),
+#      OVERLORD_BOARD (required AC board page address; also read from hosts.env),
 #      OVERLORD_PORT (public, default 7377), OVERLORD_LOCAL_PORT (default 7378),
 #      OVERLORD_LABEL (LaunchAgent label / systemd unit name, default dev.overlord.daemon),
 #      OVERLORD_SKIP_BUILD=1 (use existing target/release/overlord),
@@ -20,6 +21,8 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
 fi
 
 _env_hosts=${OVERLORD_HOSTS:-}
+_env_board=${OVERLORD_BOARD:-}
+_env_board_overlord_origin=${OVERLORD_BOARD_OVERLORD_ORIGIN:-}
 _env_port=${OVERLORD_PORT:-}
 _env_local_port=${OVERLORD_LOCAL_PORT:-}
 _env_label=${OVERLORD_LABEL:-}
@@ -29,6 +32,8 @@ _env_file_roots=${OVERLORD_FILE_ROOTS:-}
 # shellcheck source=/dev/null
 [ -f "$HOME/.config/overlord/hosts.env" ] && . "$HOME/.config/overlord/hosts.env"
 [ -n "$_env_hosts" ] && OVERLORD_HOSTS=$_env_hosts
+[ -n "$_env_board" ] && OVERLORD_BOARD=$_env_board
+[ -n "$_env_board_overlord_origin" ] && OVERLORD_BOARD_OVERLORD_ORIGIN=$_env_board_overlord_origin
 [ -n "$_env_port" ] && OVERLORD_PORT=$_env_port
 [ -n "$_env_local_port" ] && OVERLORD_LOCAL_PORT=$_env_local_port
 [ -n "$_env_label" ] && OVERLORD_LABEL=$_env_label
@@ -110,8 +115,16 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 [ -n "$TS" ] || { echo "tailscale CLI not found" >&2; exit 1; }
+[ -n "${OVERLORD_BOARD:-}" ] || {
+  echo "OVERLORD_BOARD is required (set it here or in ~/.config/overlord/hosts.env; ac workspace init --overlord-config writes it)" >&2
+  exit 1
+}
+[ -n "${OVERLORD_HOSTS:-}" ] || {
+  echo "OVERLORD_HOSTS is required (set it here or in ~/.config/overlord/hosts.env; ac workspace init --overlord-config writes it)" >&2
+  exit 1
+}
 
-case "$HOME$PATH${OVERLORD_FILE_ROOTS:-}${OVERLORD_ALLOWED_LOGINS:-}${OVERLORD_PROXY_UID:-}" in
+case "$HOME$PATH${OVERLORD_FILE_ROOTS:-}${OVERLORD_ALLOWED_LOGINS:-}${OVERLORD_PROXY_UID:-}${OVERLORD_BOARD:-}${OVERLORD_BOARD_OVERLORD_ORIGIN:-}${OVERLORD_HOSTS:-}" in
   *'
 '*|*"$(printf '\r')"*) echo "overlord: line break in service path or access setting" >&2; exit 1 ;;
 esac
@@ -162,7 +175,8 @@ HOSTS=${OVERLORD_HOSTS:-$SELF}
 UNIT_ENV=""
 PLIST_ENV="<key>PATH</key><string>$(xml_text "$SERVICE_PATH")</string>"
 for setting in "OVERLORD_ALLOWED_LOGINS=${OVERLORD_ALLOWED_LOGINS:-}" "OVERLORD_PROXY_UID=${OVERLORD_PROXY_UID:-}" \
-  "OVERLORD_FILE_ROOTS=${OVERLORD_FILE_ROOTS:-}"; do
+  "OVERLORD_FILE_ROOTS=${OVERLORD_FILE_ROOTS:-}" "OVERLORD_BOARD=${OVERLORD_BOARD:-}" \
+  "OVERLORD_BOARD_OVERLORD_ORIGIN=${OVERLORD_BOARD_OVERLORD_ORIGIN:-}"; do
   [ -n "${setting#*=}" ] || continue
   UNIT_ENV="$UNIT_ENV
 Environment=\"$(unit_text "$setting")\""

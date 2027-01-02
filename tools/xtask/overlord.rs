@@ -29,6 +29,28 @@ fn install(release: &Path, prefix: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn build_lock() -> Result<std::fs::File> {
+    fs::create_dir_all("target")?;
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open("target/overlord-build.lock")?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn build_debug() -> Result {
+    dashboard()?;
+    let manifest = ["--manifest-path", "vendor/overlord/Cargo.toml"];
+    run(command("cargo").args(["build", "--locked"]).args(manifest))
+}
+
+pub fn ensure_debug() -> Result {
+    let _lock = build_lock()?;
+    build_debug()
+}
+
 pub fn dashboard() -> Result {
     prepare::packages(&[SOURCE])?;
     let repo = env::current_dir()?;
@@ -82,6 +104,7 @@ pub fn check_bundle(assets: &Path) -> Result {
 }
 
 pub fn build() -> Result {
+    let _lock = build_lock()?;
     dashboard()?;
     run(command("cargo").current_dir(SOURCE).args([
         "build",
@@ -110,6 +133,7 @@ pub fn stage(prefix: Option<&str>) -> Result {
 }
 
 pub fn prepare(hosted: bool) -> Result {
+    let _lock = build_lock()?;
     dashboard()?;
     let manifest = ["--manifest-path", "vendor/overlord/Cargo.toml"];
     let temp;

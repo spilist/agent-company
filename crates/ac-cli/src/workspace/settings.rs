@@ -5,13 +5,16 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{BufRead, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 pub const HELP: &str = "usage: ac workspace init [SETTINGS_FILE] [--check]
        ac workspace init [SETTINGS_FILE] [--machine NAME] [--tailnet SUFFIX]
            [--login LOGIN] [--main NAME] [--store PATH] [--assets PATH]
            [--bind ADDRESS] [--overlord ADDRESS]
+           [--terminal-hosts NAMES] [--overlord-port PORT]
+           [--board-overlord-page ORIGIN] [--overlord-config FILE]
+           [--replace-terminal-hosts] [--no-terminals]
 
 init writes one machine's settings file (default ~/.config/agent-company/workspace.env).
 It asks only for per-machine values with no default: the tailnet suffix, the
@@ -24,26 +27,25 @@ changes a real account, touches another machine, edits systemd units, or install
 anything; for overlord and other machines it prints the apply text.
 For --bind use 127.0.0.1:PORT or [::1]:PORT so the local CLI can connect.
 
+--terminal-hosts is the one explicit canonical terminal roster. With
+--overlord-config FILE, init writes shell-quoted OVERLORD_BOARD and
+OVERLORD_HOSTS (and OVERLORD_PORT) into that existing Overlord hosts.env,
+preserving every other line. Replacing a different host list requires
+--replace-terminal-hosts. --no-terminals records an explicit loopback-only
+install, clears any previous canonical terminal roster, and with
+--overlord-config writes only the local machine's Overlord service settings
+without enabling terminal checks. Replace a previous remote roster explicitly
+with --replace-terminal-hosts. Re-enable terminals with --terminal-hosts and
+--overlord-config; add --replace-terminal-hosts when replacing the loopback-only
+roster. That clears AC_NO_TERMINALS. The write/restart/check order is init,
+Overlord installer, then `ac workspace terminal-check` and
+`ac workspace terminal-smoke`.
+
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the
 inputs and compares the inputs with `tailscale status --json` and the loopback
-overlord's peer list when they answer.";
-
-/// One input field: (key in the file, flag, prompt). One row per field.
-const FIELDS: &[(&str, &str, &str)] = &[
-    ("MACHINE", "--machine", "This machine's tailnet name"),
-    ("TAILNET", "--tailnet", "The tailnet suffix (MagicDNS)"),
-    (
-        "COMMANDER_LOGIN",
-        "--login",
-        "The commander's Tailscale login",
-    ),
-    ("MAIN", "--main", "The workspace host's tailnet name"),
-    ("STORE", "--store", "The workspace store directory"),
-    ("ASSETS", "--assets", "The workspace assets directory"),
-    ("BIND", "--bind", "The workspace loopback bind address"),
-    ("OVERLORD", "--overlord", "The local overlord address"),
-];
+overlord's peer list when they answer. An Overlord-enabled file must have the
+canonical terminal keys unless AC_NO_TERMINALS=1.";
 
 fn default_file() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
@@ -67,140 +69,36 @@ fn default_for(key: &str) -> Option<String> {
     }
 }
 
-/// Derived values, computed in one place from the inputs.
-fn derive(inputs: &BTreeMap<String, String>) -> Vec<(&'static str, String)> {
-    let get = |key: &str| inputs.get(key).cloned().unwrap_or_default();
-    let machine = get("MACHINE");
-    let tailnet = get("TAILNET");
-    let main = {
-        let declared = get("MAIN");
-        if declared.is_empty() {
-            machine.clone()
-        } else {
-            declared
-        }
-    };
-    let page = if tailnet.is_empty() || machine.is_empty() {
-        String::new()
-    } else {
-        format!("https://{machine}.{tailnet}:7377")
-    };
-    let mut out: Vec<(&'static str, String)> = vec![
-        (
-            "AC_ORIGIN",
-            if tailnet.is_empty() || machine.is_empty() {
-                String::new()
-            } else {
-                format!("https://{machine}.{tailnet}")
-            },
-        ),
-        ("AC_COMMANDER_LOGIN", get("COMMANDER_LOGIN")),
-        ("AC_OVERLORD_PAGE", page.clone()),
-        ("AC_STORE", get("STORE")),
-        ("AC_ASSETS", get("ASSETS")),
-        ("AC_BIND", get("BIND")),
-        ("AC_OVERLORD", get("OVERLORD")),
-    ];
-    out.push((
-        "ENDPOINT",
-        if tailnet.is_empty() || main.is_empty() {
-            String::new()
-        } else {
-            format!("https://{main}.{tailnet}/agent-company")
-        },
-    ));
-    out
-}
-
-pub(super) fn parse(text: &str) -> BTreeMap<String, String> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                None
-            } else {
-                line.split_once('=')
-                    .map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()))
-            }
-        })
-        .collect()
-}
-
-mod envfile;
+mod check;
+pub(crate) mod envfile;
+mod render;
+mod shared;
+mod terminal_file;
+pub(super) use check::check;
 pub(super) use envfile::environment_value;
-
-fn read_file(path: &Path) -> Result<BTreeMap<String, String>> {
-    if !path.exists() {
-        return Ok(BTreeMap::new());
-    }
-    Ok(parse(&fs::read_to_string(path)?))
-}
-
-fn inputs_of(all: &BTreeMap<String, String>) -> BTreeMap<String, String> {
-    FIELDS
-        .iter()
-        .filter_map(|(key, _, _)| all.get(*key).map(|value| (key.to_string(), value.clone())))
-        .collect()
-}
-
-fn render(all: &BTreeMap<String, String>) -> String {
-    let mut out = String::from(
-        "# ac machine settings, written by `ac workspace init`; machine-local, never committed.\n",
-    );
-    for (key, _, _) in FIELDS {
-        if let Some(value) = all.get(*key) {
-            out.push_str(&format!("{key}={value}\n"));
-        }
-    }
-    out.push_str("# Derived from the values above; stored so the service can read them, recomputed by init --check.\n");
-    for (key, _) in derive(&inputs_of(all)) {
-        if let Some(value) = all.get(key) {
-            out.push_str(&format!("{key}={value}\n"));
-        }
-    }
-    out
-}
-
-fn write_file(path: &Path, all: &BTreeMap<String, String>) -> Result<Option<PathBuf>> {
-    let mut order: Vec<&str> = FIELDS.iter().map(|(key, _, _)| *key).collect();
-    order.extend(derive(&inputs_of(all)).iter().map(|(key, _)| *key));
-    let existing = fs::read_to_string(path).unwrap_or_default();
-    settings_write::write_file(path, &existing, &order, all, &render(all))
-}
-
-fn apply_text(file: &Path, inputs: &BTreeMap<String, String>) -> String {
-    let (machine, tailnet, main) = (
-        inputs.get("MACHINE").cloned().unwrap_or_default(),
-        inputs.get("TAILNET").cloned().unwrap_or_default(),
-        inputs.get("MAIN").cloned().unwrap_or_default(),
-    );
-    let main = if main.is_empty() {
-        machine.clone()
-    } else {
-        main
-    };
-    let mut out = format!("Settings file: {}\n", file.display());
-    for (key, value) in derive(inputs) {
-        out.push_str(&format!("{key}={value}\n"));
-    }
-    if !machine.is_empty() && !tailnet.is_empty() {
-        out.push_str(&format!(
-            "Overlord on this machine (OVERLORD_ALLOWED_LOGINS is the install input):\n  export OVERLORD_ALLOWED_LOGINS={}\n",
-            inputs.get("COMMANDER_LOGIN").cloned().unwrap_or_default()
-        ));
-        out.push_str(&format!(
-            "Peer drop-in text for overlord on {main} (apply by hand; init never edits systemd units):\n  --peer {machine}=https://{machine}.{tailnet}:7377\n"
-        ));
-    }
-    out.push_str(&format!(
-        "Other machines reach the workspace at https://{main}.{tailnet}/agent-company. Their worker prompt ENDPOINT line must name it."
-    ));
-    out
-}
+use render::apply_text;
+#[cfg(test)]
+use shared::parse;
+use shared::{FIELDS, derive, inputs_of, read_file, write_file};
+use terminal_file::{
+    adopt_port, default_overlord_config, local_terminal_host, write_overlord_config,
+};
 
 struct Flags {
     check: bool,
     values: BTreeMap<String, String>,
+    overlord_config: Option<PathBuf>,
+    replace_terminal_hosts: bool,
+    no_terminals: bool,
+}
+
+fn terminal_flag(arg: &str) -> Option<&'static str> {
+    match arg {
+        "--terminal-hosts" => Some("TERMINAL_HOSTS"),
+        "--overlord-port" => Some("OVERLORD_PORT"),
+        "--board-overlord-page" => Some("BOARD_OVERLORD_PAGE"),
+        _ => None,
+    }
 }
 
 fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
@@ -208,6 +106,9 @@ fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
     let mut flags = Flags {
         check: false,
         values: BTreeMap::new(),
+        overlord_config: None,
+        replace_terminal_hosts: false,
+        no_terminals: false,
     };
     let mut index = 0;
     while index < args.len() {
@@ -217,12 +118,30 @@ fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
             flags.check = true;
             continue;
         }
+        if arg == "--replace-terminal-hosts" {
+            flags.replace_terminal_hosts = true;
+            continue;
+        }
+        if arg == "--no-terminals" {
+            flags.no_terminals = true;
+            continue;
+        }
+        if arg == "--overlord-config" {
+            let value = args.get(index).ok_or("--overlord-config needs a value")?;
+            flags.overlord_config = Some(PathBuf::from(value));
+            index += 1;
+            continue;
+        }
         if let Some(key) = FIELDS
             .iter()
             .find(|(_, flag, _)| *flag == arg)
             .map(|(key, _, _)| *key)
+            .or_else(|| terminal_flag(arg))
         {
             let value = args.get(index).ok_or(format!("{arg} needs a value"))?;
+            if key == "OVERLORD_PORT" && value.parse::<u16>().is_err() {
+                return Err("--overlord-port needs a TCP port".into());
+            }
             flags.values.insert(key.to_owned(), value.to_string());
             index += 1;
             continue;
@@ -238,92 +157,6 @@ fn parse_flags(args: &[&str]) -> Result<(Option<PathBuf>, Flags)> {
     Ok((file, flags))
 }
 
-fn tailscale_fact() -> Option<serde_json::Value> {
-    let output = std::process::Command::new("tailscale")
-        .args(["status", "--json"])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    serde_json::from_slice(&output.stdout).ok()
-}
-
-pub(super) fn check(path: &Path) -> usize {
-    let mut problems: Vec<String> = Vec::new();
-    if !path.exists() {
-        println!(
-            "MISSING FILE {}: it does not exist. Fix: run `ac workspace init {}` and answer for the per-machine values, then restart the service.",
-            path.display(),
-            path.display()
-        );
-        return 1;
-    }
-    let mut all = match read_file(path) {
-        Ok(all) => all,
-        Err(error) => {
-            println!(
-                "UNREADABLE FILE {}: {error}. Fix: make the file readable or run `ac workspace init {}`.",
-                path.display(),
-                path.display()
-            );
-            return 1;
-        }
-    };
-    if all.get("STORE").is_none_or(|value| value.is_empty())
-        && let Some(store) = all.get("AC_STORE").cloned()
-    {
-        all.insert("STORE".to_owned(), store);
-    }
-    for (key, flag, prompt) in FIELDS {
-        if all.get(*key).is_none_or(|value| value.is_empty()) {
-            problems.push(format!("MISSING KEY {key} in {}: {prompt}. Fix: run `ac workspace init {}` (or pass {flag}) and restart the service.", path.display(), path.display()));
-        }
-    }
-    let inputs = inputs_of(&all);
-    for (key, expected) in derive(&inputs) {
-        if let Some(stored) = all.get(key)
-            && stored != &expected
-        {
-            problems.push(format!("MISMATCH {key} in {}: it says {stored:?}, the values above need {expected:?}. Fix: run `ac workspace init {}`.", path.display(), path.display()));
-        }
-    }
-    if let Some(facts) = tailscale_fact() {
-        let suffix = facts
-            .get("MagicDNSSuffix")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        if let Some(tailnet) = inputs.get("TAILNET")
-            && !suffix.is_empty()
-            && tailnet != suffix
-        {
-            problems.push(format!("MISMATCH TAILNET in {}: it says {tailnet:?}, `tailscale status --json` reports {suffix:?}. Fix: set TAILNET to {suffix:?} and run `ac workspace init {}`.", path.display(), path.display()));
-        }
-        let host = facts
-            .pointer("/Self/HostName")
-            .and_then(|value| value.as_str())
-            .unwrap_or_default();
-        if let Some(machine) = inputs.get("MACHINE")
-            && !host.is_empty()
-            && machine != host
-        {
-            problems.push(format!("MISMATCH MACHINE in {}: it says {machine:?}, `tailscale status --json` reports this machine as {host:?}. Fix: set MACHINE to {host:?} and run `ac workspace init {}`.", path.display(), path.display()));
-        }
-    } else {
-        problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
-    }
-    if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
-        && let Ok(roster) = super::delivery::overlord::roster(address.trim_end_matches('/'))
-        && roster.peers.is_empty()
-    {
-        problems.push(format!("MISMATCH OVERLORD peer list in {}: overlord at {address} lists no unambiguous remote peers. Fix: add each peer with a systemd drop-in (--peer NAME=https://NAME.{tailnet}:7377) and restart the overlord service.", path.display()));
-    }
-    for problem in &problems {
-        println!("{problem}");
-    }
-    problems.len()
-}
-
 pub(super) fn run(args: &[&str]) -> Result<()> {
     if matches!(args, ["--help" | "-h"]) {
         println!("{HELP}");
@@ -332,7 +165,11 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let (file, flags) = parse_flags(args)?;
     let path = file.clone().unwrap_or_else(default_file);
     if flags.check {
-        let problems = check(&path);
+        let overlord = flags
+            .overlord_config
+            .clone()
+            .unwrap_or_else(default_overlord_config);
+        let problems = check(&path, &overlord);
         if problems == 0 {
             println!("{}: all settings agree.", path.display());
         } else {
@@ -342,7 +179,32 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     }
     let mut all = read_file(&path)?;
     for (key, value) in &flags.values {
-        all.insert(key.clone(), value.clone());
+        let value = if key == "BOARD_OVERLORD_PAGE" {
+            value.trim().trim_end_matches('/').to_owned()
+        } else {
+            value.clone()
+        };
+        all.insert(key.clone(), value);
+    }
+    adopt_port(&mut all, flags.overlord_config.as_deref())?;
+    let enables_terminals = ["TERMINAL_HOSTS", "BOARD_OVERLORD_PAGE"]
+        .iter()
+        .any(|key| flags.values.contains_key(*key));
+    let existing_loopback = all.get("AC_NO_TERMINALS").map(String::as_str) == Some("1");
+    let loopback = flags.no_terminals || (existing_loopback && !enables_terminals);
+    if flags.no_terminals && enables_terminals {
+        return Err(
+            "--no-terminals cannot be combined with --terminal-hosts or --board-overlord-page"
+                .into(),
+        );
+    }
+    if loopback {
+        all.insert("AC_NO_TERMINALS".to_owned(), "1".to_owned());
+        all.insert("TERMINAL_HOSTS".to_owned(), String::new());
+        all.insert("AC_TERMINAL_HOSTS".to_owned(), String::new());
+        all.insert("BOARD_OVERLORD_PAGE".to_owned(), String::new());
+    } else if enables_terminals {
+        all.insert("AC_NO_TERMINALS".to_owned(), "0".to_owned());
     }
     settings_write::seed_inputs(&mut all);
     let stdin = std::io::stdin();
@@ -368,6 +230,110 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let inputs = inputs_of(&all);
     for (key, value) in derive(&inputs) {
         all.insert(key.to_owned(), value);
+    }
+    if !loopback {
+        let hosts = all.get("AC_TERMINAL_HOSTS").cloned().unwrap_or_default();
+        let names: Vec<&str> = hosts.split_whitespace().collect();
+        if names.is_empty() {
+            return Err(
+                "terminal-enabled init needs --terminal-hosts \"NAME...\" or --no-terminals".into(),
+            );
+        }
+        if names.iter().any(|name| {
+            !super::terminal_contract::types::valid_host_name(name)
+                || names.iter().filter(|other| *other == name).count() != 1
+        }) {
+            return Err(
+                format!("--terminal-hosts must be distinct short host names: {hosts:?}").into(),
+            );
+        }
+        let machine = all.get("MACHINE").cloned().unwrap_or_default();
+        let main = all
+            .get("MAIN")
+            .filter(|value| !value.is_empty())
+            .cloned()
+            .unwrap_or_else(|| machine.clone());
+        if !names.contains(&machine.as_str()) || !names.contains(&main.as_str()) {
+            return Err(format!(
+                "AC_TERMINAL_HOSTS must include this machine {machine} and MAIN {main}; pass --terminal-hosts with every registered host."
+            )
+            .into());
+        }
+    }
+    if loopback {
+        let machine = all.get("MACHINE").cloned().unwrap_or_default();
+        let tailnet = all.get("TAILNET").cloned().unwrap_or_default();
+        let port = all
+            .get("OVERLORD_PORT")
+            .cloned()
+            .unwrap_or_else(|| "7377".into());
+        let local_page = if machine.is_empty() || tailnet.is_empty() {
+            String::new()
+        } else {
+            format!("https://{machine}.{tailnet}:{port}")
+        };
+        all.insert("AC_BOARD_OVERLORD_PAGE".to_owned(), local_page);
+        if flags.overlord_config.is_some() {
+            local_terminal_host(&mut all);
+        }
+    }
+    if loopback && flags.no_terminals && flags.overlord_config.is_none() {
+        let default = default_overlord_config();
+        let flat: String = all
+            .iter()
+            .map(|(key, value)| format!("{key}={value}\n"))
+            .collect();
+        let remote = match fs::read_to_string(&default) {
+            Ok(text) => super::terminal_contract::terminals_enabled(&flat, &text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(format!("{}: {error}", default.display()).into()),
+        };
+        if remote {
+            return Err(format!(
+                "{} still lists remote Overlord hosts or remote board/origin authority. Rerun with --overlord-config {} --replace-terminal-hosts so loopback-only conversion removes their authority.",
+                default.display(),
+                default.display()
+            )
+            .into());
+        }
+    }
+    if let Some(overlord) = &flags.overlord_config {
+        let canonical = |key: &str| all.get(key).map(String::as_str).unwrap_or_default();
+        let (board, board_overlord_page) = if loopback {
+            let machine = all.get("MACHINE").cloned().unwrap_or_default();
+            let tailnet = all.get("TAILNET").cloned().unwrap_or_default();
+            let port = all
+                .get("OVERLORD_PORT")
+                .cloned()
+                .unwrap_or_else(|| "7377".into());
+            if machine.is_empty() || tailnet.is_empty() {
+                (
+                    canonical("ENDPOINT").to_owned(),
+                    canonical("AC_OVERLORD_PAGE").to_owned(),
+                )
+            } else {
+                (
+                    format!("https://{machine}.{tailnet}/agent-company"),
+                    format!("https://{machine}.{tailnet}:{port}"),
+                )
+            }
+        } else {
+            (
+                canonical("ENDPOINT").to_owned(),
+                canonical("AC_BOARD_OVERLORD_PAGE").to_owned(),
+            )
+        };
+        write_overlord_config(
+            overlord,
+            &board,
+            &board_overlord_page,
+            canonical("AC_TERMINAL_HOSTS"),
+            all.get("OVERLORD_PORT")
+                .map(String::as_str)
+                .unwrap_or("7377"),
+            flags.replace_terminal_hosts,
+        )?;
+        println!("Overlord settings: {}", overlord.display());
     }
     if let Some(backup) = write_file(&path, &all)? {
         println!(
