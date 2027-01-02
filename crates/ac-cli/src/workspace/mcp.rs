@@ -9,6 +9,7 @@ use std::{
     io::{self, BufRead, Read, Write},
     path::Path,
 };
+use tool::Tool;
 
 struct Bridge<'a> {
     endpoint: &'a str,
@@ -20,12 +21,6 @@ struct Bridge<'a> {
     board: bool,
     conversation: Option<&'a str>,
     incompatible: bool,
-}
-
-struct Tool {
-    name: &'static str,
-    description: &'static str,
-    fields: &'static [&'static str],
 }
 
 const TOOLS: &[Tool] = &[

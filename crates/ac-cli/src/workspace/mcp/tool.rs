@@ -1,5 +1,11 @@
-use super::{Tool, stand_in};
+use super::stand_in;
 use serde_json::{Map, Value, json};
+
+pub(super) struct Tool {
+    pub(super) name: &'static str,
+    pub(super) description: &'static str,
+    pub(super) fields: &'static [&'static str],
+}
 
 impl Tool {
     pub(super) fn reads(&self) -> bool {
