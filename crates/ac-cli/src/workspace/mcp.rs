@@ -3,7 +3,8 @@ use super::{Result, client, relay};
 #[path = "mcp_http.rs"]
 pub(super) mod http;
 mod stand_in;
-use serde_json::{Map, Value, json};
+mod tool;
+use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Read, Write},
     path::Path,
@@ -106,38 +107,6 @@ pub(super) fn tool_names(read: bool) -> Vec<&'static str> {
         .filter(|tool| !read || tool.reads())
         .map(|tool| tool.name)
         .collect()
-}
-
-impl Tool {
-    fn reads(&self) -> bool {
-        self.fields.is_empty()
-    }
-    fn schema(&self, board: bool) -> Value {
-        let board = if board && self.name == "status" {
-            " `board` is an open goal summary with wip, open_goals and recent_proposals alongside. Set board to full for the detailed first screen instead."
-        } else {
-            ""
-        };
-        let mut properties: Map<_, _> = self
-            .fields
-            .iter()
-            .map(|s| (s.to_string(), json!({"type":"string","minLength":1})))
-            .collect();
-        if !board.is_empty() {
-            properties.insert("board".into(), json!({"type":"string","const":"full"}));
-        }
-        stand_in::schema(self.name, &mut properties);
-        if self.fields.contains(&"role") {
-            properties.insert("role".into(), json!({"type":"string","const":"user"}));
-            properties.insert(
-                "previous_revision".into(),
-                json!({"type":"string","minLength":1}),
-            );
-        }
-        json!({"name":self.name,"description":format!("{}{board}", self.description),
-            "inputSchema":{"type":"object","properties":properties,"required":self.fields,"additionalProperties":false},
-            "annotations":{"readOnlyHint":self.reads()}})
-    }
 }
 
 fn valid_status(status: &Value, thread: &str) -> bool {
